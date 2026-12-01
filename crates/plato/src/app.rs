@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
+use plato_core::wifi::WifiMode;
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -214,7 +215,7 @@ fn resume(id: TaskId, tasks: &mut Vec<Task>, view: &mut dyn View, hub: &Sender<E
             context.frontlight.set_warmth(levels.warmth);
             context.frontlight.set_intensity(levels.intensity);
         }
-        if context.settings.wifi {
+        if context.settings.wifi == WifiMode::Always {
             Command::new("scripts/wifi-enable.sh")
                     .status()
                     .ok();
@@ -249,11 +250,11 @@ fn set_wifi(enable: bool, context: &mut Context, voyage_wifi: Option<&Sender<boo
         wifi.send(enable).ok();
         return;
     }
-    if context.settings.wifi == enable {
+    if (context.settings.wifi == WifiMode::Always) == enable {
         return;
     }
-    context.settings.wifi = enable;
-    if context.settings.wifi {
+    context.settings.wifi = if enable { WifiMode::Always } else { WifiMode::OnDemand };
+    if context.settings.wifi == WifiMode::Always {
         Command::new("scripts/wifi-enable.sh")
                 .status()
                 .ok();
@@ -454,7 +455,7 @@ pub fn run() -> Result<(), Error> {
     context.fb.set_inverted(context.settings.inverted);
 
     if !VOYAGE {
-        let script = if context.settings.wifi { "scripts/wifi-enable.sh" } else { "scripts/wifi-disable.sh" };
+        let script = if context.settings.wifi == WifiMode::Always { "scripts/wifi-enable.sh" } else { "scripts/wifi-disable.sh" };
         Command::new(script).status().ok();
     }
 
@@ -544,7 +545,7 @@ pub fn run() -> Result<(), Error> {
         }
         if let Event::Device(DeviceEvent::VoyageWifi { enabled, online }) = evt {
             let became_online = online && !context.online;
-            context.settings.wifi = enabled;
+            context.settings.wifi = if enabled { WifiMode::Always } else { WifiMode::OnDemand };
             context.online = online;
             if became_online {
                 tx.send(Event::Device(DeviceEvent::NetUp)).ok();
@@ -899,7 +900,7 @@ pub fn run() -> Result<(), Error> {
                     context.frontlight.set_intensity(0.0);
                     context.frontlight.set_warmth(0.0);
                 }
-                if context.settings.wifi {
+                if context.settings.wifi == WifiMode::Always {
                     Command::new("scripts/wifi-disable.sh")
                             .status()
                             .ok();
@@ -979,7 +980,7 @@ pub fn run() -> Result<(), Error> {
                     }
                     view = item.view;
                 }
-                if context.settings.wifi {
+                if context.settings.wifi == WifiMode::Always {
                     Command::new("scripts/wifi-disable.sh")
                             .status()
                             .ok();
@@ -1274,7 +1275,7 @@ pub fn run() -> Result<(), Error> {
                 set_wifi(enable, &mut context, voyage_wifi.as_ref());
             },
             Event::Select(EntryId::ToggleWifi) => {
-                set_wifi(!context.settings.wifi, &mut context, voyage_wifi.as_ref());
+                set_wifi(context.settings.wifi != WifiMode::Always, &mut context, voyage_wifi.as_ref());
             },
             Event::Select(EntryId::TakeScreenshot) => {
                 let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");

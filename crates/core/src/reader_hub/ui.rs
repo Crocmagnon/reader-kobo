@@ -1,5 +1,6 @@
 //! The UI thread's side of the sync: what Plato's main loop and home view call.
 
+use crate::wifi::WifiMode;
 use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::domain::ports::StateStore;
@@ -143,7 +144,7 @@ pub fn net_up(context: &Context) {
 
 /// The Wi-Fi state to set for a `WantWifi`, if any: only Wi-Fi turned on for a sync is turned off.
 pub fn want_wifi(context: &mut Context, enable: bool) -> Option<bool> {
-    let wifi = context.settings.wifi;
+    let wifi = context.settings.wifi == WifiMode::Always;
     let s = context.reader_hub.as_mut()?;
     match enable {
         true if wifi => None,

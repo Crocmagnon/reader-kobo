@@ -7,6 +7,7 @@ mod shelf;
 mod book;
 mod bottom_bar;
 
+use crate::wifi::WifiMode;
 use std::fs;
 use std::mem;
 use std::thread;
@@ -1302,7 +1303,7 @@ impl Home {
     fn insert_fetcher(&mut self, hook: &Hook, hub: &Hub, context: &Context) {
         let library_path = &context.library.home;
         let save_path = context.library.home.join(&hook.path);
-        match self.spawn_child(library_path, &save_path, &hook.program, context.settings.wifi, context.online, hub) {
+        match self.spawn_child(library_path, &save_path, &hook.program, context.settings.wifi == WifiMode::Always, context.online, hub) {
             Ok(process) => {
                 let mut sort_method = hook.sort_method;
                 let mut first_column = hook.first_column;

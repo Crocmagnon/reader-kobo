@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use std::path::Path;
 use std::os::unix::process::CommandExt;
 use std::time::Duration;
+use plato_core::wifi::WifiMode;
 use plato_core::anyhow::{Error, Context as ResultExt};
 use plato_core::chrono::Local;
 use sdl2::event::Event as SdlEvent;
@@ -603,8 +604,8 @@ fn main() -> Result<(), Error> {
                     }
                 },
                 Event::SetWifi(enable) => {
-                    if context.settings.wifi != enable {
-                        context.settings.wifi = enable;
+                    if (context.settings.wifi == WifiMode::Always) != enable {
+                        context.settings.wifi = if enable { WifiMode::Always } else { WifiMode::OnDemand };
                         if enable {
                             let tx2 = tx.clone();
                             thread::spawn(move || {

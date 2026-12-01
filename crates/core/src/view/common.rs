@@ -1,3 +1,4 @@
+use crate::wifi::WifiMode;
 use std::sync::mpsc;
 use chrono::Local;
 use crate::device::CURRENT_DEVICE;
@@ -108,7 +109,7 @@ pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
                                                    context.fb.inverted()),
                                EntryKind::CheckBox("Enable WiFi".to_string(),
                                                    EntryId::ToggleWifi,
-                                                   context.settings.wifi),
+                                                   context.settings.wifi == WifiMode::Always),
                                EntryKind::Separator,
                                EntryKind::SubMenu("Rotate".to_string(), rotate),
                                EntryKind::Separator,
