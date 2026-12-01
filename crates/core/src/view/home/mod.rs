@@ -1382,6 +1382,11 @@ impl Home {
                             Some("setWifi") => {
                                 if let Some(enable) = event.get("enable")
                                                            .and_then(JsonValue::as_bool) {
+                                    // Sent here, not by Home: Home may not be the current
+                                    // view, and then gets its events on a throwaway channel.
+                                    if enable {
+                                        hub2.send(Event::RequestNetwork(Use::Automatic)).ok();
+                                    }
                                     hub2.send(Event::FetcherSetWifi(id, enable)).ok();
                                 }
                             },
@@ -1803,13 +1808,9 @@ impl View for Home {
                     if !enable {
                         fetcher.release_wifi(context);
                     } else {
+                        // With the radio off, held at `NetUp`: the fetcher's thread asked for it.
                         fetcher.wants_wifi = true;
-                        if context.wifi.radio() == Radio::Off {
-                            // Held at `NetUp`.
-                            hub.send(Event::RequestNetwork(Use::Automatic)).ok();
-                        } else {
-                            fetcher.hold_wifi(context);
-                        }
+                        fetcher.hold_wifi(context);
                     }
                 }
                 true

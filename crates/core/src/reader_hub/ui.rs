@@ -166,7 +166,8 @@ pub fn net_up(context: &Context) {
 }
 
 /// Starts (`on`) or ends the sync's use of the network for a `WantWifi`; the action to apply.
-/// The worker asks for Wi-Fi only when it may, so a denied automatic use is only logged.
+/// The worker asks for Wi-Fi only when it may; a use denied while the device goes to sleep
+/// is only logged.
 pub fn want_wifi(context: &mut Context, on: bool, manual: bool) -> Option<Action> {
     let s = context.reader_hub.as_mut()?;
     let now = Instant::now();
@@ -176,7 +177,7 @@ pub fn want_wifi(context: &mut Context, on: bool, manual: bool) -> Option<Action
     }
     let use_ = if manual { Use::Explicit } else { Use::Automatic };
     s.wifi.take(&mut context.wifi, use_, now)
-     .map_err(|_| eprintln!("reader-hub: Wi-Fi denied to an automatic sync"))
+     .map_err(|_| eprintln!("reader-hub: Wi-Fi denied to the sync"))
      .ok()
      .flatten()
 }

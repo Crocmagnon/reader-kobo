@@ -52,12 +52,14 @@ pub struct WifiManager {
     last_use: Instant,
     /// Bumped by `suspend`, which forgets the uses.
     epoch: u32,
+    /// Between `suspend` and `resume`: nothing switches the radio on.
+    suspended: bool,
 }
 
 impl WifiManager {
     /// A radio already on is adopted as switched on on demand.
     pub fn new(mode: WifiMode, idle_off: Duration, radio: Radio, now: Instant) -> (Self, Option<Action>) {
-        let mut manager = WifiManager { mode, idle_off, radio, uses: 0, last_use: now, epoch: 0 };
+        let mut manager = WifiManager { mode, idle_off, radio, uses: 0, last_use: now, epoch: 0, suspended: false };
         let action = manager.switch_on_if_always();
         (manager, action)
     }
@@ -82,6 +84,9 @@ impl WifiManager {
 
     /// Starts a use of the network, to be ended by `release`.
     pub fn request(&mut self, use_: Use, now: Instant) -> Result<Option<Action>, Denied> {
+        if self.suspended {
+            return Err(Denied);
+        }
         let action = match self.radio {
             Radio::Connected(_) => None,
             Radio::On if use_ == Use::Explicit => Some(Action::Scan),
@@ -131,6 +136,7 @@ impl WifiManager {
     pub fn suspend(&mut self) -> Option<Action> {
         self.uses = 0;
         self.epoch = self.epoch.wrapping_add(1);
+        self.suspended = true;
         if self.radio == Radio::Off {
             return None;
         }
@@ -139,12 +145,13 @@ impl WifiManager {
     }
 
     pub fn resume(&mut self, now: Instant) -> Option<Action> {
+        self.suspended = false;
         self.last_use = now;
         self.switch_on_if_always()
     }
 
     fn switch_on_if_always(&mut self) -> Option<Action> {
-        if self.mode != WifiMode::Always || self.radio != Radio::Off {
+        if self.suspended || self.mode != WifiMode::Always || self.radio != Radio::Off {
             return None;
         }
         self.radio = Radio::On;
@@ -189,7 +196,7 @@ mod tests {
         let t0 = Instant::now();
         for mode in [WifiMode::Always, WifiMode::OnDemand, WifiMode::Off] {
             let mut m = manager(mode, Radio::Off, t0);
-            m.suspend();
+            m.observe(Radio::Off, t0);
             assert!(m.may_switch_on(Use::Explicit));
             assert_eq!(m.request(Use::Explicit, t0), Ok(Some(Action::SwitchOn)));
         }
@@ -289,6 +296,7 @@ mod tests {
         let mut m = manager(WifiMode::OnDemand, Radio::Off, t0);
         m.request(Use::Automatic, t0).unwrap();
         m.suspend();
+        m.resume(t0);
         m.request(Use::Explicit, t0).unwrap();
         m.observe(Radio::Connected(None), t0);
         m.release(t0);
@@ -329,6 +337,7 @@ mod tests {
         let mut old = Lease::default();
         old.take(&mut m, Use::Automatic, t0).unwrap();
         m.suspend();
+        m.resume(t0);
         let mut new = Lease::default();
         new.take(&mut m, Use::Explicit, t0).unwrap();
         m.observe(Radio::Connected(None), t0);
@@ -348,5 +357,16 @@ mod tests {
         lease.release(&mut m, t0);
         lease.release(&mut m, t0);
         assert_eq!(m.tick(t0 + IDLE), Some(Action::SwitchOff));
+    }
+
+    #[test]
+    fn suspended_denies_switching_on_until_resume() {
+        let t0 = Instant::now();
+        let mut m = manager(WifiMode::Always, Radio::Connected(None), t0);
+        m.suspend();
+        assert_eq!(m.request(Use::Explicit, t0), Err(Denied));
+        assert_eq!(m.set_mode(WifiMode::Always, t0), None);
+        assert_eq!(m.resume(t0), Some(Action::SwitchOn));
+        assert_eq!(m.request(Use::Explicit, t0), Ok(Some(Action::Scan)));
     }
 }
