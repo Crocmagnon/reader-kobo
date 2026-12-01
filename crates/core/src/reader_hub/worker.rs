@@ -311,10 +311,11 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
         let start = Instant::now();
         (self.notify)(Notice::Status(StatusLine::Syncing(None)));
         self.ticker = Some(Ticker::start(start, self.timing, self.notify.clone()));
-        let trigger = if ask.manual { "manual" } else { "auto" };
+        let trigger = |ask: Ask| if ask.manual { "manual" } else { "auto" };
         eprintln!(
-            "reader-hub: {} sync {trigger}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            "reader-hub: {} sync {}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            trigger(ask)
         );
         let mut asked = false;
         let (result, error) = match self.post() {
@@ -344,7 +345,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
         eprintln!(
             "reader-hub: {} sync {}: {:?} after {} s, Wi-Fi {}{}",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
-            trigger,
+            trigger(ask),
             result,
             start.elapsed().as_secs(),
             if asked { "asked" } else { "not asked" },
@@ -399,6 +400,13 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
                     if !may_ask_wifi && !ask.manual {
                         return false;
                     }
+                }
+                // A manual sync makes the pass manual: Wi-Fi is taken again as an explicit
+                // use, which forces a scan.
+                Ok(Command::Sync { manual: true, .. }) if !ask.manual => {
+                    ask.manual = true;
+                    (self.notify)(Notice::WantWifi { on: false, manual: false });
+                    (self.notify)(Notice::WantWifi { on: true, manual: true });
                 }
                 // This very pass will carry everything queued so far.
                 Ok(Command::Sync { .. }) => {}
@@ -1286,6 +1294,26 @@ mod tests {
         let (notices, ..) = r.finish();
         assert_eq!(notices[1], Notice::WantWifi { on: true, manual: true });
         assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: true }));
+    }
+
+    #[test]
+    fn manual_sync_during_auto_wait_makes_the_pass_manual() {
+        let r = rig("upgrade", queued(), WIFI_WAIT, offline_hub());
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        r.send(MANUAL);
+        // Ends the wait: the pass gives up as a manual one.
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 1);
+        assert_eq!(
+            notices,
+            vec![
+                Notice::WantWifi { on: false, manual: false },
+                Notice::WantWifi { on: true, manual: true },
+                Notice::Status(StatusLine::Offline(1)),
+                Notice::WantWifi { on: false, manual: true },
+            ]
+        );
     }
 
     #[test]
