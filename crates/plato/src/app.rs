@@ -1416,7 +1416,11 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             _ => {
-                handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
+                // Under the sleep screen, the views update without drawing: a render would redraw the
+                // sleep screen (and reopen its cover) over them. The wake-up's expose draws them.
+                let mut scratch = RenderQueue::new();
+                let rq = if locate::<Intermission>(view.as_ref()).is_some() { &mut scratch } else { &mut rq };
+                handle_event(view.as_mut(), &evt, &tx, &mut bus, rq, &mut context);
             },
         }
 
