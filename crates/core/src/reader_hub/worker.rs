@@ -235,7 +235,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice)> Worker<H, S, F> {
             Err(HubError::Unauthorized) => {
                 return self.finish(SyncResult::Unauthorized, StatusLine::Unauthorized);
             }
-            Err(HubError::Unreachable | HubError::Incomplete) => {
+            Err(HubError::NoNetwork | HubError::Unreachable | HubError::Incomplete) => {
                 return self.finish(SyncResult::Unreachable, StatusLine::Unreachable);
             }
         };
