@@ -1,6 +1,6 @@
 //! The UI thread's side of the sync: what Plato's main loop and home view call.
 
-use crate::wifi::{Action, Lease, Use, WifiMode};
+use crate::wifi::{Action, Lease, Radio, Use, WifiManager};
 use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::domain::ports::StateStore;
@@ -90,24 +90,19 @@ pub fn library_loaded(context: &mut Context) {
 pub fn sync(context: &Context, manual: bool) {
     let Some(s) = active(context) else { return };
     snapshot(s, &context.library);
-    let may_ask_wifi = may_ask_wifi(manual, context.wifi.mode());
+    let may_ask_wifi = context.wifi.may_switch_on(if manual { Use::Explicit } else { Use::Automatic });
     s.tx.send(Command::Sync { manual, may_ask_wifi }).ok();
 }
 
-/// A manual sync may switch the radio on in any mode, an automatic one unless Wi-Fi is off.
-fn may_ask_wifi(manual: bool, mode: WifiMode) -> bool {
-    manual || mode != WifiMode::Off
-}
-
-/// The Wi-Fi mode changed: lifts the hold, and syncs if the new mode allows it.
+/// The Wi-Fi mode changed: lifts the pause, and syncs if the new mode allows it.
 pub fn mode_changed(context: &Context) {
     if let Some(s) = &context.reader_hub {
-        let may_ask_wifi = may_ask_wifi(false, context.wifi.mode());
+        let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
         s.tx.send(Command::ModeChanged { may_ask_wifi }).ok();
     }
 }
 
-/// The status line menu's sync entry: it also lifts the hold when automatic syncs are paused.
+/// The status line menu's sync entry: it also lifts the pause.
 pub fn sync_label(context: &Context) -> &'static str {
     match active(context).and_then(|s| s.status.as_ref()) {
         Some(StatusLine::Paused(_)) => "Synchroniser et reprendre",
@@ -166,20 +161,30 @@ pub fn net_up(context: &Context) {
 }
 
 /// Starts (`on`) or ends the sync's use of the network for a `WantWifi`; the action to apply.
-/// The worker asks for Wi-Fi only when it may; a use denied while the device goes to sleep
-/// is only logged.
 pub fn want_wifi(context: &mut Context, on: bool, manual: bool) -> Option<Action> {
     let s = context.reader_hub.as_mut()?;
-    let now = Instant::now();
-    if !on {
-        s.wifi.release(&mut context.wifi, now);
-        return None;
+    s.want_wifi(&mut context.wifi, on, manual, Instant::now())
+}
+
+impl Session {
+    /// The worker asks for Wi-Fi only when it may; a use denied while the device goes to sleep
+    /// is only logged. A radio already connected won't report `NetUp` again: the worker gets
+    /// it at once and retries.
+    fn want_wifi(&mut self, wifi: &mut WifiManager, on: bool, manual: bool, now: Instant) -> Option<Action> {
+        if !on {
+            self.wifi.release(wifi, now);
+            return None;
+        }
+        let use_ = if manual { Use::Explicit } else { Use::Automatic };
+        let action = self.wifi.take(wifi, use_, now)
+                         .map_err(|_| eprintln!("reader-hub: Wi-Fi denied to the sync"))
+                         .ok()
+                         .flatten();
+        if matches!(wifi.radio(), Radio::Connected(_)) {
+            self.tx.send(Command::NetUp).ok();
+        }
+        action
     }
-    let use_ = if manual { Use::Explicit } else { Use::Automatic };
-    s.wifi.take(&mut context.wifi, use_, now)
-     .map_err(|_| eprintln!("reader-hub: Wi-Fi denied to the sync"))
-     .ok()
-     .flatten()
 }
 
 /// Handles a worker notice in the home view; true if the selected library changed.
@@ -218,18 +223,28 @@ pub fn status_text(context: &Context) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::wifi::WifiMode;
+    use std::sync::mpsc;
+    use std::time::Duration;
 
     #[test]
-    fn manual_sync_may_always_ask_wifi() {
-        for mode in [WifiMode::Always, WifiMode::OnDemand, WifiMode::Off] {
-            assert!(may_ask_wifi(true, mode));
-        }
-    }
-
-    #[test]
-    fn automatic_sync_may_ask_wifi_unless_off() {
-        assert!(may_ask_wifi(false, WifiMode::Always));
-        assert!(may_ask_wifi(false, WifiMode::OnDemand));
-        assert!(!may_ask_wifi(false, WifiMode::Off));
+    fn wifi_asked_on_a_connected_radio_is_up_at_once() {
+        let (tx, rx) = mpsc::channel();
+        let mut s = Session {
+            tx,
+            library_path: PathBuf::new(),
+            status: None,
+            manifest: None,
+            open: worker::Open::default(),
+            wifi: Lease::default(),
+        };
+        let now = Instant::now();
+        let (mut wifi, _) = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::On, now);
+        assert_eq!(s.want_wifi(&mut wifi, true, true, now), Some(Action::Scan));
+        assert!(rx.try_recv().is_err());
+        s.want_wifi(&mut wifi, false, true, now);
+        wifi.observe(Radio::Connected(None), now);
+        assert_eq!(s.want_wifi(&mut wifi, true, false, now), None);
+        assert_eq!(rx.try_recv(), Ok(Command::NetUp));
     }
 }

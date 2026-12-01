@@ -184,7 +184,7 @@ fn wifi_entries(context: &Context) -> Vec<EntryKind> {
     [(WifiMode::Always, "Toujours allumé"), (WifiMode::OnDemand, "Autorisé"), (WifiMode::Off, "Éteint")]
         .into_iter()
         .map(|(mode, label)| EntryKind::RadioButton(label.to_string(), EntryId::SetWifiMode(mode),
-                                                    context.settings.wifi == mode))
+                                                    context.wifi.mode() == mode))
         .collect()
 }
 

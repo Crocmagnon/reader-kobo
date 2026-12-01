@@ -54,7 +54,7 @@ pub enum Command {
     Sync { manual: bool, may_ask_wifi: bool },
     /// Wi-Fi came up; only ends a running Wi-Fi wait.
     NetUp,
-    /// The Wi-Fi mode changed: lifts the hold. `may_ask_wifi` as in `Sync`, for the new mode.
+    /// The Wi-Fi mode changed: lifts the pause. `may_ask_wifi` as in `Sync`, for the new mode.
     ModeChanged { may_ask_wifi: bool },
     /// Plato's current view of the reader-hub documents.
     Snapshot(Vec<NativeDoc>),
@@ -88,9 +88,9 @@ pub enum StatusLine {
     SyncedAt(String),
     /// Updates still queued.
     Offline(usize),
-    /// Automatic syncs are on hold after a failed Wi-Fi wait; updates still queued.
+    /// Automatic syncs are paused after a failed Wi-Fi wait; updates still queued.
     Paused(usize),
-    /// Automatic syncs are on hold because Wi-Fi is off; updates still queued.
+    /// Wi-Fi is off and there is no network; updates still queued.
     WifiOff(usize),
     Unreachable,
     Unauthorized,
@@ -158,8 +158,7 @@ pub(crate) fn spawn_with<H: Hub>(
             timing,
             notify: Arc::new(notices),
             ticker: None,
-            hold: None,
-            may_ask_wifi: true,
+            paused: false,
             rx,
         };
         w.run();
@@ -178,26 +177,10 @@ struct Worker<H, S, F> {
     notify: Arc<F>,
     /// Shows the elapsed time while a sync runs.
     ticker: Option<Ticker>,
-    /// Why automatic syncs send nothing; never saved, so a restart lifts it.
-    hold: Option<Hold>,
-    /// Whether the latest Wi-Fi position lets syncs turn Wi-Fi on; picks the kind of hold.
-    may_ask_wifi: bool,
+    /// Automatic syncs that may ask for Wi-Fi send nothing after a failed Wi-Fi wait; never
+    /// saved, so a restart lifts it.
+    paused: bool,
     rx: Receiver<Command>,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Hold {
-    /// The Wi-Fi wait failed.
-    Paused,
-    /// Wi-Fi is off and there is no network.
-    WifiOff,
-}
-
-impl Hold {
-    /// What a sync asked under this hold may do.
-    fn may_ask_wifi(self) -> bool {
-        self == Hold::Paused
-    }
 }
 
 /// What the sync is doing, as the ticker sees it.
@@ -287,33 +270,27 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
     /// Applies a command; `Some` if it asks for a sync.
     fn handle(&mut self, cmd: Command) -> Option<Ask> {
         match cmd {
-            Command::Sync { may_ask_wifi, .. } | Command::ModeChanged { may_ask_wifi } => {
-                self.may_ask_wifi = may_ask_wifi
+            Command::Sync { manual: false, may_ask_wifi: true } if self.paused => {
+                (self.notify)(Notice::Status(StatusLine::Paused(self.queued())));
             }
-            _ => {}
-        }
-        match cmd {
-            Command::Sync { manual: false, may_ask_wifi } if self.hold.is_some() => {
-                self.hold_with(if may_ask_wifi { Hold::Paused } else { Hold::WifiOff });
-            }
+            // With Wi-Fi off there is no pause: the sync only tries the request.
             Command::Sync { manual, may_ask_wifi } => {
-                self.hold = None;
+                self.paused = false;
                 return Some(Ask { manual, may_ask_wifi });
             }
-            Command::NetUp => {
-                if let Some(hold) = self.hold.take() {
-                    return Some(Ask { manual: false, may_ask_wifi: hold.may_ask_wifi() });
-                }
+            Command::NetUp if self.paused => {
+                self.paused = false;
+                return Some(Ask { manual: false, may_ask_wifi: true });
             }
-            Command::ModeChanged { may_ask_wifi } => {
-                self.hold = None;
-                if may_ask_wifi {
-                    return Some(Ask { manual: false, may_ask_wifi });
-                }
-                if self.queued() > 0 {
-                    self.hold_with(Hold::WifiOff);
-                } else {
-                    self.hold = Some(Hold::WifiOff);
+            Command::NetUp => {}
+            Command::ModeChanged { may_ask_wifi: true } => {
+                self.paused = false;
+                return Some(Ask { manual: false, may_ask_wifi: true });
+            }
+            Command::ModeChanged { may_ask_wifi: false } => {
+                let n = self.queued();
+                if std::mem::take(&mut self.paused) || n > 0 {
+                    (self.notify)(Notice::Status(StatusLine::WifiOff(n)));
                 }
             }
             Command::Snapshot(docs) => {
@@ -330,24 +307,25 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
     }
 
     /// Posts first: Wi-Fi is asked for only if the server can't be reached for lack of a network.
-    fn sync(&mut self, ask: Ask) {
+    fn sync(&mut self, mut ask: Ask) {
         let start = Instant::now();
         (self.notify)(Notice::Status(StatusLine::Syncing(None)));
         self.ticker = Some(Ticker::start(start, self.timing, self.notify.clone()));
-        let trigger = if ask.manual { "manual" } else { "auto" };
+        let trigger = |ask: Ask| if ask.manual { "manual" } else { "auto" };
         eprintln!(
-            "reader-hub: {} sync {trigger}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            "reader-hub: {} sync {}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            trigger(ask)
         );
         let mut asked = false;
         let (result, error) = match self.post() {
             Some(done) => done,
-            None if !ask.may_ask_wifi => self.finish_offline(ask.manual, Some(HubError::NoNetwork)),
+            None if !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
             None => {
                 asked = true;
                 (self.notify)(Notice::WantWifi { on: true, manual: ask.manual });
                 self.enter(Phase::Connecting);
-                if self.wait_for_wifi() {
+                if self.wait_for_wifi(&mut ask) {
                     self.enter(Phase::Syncing);
                     match self.post() {
                         Some(done) => done,
@@ -357,7 +335,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
                         }
                     }
                 } else {
-                    self.finish_offline(ask.manual, None)
+                    self.finish_offline(ask, None)
                 }
             }
         };
@@ -367,7 +345,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
         eprintln!(
             "reader-hub: {} sync {}: {:?} after {} s, Wi-Fi {}{}",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
-            trigger,
+            trigger(ask),
             result,
             start.elapsed().as_secs(),
             if asked { "asked" } else { "not asked" },
@@ -394,42 +372,44 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
         self.state.queue.len() + self.state.pending_links.len()
     }
 
-    /// Holds automatic syncs and shows why, with the current count.
-    fn hold_with(&mut self, hold: Hold) {
-        self.hold = Some(hold);
+    /// A manual sync shows `Offline`, an automatic one `Paused`, or `WifiOff` if it may not
+    /// ask for Wi-Fi. Pauses automatic syncs unless Wi-Fi is off.
+    fn finish_offline(&mut self, ask: Ask, error: Option<HubError>) -> (SyncResult, Option<HubError>) {
         let n = self.queued();
-        (self.notify)(Notice::Status(match hold {
-            Hold::Paused => StatusLine::Paused(n),
-            Hold::WifiOff => StatusLine::WifiOff(n),
-        }));
-    }
-
-    /// A manual sync shows `Offline`, an automatic one the hold; the hold follows the latest
-    /// position, which may have changed during the Wi-Fi wait.
-    fn finish_offline(&mut self, manual: bool, error: Option<HubError>) -> (SyncResult, Option<HubError>) {
-        let hold = if self.may_ask_wifi { Hold::Paused } else { Hold::WifiOff };
-        let n = self.queued();
-        let status = match (manual, hold) {
+        let status = match (ask.manual, ask.may_ask_wifi) {
             (true, _) => StatusLine::Offline(n),
-            (false, Hold::Paused) => StatusLine::Paused(n),
-            (false, Hold::WifiOff) => StatusLine::WifiOff(n),
+            (false, true) => StatusLine::Paused(n),
+            (false, false) => StatusLine::WifiOff(n),
         };
-        self.hold = Some(hold);
+        self.paused = ask.may_ask_wifi;
         self.finish(SyncResult::Offline, status);
         (SyncResult::Offline, error)
     }
 
-    /// Waits for `NetUp`, handling the other commands; a pass has not started yet.
-    fn wait_for_wifi(&mut self) -> bool {
+    /// Waits for `NetUp`, handling the other commands; a pass has not started yet. The mode
+    /// changes update `ask`.
+    fn wait_for_wifi(&mut self, ask: &mut Ask) -> bool {
         let deadline = Instant::now() + self.timing.wifi_wait;
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(left) {
                 Ok(Command::NetUp) => return true,
-                // This very pass will carry everything queued so far.
-                Ok(cmd @ Command::Sync { .. }) => {
-                    self.handle(cmd);
+                Ok(Command::ModeChanged { may_ask_wifi }) => {
+                    ask.may_ask_wifi = may_ask_wifi;
+                    // With Wi-Fi off, automatic syncs don't wait.
+                    if !may_ask_wifi && !ask.manual {
+                        return false;
+                    }
                 }
+                // A manual sync makes the pass manual: Wi-Fi is taken again as an explicit
+                // use, which forces a scan.
+                Ok(Command::Sync { manual: true, .. }) if !ask.manual => {
+                    ask.manual = true;
+                    (self.notify)(Notice::WantWifi { on: false, manual: false });
+                    (self.notify)(Notice::WantWifi { on: true, manual: true });
+                }
+                // This very pass will carry everything queued so far.
+                Ok(Command::Sync { .. }) => {}
                 Ok(cmd) => {
                     self.handle(cmd);
                 }
@@ -1185,30 +1165,43 @@ mod tests {
     }
 
     #[test]
-    fn wifi_off_holds_auto_syncs() {
-        let r = rig("wifi-off", queued(), WIFI_WAIT, offline_hub());
+    fn wifi_off_never_pauses() {
+        let r = rig("wifi-off", queued(), WIFI_WAIT, offline_hub_n(2));
         r.send(AUTO_NO_WIFI);
         wait_for(&r, StatusLine::WifiOff(1));
         r.send(AUTO_NO_WIFI);
         wait_for(&r, StatusLine::WifiOff(1));
-        assert_eq!(sent(&r), 1);
-    }
-
-    #[test]
-    fn mode_change_during_wait_ends_in_wifi_off() {
-        let r = rig("mode-in-wait", queued(), Duration::from_millis(100), offline_hub());
-        r.send(AUTO);
-        r.send(Command::ModeChanged { may_ask_wifi: false });
-        wait_for(&r, StatusLine::WifiOff(1));
+        // A radio still connected is used.
         r.send(AUTO_NO_WIFI);
         let (notices, _, hub, _dir) = r.finish();
-        assert_eq!(hub.sent.lock().unwrap().len(), 1);
-        assert_eq!(statuses(&notices).last(), Some(&StatusLine::WifiOff(1)));
-        assert!(!statuses(&notices).contains(&StatusLine::Paused(1)));
+        assert_eq!(hub.sent.lock().unwrap().len(), 3);
+        assert_eq!(statuses(&notices).last(), Some(&synced()));
+        assert!(!asked_wifi(&notices));
     }
 
     #[test]
-    fn manual_sync_lifts_hold() {
+    fn mode_change_to_off_ends_the_wait() {
+        // The wait would outlast the test's patience: only the mode change ends it.
+        let r = rig("mode-in-wait", queued(), WIFI_WAIT, offline_hub_n(2));
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        r.send(Command::ModeChanged { may_ask_wifi: false });
+        r.send(AUTO_NO_WIFI);
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 2);
+        assert_eq!(
+            notices,
+            vec![
+                Notice::Status(StatusLine::WifiOff(1)),
+                Notice::WantWifi { on: false, manual: false },
+                Notice::Status(StatusLine::Syncing(None)),
+                Notice::Status(StatusLine::WifiOff(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn manual_sync_lifts_pause() {
         let r = paused("manual-lifts");
         r.send(MANUAL);
         wait_for(&r, synced());
@@ -1216,17 +1209,21 @@ mod tests {
     }
 
     #[test]
-    fn manual_offline_shows_offline_and_holds() {
-        let r = rig("manual-offline", queued(), WIFI_WAIT, offline_hub());
-        r.send(Command::Sync { manual: true, may_ask_wifi: false });
+    fn manual_offline_shows_offline_and_pauses() {
+        let r = rig("manual-offline", queued(), Duration::from_millis(20), offline_hub_n(2));
+        r.send(MANUAL);
         wait_for(&r, StatusLine::Offline(1));
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Paused(1));
+        assert_eq!(sent(&r), 1);
+        // With Wi-Fi off, an automatic sync only tries the request.
         r.send(AUTO_NO_WIFI);
         wait_for(&r, StatusLine::WifiOff(1));
-        assert_eq!(sent(&r), 1);
+        assert_eq!(sent(&r), 2);
     }
 
     #[test]
-    fn mode_change_lifts_hold() {
+    fn mode_change_lifts_pause() {
         let r = paused("mode");
         r.send(Command::ModeChanged { may_ask_wifi: false });
         wait_for(&r, StatusLine::WifiOff(1));
@@ -1237,10 +1234,30 @@ mod tests {
     }
 
     #[test]
-    fn unreachable_does_not_hold() {
+    fn mode_change_to_off_replaces_the_pause() {
+        let r = rig("mode-empty", ClientState::default(), Duration::from_millis(20), offline_hub());
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Paused(0));
+        // Nothing queued: still no « En pause », so the menu reads « Synchroniser ».
+        r.send(Command::ModeChanged { may_ask_wifi: false });
+        let (notices, ..) = r.finish();
+        assert_eq!(statuses(&notices).last(), Some(&StatusLine::WifiOff(0)));
+    }
+
+    #[test]
+    fn mode_change_to_off_keeps_a_sync_time() {
+        let r = rig("mode-synced", ClientState::default(), WIFI_WAIT, FakeHub::default());
+        r.send(AUTO);
+        r.send(Command::ModeChanged { may_ask_wifi: false });
+        let (notices, ..) = r.finish();
+        assert_eq!(statuses(&notices).last(), Some(&synced()));
+    }
+
+    #[test]
+    fn unreachable_does_not_pause() {
         let hub = FakeHub::default();
         hub.replies.lock().unwrap().push_back(Err(HubError::Unreachable));
-        let r = rig("unreachable-hold", queued(), WIFI_WAIT, hub);
+        let r = rig("unreachable-pause", queued(), WIFI_WAIT, hub);
         r.send(AUTO);
         r.send(AUTO);
         let (_, _, hub, _dir) = r.finish();
@@ -1277,6 +1294,26 @@ mod tests {
         let (notices, ..) = r.finish();
         assert_eq!(notices[1], Notice::WantWifi { on: true, manual: true });
         assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: true }));
+    }
+
+    #[test]
+    fn manual_sync_during_auto_wait_makes_the_pass_manual() {
+        let r = rig("upgrade", queued(), WIFI_WAIT, offline_hub());
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        r.send(MANUAL);
+        // Ends the wait: the pass gives up as a manual one.
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 1);
+        assert_eq!(
+            notices,
+            vec![
+                Notice::WantWifi { on: false, manual: false },
+                Notice::WantWifi { on: true, manual: true },
+                Notice::Status(StatusLine::Offline(1)),
+                Notice::WantWifi { on: false, manual: true },
+            ]
+        );
     }
 
     #[test]
