@@ -74,8 +74,8 @@ wifi-idle-off = 3.0       # minutes sans usage du réseau avant d'éteindre une 
 - `"on-demand"` (« Autorisé ») : radio éteinte au repos ; gestes explicites et actions automatiques
   peuvent l'allumer. Valeur par défaut.
 - `"off"` (« Éteint ») : radio éteinte au repos ; seuls les gestes explicites peuvent l'allumer.
-- Ancien format : `wifi = true` ou `wifi = false` est lu comme `"on-demand"` (le `true` actuel de la
-  liseuse vient de la fuite). Le fichier est réécrit au nouveau format à l'enregistrement suivant.
+- Ancien format : pas repris. L'utilisateur remplace `wifi = true` par la nouvelle valeur dans son
+  `Settings.toml` au déploiement (un booléen restant empêche Plato de lire ses réglages et de démarrer).
 - `wifi-idle-off` défaut `3.0`, en minutes comme `auto-suspend`.
 
 ### Qui peut allumer la radio
@@ -224,7 +224,7 @@ Une PR par phase, chacune utile seule :
 1. **Synchro** : `HubError::NoNetwork`, requête d'abord, compteur, log. Sur le Wi‑Fi, la synchro garde
    le mécanisme actuel (`WantWifi`) en attendant la phase 2. Corrige déjà le retour depuis Nickel
    quand le réseau est là.
-2. **Gestionnaire Wi‑Fi** : réglage à trois positions et migration, extinction après inactivité,
+2. **Gestionnaire Wi‑Fi** : réglage à trois positions, extinction après inactivité,
    détection de la connexion par l'adresse IP, droits explicite / automatique, pause et ses libellés,
    sous-menu « Wi-Fi », passage de tous les usages de `settings.wifi` par le gestionnaire.
 3. **Indicateur** : icônes, état réel et force du signal dans la barre du haut, toucher pour ouvrir le
@@ -239,6 +239,6 @@ Une PR par phase, chacune utile seule :
 - Les seuils des trois niveaux de signal.
 - Où calculer le temps écoulé de la synchro (la requête HTTP bloque le worker).
 - Les tests : la logique de la synchro dans le worker avec ses doubles existants ; la logique du
-  gestionnaire (positions, droits, inactivité, migration du réglage) testable sans matériel, avec une
+  gestionnaire (positions, droits, inactivité) testable sans matériel, avec une
   horloge et des actions de radio injectées ; le reste vérifié dans l'émulateur (`tools/emu`) et sur
   la liseuse.

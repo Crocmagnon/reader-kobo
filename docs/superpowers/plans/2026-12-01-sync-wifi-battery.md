@@ -22,7 +22,8 @@ usages du Wi‑Fi passent par lui. Phase 3 ajoute la lecture du signal et un wid
   elle porte déjà la conception et ce plan), phase 2 sur `wifi-manager` (base `sync-wifi-battery`),
   phase 3 sur `wifi-indicator` (base `wifi-manager`).
 - `Settings.toml` sans mots français : `wifi = "always" | "on-demand" | "off"` (défaut
-  `"on-demand"`), `wifi-idle-off = 3.0` (minutes). L'ancien `wifi = true|false` se lit `"on-demand"`.
+  `"on-demand"`), `wifi-idle-off = 3.0` (minutes). L'ancien `wifi = true|false` n'est pas repris :
+  l'utilisateur met son fichier à jour au déploiement (un booléen restant empêche Plato de démarrer).
 - Textes d'interface exacts : « Synchronisation… », « Synchronisation… 14 s », « Connexion au
   Wi-Fi… », « Connexion au Wi-Fi… 12 s », « En pause · 3 en attente », « Wi-Fi éteint · 3 en
   attente », « Hors ligne · 3 en attente », « Synchroniser », « Synchroniser et reprendre », sous-menu
@@ -167,20 +168,18 @@ et joint **avant** le statut final.
 - Produces:
   - `pub enum WifiMode { Always, OnDemand, Off }` (`Default` = `OnDemand`, serde kebab-case :
     `"always"`, `"on-demand"`, `"off"`).
-  - `Settings.wifi: WifiMode`, désérialisé par une fonction qui accepte aussi un booléen (→ `OnDemand`) ;
-    sérialisé en chaîne.
+  - `Settings.wifi: WifiMode`, sérialisé en chaîne. Pas de lecture de l'ancien booléen.
   - `Settings.wifi_idle_off: f32` (`wifi-idle-off`, défaut `3.0`, minutes).
 
 Les usages existants de `settings.wifi` comme booléen cessent de compiler : les remplacer
 provisoirement par `settings.wifi == WifiMode::Always` pour garder le comportement jusqu'à la Task 7.
 
-- [ ] **Step 1: Tests** (`settings`) : `wifi = true` → `OnDemand` ; `wifi = false` → `OnDemand` ;
-  `wifi = "off"` → `Off` ; absent → `OnDemand` et `wifi_idle_off == 3.0` ; un `Settings` sérialisé
+- [ ] **Step 1: Tests** (`settings`) : `wifi = "off"` → `Off` ; absent → `OnDemand` et `wifi_idle_off == 3.0` ; un `Settings` sérialisé
   contient `wifi = "on-demand"`.
 - [ ] **Step 2: Run** `cargo test -p plato-core settings` — FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** `cargo test -p plato-core` et `cargo check -p plato -p emulator` — PASS.
-- [ ] **Step 5: Commit** `feat(wifi): three-position Wi-Fi setting, reading the old boolean`
+- [ ] **Step 5: Commit** `feat(wifi): three-position Wi-Fi setting`
 
 ### Task 5: L'automate du gestionnaire
 
@@ -393,8 +392,8 @@ si c'est plus sûr.
 
 ### Task 10: Vérification sur la liseuse (par l'utilisateur)
 
-- [ ] Build (`tools/kobo-build.sh`), copie dans `.adds/reader-kobo/`. `Settings.toml` passe de
-  `wifi = true` à `wifi = "on-demand"` au premier enregistrement.
+- [ ] Build (`tools/kobo-build.sh`), copie dans `.adds/reader-kobo/`, et dans le même temps remplacer
+  `wifi = true` par `wifi = "on-demand"` dans `Settings.toml`.
 - [ ] Position « Autorisé », hors de portée : fermer un article → « Connexion au Wi-Fi… N s », puis
   « En pause · N en attente » ; l'article suivant ne relance rien ; le menu dit « Synchroniser et
   reprendre ».
