@@ -90,7 +90,8 @@ pub fn library_loaded(context: &mut Context) {
 pub fn sync(context: &Context, manual: bool) {
     let Some(s) = active(context) else { return };
     snapshot(s, &context.library);
-    let may_ask_wifi = context.wifi.may_switch_on(if manual { Use::Explicit } else { Use::Automatic });
+    // The automatic right, even for a manual sync: it decides whether a failure pauses.
+    let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
     s.tx.send(Command::Sync { manual, may_ask_wifi }).ok();
 }
 
@@ -156,7 +157,7 @@ pub fn suspending(context: &Context) {
 
 pub fn net_up(context: &Context) {
     if let Some(s) = &context.reader_hub {
-        s.tx.send(Command::NetUp).ok();
+        s.tx.send(Command::NetUp { may_ask_wifi: context.wifi.may_switch_on(Use::Automatic) }).ok();
     }
 }
 
@@ -181,7 +182,7 @@ impl Session {
                          .ok()
                          .flatten();
         if matches!(wifi.radio(), Radio::Connected(_)) {
-            self.tx.send(Command::NetUp).ok();
+            self.tx.send(Command::NetUp { may_ask_wifi: wifi.may_switch_on(Use::Automatic) }).ok();
         }
         action
     }
@@ -245,6 +246,6 @@ mod tests {
         s.want_wifi(&mut wifi, false, true, now);
         wifi.observe(Radio::Connected(None), now);
         assert_eq!(s.want_wifi(&mut wifi, true, false, now), None);
-        assert_eq!(rx.try_recv(), Ok(Command::NetUp));
+        assert_eq!(rx.try_recv(), Ok(Command::NetUp { may_ask_wifi: true }));
     }
 }

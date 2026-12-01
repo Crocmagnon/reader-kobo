@@ -54,12 +54,14 @@ pub struct WifiManager {
     epoch: u32,
     /// Between `suspend` and `resume`: nothing switches the radio on.
     suspended: bool,
+    /// Set by switching to `Off` while uses are in flight: the radio goes off once they are released.
+    off_when_free: bool,
 }
 
 impl WifiManager {
     /// A radio already on is adopted as switched on on demand.
     pub fn new(mode: WifiMode, idle_off: Duration, radio: Radio, now: Instant) -> (Self, Option<Action>) {
-        let mut manager = WifiManager { mode, idle_off, radio, uses: 0, last_use: now, epoch: 0, suspended: false };
+        let mut manager = WifiManager { mode, idle_off, radio, uses: 0, last_use: now, epoch: 0, suspended: false, off_when_free: false };
         let action = manager.switch_on_if_always();
         (manager, action)
     }
@@ -112,6 +114,9 @@ impl WifiManager {
     pub fn observe(&mut self, radio: Radio, now: Instant) -> bool {
         let previous = self.radio;
         self.radio = radio;
+        if radio == Radio::Off {
+            self.off_when_free = false;
+        }
         if previous == Radio::Off && radio != Radio::Off {
             self.last_use = now;
         }
@@ -119,25 +124,31 @@ impl WifiManager {
     }
 
     pub fn tick(&mut self, now: Instant) -> Option<Action> {
-        if self.mode == WifiMode::Always || self.radio == Radio::Off || self.uses > 0 ||
-           now.duration_since(self.last_use) < self.idle_off {
+        let idle = self.mode != WifiMode::Always && now.duration_since(self.last_use) >= self.idle_off;
+        if self.uses > 0 || !(idle || self.off_when_free) {
             return None;
         }
-        self.radio = Radio::Off;
-        Some(Action::SwitchOff)
+        self.switch_off()
     }
 
-    /// Leaving `Always`, the radio follows the idle rule from `now`.
+    /// Switching to `Off` cuts the radio at once, or when the uses in flight are released.
+    /// Leaving `Always` for `OnDemand`, the radio follows the idle rule from `now`.
     pub fn set_mode(&mut self, mode: WifiMode, now: Instant) -> Option<Action> {
         self.mode = mode;
         self.last_use = now;
-        self.switch_on_if_always()
+        self.off_when_free = mode == WifiMode::Off;
+        self.tick(now).or_else(|| self.switch_on_if_always())
     }
 
     pub fn suspend(&mut self) -> Option<Action> {
         self.uses = 0;
         self.epoch = self.epoch.wrapping_add(1);
         self.suspended = true;
+        self.switch_off()
+    }
+
+    fn switch_off(&mut self) -> Option<Action> {
+        self.off_when_free = false;
         if self.radio == Radio::Off {
             return None;
         }
@@ -437,5 +448,46 @@ wlan0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
         assert!(!has_default_route(&link_only, "wlan0"));
         assert!(!has_default_route(ROUTE, "eth0"));
         assert!(!has_default_route("", "wlan0"));
+    }
+
+    #[test]
+    fn off_cuts_an_idle_radio_at_once() {
+        let t0 = Instant::now();
+        let mut m = manager(WifiMode::OnDemand, Radio::Connected(None), t0);
+        assert_eq!(m.set_mode(WifiMode::Off, t0), Some(Action::SwitchOff));
+        assert_eq!(m.radio(), Radio::Off);
+        let mut m = manager(WifiMode::OnDemand, Radio::Off, t0);
+        assert_eq!(m.set_mode(WifiMode::Off, t0), None);
+    }
+
+    #[test]
+    fn off_cuts_the_radio_when_the_last_use_ends() {
+        let t0 = Instant::now();
+        let mut m = manager(WifiMode::Always, Radio::Connected(None), t0);
+        m.request(Use::Automatic, t0).unwrap();
+        m.request(Use::Explicit, t0).unwrap();
+        assert_eq!(m.set_mode(WifiMode::Off, t0), None);
+        m.release(t0);
+        assert_eq!(m.tick(t0), None);
+        m.release(t0);
+        assert_eq!(m.tick(t0), Some(Action::SwitchOff));
+        // Once off, a radio switched on by a gesture follows the idle rule again.
+        assert_eq!(m.request(Use::Explicit, t0), Ok(Some(Action::SwitchOn)));
+        m.observe(Radio::Connected(None), t0);
+        m.release(t0);
+        assert_eq!(m.tick(t0 + Duration::from_secs(179)), None);
+        assert_eq!(m.tick(t0 + IDLE), Some(Action::SwitchOff));
+    }
+
+    #[test]
+    fn leaving_off_keeps_the_radio() {
+        let t0 = Instant::now();
+        let mut m = manager(WifiMode::Always, Radio::Connected(None), t0);
+        m.request(Use::Explicit, t0).unwrap();
+        m.set_mode(WifiMode::Off, t0);
+        assert_eq!(m.set_mode(WifiMode::OnDemand, t0), None);
+        m.release(t0);
+        assert_eq!(m.tick(t0), None);
+        assert_eq!(m.tick(t0 + IDLE), Some(Action::SwitchOff));
     }
 }

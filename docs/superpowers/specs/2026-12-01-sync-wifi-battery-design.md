@@ -90,6 +90,8 @@ wifi-idle-off = 3.0       # minutes sans usage du réseau avant d'éteindre une 
 - Une radio allumée à la demande s'éteint après `wifi-idle-off` minutes sans usage du réseau (dernier
   début ou fin d'usage par la synchro, Wikipédia, la traduction), et à la mise en veille. Elle n'est
   pas rallumée au réveil.
+- Choisir « Éteint » éteint la radio tout de suite, ou dès la fin des usages en cours s'il y en a,
+  sans attendre `wifi-idle-off`.
 
 ### Le gestionnaire Wi‑Fi
 

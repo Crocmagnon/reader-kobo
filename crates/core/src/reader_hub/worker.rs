@@ -49,11 +49,12 @@ impl Default for Timing {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
-    /// `manual`: asked by the reader, not by an event. `may_ask_wifi`: the worker may turn
-    /// Wi-Fi on if the server can't be reached for lack of a network.
+    /// `manual`: asked by the reader, not by an event. `may_ask_wifi`: the Wi-Fi position lets
+    /// automatic syncs turn Wi-Fi on if the server can't be reached for lack of a network (a
+    /// manual sync always may); only then does a failed wait pause automatic syncs.
     Sync { manual: bool, may_ask_wifi: bool },
-    /// Wi-Fi came up; only ends a running Wi-Fi wait.
-    NetUp,
+    /// Wi-Fi came up: ends a running Wi-Fi wait, or lifts the pause. `may_ask_wifi` as in `Sync`.
+    NetUp { may_ask_wifi: bool },
     /// The Wi-Fi mode changed: lifts the pause. `may_ask_wifi` as in `Sync`, for the new mode.
     ModeChanged { may_ask_wifi: bool },
     /// Plato's current view of the reader-hub documents.
@@ -278,11 +279,11 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
                 self.paused = false;
                 return Some(Ask { manual, may_ask_wifi });
             }
-            Command::NetUp if self.paused => {
+            Command::NetUp { may_ask_wifi } if self.paused => {
                 self.paused = false;
-                return Some(Ask { manual: false, may_ask_wifi: true });
+                return Some(Ask { manual: false, may_ask_wifi });
             }
-            Command::NetUp => {}
+            Command::NetUp { .. } => {}
             Command::ModeChanged { may_ask_wifi: true } => {
                 self.paused = false;
                 return Some(Ask { manual: false, may_ask_wifi: true });
@@ -320,7 +321,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
         let mut asked = false;
         let (result, error) = match self.post() {
             Some(done) => done,
-            None if !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
+            None if !ask.manual && !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
             None => {
                 asked = true;
                 (self.notify)(Notice::WantWifi { on: true, manual: ask.manual });
@@ -373,7 +374,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
     }
 
     /// A manual sync shows `Offline`, an automatic one `Paused`, or `WifiOff` if it may not
-    /// ask for Wi-Fi. Pauses automatic syncs unless Wi-Fi is off.
+    /// ask for Wi-Fi. Pauses automatic syncs unless Wi-Fi is off, even after a manual sync.
     fn finish_offline(&mut self, ask: Ask, error: Option<HubError>) -> (SyncResult, Option<HubError>) {
         let n = self.queued();
         let status = match (ask.manual, ask.may_ask_wifi) {
@@ -393,7 +394,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(left) {
-                Ok(Command::NetUp) => return true,
+                Ok(Command::NetUp { .. }) => return true,
                 Ok(Command::ModeChanged { may_ask_wifi }) => {
                     ask.may_ask_wifi = may_ask_wifi;
                     // With Wi-Fi off, automatic syncs don't wait.
@@ -824,6 +825,8 @@ mod tests {
     const AUTO: Command = Command::Sync { manual: false, may_ask_wifi: true };
     const MANUAL: Command = Command::Sync { manual: true, may_ask_wifi: true };
     const AUTO_NO_WIFI: Command = Command::Sync { manual: false, may_ask_wifi: false };
+    const MANUAL_WIFI_OFF: Command = Command::Sync { manual: true, may_ask_wifi: false };
+    const NET_UP: Command = Command::NetUp { may_ask_wifi: true };
 
     /// The hub answers "no network" first.
     fn offline_hub() -> FakeHub {
@@ -1071,7 +1074,7 @@ mod tests {
     fn worker_gives_up_without_network() {
         let r = rig("offline", queued(), Duration::from_millis(20), offline_hub());
         // Ignored: no wait is running.
-        r.send(Command::NetUp);
+        r.send(NET_UP);
         r.send(AUTO);
         // The sender stays alive: only the bounded wait can end the pass.
         let mut notices = vec![];
@@ -1099,7 +1102,7 @@ mod tests {
     fn no_network_asks_wifi_then_syncs_on_netup() {
         let r = rig("netup", queued(), WIFI_WAIT, offline_hub());
         r.send(AUTO);
-        r.send(Command::NetUp);
+        r.send(NET_UP);
         let (notices, state, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
         assert_eq!(notices[1], Notice::WantWifi { on: true, manual: false });
@@ -1158,7 +1161,7 @@ mod tests {
         r.send(AUTO);
         wait_for(&r, StatusLine::Paused(1));
         assert_eq!(sent(&r), 1);
-        r.send(Command::NetUp);
+        r.send(NET_UP);
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
         assert_eq!(statuses(&notices).last(), Some(&synced()));
@@ -1220,6 +1223,40 @@ mod tests {
         r.send(AUTO_NO_WIFI);
         wait_for(&r, StatusLine::WifiOff(1));
         assert_eq!(sent(&r), 2);
+    }
+
+    #[test]
+    fn manual_offline_with_wifi_off_does_not_pause() {
+        let r = rig("manual-offline-off", queued(), Duration::from_millis(20), offline_hub_n(2));
+        r.send(MANUAL_WIFI_OFF);
+        wait_for(&r, StatusLine::Offline(1));
+        // No pause to lift: a radio connected meanwhile starts no sync.
+        r.send(Command::NetUp { may_ask_wifi: false });
+        r.send(AUTO_NO_WIFI);
+        wait_for(&r, StatusLine::WifiOff(1));
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 2);
+        assert!(notices.is_empty());
+    }
+
+    #[test]
+    fn net_up_lifting_a_pause_follows_the_position() {
+        let r = rig("netup-off", queued(), Duration::from_millis(20), offline_hub_n(2));
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Paused(1));
+        // The radio got connected, then the position went to Off before the worker saw it.
+        r.send(Command::NetUp { may_ask_wifi: false });
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 2);
+        // The first pass's end, then a pass that doesn't ask for Wi-Fi.
+        assert_eq!(
+            notices,
+            vec![
+                Notice::WantWifi { on: false, manual: false },
+                Notice::Status(StatusLine::Syncing(None)),
+                Notice::Status(StatusLine::WifiOff(1)),
+            ]
+        );
     }
 
     #[test]
@@ -1290,7 +1327,7 @@ mod tests {
     fn wifi_notices_carry_the_trigger() {
         let r = rig("trigger", queued(), WIFI_WAIT, offline_hub());
         r.send(MANUAL);
-        r.send(Command::NetUp);
+        r.send(NET_UP);
         let (notices, ..) = r.finish();
         assert_eq!(notices[1], Notice::WantWifi { on: true, manual: true });
         assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: true }));
@@ -1320,7 +1357,7 @@ mod tests {
     fn second_no_network_is_unreachable() {
         let r = rig("second", queued(), WIFI_WAIT, offline_hub_n(2));
         r.send(AUTO);
-        r.send(Command::NetUp);
+        r.send(NET_UP);
         let (notices, ..) = r.finish();
         assert_eq!(
             statuses(&notices),
