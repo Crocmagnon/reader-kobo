@@ -18,7 +18,7 @@ pub enum WifiMode {
 pub enum Radio {
     Off,
     On,
-    /// Signal level in `0..=3`, `None` when unknown.
+    /// Signal level in `1..=3`, `None` when unknown.
     Connected(Option<u8>),
 }
 
