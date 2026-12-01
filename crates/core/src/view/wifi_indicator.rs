@@ -8,8 +8,8 @@ use crate::context::Context;
 use super::{View, ViewId, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
 use super::icon::ICONS_PIXMAPS;
 
-/// The radio's state in the top bar: nothing when off, an outlined fan while searching,
-/// the signal level once connected.
+/// The radio's state in the top bar, like Nickel's: a grey fan crossed out when off, a grey fan
+/// while searching, the signal level in black once connected.
 pub struct WifiIndicator {
     id: Id,
     rect: Rectangle,
@@ -17,14 +17,14 @@ pub struct WifiIndicator {
     radio: Radio,
 }
 
-fn icon_name(radio: Radio) -> Option<&'static str> {
+fn icon_name(radio: Radio) -> &'static str {
     match radio {
-        Radio::Off => None,
-        Radio::On => Some("wifi-searching"),
-        Radio::Connected(Some(..=1)) => Some("wifi-1"),
-        Radio::Connected(Some(2)) => Some("wifi-2"),
+        Radio::Off => "wifi-off",
+        Radio::On => "wifi-searching",
+        Radio::Connected(Some(..=1)) => "wifi-1",
+        Radio::Connected(Some(2)) => "wifi-2",
         // The full fan: the top level, or an unknown one.
-        Radio::Connected(_) => Some("wifi-connected"),
+        Radio::Connected(_) => "wifi-connected",
     }
 }
 
@@ -61,12 +61,10 @@ impl View for WifiIndicator {
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, _fonts: &mut Fonts) {
         fb.draw_rectangle(&self.rect, WHITE);
-        if let Some(name) = icon_name(self.radio) {
-            let pixmap = ICONS_PIXMAPS.get(name).unwrap();
-            let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
-            let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
-            fb.draw_blended_pixmap(pixmap, self.rect.min + pt!(dx, dy), BLACK);
-        }
+        let pixmap = ICONS_PIXMAPS.get(icon_name(self.radio)).unwrap();
+        let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
+        let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
+        fb.draw_blended_pixmap(pixmap, self.rect.min + pt!(dx, dy), BLACK);
     }
 
     fn rect(&self) -> &Rectangle {
@@ -96,11 +94,11 @@ mod tests {
 
     #[test]
     fn icon_follows_the_radio() {
-        assert_eq!(icon_name(Radio::Off), None);
-        assert_eq!(icon_name(Radio::On), Some("wifi-searching"));
-        assert_eq!(icon_name(Radio::Connected(None)), Some("wifi-connected"));
-        assert_eq!(icon_name(Radio::Connected(Some(1))), Some("wifi-1"));
-        assert_eq!(icon_name(Radio::Connected(Some(2))), Some("wifi-2"));
-        assert_eq!(icon_name(Radio::Connected(Some(3))), Some("wifi-connected"));
+        assert_eq!(icon_name(Radio::Off), "wifi-off");
+        assert_eq!(icon_name(Radio::On), "wifi-searching");
+        assert_eq!(icon_name(Radio::Connected(None)), "wifi-connected");
+        assert_eq!(icon_name(Radio::Connected(Some(1))), "wifi-1");
+        assert_eq!(icon_name(Radio::Connected(Some(2))), "wifi-2");
+        assert_eq!(icon_name(Radio::Connected(Some(3))), "wifi-connected");
     }
 }
