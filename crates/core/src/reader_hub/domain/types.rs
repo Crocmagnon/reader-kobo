@@ -178,8 +178,6 @@ pub enum SyncResult {
     Offline,
     Unreachable,
     Unauthorized,
-    /// The device went to sleep during the Wi-Fi wait.
-    Interrupted,
 }
 
 /// Plato's current view of a reader-hub document.

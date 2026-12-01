@@ -326,6 +326,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
             trigger(ask)
         );
         let mut asked = false;
+        let mut interrupted = false;
         let (result, error) = match self.post() {
             Some(done) => done,
             None if !ask.manual && !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
@@ -345,9 +346,11 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
                         }
                     }
                     WaitEnd::GaveUp => self.finish_offline(ask, None),
+                    // Stored as Offline: older builds can't read a new result in the state file.
                     WaitEnd::Interrupted => {
-                        self.finish(SyncResult::Interrupted, StatusLine::Interrupted(self.queued()));
-                        (SyncResult::Interrupted, None)
+                        interrupted = true;
+                        self.finish(SyncResult::Offline, StatusLine::Interrupted(self.queued()));
+                        (SyncResult::Offline, None)
                     }
                 }
             }
@@ -356,10 +359,10 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
             (self.notify)(Notice::WantWifi { on: false, manual: ask.manual });
         }
         eprintln!(
-            "reader-hub: {} sync {}: {:?} after {} s, Wi-Fi {}{}",
+            "reader-hub: {} sync {}: {} after {} s, Wi-Fi {}{}",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
             trigger(ask),
-            result,
+            if interrupted { "Interrupted".to_string() } else { format!("{result:?}") },
             start.elapsed().as_secs(),
             if asked { "asked" } else { "not asked" },
             error.map(|e| format!(", {e:?}")).unwrap_or_default(),
@@ -1303,12 +1306,14 @@ mod tests {
         let r = rig("interrupt-early", queued(), WIFI_WAIT, offline_hub());
         r.send(AUTO);
         r.send(Command::Interrupt);
-        let (notices, ..) = r.finish();
+        let (notices, state, ..) = r.finish();
         assert_eq!(
             statuses(&notices),
             vec![StatusLine::Syncing(None), StatusLine::Connecting(None), StatusLine::Interrupted(1)]
         );
         assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: false }));
+        // Recorded as a known result, so older builds still read the state file.
+        assert_eq!(state.last_sync.map(|o| o.result), Some(SyncResult::Offline));
     }
 
     #[test]
