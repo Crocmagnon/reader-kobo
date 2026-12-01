@@ -29,7 +29,7 @@ lazy_static! {
                      "font_size", "font_weight", "line_height", "align-justify", "align-left", "align-right",
                      "double_angle-left", "double_angle-right", "download", "read", "themes", "stop", "close2", "exit", "vertical-dots",
                      "align-center", "margin", "plug", "cover", "enclosed_menu", "contrast", "gray",
-                     "wifi-1", "wifi-2", "wifi-3", "wifi-connected", "wifi-searching"].iter().cloned() {
+                     "wifi-1", "wifi-2", "wifi-connected", "wifi-searching"].iter().cloned() {
             let path = dir.join(&format!("{}.svg", if name == "close-small" { "close" } else { name }));
             let doc = PdfOpener::new().and_then(|o| o.open(path)).unwrap();
             let pixmap = doc.page(0).and_then(|p| p.pixmap(if matches!(name, "close" | "close2" | "stop") { scale * 1.5 } else { scale }, 1)).unwrap();

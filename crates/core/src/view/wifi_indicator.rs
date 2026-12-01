@@ -8,7 +8,7 @@ use crate::context::Context;
 use super::{View, ViewId, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
 use super::icon::ICONS_PIXMAPS;
 
-/// The radio's state in the top bar: nothing when off, empty bars while searching,
+/// The radio's state in the top bar: nothing when off, an outlined fan while searching,
 /// the signal level once connected.
 pub struct WifiIndicator {
     id: Id,
@@ -21,10 +21,10 @@ fn icon_name(radio: Radio) -> Option<&'static str> {
     match radio {
         Radio::Off => None,
         Radio::On => Some("wifi-searching"),
-        Radio::Connected(None) => Some("wifi-connected"),
         Radio::Connected(Some(..=1)) => Some("wifi-1"),
         Radio::Connected(Some(2)) => Some("wifi-2"),
-        Radio::Connected(Some(_)) => Some("wifi-3"),
+        // The full fan: the top level, or an unknown one.
+        Radio::Connected(_) => Some("wifi-connected"),
     }
 }
 
@@ -101,6 +101,6 @@ mod tests {
         assert_eq!(icon_name(Radio::Connected(None)), Some("wifi-connected"));
         assert_eq!(icon_name(Radio::Connected(Some(1))), Some("wifi-1"));
         assert_eq!(icon_name(Radio::Connected(Some(2))), Some("wifi-2"));
-        assert_eq!(icon_name(Radio::Connected(Some(3))), Some("wifi-3"));
+        assert_eq!(icon_name(Radio::Connected(Some(3))), Some("wifi-connected"));
     }
 }
