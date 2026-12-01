@@ -559,11 +559,14 @@ pub fn run() -> Result<(), Error> {
     let mut stock_suspend_baseline = None;
     let mut next_event = startup_book.map(|book| Event::Open(Box::new(book)));
     let mut radio = context.wifi.radio();
-    while let Some(mut evt) = next_event.take().or_else(|| rx.recv().ok()) {
+    // The radio check runs once the previous event is fully handled, whichever way its arm ended.
+    while let Some(mut evt) = next_event.take().or_else(|| {
         if context.wifi.radio() != radio {
             radio = context.wifi.radio();
-            tx.send(Event::WifiChanged).ok();
+            return Some(Event::WifiChanged);
         }
+        rx.recv().ok()
+    }) {
         #[cfg(feature = "page-profiling")]
         let _tap = if let Event::ProfileTap(point, released) = evt {
             evt = Event::Gesture(GestureEvent::Tap(point));
@@ -806,7 +809,10 @@ pub fn run() -> Result<(), Error> {
                                                    task.id == TaskId::Suspend) {
                             continue;
                         }
-                        context.wifi.observe(Radio::Connected(None), Instant::now());
+                        // Keep a signal level the poll already read.
+                        if !matches!(context.wifi.radio(), Radio::Connected(_)) {
+                            context.wifi.observe(Radio::Connected(None), Instant::now());
+                        }
                         // Both udhcpc and the Wi-Fi poll report the connection.
                         if context.online {
                             continue;

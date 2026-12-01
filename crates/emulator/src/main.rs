@@ -440,11 +440,12 @@ fn main() -> Result<(), Error> {
             }
         }
 
+        if context.wifi.radio() != radio {
+            radio = context.wifi.radio();
+            tx.send(Event::WifiChanged).ok();
+        }
+
         while let Ok(evt) = rx.recv_timeout(Duration::from_millis(20)) {
-            if context.wifi.radio() != radio {
-                radio = context.wifi.radio();
-                tx.send(Event::WifiChanged).ok();
-            }
             match evt {
                 Event::Open(info) => {
                     let rotation = context.display.rotation;
@@ -630,7 +631,9 @@ fn main() -> Result<(), Error> {
                     if context.wifi.radio() == Radio::Off || context.online {
                         continue;
                     }
-                    context.wifi.observe(Radio::Connected(None), Instant::now());
+                    if !matches!(context.wifi.radio(), Radio::Connected(_)) {
+                        context.wifi.observe(Radio::Connected(None), Instant::now());
+                    }
                     context.online = true;
                     plato_core::reader_hub::ui::net_up(&context);
                     if !view.is::<Home>() {
