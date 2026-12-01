@@ -99,7 +99,7 @@ fn may_ask_wifi(manual: bool, mode: WifiMode) -> bool {
     manual || mode != WifiMode::Off
 }
 
-/// The Wi-Fi mode changed: lifts the hold, and syncs if the new mode allows it.
+/// The Wi-Fi mode changed: lifts the pause, and syncs if the new mode allows it.
 pub fn mode_changed(context: &Context) {
     if let Some(s) = &context.reader_hub {
         let may_ask_wifi = may_ask_wifi(false, context.wifi.mode());
@@ -107,7 +107,7 @@ pub fn mode_changed(context: &Context) {
     }
 }
 
-/// The status line menu's sync entry: it also lifts the hold when automatic syncs are paused.
+/// The status line menu's sync entry: it also lifts the pause.
 pub fn sync_label(context: &Context) -> &'static str {
     match active(context).and_then(|s| s.status.as_ref()) {
         Some(StatusLine::Paused(_)) => "Synchroniser et reprendre",
