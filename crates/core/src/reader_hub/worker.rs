@@ -181,10 +181,49 @@ enum Phase {
     Done,
 }
 
+/// Republishes the current phase with the elapsed time every `tick` once `show_after` has
+/// passed. Publishes only under the phase lock, and dropping it sets `Phase::Done` and joins
+/// the thread: nothing is published after the drop, even when unwinding from a panic.
 struct Ticker {
     start: Instant,
     phase: Arc<(Mutex<Phase>, Condvar)>,
-    thread: thread::JoinHandle<()>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl Ticker {
+    fn start(start: Instant, timing: Timing, notify: Arc<impl Fn(Notice) + Send + Sync + 'static>) -> Ticker {
+        let phase = Arc::new((Mutex::new(Phase::Syncing), Condvar::new()));
+        let shared = phase.clone();
+        let Timing { show_after, tick, .. } = timing;
+        let thread = thread::spawn(move || {
+            let (lock, wake) = &*shared;
+            let mut next = start + show_after;
+            let mut current = lock.lock().unwrap();
+            while *current != Phase::Done {
+                let left = next.saturating_duration_since(Instant::now());
+                if !left.is_zero() {
+                    current = wake.wait_timeout(current, left).unwrap().0;
+                    continue;
+                }
+                if let Some(status) = current.status(Some(start.elapsed().as_secs())) {
+                    notify(Notice::Status(status));
+                }
+                next = Instant::now() + tick;
+            }
+        });
+        Ticker { start, phase, thread: Some(thread) }
+    }
+}
+
+impl Drop for Ticker {
+    fn drop(&mut self) {
+        // Poisoned by a panic while publishing: still stop the thread, don't panic again.
+        *self.phase.0.lock().unwrap_or_else(|e| e.into_inner()) = Phase::Done;
+        self.phase.1.notify_one();
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
 }
 
 impl Phase {
@@ -237,7 +276,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
     fn sync(&mut self, ask: Ask) {
         let start = Instant::now();
         (self.notify)(Notice::Status(StatusLine::Syncing(None)));
-        self.start_ticker(start);
+        self.ticker = Some(Ticker::start(start, self.timing, self.notify.clone()));
         let trigger = if ask.manual { "manual" } else { "auto" };
         eprintln!(
             "reader-hub: {} sync {trigger}",
@@ -290,40 +329,6 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
             .then(|| elapsed.as_secs());
         if let Some(status) = phase.status(shown) {
             (self.notify)(Notice::Status(status));
-        }
-    }
-
-    /// Republishes the current phase with the elapsed time every `tick` once `show_after`
-    /// has passed; publishes only under the phase lock, so never after `Phase::Done`.
-    fn start_ticker(&mut self, start: Instant) {
-        let phase = Arc::new((Mutex::new(Phase::Syncing), Condvar::new()));
-        let shared = phase.clone();
-        let notify = self.notify.clone();
-        let Timing { show_after, tick, .. } = self.timing;
-        let thread = thread::spawn(move || {
-            let (lock, wake) = &*shared;
-            let mut next = start + show_after;
-            let mut current = lock.lock().unwrap();
-            while *current != Phase::Done {
-                let left = next.saturating_duration_since(Instant::now());
-                if !left.is_zero() {
-                    current = wake.wait_timeout(current, left).unwrap().0;
-                    continue;
-                }
-                if let Some(status) = current.status(Some(start.elapsed().as_secs())) {
-                    notify(Notice::Status(status));
-                }
-                next = Instant::now() + tick;
-            }
-        });
-        self.ticker = Some(Ticker { start, phase, thread });
-    }
-
-    fn stop_ticker(&mut self) {
-        if let Some(t) = self.ticker.take() {
-            *t.phase.0.lock().unwrap() = Phase::Done;
-            t.phase.1.notify_one();
-            let _ = t.thread.join();
         }
     }
 
@@ -474,7 +479,8 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
 
     /// Records the outcome (read by tools/e2e) and shows it, the ticker stopped.
     fn finish(&mut self, result: SyncResult, status: StatusLine) {
-        self.stop_ticker();
+        // Joins the ticker before the final status.
+        self.ticker = None;
         self.state.last_sync = Some(SyncOutcome {
             at: chrono::Local::now().to_rfc3339(),
             result,
@@ -1303,5 +1309,20 @@ mod tests {
             "{s:?}"
         );
         assert_eq!(s.last(), Some(&StatusLine::Offline(1)));
+    }
+
+    #[test]
+    fn dropped_ticker_stops_publishing() {
+        let (tx, rx) = mpsc::channel();
+        let notify = Arc::new(move |n| {
+            let _ = tx.send(n);
+        });
+        let ticker = Ticker::start(Instant::now(), ticking(), notify);
+        rx.recv_timeout(Duration::from_secs(5)).expect("ticks");
+        // What a panic unwinding through `sync` does.
+        drop(ticker);
+        while rx.try_recv().is_ok() {}
+        // The thread is joined: the sender it held is gone.
+        assert_eq!(rx.recv_timeout(Duration::from_millis(50)), Err(mpsc::RecvTimeoutError::Disconnected));
     }
 }
