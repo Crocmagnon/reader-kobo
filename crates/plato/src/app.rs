@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use plato_core::wifi::{Action, Radio, Use, WifiManager};
+use plato_core::wifi::{self, Action, Radio, Use, WifiManager};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -280,7 +280,7 @@ fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyag
     }
 }
 
-/// The Kobo's radio: on when its interface is up, connected when it has an address.
+/// The Kobo's radio: on when its interface is up, connected when it has a default route.
 fn read_radio() -> Radio {
     let up = env::var("INTERFACE").ok()
                 .and_then(|i| std::fs::read_to_string(format!("/sys/class/net/{i}/flags")).ok())
@@ -289,9 +289,16 @@ fn read_radio() -> Radio {
     if !up {
         return Radio::Off;
     }
-    let address = Command::new("scripts/ip.sh").output()
-                         .is_ok_and(|o| !o.stdout.trim_ascii().is_empty());
-    if address { Radio::Connected(None) } else { Radio::On }
+    let Ok(interface) = env::var("INTERFACE") else { return Radio::On };
+    let routed = std::fs::read_to_string("/proc/net/route")
+                     .is_ok_and(|r| wifi::has_default_route(&r, &interface));
+    if routed {
+        let level = std::fs::read_to_string("/proc/net/wireless").ok()
+                        .and_then(|w| wifi::signal_level(&w, &interface));
+        Radio::Connected(level)
+    } else {
+        Radio::On
+    }
 }
 
 #[derive(PartialEq, Eq)]
