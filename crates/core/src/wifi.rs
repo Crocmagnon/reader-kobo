@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 use serde::{Serialize, Deserialize};
+use crate::settings::Settings;
 
 /// Where the user wants the Wi-Fi radio: always on, switched on when something needs it, or never.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -49,14 +50,22 @@ pub struct WifiManager {
     radio: Radio,
     uses: usize,
     last_use: Instant,
+    /// Bumped by `suspend`, which forgets the uses.
+    epoch: u32,
 }
 
 impl WifiManager {
     /// A radio already on is adopted as switched on on demand.
     pub fn new(mode: WifiMode, idle_off: Duration, radio: Radio, now: Instant) -> (Self, Option<Action>) {
-        let mut manager = WifiManager { mode, idle_off, radio, uses: 0, last_use: now };
+        let mut manager = WifiManager { mode, idle_off, radio, uses: 0, last_use: now, epoch: 0 };
         let action = manager.switch_on_if_always();
         (manager, action)
+    }
+
+    /// `new` with the mode and idle delay read from the settings.
+    pub fn from_settings(settings: &Settings, radio: Radio, now: Instant) -> (Self, Option<Action>) {
+        let idle_off = Duration::from_secs_f32(settings.wifi_idle_off.max(0.0) * 60.0);
+        Self::new(settings.wifi, idle_off, radio, now)
     }
 
     pub fn mode(&self) -> WifiMode {
@@ -121,6 +130,7 @@ impl WifiManager {
 
     pub fn suspend(&mut self) -> Option<Action> {
         self.uses = 0;
+        self.epoch = self.epoch.wrapping_add(1);
         if self.radio == Radio::Off {
             return None;
         }
@@ -139,6 +149,28 @@ impl WifiManager {
         }
         self.radio = Radio::On;
         Some(Action::SwitchOn)
+    }
+}
+
+/// A use of the network held across events, released only if no `suspend` forgot it since.
+#[derive(Debug, Default)]
+pub struct Lease(Option<u32>);
+
+impl Lease {
+    /// Starts a use, unless this lease already holds one.
+    pub fn take(&mut self, wifi: &mut WifiManager, use_: Use, now: Instant) -> Result<Option<Action>, Denied> {
+        if self.0 == Some(wifi.epoch) {
+            return Ok(None);
+        }
+        let action = wifi.request(use_, now)?;
+        self.0 = Some(wifi.epoch);
+        Ok(action)
+    }
+
+    pub fn release(&mut self, wifi: &mut WifiManager, now: Instant) {
+        if self.0.take() == Some(wifi.epoch) {
+            wifi.release(now);
+        }
     }
 }
 
@@ -288,5 +320,33 @@ mod tests {
         assert_eq!(m.set_mode(WifiMode::OnDemand, t1), None);
         assert_eq!(m.tick(t1 + Duration::from_secs(179)), None);
         assert_eq!(m.tick(t1 + IDLE), Some(Action::SwitchOff));
+    }
+
+    #[test]
+    fn lease_from_before_suspend_releases_nothing() {
+        let t0 = Instant::now();
+        let mut m = manager(WifiMode::OnDemand, Radio::Off, t0);
+        let mut old = Lease::default();
+        old.take(&mut m, Use::Automatic, t0).unwrap();
+        m.suspend();
+        let mut new = Lease::default();
+        new.take(&mut m, Use::Explicit, t0).unwrap();
+        m.observe(Radio::Connected(None), t0);
+        old.release(&mut m, t0);
+        assert_eq!(m.tick(t0 + IDLE), None);
+        new.release(&mut m, t0);
+        assert_eq!(m.tick(t0 + IDLE), Some(Action::SwitchOff));
+    }
+
+    #[test]
+    fn lease_holds_one_use() {
+        let t0 = Instant::now();
+        let mut m = manager(WifiMode::OnDemand, Radio::Connected(None), t0);
+        let mut lease = Lease::default();
+        lease.take(&mut m, Use::Automatic, t0).unwrap();
+        lease.take(&mut m, Use::Automatic, t0).unwrap();
+        lease.release(&mut m, t0);
+        lease.release(&mut m, t0);
+        assert_eq!(m.tick(t0 + IDLE), Some(Action::SwitchOff));
     }
 }

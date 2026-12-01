@@ -1,12 +1,12 @@
 use std::fs::File;
 use std::env;
 use std::thread;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use plato_core::wifi::WifiMode;
+use plato_core::wifi::{Action, Radio, Use, WifiManager};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -79,6 +79,7 @@ const POWER_INPUTS: [&str; 3] = ["/dev/input/by-path/platform-bd71828-pwrkey.6.a
 const CLOCK_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const BATTERY_REFRESH_INTERVAL: Duration = Duration::from_secs(299);
 const AUTO_SUSPEND_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
+const WIFI_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(15);
 const PREPARE_SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(3);
 
@@ -101,7 +102,8 @@ struct HistoryItem {
     dithered: bool,
 }
 
-fn build_context(fb: Box<dyn Framebuffer>, stock_power: bool) -> Result<Context, Error> {
+/// Also the action to carry out for the Wi-Fi manager's start.
+fn build_context(fb: Box<dyn Framebuffer>, stock_power: bool) -> Result<(Context, Option<Action>), Error> {
     let rtc = if VOYAGE { None } else { Rtc::new(RTC_DEVICE)
                   .map_err(|e| eprintln!("Can't open RTC device: {:#}.", e))
                   .ok() };
@@ -190,8 +192,11 @@ fn build_context(fb: Box<dyn Framebuffer>, stock_power: bool) -> Result<Context,
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let _ = stock_power;
 
-    Ok(Context::new(fb, rtc, library, settings,
-                    fonts, battery, frontlight, lightsensor))
+    // The Voyage reports its radio through `VoyageWifi`.
+    let radio = if VOYAGE { Radio::Off } else { read_radio() };
+    let (wifi, action) = WifiManager::from_settings(&settings, radio, Instant::now());
+    Ok((Context::new(fb, rtc, library, settings,
+                     fonts, battery, frontlight, lightsensor, wifi), action))
 }
 
 fn schedule_task(id: TaskId, event: Event, delay: Duration, hub: &Sender<Event>, tasks: &mut Vec<Task>) {
@@ -207,7 +212,7 @@ fn schedule_task(id: TaskId, event: Event, delay: Duration, hub: &Sender<Event>,
     });
 }
 
-fn resume(id: TaskId, tasks: &mut Vec<Task>, view: &mut dyn View, hub: &Sender<Event>, rq: &mut RenderQueue, context: &mut Context) {
+fn resume(id: TaskId, tasks: &mut Vec<Task>, view: &mut dyn View, hub: &Sender<Event>, rq: &mut RenderQueue, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
     if id == TaskId::Suspend {
         tasks.retain(|task| task.id != TaskId::Suspend);
         if context.settings.frontlight {
@@ -215,11 +220,8 @@ fn resume(id: TaskId, tasks: &mut Vec<Task>, view: &mut dyn View, hub: &Sender<E
             context.frontlight.set_warmth(levels.warmth);
             context.frontlight.set_intensity(levels.intensity);
         }
-        if context.settings.wifi == WifiMode::Always {
-            Command::new("scripts/wifi-enable.sh")
-                    .status()
-                    .ok();
-        }
+        let action = context.wifi.resume(Instant::now());
+        apply_wifi(action, "wake-up", context, voyage_wifi);
     }
     if id == TaskId::Suspend || id == TaskId::PrepareSuspend {
         tasks.retain(|task| task.id != TaskId::PrepareSuspend);
@@ -245,25 +247,51 @@ fn power_off(view: &mut dyn View, history: &mut Vec<HistoryItem>, updating: &mut
     context.fb.update(interm.rect(), UpdateMode::Full).ok();
 }
 
-fn set_wifi(enable: bool, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
-    if let Some(wifi) = voyage_wifi {
-        wifi.send(enable).ok();
-        return;
-    }
-    if (context.settings.wifi == WifiMode::Always) == enable {
-        return;
-    }
-    context.settings.wifi = if enable { WifiMode::Always } else { WifiMode::OnDemand };
-    if context.settings.wifi == WifiMode::Always {
-        Command::new("scripts/wifi-enable.sh")
-                .status()
-                .ok();
-    } else {
-        Command::new("scripts/wifi-disable.sh")
-                .status()
-                .ok();
+/// Carries out what the Wi-Fi manager decided, and logs it with its `reason`.
+fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
+    let Some(action) = action else { return };
+    eprintln!("wifi: {} {action:?}: {reason}", Local::now().format("%Y-%m-%d %H:%M:%S"));
+    if action == Action::SwitchOff {
         context.online = false;
     }
+    if let Some(wifi) = voyage_wifi {
+        // The Kindle looks for its networks by itself.
+        if action != Action::Scan {
+            wifi.send(action == Action::SwitchOn).ok();
+        }
+        return;
+    }
+    match action {
+        Action::SwitchOn => {
+            Command::new("scripts/wifi-enable.sh").status().ok();
+        },
+        Action::SwitchOff => {
+            Command::new("scripts/wifi-disable.sh").status().ok();
+        },
+        Action::Scan => {
+            // Fails quietly if the interface is still coming up.
+            let interface = env::var("INTERFACE").unwrap_or_default();
+            for command in ["scan", "reassociate"] {
+                Command::new("wpa_cli").args(["-i", &interface, command])
+                       .stdout(Stdio::null()).stderr(Stdio::null())
+                       .status().ok();
+            }
+        },
+    }
+}
+
+/// The Kobo's radio: on when its interface is up, connected when it has an address.
+fn read_radio() -> Radio {
+    let up = env::var("INTERFACE").ok()
+                .and_then(|i| std::fs::read_to_string(format!("/sys/class/net/{i}/flags")).ok())
+                .and_then(|f| i64::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok())
+                .is_some_and(|flags| flags & 1 != 0);
+    if !up {
+        return Radio::Off;
+    }
+    let address = Command::new("scripts/ip.sh").output()
+                         .is_ok_and(|o| !o.stdout.trim_ascii().is_empty());
+    if address { Radio::Connected(None) } else { Radio::On }
 }
 
 #[derive(PartialEq, Eq)]
@@ -328,7 +356,7 @@ pub fn run() -> Result<(), Error> {
     }
 
     let stock_power = VOYAGE && env::var("PLATO_VOYAGE_POWER").as_deref() == Ok("stock");
-    let mut context = build_context(fb, stock_power).context("can't build context")?;
+    let (mut context, wifi_action) = build_context(fb, stock_power).context("can't build context")?;
 
     context.plugged = context.battery.status().is_ok_and(|v| v[0].is_wired());
 
@@ -454,10 +482,13 @@ pub fn run() -> Result<(), Error> {
 
     context.fb.set_inverted(context.settings.inverted);
 
-    if !VOYAGE {
-        let script = if context.settings.wifi == WifiMode::Always { "scripts/wifi-enable.sh" } else { "scripts/wifi-disable.sh" };
-        Command::new(script).status().ok();
-    }
+    apply_wifi(wifi_action, "start", &mut context, voyage_wifi.as_ref());
+    let tx7 = tx.clone();
+    thread::spawn(move || {
+        while tx7.send(Event::WifiPoll).is_ok() {
+            thread::sleep(WIFI_POLL_INTERVAL);
+        }
+    });
 
     if !stock_power {
         if context.settings.frontlight {
@@ -520,7 +551,12 @@ pub fn run() -> Result<(), Error> {
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     let mut stock_suspend_baseline = None;
     let mut next_event = startup_book.map(|book| Event::Open(Box::new(book)));
+    let mut radio = context.wifi.radio();
     while let Some(mut evt) = next_event.take().or_else(|| rx.recv().ok()) {
+        if context.wifi.radio() != radio {
+            radio = context.wifi.radio();
+            tx.send(Event::WifiChanged).ok();
+        }
         #[cfg(feature = "page-profiling")]
         let _tap = if let Event::ProfileTap(point, released) = evt {
             evt = Event::Gesture(GestureEvent::Tap(point));
@@ -544,10 +580,16 @@ pub fn run() -> Result<(), Error> {
             }
         }
         if let Event::Device(DeviceEvent::VoyageWifi { enabled, online }) = evt {
-            let became_online = online && !context.online;
-            context.settings.wifi = if enabled { WifiMode::Always } else { WifiMode::OnDemand };
-            context.online = online;
-            if became_online {
+            let radio = match (enabled, online) {
+                (_, true) => Radio::Connected(None),
+                (true, false) => Radio::On,
+                (false, false) => Radio::Off,
+            };
+            context.wifi.observe(radio, Instant::now());
+            if !online {
+                context.online = false;
+            } else if !context.online {
+                // `NetUp` sets `online`.
                 tx.send(Event::Device(DeviceEvent::NetUp)).ok();
             }
             continue;
@@ -700,9 +742,9 @@ pub fn run() -> Result<(), Error> {
                         }
 
                         if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend) {
-                            resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context);
+                            resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         } else if tasks.iter().any(|task| task.id == TaskId::Suspend) {
-                            resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context);
+                            resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         } else {
                             view.handle_event(&Event::Suspend, &tx, &mut bus, &mut rq, &mut context);
                             let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, &context);
@@ -747,14 +789,19 @@ pub fn run() -> Result<(), Error> {
                         }
 
                         if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend) {
-                            resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context);
+                            resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         } else if tasks.iter().any(|task| task.id == TaskId::Suspend) {
-                            resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context);
+                            resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         }
                     },
                     DeviceEvent::NetUp => {
                         if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend ||
                                                    task.id == TaskId::Suspend) {
+                            continue;
+                        }
+                        context.wifi.observe(Radio::Connected(None), Instant::now());
+                        // Both udhcpc and the Wi-Fi poll report the connection.
+                        if context.online {
                             continue;
                         }
                         let message = if VOYAGE {
@@ -801,9 +848,9 @@ pub fn run() -> Result<(), Error> {
                             },
                             PowerSource::Host => {
                                 if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend) {
-                                    resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context);
+                                    resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                                 } else if tasks.iter().any(|task| task.id == TaskId::Suspend) {
-                                    resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context);
+                                    resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                                 }
 
                                 if context.settings.auto_share {
@@ -833,7 +880,7 @@ pub fn run() -> Result<(), Error> {
                                       BATTERY_REFRESH_INTERVAL, &tx, &mut tasks);
                         if tasks.iter().any(|task| task.id == TaskId::Suspend) {
                             if !context.covered {
-                                resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context);
+                                resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                             }
                         } else {
                             tx.send(Event::BatteryTick).ok();
@@ -900,12 +947,8 @@ pub fn run() -> Result<(), Error> {
                     context.frontlight.set_intensity(0.0);
                     context.frontlight.set_warmth(0.0);
                 }
-                if context.settings.wifi == WifiMode::Always {
-                    Command::new("scripts/wifi-disable.sh")
-                            .status()
-                            .ok();
-                    context.online = false;
-                }
+                let action = context.wifi.suspend();
+                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
                 // https://github.com/koreader/koreader/commit/71afe36
                 schedule_task(TaskId::Suspend, Event::Suspend,
                               SUSPEND_WAIT_DELAY, &tx, &mut tasks);
@@ -980,12 +1023,8 @@ pub fn run() -> Result<(), Error> {
                     }
                     view = item.view;
                 }
-                if context.settings.wifi == WifiMode::Always {
-                    Command::new("scripts/wifi-disable.sh")
-                            .status()
-                            .ok();
-                    context.online = false;
-                }
+                let action = context.wifi.suspend();
+                apply_wifi(action, "USB sharing", &mut context, voyage_wifi.as_ref());
 
                 let interm = Intermission::new(context.fb.rect(), IntermKind::Share, &context);
                 rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
@@ -1271,11 +1310,35 @@ pub fn run() -> Result<(), Error> {
                     }
                 }
             },
-            Event::SetWifi(enable) => {
-                set_wifi(enable, &mut context, voyage_wifi.as_ref());
+            Event::RequestNetwork(use_) => {
+                // A one-off use: the idle delay covers the rest.
+                let now = Instant::now();
+                match context.wifi.request(use_, now) {
+                    Ok(action) => {
+                        let reason = if use_ == Use::Explicit { "gesture" } else { "fetcher" };
+                        apply_wifi(action, reason, &mut context, voyage_wifi.as_ref());
+                        context.wifi.release(now);
+                    },
+                    Err(_) => eprintln!("wifi: {use_:?} use denied"),
+                }
             },
-            Event::Select(EntryId::ToggleWifi) => {
-                set_wifi(context.settings.wifi != WifiMode::Always, &mut context, voyage_wifi.as_ref());
+            Event::WifiPoll => {
+                let now = Instant::now();
+                if !VOYAGE && context.wifi.radio() != Radio::Off {
+                    if context.wifi.observe(read_radio(), now) {
+                        tx.send(Event::Device(DeviceEvent::NetUp)).ok();
+                    } else if !matches!(context.wifi.radio(), Radio::Connected(_)) {
+                        context.online = false;
+                    }
+                }
+                let action = context.wifi.tick(now);
+                apply_wifi(action, "idle", &mut context, voyage_wifi.as_ref());
+            },
+            Event::Select(EntryId::SetWifiMode(mode)) => {
+                context.settings.wifi = mode;
+                let action = context.wifi.set_mode(mode, Instant::now());
+                apply_wifi(action, "setting", &mut context, voyage_wifi.as_ref());
+                reader_hub::mode_changed(&context);
             },
             Event::Select(EntryId::TakeScreenshot) => {
                 let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");
@@ -1286,15 +1349,16 @@ pub fn run() -> Result<(), Error> {
                 let notif = Notification::new(msg, &tx, &mut rq, &mut context);
                 view.children_mut().push(Box::new(notif) as Box<dyn View>);
             },
-            Event::ReaderHub(Notice::WantWifi(enable)) => {
-                if let Some(enable) = reader_hub::want_wifi(&mut context, enable) {
-                    set_wifi(enable, &mut context, voyage_wifi.as_ref());
-                }
+            Event::ReaderHub(Notice::WantWifi { on, manual }) => {
+                let action = reader_hub::want_wifi(&mut context, on, manual);
+                let reason = if manual { "manual sync" } else { "auto sync" };
+                apply_wifi(action, reason, &mut context, voyage_wifi.as_ref());
             },
             Event::ReaderHub(..) |
             Event::CheckFetcher(..) |
             Event::FetcherAddDocument(..) |
             Event::FetcherRemoveDocument(..) |
+            Event::FetcherSetWifi(..) |
             Event::FetcherSearch { .. } if !view.is::<Home>() => {
                 if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>()) {
                     let (tx, _rx) = mpsc::channel();

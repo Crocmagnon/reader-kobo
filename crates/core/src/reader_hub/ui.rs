@@ -1,6 +1,6 @@
 //! The UI thread's side of the sync: what Plato's main loop and home view call.
 
-use crate::wifi::WifiMode;
+use crate::wifi::{Action, Lease, Use, WifiMode};
 use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::domain::ports::StateStore;
@@ -14,6 +14,7 @@ use crate::view::Event;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
+use std::time::Instant;
 
 pub struct Session {
     tx: Sender<Command>,
@@ -21,8 +22,8 @@ pub struct Session {
     status: Option<StatusLine>,
     manifest: Option<Reply>,
     open: worker::Open,
-    /// Wi-Fi was turned on for a sync: turn it back off after.
-    wifi_ours: bool,
+    /// The network use of the sync waiting for Wi-Fi.
+    wifi: Lease,
 }
 
 /// With `[reader-hub]`, declares its library, never saved to `Settings.toml`. Called by Plato
@@ -63,7 +64,7 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         status: None,
         manifest,
         open,
-        wifi_ours: false,
+        wifi: Lease::default(),
     });
     library_loaded(context);
 }
@@ -89,7 +90,29 @@ pub fn library_loaded(context: &mut Context) {
 pub fn sync(context: &Context, manual: bool) {
     let Some(s) = active(context) else { return };
     snapshot(s, &context.library);
-    s.tx.send(Command::Sync { manual, may_ask_wifi: true }).ok();
+    let may_ask_wifi = may_ask_wifi(manual, context.wifi.mode());
+    s.tx.send(Command::Sync { manual, may_ask_wifi }).ok();
+}
+
+/// A manual sync may switch the radio on in any mode, an automatic one unless Wi-Fi is off.
+fn may_ask_wifi(manual: bool, mode: WifiMode) -> bool {
+    manual || mode != WifiMode::Off
+}
+
+/// The Wi-Fi mode changed: lifts the hold, and syncs if the new mode allows it.
+pub fn mode_changed(context: &Context) {
+    if let Some(s) = &context.reader_hub {
+        let may_ask_wifi = may_ask_wifi(false, context.wifi.mode());
+        s.tx.send(Command::ModeChanged { may_ask_wifi }).ok();
+    }
+}
+
+/// The status line menu's sync entry: it also lifts the hold when automatic syncs are paused.
+pub fn sync_label(context: &Context) -> &'static str {
+    match active(context).and_then(|s| s.status.as_ref()) {
+        Some(StatusLine::Paused(_)) => "Synchroniser et reprendre",
+        _ => "Synchroniser",
+    }
 }
 
 /// « Ajouter à Readeck »: the worker queues the link, sent with the next sync (started now if
@@ -142,18 +165,20 @@ pub fn net_up(context: &Context) {
     }
 }
 
-/// The Wi-Fi state to set for a `WantWifi`, if any: only Wi-Fi turned on for a sync is turned off.
-pub fn want_wifi(context: &mut Context, enable: bool) -> Option<bool> {
-    let wifi = context.settings.wifi == WifiMode::Always;
+/// Starts (`on`) or ends the sync's use of the network for a `WantWifi`; the action to apply.
+/// The worker asks for Wi-Fi only when it may, so a denied automatic use is only logged.
+pub fn want_wifi(context: &mut Context, on: bool, manual: bool) -> Option<Action> {
     let s = context.reader_hub.as_mut()?;
-    match enable {
-        true if wifi => None,
-        true => {
-            s.wifi_ours = true;
-            Some(true)
-        }
-        false => std::mem::take(&mut s.wifi_ours).then_some(false),
+    let now = Instant::now();
+    if !on {
+        s.wifi.release(&mut context.wifi, now);
+        return None;
     }
+    let use_ = if manual { Use::Explicit } else { Use::Automatic };
+    s.wifi.take(&mut context.wifi, use_, now)
+     .map_err(|_| eprintln!("reader-hub: Wi-Fi denied to an automatic sync"))
+     .ok()
+     .flatten()
 }
 
 /// Handles a worker notice in the home view; true if the selected library changed.
@@ -162,7 +187,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     let Some(s) = context.reader_hub.as_mut() else { return false };
     match notice {
         Notice::Status(line) => s.status = Some(line.clone()),
-        Notice::WantWifi(_) => {}
+        Notice::WantWifi { .. } => {}
         Notice::Applied(plan, manifest) => {
             s.manifest = Some(manifest.clone());
             let open = s.open.lock().unwrap().clone();
@@ -187,4 +212,23 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
 /// The status line, shown instead of the library label when the reader-hub library is selected.
 pub fn status_text(context: &Context) -> Option<String> {
     active(context)?.status.as_ref().map(ToString::to_string)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn manual_sync_may_always_ask_wifi() {
+        for mode in [WifiMode::Always, WifiMode::OnDemand, WifiMode::Off] {
+            assert!(may_ask_wifi(true, mode));
+        }
+    }
+
+    #[test]
+    fn automatic_sync_may_ask_wifi_unless_off() {
+        assert!(may_ask_wifi(false, WifiMode::Always));
+        assert!(may_ask_wifi(false, WifiMode::OnDemand));
+        assert!(!may_ask_wifi(false, WifiMode::Off));
+    }
 }

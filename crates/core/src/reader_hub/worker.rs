@@ -69,8 +69,9 @@ pub type Open = Arc<Mutex<Option<String>>>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
     Status(StatusLine),
-    /// The sync needs the network (true) or no longer does (false). Always in pairs.
-    WantWifi(bool),
+    /// The sync needs the network (`on`) or no longer does. Always in pairs; `manual` is the
+    /// sync's trigger.
+    WantWifi { on: bool, manual: bool },
     /// A reply was adopted: Plato applies the plan and refreshes from the manifest.
     Applied(NativePlan, Reply),
 }
@@ -344,7 +345,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
             None if !ask.may_ask_wifi => self.finish_offline(ask.manual, Some(HubError::NoNetwork)),
             None => {
                 asked = true;
-                (self.notify)(Notice::WantWifi(true));
+                (self.notify)(Notice::WantWifi { on: true, manual: ask.manual });
                 self.enter(Phase::Connecting);
                 if self.wait_for_wifi() {
                     self.enter(Phase::Syncing);
@@ -361,7 +362,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> Worker<H, S, 
             }
         };
         if asked {
-            (self.notify)(Notice::WantWifi(false));
+            (self.notify)(Notice::WantWifi { on: false, manual: ask.manual });
         }
         eprintln!(
             "reader-hub: {} sync {}: {:?} after {} s, Wi-Fi {}{}",
@@ -858,7 +859,7 @@ mod tests {
     }
 
     fn asked_wifi(notices: &[Notice]) -> bool {
-        notices.iter().any(|n| matches!(n, Notice::WantWifi(_)))
+        notices.iter().any(|n| matches!(n, Notice::WantWifi { .. }))
     }
 
     fn synced() -> StatusLine {
@@ -1094,7 +1095,7 @@ mod tests {
         r.send(AUTO);
         // The sender stays alive: only the bounded wait can end the pass.
         let mut notices = vec![];
-        while notices.last() != Some(&Notice::WantWifi(false)) {
+        while notices.last() != Some(&Notice::WantWifi { on: false, manual: false }) {
             let n = r.notices.recv_timeout(Duration::from_secs(5));
             notices.push(n.expect("the Wi-Fi wait is bounded"));
         }
@@ -1102,10 +1103,10 @@ mod tests {
             notices,
             vec![
                 Notice::Status(StatusLine::Syncing(None)),
-                Notice::WantWifi(true),
+                Notice::WantWifi { on: true, manual: false },
                 Notice::Status(StatusLine::Connecting(None)),
                 Notice::Status(StatusLine::Paused(1)),
-                Notice::WantWifi(false),
+                Notice::WantWifi { on: false, manual: false },
             ]
         );
         let (rest, state, hub, _dir) = r.finish();
@@ -1121,8 +1122,8 @@ mod tests {
         r.send(Command::NetUp);
         let (notices, state, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
-        assert_eq!(notices[1], Notice::WantWifi(true));
-        assert_eq!(notices.last(), Some(&Notice::WantWifi(false)));
+        assert_eq!(notices[1], Notice::WantWifi { on: true, manual: false });
+        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: false }));
         assert_eq!(
             statuses(&notices),
             vec![
@@ -1269,6 +1270,16 @@ mod tests {
     }
 
     #[test]
+    fn wifi_notices_carry_the_trigger() {
+        let r = rig("trigger", queued(), WIFI_WAIT, offline_hub());
+        r.send(MANUAL);
+        r.send(Command::NetUp);
+        let (notices, ..) = r.finish();
+        assert_eq!(notices[1], Notice::WantWifi { on: true, manual: true });
+        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: true }));
+    }
+
+    #[test]
     fn second_no_network_is_unreachable() {
         let r = rig("second", queued(), WIFI_WAIT, offline_hub_n(2));
         r.send(AUTO);
@@ -1283,7 +1294,7 @@ mod tests {
                 StatusLine::Unreachable
             ]
         );
-        assert_eq!(notices.last(), Some(&Notice::WantWifi(false)));
+        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: false }));
     }
 
     #[test]
@@ -1485,7 +1496,7 @@ mod tests {
         r.send(AUTO);
         // The sender stays alive: only the bounded wait can end the pass.
         let mut notices = vec![];
-        while notices.last() != Some(&Notice::WantWifi(false)) {
+        while notices.last() != Some(&Notice::WantWifi { on: false, manual: false }) {
             let n = r.notices.recv_timeout(Duration::from_secs(5));
             notices.push(n.expect("the Wi-Fi wait is bounded"));
         }
