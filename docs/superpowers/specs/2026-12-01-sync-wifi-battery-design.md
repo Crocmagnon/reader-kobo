@@ -155,6 +155,12 @@ rafraîchissement se fait aux changements d'état, pas en continu.
   `"on-demand"`), elle la demande au gestionnaire et attend jusqu'à 45 s une connexion (`NetUp`), puis
   retente ; un nouveau « pas de réseau » finit en « Serveur injoignable ». Sinon (automatique en
   `"off"`), elle finit tout de suite, sans attendre.
+- **Nouvelle recherche** : une synchro manuelle qui trouve la radio allumée mais pas connectée (par
+  exemple en `"always"`, loin de tout réseau connu, quand l'utilisateur vient d'allumer son partage de
+  connexion) force une recherche immédiate (`wpa_cli scan` puis reconnexion, via le gestionnaire)
+  avant d'attendre. Sans geste, `wpa_supplicant` recherche déjà seul régulièrement ; le gestionnaire
+  voit l'adresse arriver et la pause se lève. L'intervalle de recherche et l'obtention d'un bail en
+  arrière-plan (`udhcpc -b`) sont à vérifier sur la Libra H₂O.
 - Le délai de 45 s ne change pas (l'obtention du bail sur le partage de connexion a déjà été lente).
 - La radio allumée pour une synchro suit la règle commune : éteinte après `wifi-idle-off`, ou en veille.
 
@@ -168,7 +174,10 @@ rafraîchissement se fait aux changements d'état, pas en continu.
   - une synchro manuelle (qui lève la pause avant de partir) ;
   - un passage à « connectée » de la radio pour une autre raison (Wikipédia, passage en `"always"`),
     qui lève la pause et lance une synchro ;
-  - un changement de position vers `"on-demand"` depuis une autre (lève la pause, lance une synchro) ;
+  - tout changement de position : la pause est levée ; vers `"on-demand"` ou `"always"`, une synchro
+    est lancée ; vers `"off"`, rien n'est lancé, la ligne d'état affiche `Wi-Fi éteint · 3 en attente`
+    et le menu redit « Synchroniser » (en `"off"`, il n'y a pas de pause : les synchros automatiques
+    n'allument jamais la radio) ;
   - un redémarrage de Plato (la pause n'est pas enregistrée).
 - Les autres échecs (serveur injoignable, jeton refusé) ne mettent pas en pause.
 - Pas de minuteur de reprise.
