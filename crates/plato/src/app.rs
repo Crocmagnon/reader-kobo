@@ -4,6 +4,8 @@ use std::thread;
 use std::process::{Command, Stdio};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{self, Action, Radio, Use, WifiManager};
@@ -247,7 +249,27 @@ fn power_off(view: &mut dyn View, history: &mut Vec<HistoryItem>, updating: &mut
     context.fb.update(interm.rect(), UpdateMode::Full).ok();
 }
 
-/// Carries out what the Wi-Fi manager decided, and logs it with its `reason`.
+type Job = Box<dyn FnOnce() + Send>;
+
+/// Runs the Kobo's Wi-Fi scripts one after the other, off the UI thread: switching the radio on
+/// takes seconds.
+static WIFI_SCRIPTS: LazyLock<Sender<Job>> = LazyLock::new(|| {
+    let (tx, rx) = mpsc::channel::<Job>();
+    thread::spawn(move || rx.into_iter().for_each(|job| job()));
+    tx
+});
+/// Scripts sent and not finished yet: meanwhile the interface's state is in flux.
+static WIFI_SCRIPTS_PENDING: AtomicUsize = AtomicUsize::new(0);
+
+/// Waits until the Wi-Fi scripts sent so far have run.
+fn wait_for_wifi_scripts() {
+    let (done, finished) = mpsc::channel();
+    WIFI_SCRIPTS.send(Box::new(move || { done.send(()).ok(); })).ok();
+    finished.recv().ok();
+}
+
+/// Carries out what the Wi-Fi manager decided, and logs it with its `reason`. The manager's
+/// state is updated at once; the Kobo's scripts run later, in order, on their own thread.
 fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
     let Some(action) = action else { return };
     eprintln!("wifi: {} {action:?}: {reason}", Local::now().format("%Y-%m-%d %H:%M:%S"));
@@ -261,6 +283,14 @@ fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyag
         }
         return;
     }
+    WIFI_SCRIPTS_PENDING.fetch_add(1, Ordering::SeqCst);
+    WIFI_SCRIPTS.send(Box::new(move || {
+        run_wifi_script(action);
+        WIFI_SCRIPTS_PENDING.fetch_sub(1, Ordering::SeqCst);
+    })).ok();
+}
+
+fn run_wifi_script(action: Action) {
     match action {
         Action::SwitchOn => {
             Command::new("scripts/wifi-enable.sh").status().ok();
@@ -973,6 +1003,8 @@ pub fn run() -> Result<(), Error> {
                            .ok();
                     });
                 }
+                // The radio switched off at PrepareSuspend must be off before sleeping.
+                wait_for_wifi_scripts();
                 let before = Local::now();
                 println!("{}", before.format("Went to sleep on %B %-d, %Y at %H:%M:%S."));
                 Command::new("scripts/suspend.sh")
@@ -1336,7 +1368,9 @@ pub fn run() -> Result<(), Error> {
             },
             Event::WifiPoll => {
                 let now = Instant::now();
-                if !VOYAGE && context.wifi.radio() != Radio::Off {
+                // While a script runs, the interface may not show its result yet.
+                if !VOYAGE && context.wifi.radio() != Radio::Off &&
+                   WIFI_SCRIPTS_PENDING.load(Ordering::SeqCst) == 0 {
                     if context.wifi.observe(read_radio(), now) {
                         tx.send(Event::Device(DeviceEvent::NetUp)).ok();
                     } else if !matches!(context.wifi.radio(), Radio::Connected(_)) {
@@ -1432,6 +1466,9 @@ pub fn run() -> Result<(), Error> {
             tx.send(ce).ok();
         }
     }
+
+    // USB sharing, restart, power off: the scripts already decided run before Plato exits.
+    wait_for_wifi_scripts();
 
     if exit_status == ExitStatus::Restart {
         wait_for_all(&mut updating, &mut context);

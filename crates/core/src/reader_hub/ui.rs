@@ -148,8 +148,12 @@ pub fn setting_status(context: &mut Context, path: &Path, status: SimpleStatus) 
     }
 }
 
-/// The device is about to sleep: record the open document's state, without syncing.
+/// The device is about to sleep: interrupt a Wi-Fi wait, and record the open document's state,
+/// without syncing.
 pub fn suspending(context: &Context) {
+    if let Some(s) = &context.reader_hub {
+        s.tx.send(Command::Interrupt).ok();
+    }
     if let Some(s) = active(context).filter(|s| s.open.lock().unwrap().is_some()) {
         snapshot(s, &context.library);
     }
