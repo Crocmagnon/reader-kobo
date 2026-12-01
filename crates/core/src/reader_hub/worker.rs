@@ -203,6 +203,11 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync> Worker<H, S, F> {
     fn sync(&mut self, ask: Ask) {
         let start = Instant::now();
         (self.notify)(Notice::Status(StatusLine::Syncing));
+        let trigger = if ask.manual { "manual" } else { "auto" };
+        eprintln!(
+            "reader-hub: {} sync {trigger}",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+        );
         let mut asked = false;
         let (result, error) = match self.post() {
             Some(done) => done,
@@ -229,7 +234,7 @@ impl<H: Hub, S: StateStore, F: Fn(Notice) + Send + Sync> Worker<H, S, F> {
         eprintln!(
             "reader-hub: {} sync {}: {:?} after {} s, Wi-Fi {}{}",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
-            if ask.manual { "manual" } else { "auto" },
+            trigger,
             result,
             start.elapsed().as_secs(),
             if asked { "asked" } else { "not asked" },
