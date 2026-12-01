@@ -795,4 +795,10 @@ mod tests {
         let out = toml::to_string(&Settings::default()).unwrap();
         assert!(out.contains("wifi = \"on-demand\""), "{out}");
     }
+
+    #[test]
+    fn sample_settings_parse() {
+        let s: Settings = toml::from_str(include_str!("../../../../contrib/Settings-sample.toml")).unwrap();
+        assert_eq!(s.wifi, WifiMode::OnDemand);
+    }
 }
