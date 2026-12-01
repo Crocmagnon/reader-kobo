@@ -1,6 +1,6 @@
 //! The UI thread's side of the sync: what Plato's main loop and home view call.
 
-use crate::wifi::{Action, Lease, Radio, Use, WifiManager, WifiMode};
+use crate::wifi::{Action, Lease, Radio, Use, WifiManager};
 use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::domain::ports::StateStore;
@@ -90,19 +90,14 @@ pub fn library_loaded(context: &mut Context) {
 pub fn sync(context: &Context, manual: bool) {
     let Some(s) = active(context) else { return };
     snapshot(s, &context.library);
-    let may_ask_wifi = may_ask_wifi(manual, context.wifi.mode());
+    let may_ask_wifi = context.wifi.may_switch_on(if manual { Use::Explicit } else { Use::Automatic });
     s.tx.send(Command::Sync { manual, may_ask_wifi }).ok();
-}
-
-/// A manual sync may switch the radio on in any mode, an automatic one unless Wi-Fi is off.
-fn may_ask_wifi(manual: bool, mode: WifiMode) -> bool {
-    manual || mode != WifiMode::Off
 }
 
 /// The Wi-Fi mode changed: lifts the pause, and syncs if the new mode allows it.
 pub fn mode_changed(context: &Context) {
     if let Some(s) = &context.reader_hub {
-        let may_ask_wifi = may_ask_wifi(false, context.wifi.mode());
+        let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
         s.tx.send(Command::ModeChanged { may_ask_wifi }).ok();
     }
 }
@@ -228,7 +223,7 @@ pub fn status_text(context: &Context) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
+    use crate::wifi::WifiMode;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -251,19 +246,5 @@ mod tests {
         wifi.observe(Radio::Connected(None), now);
         assert_eq!(s.want_wifi(&mut wifi, true, false, now), None);
         assert_eq!(rx.try_recv(), Ok(Command::NetUp));
-    }
-
-    #[test]
-    fn manual_sync_may_always_ask_wifi() {
-        for mode in [WifiMode::Always, WifiMode::OnDemand, WifiMode::Off] {
-            assert!(may_ask_wifi(true, mode));
-        }
-    }
-
-    #[test]
-    fn automatic_sync_may_ask_wifi_unless_off() {
-        assert!(may_ask_wifi(false, WifiMode::Always));
-        assert!(may_ask_wifi(false, WifiMode::OnDemand));
-        assert!(!may_ask_wifi(false, WifiMode::Off));
     }
 }

@@ -102,7 +102,7 @@ pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
         let wifi = [(WifiMode::Always, "Toujours allumé"), (WifiMode::OnDemand, "Autorisé"), (WifiMode::Off, "Éteint")]
             .into_iter()
             .map(|(mode, label)| EntryKind::RadioButton(label.to_string(), EntryId::SetWifiMode(mode),
-                                                        context.settings.wifi == mode))
+                                                        context.wifi.mode() == mode))
             .collect();
         let mut entries = vec![EntryKind::Command("About".to_string(),
                                                   EntryId::About),

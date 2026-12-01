@@ -66,7 +66,8 @@ impl WifiManager {
 
     /// `new` with the mode and idle delay read from the settings.
     pub fn from_settings(settings: &Settings, radio: Radio, now: Instant) -> (Self, Option<Action>) {
-        let idle_off = Duration::from_secs_f32(settings.wifi_idle_off.max(0.0) * 60.0);
+        // An infinite or huge delay never switches off; a negative or NaN one at once.
+        let idle_off = Duration::try_from_secs_f32(settings.wifi_idle_off.max(0.0) * 60.0).unwrap_or(Duration::MAX);
         Self::new(settings.wifi, idle_off, radio, now)
     }
 
