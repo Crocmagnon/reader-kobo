@@ -282,14 +282,13 @@ fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyag
 
 /// The Kobo's radio: on when its interface is up, connected when it has a default route.
 fn read_radio() -> Radio {
-    let up = env::var("INTERFACE").ok()
-                .and_then(|i| std::fs::read_to_string(format!("/sys/class/net/{i}/flags")).ok())
+    let Ok(interface) = env::var("INTERFACE") else { return Radio::Off };
+    let up = std::fs::read_to_string(format!("/sys/class/net/{interface}/flags")).ok()
                 .and_then(|f| i64::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok())
                 .is_some_and(|flags| flags & 1 != 0);
     if !up {
         return Radio::Off;
     }
-    let Ok(interface) = env::var("INTERFACE") else { return Radio::On };
     let routed = std::fs::read_to_string("/proc/net/route")
                      .is_ok_and(|r| wifi::has_default_route(&r, &interface));
     if routed {
