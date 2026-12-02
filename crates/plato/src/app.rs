@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use plato_core::wifi::{self, Action, Radio, Use, WifiManager};
-use plato_core::wifi_events::RadioWatch;
+use plato_core::wifi::{self, Action, Radio, WifiManager};
+use plato_core::wifi_events::{self, RadioWatch};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -272,10 +272,7 @@ fn wait_for_wifi_scripts() {
 /// state is updated at once; the Kobo's scripts run later, in order, on their own thread.
 fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
     let Some(action) = action else { return };
-    eprintln!("wifi: {} {action:?}: {reason}", Local::now().format("%Y-%m-%d %H:%M:%S"));
-    if action == Action::SwitchOff {
-        context.online = false;
-    }
+    wifi_events::announce(action, reason, context);
     if let Some(wifi) = voyage_wifi {
         // The Kindle looks for its networks by itself.
         if action != Action::Scan {
@@ -831,10 +828,7 @@ pub fn run() -> Result<(), Error> {
                                                    task.id == TaskId::Suspend) {
                             continue;
                         }
-                        // Keep a signal level the poll already read.
-                        if !matches!(context.wifi.radio(), Radio::Connected(_)) {
-                            context.wifi.observe(Radio::Connected(None), Instant::now());
-                        }
+                        wifi_events::net_up(&mut context);
                         // Both udhcpc and the Wi-Fi poll report the connection.
                         if context.online {
                             continue;
@@ -1347,37 +1341,13 @@ pub fn run() -> Result<(), Error> {
                     }
                 }
             },
-            Event::RequestNetwork(use_) => {
-                // A one-off use: the idle delay covers the rest.
-                let now = Instant::now();
-                match context.wifi.request(use_, now) {
-                    Ok(action) => {
-                        let reason = if use_ == Use::Explicit { "gesture" } else { "fetcher" };
-                        apply_wifi(action, reason, &mut context, voyage_wifi.as_ref());
-                        context.wifi.release(now);
-                    },
-                    Err(_) => eprintln!("wifi: {use_:?} use denied"),
-                }
-            },
-            Event::WifiPoll => {
-                let now = Instant::now();
-                // While a script runs, the interface may not show its result yet.
-                if !VOYAGE && context.wifi.radio() != Radio::Off &&
-                   WIFI_SCRIPTS_PENDING.load(Ordering::SeqCst) == 0 {
-                    if context.wifi.observe(read_radio(), now) {
-                        tx.send(Event::Device(DeviceEvent::NetUp)).ok();
-                    } else if !matches!(context.wifi.radio(), Radio::Connected(_)) {
-                        context.online = false;
-                    }
-                }
-                let action = context.wifi.tick(now);
-                apply_wifi(action, "idle", &mut context, voyage_wifi.as_ref());
-            },
-            Event::Select(EntryId::SetWifiMode(mode)) => {
-                context.settings.wifi = mode;
-                let action = context.wifi.set_mode(mode, Instant::now());
-                apply_wifi(action, "setting", &mut context, voyage_wifi.as_ref());
-                reader_hub::mode_changed(&context);
+            Event::RequestNetwork(..) | Event::WifiPoll | Event::Select(EntryId::SetWifiMode(..)) |
+            Event::ReaderHub(Notice::WantWifi { .. }) => {
+                // The Voyage reports its radio by itself; while a script runs, the interface may
+                // not show its result yet.
+                let read = || (!VOYAGE && WIFI_SCRIPTS_PENDING.load(Ordering::SeqCst) == 0).then(read_radio);
+                let (action, reason) = wifi_events::handle(&evt, &mut context, &tx, read);
+                apply_wifi(action, reason, &mut context, voyage_wifi.as_ref());
             },
             Event::Select(EntryId::TakeScreenshot) => {
                 let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");
@@ -1387,11 +1357,6 @@ pub fn run() -> Result<(), Error> {
                 };
                 let notif = Notification::new(msg, &tx, &mut rq, &mut context);
                 view.children_mut().push(Box::new(notif) as Box<dyn View>);
-            },
-            Event::ReaderHub(Notice::WantWifi { on, manual }) => {
-                let action = reader_hub::want_wifi(&mut context, on, manual);
-                let reason = if manual { "manual sync" } else { "auto sync" };
-                apply_wifi(action, reason, &mut context, voyage_wifi.as_ref());
             },
             Event::ReaderHub(..) |
             Event::CheckFetcher(..) |

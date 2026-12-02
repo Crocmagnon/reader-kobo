@@ -5,9 +5,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::thread::{self, Thread};
-use std::time::Duration;
-use crate::view::Event;
-use crate::wifi::Radio;
+use std::time::{Duration, Instant};
+use chrono::Local;
+use crate::context::Context;
+use crate::reader_hub::{ui as reader_hub, worker::Notice};
+use crate::view::{EntryId, Event};
+use crate::wifi::{Action, Radio, Use};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -44,6 +47,69 @@ impl RadioWatch {
         self.polling.store(radio != Radio::Off, Ordering::SeqCst);
         self.poller.unpark();
         true
+    }
+}
+
+/// Handles `RequestNetwork`, `WifiPoll`, `SetWifiMode` and the sync's `WantWifi`: returns the
+/// action to carry out and the reason to log with it. On `WifiPoll`, `read_radio` reads the
+/// machine's radio, `None` when it can't be read now.
+pub fn handle(evt: &Event, context: &mut Context, hub: &Sender<Event>,
+              read_radio: impl FnOnce() -> Option<Radio>) -> (Option<Action>, &'static str) {
+    let now = Instant::now();
+    match *evt {
+        Event::RequestNetwork(use_) => {
+            let reason = if use_ == Use::Explicit { "gesture" } else { "fetcher" };
+            // A one-off use: the idle delay covers the rest.
+            match context.wifi.request(use_, now) {
+                Ok(action) => {
+                    context.wifi.release(now);
+                    (action, reason)
+                },
+                Err(_) => {
+                    eprintln!("wifi: {use_:?} use denied");
+                    (None, reason)
+                },
+            }
+        },
+        Event::WifiPoll => {
+            if context.wifi.radio() != Radio::Off {
+                if let Some(radio) = read_radio() {
+                    if context.wifi.observe(radio, now) {
+                        hub.send(Event::Device(crate::input::DeviceEvent::NetUp)).ok();
+                    } else if !matches!(context.wifi.radio(), Radio::Connected(_)) {
+                        context.online = false;
+                    }
+                }
+            }
+            (context.wifi.tick(now), "idle")
+        },
+        Event::Select(EntryId::SetWifiMode(mode)) => {
+            context.settings.wifi = mode;
+            let action = context.wifi.set_mode(mode, now);
+            reader_hub::mode_changed(context);
+            (action, "setting")
+        },
+        Event::ReaderHub(Notice::WantWifi { on, manual }) => {
+            let action = reader_hub::want_wifi(context, on, manual);
+            (action, if manual { "manual sync" } else { "auto sync" })
+        },
+        _ => (None, ""),
+    }
+}
+
+/// Records the connection `NetUp` reports, keeping a signal level the poll already read.
+pub fn net_up(context: &mut Context) {
+    if !matches!(context.wifi.radio(), Radio::Connected(_)) {
+        context.wifi.observe(Radio::Connected(None), Instant::now());
+    }
+}
+
+/// To call before carrying out `action`: logs it with its `reason`, and a switch-off ends the
+/// connection.
+pub fn announce(action: Action, reason: &str, context: &mut Context) {
+    eprintln!("wifi: {} {action:?}: {reason}", Local::now().format("%Y-%m-%d %H:%M:%S"));
+    if action == Action::SwitchOff {
+        context.online = false;
     }
 }
 
