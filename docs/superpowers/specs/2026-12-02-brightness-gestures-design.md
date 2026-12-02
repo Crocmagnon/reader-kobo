@@ -1,4 +1,4 @@
-# Gestes de luminosité en lecture
+# Gestes de luminosité en lecture et dans les listes de l'accueil
 
 Date : 2026-12-02. Point de départ : `docs/plans/2026-12-02-brightness-gestures-handoff.md`.
 
@@ -14,6 +14,8 @@ Libra, qui ont plusieurs préréglages.
 - **Tap dans le coin bas-gauche** : allume ou éteint la lumière.
 - **Glissé vertical sur le bord gauche** : règle l'intensité, vers le haut = plus fort.
 - **Glissé vertical sur le bord droit** : règle la chaleur, vers le haut = plus chaud.
+- Les deux glissés de bord marchent dans le lecteur et dans les listes de l'accueil (bibliothèque) ;
+  le tap dans le coin, seulement dans le lecteur.
 - Le pas suit le fonctionnement de KOReader : un glissé court change d'un cran, un glissé long change
   de beaucoup plus.
 - Au moment où l'on lève le doigt, une notification donne le nouveau niveau, toujours au même endroit
@@ -25,9 +27,11 @@ Libra, qui ont plusieurs préréglages.
 - Suivre le doigt en direct pendant le glissé : le réglage se fait une seule fois, au relevé, comme
   dans KOReader.
 - De nouveaux réglages dans `Settings.toml` pour les zones, les pas ou les actions.
-- Les gestes de luminosité hors du lecteur (accueil, menus). La table des matières s'ouvre dans un
-  lecteur éphémère : les glissés de bord y règlent aussi la lumière, et le tap bas-gauche la quitte,
-  comme aujourd'hui.
+- Les gestes de luminosité ailleurs que dans le lecteur et la liste de livres de l'accueil (menus,
+  barres de l'accueil, dictionnaire, calculatrice…). La table des matières s'ouvre dans un lecteur
+  éphémère : les glissés de bord y règlent aussi la lumière, et le tap bas-gauche la quitte, comme
+  aujourd'hui.
+- Le tap bas-gauche sur l'accueil : il ouvre toujours le livre ou le dossier touché.
 - Corriger le geste en L sud-ouest (`GestureEvent::Corner`), qui reste tel quel.
 - Les préréglages de lumière et le capteur de lumière.
 
@@ -96,7 +100,8 @@ suffit (mon choix, Gabriel n'a demandé la notification que pour le niveau).
 
 ### Bandes de bord
 
-Deux bandes verticales sur toute la hauteur de la vue du lecteur (`self.rect`) :
+Deux bandes verticales sur toute la hauteur de la vue (`self.rect` du lecteur ou de l'accueil, qui
+occupent tous deux l'écran entier) :
 
 - bande gauche : `x < rect.min.x + L` ;
 - bande droite : `x >= rect.max.x - L` ;
@@ -108,8 +113,9 @@ tel qu'on le tient.
 
 ### Quel geste règle la lumière
 
-Dans `Reader::handle_event`, avant les branches `Swipe` et `SlantedSwipe` actuelles, un glissé
-d'un doigt devient un réglage de lumière quand les trois conditions sont réunies :
+Dans `Reader::handle_event` et `Home::handle_event`, avant leurs branches de gestes actuelles, un
+glissé d'un doigt devient un réglage de lumière quand les trois conditions sont réunies (et celles
+propres à chaque vue, plus bas) :
 
 1. le geste est un trait d'un doigt : `GestureEvent::Swipe`, `SlantedSwipe`, `Arrow` ou `Corner` ;
 2. son point de départ `start` est dans une des deux bandes ;
@@ -121,14 +127,34 @@ trait s'écarte de la droite entre ses extrémités de plus d'un cinquième de s
 coude, ici horizontale. Un glissé de lumière courbé ouvrirait alors le chapitre précédent ou suivant
 (`Arrow` ouest/est). Le pas se calcule de la même façon, sur `|end.y - start.y|`.
 
-Seulement quand le lecteur n'affiche que la page (et d'éventuelles notifications) : barres, clavier de
-recherche, menus ou recadrage des marges affichés, le geste garde son comportement actuel. Sinon le
-même glissé serait mangé par une barre s'il est droit, mais réglerait la lumière s'il est courbé.
+**Dans le lecteur**, seulement quand il n'affiche que la page (et d'éventuelles notifications) :
+barres, clavier de recherche, menus ou recadrage des marges affichés, le geste garde son comportement
+actuel. Sinon le même glissé serait mangé par une barre s'il est droit, mais réglerait la lumière
+s'il est courbé. (Gabriel a demandé que ça marche aussi dans l'accueil ; rien ne change pour le
+lecteur avec les barres affichées.)
+
+**Dans l'accueil**, seulement quand le point de départ est dans la liste de livres (la vue `Shelf`,
+`self.children[self.shelf_index]`), dans une des bandes. Les barres de l'accueil (barre du haut,
+barre de navigation, barre d'adresse, barre du bas) sont toujours affichées et gardent leurs gestes :
+un glissé qui part d'elles ne règle pas la lumière. Les menus et fenêtres posés sur l'accueil
+(`Menu`, `Dialog`, `FrontlightWindow`) reçoivent les gestes avant l'accueil et les gardent, comme
+aujourd'hui. Le clavier ne mange que les gestes qui partent de lui.
+
+Ce que ça coûte dans l'accueil, en partant d'une bande dans la liste et en glissant surtout
+verticalement :
+
+- le glissé vers le haut qui va de la liste jusqu'à la barre du haut ne masque plus les barres de
+  navigation et d'adresse (il faut partir hors des bandes) ;
+- les gestes en `<` et `>` (`Arrow` ouest/est : première/dernière page de la liste) et en L
+  (`Corner` : livre précédent/suivant ayant changé de statut) ne font plus leur action ;
+- les `Arrow` nord/sud (dossier racine, barre de recherche), surtout horizontaux, sont intacts, comme
+  le tap sur un livre de la bande et le glissé horizontal qui change de page de la liste.
 
 Le geste est alors consommé : ni tour de page, ni défilement, ni changement de chapitre, ni sortie du
 livre, ni rotation. Les autres gestes ne changent pas :
 
-- un glissé surtout horizontal qui part d'une bande tourne la page, comme aujourd'hui ;
+- un glissé surtout horizontal qui part d'une bande tourne la page (de livre ou de liste), comme
+  aujourd'hui ;
 - un tap dans une bande garde son effet actuel (bande ouest : page précédente ; bande est : page
   suivante ; coins : leurs actions) ;
 - les gestes à deux doigts ne sont pas concernés.
@@ -163,7 +189,7 @@ pas(distance, hauteur, max) = ceil(max / 2 × x²), avec x = min(1, distance / (
 - `distance` = `|end.y - start.y|`, la composante verticale du glissé (KOReader prend la longueur du
   geste ; pour un geste surtout vertical, la différence est faible ; mon choix, pour que la partie
   horizontale d'un geste en biais ne compte pas).
-- `hauteur` = hauteur de la vue du lecteur (`self.rect.height()`).
+- `hauteur` = hauteur de la vue, lecteur ou accueil (`self.rect.height()`, l’écran entier).
 - Le sens : vers le haut (`end.y < start.y`) = +, vers le bas = −.
 - Toute distance qui a produit un glissé (au-delà du `TAP_JITTER_MM` de 6 mm) donne au moins 1.
 
@@ -187,8 +213,9 @@ On travaille en entiers :
 - **Lumière éteinte, glissé vers le haut** : allume la lumière à l'intensité `clamp(pas, 1, 100)`,
   comme si l'on partait de 0, avec la chaleur enregistrée : on écrit d'abord cette intensité dans
   `settings.frontlight_levels`, puis `context.set_frontlight(true)`, pour une seule écriture
-  d'intensité (pas de flash à l'ancien niveau). Les barres n'étant pas affichées (voir plus haut),
-  aucune icône n'est à mettre à jour.
+  d'intensité (pas de flash à l'ancien niveau). Dans le lecteur, les barres n'étant pas affichées
+  (voir plus haut), aucune icône n'est à mettre à jour ; dans l'accueil, la barre du haut est
+  toujours là et son icône de lumière est mise à jour comme pour `Event::ToggleFrontlight`.
 - **Lumière éteinte, glissé vers le bas** : ne change rien ; la notification dit « Lumière éteinte ».
 
 L'intensité choisie est enregistrée comme aujourd'hui : `context.frontlight.levels()` est recopié dans
@@ -245,8 +272,9 @@ retoucher le pas ou la largeur des bandes après quelques jours d'usage.
 
 - Rien n'est écrit sur une liseuse sans le feu vert de Gabriel ; vérifier le modèle (`.kobo/version`)
   avant chaque écriture, les deux peuvent être montées en même temps.
-- Rester proche d'upstream : modifications localisées dans `view/reader/mod.rs` et
-  `view/notification.rs` (et `view/mod.rs` pour un `ViewId`), pas de réécriture de `gesture.rs`.
+- Rester proche d'upstream : modifications localisées dans `view/reader/mod.rs`, `view/home/mod.rs`,
+  `view/notification.rs` (et `view/mod.rs` pour un `ViewId`), plus un module partagé par le lecteur
+  et l'accueil ; pas de réécriture de `gesture.rs`.
 - Test sur appareil : la lumière n'a pas encore été vérifiée sur la Libra Colour ; KOReader utilise
   pour `Kobo_monza` les mêmes fichiers sysfs que Plato (`mxc_msp430.0/brightness`,
   `lm3630a_led/color`, chaleur inversée).
@@ -254,8 +282,8 @@ retoucher le pas ou la largeur des bandes après quelques jours d'usage.
 ## Ce qui reste au constructeur
 
 - La forme exacte de la notification à place fixe et de son remplacement.
-- Où placer la fonction de pas (module du lecteur ou `frontlight`), du moment qu'elle est pure et
-  testée.
+- Le découpage du code partagé entre le lecteur et l'accueil (classement du geste, pas, application
+  aux niveaux, notification), du moment que la logique de décision est pure et testée.
 - La structure des tests (fonction de pas, classement des gestes dans les bandes).
 
 ## Vérification attendue
@@ -267,4 +295,7 @@ retoucher le pas ou la largeur des bandes après quelques jours d'usage.
   glissé horizontal qui part d'un bord (la page tourne), taps dans les bandes (la page tourne),
   glissé du pouce volontairement courbé le long d'un bord (la lumière change, pas le chapitre),
   plusieurs glissés de suite (une seule notification, toujours au même endroit), sens de la chaleur
-  (vers le haut = plus chaud), en portrait et en paysage.
+  (vers le haut = plus chaud), en portrait et en paysage. Dans l'accueil : glissés de bord sur la
+  liste (intensité, chaleur, icône de la barre du haut quand la lumière s'allume), glissé horizontal
+  sur la liste (la page de la liste change), tap sur un livre dans une bande (il s'ouvre), glissé
+  depuis la barre du haut ou du bas (comportement actuel).
