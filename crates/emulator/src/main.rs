@@ -9,6 +9,7 @@ use std::path::Path;
 use std::os::unix::process::CommandExt;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{Action, Radio, WifiManager};
+use plato_core::wifi_events::RadioWatch;
 use plato_core::anyhow::{Error, Context as ResultExt};
 use plato_core::chrono::Local;
 use sdl2::event::Event as SdlEvent;
@@ -58,7 +59,6 @@ pub const APP_NAME: &str = "Plato";
 const DEFAULT_ROTATION: i8 = 1;
 
 const CLOCK_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
-const WIFI_POLL_INTERVAL: Duration = Duration::from_secs(3);
 
 /// Also the action to carry out for the Wi-Fi manager's start.
 pub fn build_context(fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), Error> {
@@ -299,14 +299,8 @@ fn main() -> Result<(), Error> {
         }
     });
 
-    let tx4 = tx.clone();
-    thread::spawn(move || {
-        while tx4.send(Event::WifiPoll).is_ok() {
-            thread::sleep(WIFI_POLL_INTERVAL);
-        }
-    });
     apply_wifi(wifi_action, "start", &mut context, &tx);
-    let mut radio = context.wifi.radio();
+    let mut radio_watch = RadioWatch::new(context.wifi.radio(), tx.clone());
 
     let mut history: Vec<Box<dyn View>> = Vec::new();
     let mut rq = RenderQueue::new();
@@ -440,8 +434,7 @@ fn main() -> Result<(), Error> {
             }
         }
 
-        if context.wifi.radio() != radio {
-            radio = context.wifi.radio();
+        if radio_watch.changed(context.wifi.radio()) {
             tx.send(Event::WifiChanged).ok();
         }
 

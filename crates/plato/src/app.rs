@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{self, Action, Radio, Use, WifiManager};
+use plato_core::wifi_events::RadioWatch;
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -81,7 +82,6 @@ const POWER_INPUTS: [&str; 3] = ["/dev/input/by-path/platform-bd71828-pwrkey.6.a
 const CLOCK_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const BATTERY_REFRESH_INTERVAL: Duration = Duration::from_secs(299);
 const AUTO_SUSPEND_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
-const WIFI_POLL_INTERVAL: Duration = Duration::from_secs(3);
 const SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(15);
 const PREPARE_SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(3);
 
@@ -519,12 +519,7 @@ pub fn run() -> Result<(), Error> {
     context.fb.set_inverted(context.settings.inverted);
 
     apply_wifi(wifi_action, "start", &mut context, voyage_wifi.as_ref());
-    let tx7 = tx.clone();
-    thread::spawn(move || {
-        while tx7.send(Event::WifiPoll).is_ok() {
-            thread::sleep(WIFI_POLL_INTERVAL);
-        }
-    });
+    let mut radio_watch = RadioWatch::new(context.wifi.radio(), tx.clone());
 
     if !stock_power {
         if context.settings.frontlight {
@@ -587,11 +582,9 @@ pub fn run() -> Result<(), Error> {
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     let mut stock_suspend_baseline = None;
     let mut next_event = startup_book.map(|book| Event::Open(Box::new(book)));
-    let mut radio = context.wifi.radio();
     // The radio check runs once the previous event is fully handled, whichever way its arm ended.
     while let Some(mut evt) = next_event.take().or_else(|| {
-        if context.wifi.radio() != radio {
-            radio = context.wifi.radio();
+        if radio_watch.changed(context.wifi.radio()) {
             return Some(Event::WifiChanged);
         }
         rx.recv().ok()
