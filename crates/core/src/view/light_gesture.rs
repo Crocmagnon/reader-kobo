@@ -1,0 +1,153 @@
+use crate::geom::{Point, Rectangle};
+use crate::gesture::GestureEvent;
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Edge {
+    Left,
+    Right,
+}
+
+pub fn stroke_ends(gesture: &GestureEvent) -> Option<(Point, Point)> {
+    match *gesture {
+        GestureEvent::Swipe { start, end, .. }
+        | GestureEvent::SlantedSwipe { start, end, .. }
+        | GestureEvent::Arrow { start, end, .. }
+        | GestureEvent::Corner { start, end, .. } => Some((start, end)),
+        _ => None,
+    }
+}
+
+/// Returns the edge and the upward vertical distance. The right edge is
+/// ignored without warmth so that the gesture keeps its usual meaning.
+pub fn edge_swipe(
+    gesture: &GestureEvent,
+    rect: Rectangle,
+    band: i32,
+    has_warmth: bool,
+) -> Option<(Edge, i32)> {
+    let (start, end) = stroke_ends(gesture)?;
+    if !rect.includes(start) {
+        return None;
+    }
+    let edge = if start.x < rect.min.x + band {
+        Edge::Left
+    } else if start.x >= rect.max.x - band && has_warmth {
+        Edge::Right
+    } else {
+        return None;
+    };
+    let up = start.y - end.y;
+    if up.abs() > (end.x - start.x).abs() {
+        Some((edge, up))
+    } else {
+        None
+    }
+}
+
+pub fn step(distance: i32, height: i32, max: i32) -> i32 {
+    let x = (distance as f32 / (0.8 * height as f32)).min(1.0);
+    (((max as f32 / 2.0) * x * x).ceil() as i32).max(1)
+}
+
+pub fn next_intensity(current: f32, on: bool, up: i32, height: i32) -> Option<f32> {
+    let base = if on {
+        current.round() as i32
+    } else if up > 0 {
+        0
+    } else {
+        return None;
+    };
+    let delta = step(up.abs(), height, 100);
+    let next = if up > 0 { base + delta } else { base - delta };
+    Some(next.clamp(1, 100) as f32)
+}
+
+pub fn next_warmth(current: f32, up: i32, height: i32) -> f32 {
+    let native = (current / 10.0).round() as i32;
+    let delta = step(up.abs(), height, 10);
+    let next = if up > 0 { native + delta } else { native - delta };
+    (next.clamp(0, 10) * 10) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::{DiagDir, Dir};
+
+    const BAND: i32 = 141;
+
+    fn r() -> Rectangle {
+        rect![0, 0, 1264, 1680]
+    }
+
+    fn swipe(start: Point, end: Point) -> GestureEvent {
+        GestureEvent::Swipe { dir: Dir::North, start, end }
+    }
+
+    #[test]
+    fn edge_swipe_cases() {
+        let w = true;
+        assert_eq!(edge_swipe(&swipe(pt!(20, 1000), pt!(30, 600)), r(), BAND, w), Some((Edge::Left, 400)));
+        assert_eq!(edge_swipe(&swipe(pt!(1250, 600), pt!(1240, 1000)), r(), BAND, w), Some((Edge::Right, -400)));
+        assert_eq!(edge_swipe(&swipe(pt!(20, 800), pt!(600, 820)), r(), BAND, w), None);
+        assert_eq!(edge_swipe(&swipe(pt!(300, 1000), pt!(300, 600)), r(), BAND, w), None);
+        let slanted = GestureEvent::SlantedSwipe { dir: DiagDir::SouthEast, start: pt!(20, 600), end: pt!(300, 1000) };
+        assert_eq!(edge_swipe(&slanted, r(), BAND, w), Some((Edge::Left, -400)));
+        let arrow = GestureEvent::Arrow { dir: Dir::East, start: pt!(20, 1000), end: pt!(25, 600) };
+        assert_eq!(edge_swipe(&arrow, r(), BAND, w), Some((Edge::Left, 400)));
+        let corner = GestureEvent::Corner { dir: DiagDir::NorthWest, start: pt!(1250, 1000), end: pt!(1200, 600) };
+        assert_eq!(edge_swipe(&corner, r(), BAND, w), Some((Edge::Right, 400)));
+        assert_eq!(edge_swipe(&GestureEvent::Tap(pt!(20, 1000)), r(), BAND, w), None);
+        let multi = GestureEvent::MultiSwipe {
+            dir: Dir::North,
+            starts: [pt!(20, 1000), pt!(40, 1000)],
+            ends: [pt!(30, 600), pt!(50, 600)],
+        };
+        assert_eq!(edge_swipe(&multi, r(), BAND, w), None);
+    }
+
+    #[test]
+    fn edge_swipe_without_warmth() {
+        assert_eq!(edge_swipe(&swipe(pt!(1250, 600), pt!(1240, 1000)), r(), BAND, false), None);
+        assert_eq!(edge_swipe(&swipe(pt!(20, 1000), pt!(30, 600)), r(), BAND, false), Some((Edge::Left, 400)));
+    }
+
+    #[test]
+    fn stroke_ends_cases() {
+        let ends = Some((pt!(20, 1000), pt!(30, 600)));
+        assert_eq!(stroke_ends(&swipe(pt!(20, 1000), pt!(30, 600))), ends);
+        let arrow = GestureEvent::Arrow { dir: Dir::East, start: pt!(20, 1000), end: pt!(30, 600) };
+        assert_eq!(stroke_ends(&arrow), ends);
+        assert_eq!(stroke_ends(&GestureEvent::Tap(pt!(20, 1000))), None);
+    }
+
+    #[test]
+    fn step_values() {
+        let h = 1680;
+        let got: Vec<i32> = [118, 354, 709, 1344, 2000].iter().map(|&d| step(d, h, 100)).collect();
+        assert_eq!(got, vec![1, 4, 14, 50, 50]);
+        let got: Vec<i32> = [118, 354, 709, 1344, 2000].iter().map(|&d| step(d, h, 10)).collect();
+        assert_eq!(got, vec![1, 1, 2, 5, 5]);
+        assert_eq!(step(1, h, 100), 1);
+    }
+
+    #[test]
+    fn intensity_values() {
+        let h = 1680;
+        assert_eq!(next_intensity(42.0, true, 354, h), Some(46.0));
+        assert_eq!(next_intensity(42.6, true, 118, h), Some(44.0));
+        assert_eq!(next_intensity(3.0, true, -709, h), Some(1.0));
+        assert_eq!(next_intensity(95.0, true, 709, h), Some(100.0));
+        assert_eq!(next_intensity(0.0, false, 354, h), Some(4.0));
+        assert_eq!(next_intensity(50.0, false, -354, h), None);
+    }
+
+    #[test]
+    fn warmth_values() {
+        let h = 1680;
+        assert_eq!(next_warmth(30.0, 354, h), 40.0);
+        assert_eq!(next_warmth(34.0, -709, h), 10.0);
+        assert_eq!(next_warmth(90.0, 1344, h), 100.0);
+        assert_eq!(next_warmth(10.0, -1344, h), 0.0);
+    }
+}
