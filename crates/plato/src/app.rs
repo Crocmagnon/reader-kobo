@@ -1179,6 +1179,7 @@ pub fn run() -> Result<(), Error> {
                     });
                     reader_hub::opened(&mut context, &path);
                     let mut next_view = Box::new(r) as Box<dyn View>;
+                    view.children_mut().retain(|c| !matches!(c.view_id(), Some(ViewId::LightNotif(_))));
                     transfer_notifications(view.as_mut(), next_view.as_mut(), &mut rq, &mut context);
                     history.push(HistoryItem {
                         view,

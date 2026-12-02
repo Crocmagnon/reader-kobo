@@ -50,6 +50,12 @@ pub fn edge_swipe(
     }
 }
 
+pub fn shelf_stroke(start: Point, end: Point, shelf: Rectangle, above: &[Rectangle]) -> bool {
+    shelf.includes(start)
+        && shelf.includes(end)
+        && !above.iter().any(|r| r.includes(start) || r.includes(end))
+}
+
 pub fn step(distance: i32, height: i32, max: i32) -> i32 {
     let x = (distance as f32 / (0.8 * height as f32)).min(1.0);
     (((max as f32 / 2.0) * x * x).ceil() as i32).max(1)
@@ -188,6 +194,16 @@ mod tests {
     fn edge_swipe_without_warmth() {
         assert_eq!(edge_swipe(&swipe(pt!(1250, 600), pt!(1240, 1000)), r(), BAND, false), None);
         assert_eq!(edge_swipe(&swipe(pt!(20, 1000), pt!(30, 600)), r(), BAND, false), Some((Edge::Left, 400)));
+    }
+
+    #[test]
+    fn shelf_stroke_cases() {
+        let shelf = rect![0, 200, 1264, 1500];
+        assert!(shelf_stroke(pt!(20, 1000), pt!(30, 600), shelf, &[]));
+        assert!(!shelf_stroke(pt!(20, 1000), pt!(30, 100), shelf, &[]));
+        assert!(!shelf_stroke(pt!(20, 1550), pt!(30, 600), shelf, &[]));
+        let keyboard = [rect![0, 1100, 1264, 1500]];
+        assert!(!shelf_stroke(pt!(20, 1200), pt!(30, 600), shelf, &keyboard));
     }
 
     #[test]
