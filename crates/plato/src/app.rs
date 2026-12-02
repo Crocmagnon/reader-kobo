@@ -79,7 +79,6 @@ const POWER_INPUTS: [&str; 3] = ["/dev/input/by-path/platform-bd71828-pwrkey.6.a
                                  "/dev/input/by-path/platform-bd71828-pwrkey-event"];
 
 
-const CLOCK_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const BATTERY_REFRESH_INTERVAL: Duration = Duration::from_secs(299);
 const AUTO_SUSPEND_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(15);
@@ -490,7 +489,7 @@ pub fn run() -> Result<(), Error> {
     let tx4 = tx.clone();
     thread::spawn(move || {
         loop {
-            thread::sleep(CLOCK_REFRESH_INTERVAL);
+            thread::sleep(plato_core::view::wall_clock::until_next_minute());
             tx4.send(Event::ClockTick).ok();
         }
     });
