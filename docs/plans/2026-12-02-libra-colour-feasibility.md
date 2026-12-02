@@ -1,0 +1,197 @@
+# reader-kobo on the Kobo Libra Colour: feasibility study
+
+Status: study only. Nothing was written to any e-reader. Date: 2026-12-02.
+
+Goal: run reader-kobo (this Plato fork, synced with reader-hub) on Gabriel's new Kobo Libra Colour,
+next to the Libra H₂O it already runs on.
+
+## Verdict
+
+Feasible, at low cost, **provided the Libra Colour runs a 4.x firmware**. Plato upstream has
+supported the Libra Colour (`monza`) since commit `6506454` (November 2024), and reader-kobo
+inherits all of it: the hardware layer (`device.rs`, `framebuffer/`, `frontlight/`, `battery/`,
+`input.rs`, `scripts/`, `contrib/plato.sh`) is identical to the fork's upstream merge base `864293d`.
+reader-kobo's own additions are device-independent, except the Wi-Fi manager's system calls in
+`crates/plato/src/app.rs` (`read_radio`, `run_wifi_script`), which use generic Linux interfaces
+parsed in `crates/core/src/wifi.rs`.
+
+The real risk is the firmware. Besides the 4.x line, Kobo ships a **5.x** line (5.18.270971 is
+published for the Libra Colour, Clara Colour and Clara BW) and a **6.0 beta** for the same models.
+NickelMenu officially supports neither: on 5.x/6.0, the launcher, not reader-kobo, is the blocker.
+
+The Libra Colour was **not plugged in** during this study (only the Libra H₂O was: serial `N873…`,
+firmware 4.38.23852, model 384; it was only read). Every claim below about the Colour comes from
+code and public sources and needs the on-device checks of phase 0.
+
+## Hardware compared
+
+| | Libra H₂O (2019) | Libra Colour (2024) | Impact on reader-kobo |
+|---|---|---|---|
+| Codename, model number | `storm`, 384 | `monza`, 390 | `device.rs` matches both codenames; `plato.sh` knows both model numbers |
+| SoC | NXP i.MX6 SLL, 1 GHz, single core | MediaTek MT8113T, faster, multi-core ¹ | Faster rendering; MTK quirks (below) |
+| RAM | 512 MB | 1 GB ¹ | More headroom |
+| EPDC, framebuffer | NXP `mxcfb` (`KoboFramebuffer1`, mark 7) | MTK `hwtcon` (`KoboFramebuffer1`, mark 13) | Handled upstream; night mode goes through `/proc/hwtcon/cmd` |
+| Panel | 7" Carta, 1264×1680, 300 ppi, 16 greys | 7" Kaleido 3, 1264×1680 at 300 ppi in grey, colour filter (CFA) at 150 ppi | Same geometry and DPI: reader-kobo's layout is unchanged |
+| Colour | none | 4096 colours through the CFA | `color_samples() = 3`, but colour waveforms only for "dithered" documents (see below) |
+| Rotation | startup 0, mirroring (3, 1) | startup 1, mirroring (2, 1), gyroscope | Checked by testers in Plato #364 |
+| Touch | Multitouch protocol B | Multitouch protocol B | Same code path; KOReader has an open issue on MTK touch lag (#12867) |
+| Page buttons | yes | yes | `has_page_turn_buttons()` covers both |
+| Frontlight | ComfortLight PRO, premixed, `lm3630a_led/color` | ComfortLight PRO, premixed, same `lm3630a_led/color` | Same code |
+| Wi-Fi | SDIO module, `insmod`/`rmmod` | MediaTek CONNSYS, module `wlan_drv_gen4m`, toggled through `/dev/wmtWifi` | Upstream scripts handle it (`POWER_TOGGLE=wmt`); our radio reading must be checked |
+| Bluetooth | no | yes (audiobooks) | Unused |
+| Stylus | no | Kobo Stylus 2 | Not supported by Plato on this model; out of scope |
+| Battery sysfs | probably `mc13892_bat` (KOReader's default) | `bd71827_bat` on 4.x, `battery` on 6.0 | Plato tries all three paths |
+| USB storage | Freescale gadget | MTK gadget | Upstream `usb-*.sh` handle MTK since `38ecc13` |
+| Firmware | 4.38.23852 | **unknown, to read**: 4.x, 5.x or 6.0 beta | Decides the launcher |
+
+¹ From public specifications, not checked on the device: confirm on it (`/proc/cpuinfo`, `free`).
+
+### Colour, as the code stands
+
+The framebuffer picks the colour waveforms (GCC16/GLRC16) only when `mark >= 12`, `color_samples > 1`
+**and** the view is "dithered" (`framebuffer/kobo1.rs:230,245`). `dithered` is set per document from
+`reader.dithered-kinds`, which defaults to `cbz`, `png`, `jpg`, `jpeg` (`settings/mod.rs:618`), and
+is off on the home screen. So by default, Readeck EPUBs, PDFs and the home thumbnails are rendered in
+colour into the framebuffer but refreshed with greyscale waveforms. How that looks on Kaleido is
+unknown: to see in phase 1. Adding `epub`/`pdf` to `dithered-kinds` is a settings-only experiment.
+
+## What upstream supports
+
+**Plato (baskerville):** Libra Colour and Clara Colour since `6506454` (issue #364, closed
+2024-11-25). Testers confirmed colours (after a channel swap fix), rotation and touch. One tester saw
+restarts on some large EPUBs with the first test binary; nobody confirmed it was fixed. A Wi-Fi error
+(`wlan0` "No such device") appeared in one log and was never discussed. PR #423 (MTK suspend drain)
+was closed unmerged, mostly because `suspend.sh` already writes `/sys/power/state-extended`; it also
+proposed cancelling suspend while plugged in, which nobody took up.
+
+**thataboy's fork (our upstream):** carries all of the above unchanged.
+
+**KOReader:** supports the Libra Colour (`Kobo_monza`, FBInk "Monza @ Mark 13", MTK quirks). Lessons
+that apply to us:
+- On MTK, **suspend or standby while charging "horribly implodes the kernel"** (NiLuJe, PR #12221);
+  KOReader refuses both whenever the device charges, whatever the cable. Plato has no such guard
+  (see change 3).
+- The NTX "am I plugged in?" ioctl also crashes MTK kernels (PR #12401). Plato never calls it: its
+  plug state comes from Nickel's hardware-status FIFO (`usb plug/ac add/remove`, `input.rs:286-324`),
+  and its initial state from the battery's `status` (`app.rs:393`).
+- Firmware 6.0 renamed the battery node (KOReader #16422): KOReader saw 0 %, "always charging", so its
+  suspend guard never let the device sleep and the battery died. Plato's path list already includes
+  the new node; the lesson for our own guard is to fail towards sleeping, and to log.
+- Firmware 5.x/6.0 ("Kobo v5", PR #12401): new userland, `PLATFORM`/`PRODUCT` no longer exported
+  (source `/usr/libexec/platform/nickel-env.sh`), different `wpa_supplicant` arguments, MTK `mtu3`
+  USB gadget, KFMon broken on 5.18. Binaries built with the old toolchain mostly still run.
+
+**NickelMenu:** its site says 4.x, "not currently compatible with firmware 5.x"; ReaderTweaks says no
+official 5.x or 6.0 support yet. A third-party fork (Nickelite) claims 5.18.270971 and 6.0.279225;
+unverified.
+
+## What reader-kobo changed, and how it meets the Colour
+
+The Wi-Fi work (PRs #30, #31, #33, #35) and the clock (#34):
+
+- **Switching the radio** still runs `scripts/wifi-enable.sh` / `wifi-disable.sh`, now from one
+  worker thread. Unchanged scripts, so the MTK path (`wmt`) is upstream's. But the fork switches the
+  radio off after 180 s idle and at every sleep, so it cycles `/dev/wmtWifi` far more often than
+  upstream, and the `wmt` path of `wifi-enable.sh` re-runs `insmod` and the `wmt_dbg` sequence on
+  every switch-on, then waits only 4 s for the interface (lines 19-41, 77-82). Repeated cycles are
+  the thing to test.
+- **Reading the radio** (`read_radio`): `/sys/class/net/$INTERFACE/flags` (IFF_UP), a default route
+  in `/proc/net/route`, and the signal level from `/proc/net/wireless`. After `wifi-disable.sh` on
+  MTK, the interface either stays listed with IFF_UP cleared or disappears (a #364 log shows
+  "No such device"); both read as off. Whether `wlan_drv_gen4m` fills `/proc/net/wireless` is
+  **unknown**; if not, the indicator shows `Connected(None)`, drawn as the full fan, so a weak signal
+  would look like a strong one.
+- **Scan** runs `wpa_cli -i $INTERFACE scan` then `reassociate`: generic.
+- **NetUp** comes from Nickel's hardware-status FIFO (`network bound`), and also from the fork's
+  3-second radio poll as soon as a default route appears (`wifi_events.rs:75-80`): the sync sees the
+  connection even if the FIFO stays silent.
+- **Timings**: the sync waits up to 45 s for a network. The MTK enable path adds a `sleep 1` and
+  firmware loading; to measure.
+- **Clock** (#34) and **Wi-Fi indicator** (#33): pure UI. reader-kobo's views scale by DPI and use
+  greys; same DPI as the H₂O.
+
+## Installation, rollback, risks
+
+Same layout as on the H₂O; nothing outside the user partition except NickelMenu:
+
+1. Read the firmware version first (Settings → Device information, or `.kobo/version` over USB:
+   third field is the firmware, sixth the model, `…0390` for the Libra Colour, `…0384` for the H₂O).
+2. If 4.x: install NickelMenu (`KoboRoot.tgz`; its failsafe uninstalls it if Nickel fails to start),
+   copy the reader-kobo bundle to `.adds/reader-kobo/`, add the menu entry
+   (`contrib/nickelmenu-reader-hub`), and a `Settings.toml` with this device's own reader-hub token
+   and reader-hub as the only library.
+3. Rollback: delete `.adds/reader-kobo/` and the menu entry; uninstall NickelMenu by creating
+   `.adds/nm/uninstall` and rebooting. With reader-hub as the only library, reader-kobo writes
+   nothing outside `.adds/reader-kobo/` and `.reader-hub/` (a Plato library elsewhere, such as
+   `/mnt/onboard`, would get `.metadata.json` and `.reading-states`).
+
+Risks:
+
+| Risk | Likelihood | Mitigation |
+|---|---|---|
+| Brick | Very low: nothing touches the system partition but NickelMenu, which has a failsafe | Kobo's factory reset remains (procedure for this model to look up before phase 1) |
+| Hang at launch or during a test | Medium on a first MTK run | Long press on power to reboot; keep `info.log` |
+| Kernel hang when asleep while charging (wall or computer) | Real on MTK per KOReader | Change 3 before daily use; until then, never let it sleep plugged in |
+| Wi-Fi stuck after many on/off cycles | Unknown | Cycle test in change 0 |
+| A Nickel update to 5.x/6.0 during a Kobo-store sync | Medium | Don't join the beta; check the version before each store sync. Any update also disables NickelMenu: reinstall |
+| Device already on 5.x/6.0 | Unknown | No supported launcher: design question 1. Kobo warns a downgrade can erase books, annotations and statistics, and an MTK downgrade path is unverified here (one report of 5.18 → 4.45 on a Libra Colour) |
+| Kaleido ghosting and dimmer whites | Certain, hardware | Accept; tune refresh settings |
+
+## Probable changes in reader-kobo
+
+Estimates in focused working days, assuming the device is on 4.x.
+
+| # | Change | Why | Estimate |
+|---|---|---|---|
+| 0 | On-device smoke test: launch, rotation, touch, buttons, frontlight warmth direction, night mode, USB share, suspend/resume, Wi-Fi on/off, ~20 Wi-Fi cycles and sleep/wake cycles, sync, `info.log` | Nothing here was run on a Colour | 0.5–1 d |
+| 1 | reader-hub: issue a second device token (`add-device`), its own `Settings.toml` | Each device syncs as itself | 0.25 d |
+| 2 | Wi-Fi on MTK: fix what the smoke test shows (enable timing, repeated `insmod`); a signal-level fallback (`wpa_cli signal_poll`) if `/proc/net/wireless` is empty | `read_radio` and the indicator were only proved on the H₂O | 0.5–1.5 d |
+| 3 | MTK sleep guard: no suspend while charging, on every path (power button, auto-suspend `MightSuspend`, cover), and no going back to sleep when plugged in while asleep (`Plug(Wall)` keeps the `Suspend` task, `app.rs:869-874`, and `Suspend` reschedules itself, `app.rs:1006`). Source of truth: the FIFO plug state and/or `status`, failing towards sleep if unreadable, with a log line | Kernel hang on MTK | 0.5–1 d, worth offering upstream |
+| 4 | Colour decision: try `epub`/`pdf` in `dithered-kinds`, dithering on the home screen; look at Readeck images, covers, the QR overlay | Default refresh uses greyscale waveforms for EPUB and PDF | 0.5–1 d |
+| 5 | Docs: device list in the README, constraints in the specs (two devices, MTK) | Keep docs true | 0.25 d |
+| 6 | *(only on 5.x/6.0)* A launcher without NickelMenu (KFMon, or Nickelite), `PRODUCT`/`PLATFORM` from `nickel-env.sh` (without them `Device::new` falls back to a 600×800 Touch A/B), `wpa_supplicant` arguments, USB gadget | New userland | 2–5 d, uncertain; upstream Plato has none of it |
+| 7 | *(optional)* Colour-aware reader-kobo UI (colour accents, highlights) | Comfort | 1–2 d |
+
+Total for a 4.x device: about **2.5 to 5 days**, most of it testing.
+
+## Phases
+
+0. **Identify** (read-only over USB, needs Gabriel to plug the Colour in): model and firmware from
+   `.kobo/version`. Then, once a shell is available (after phase 1), `/proc/cpuinfo`, `free`,
+   `ls /sys/class/power_supply`, and Nickel's `PRODUCT`, `PLATFORM`, `WIFI_MODULE`, `INTERFACE`.
+1. **Install and smoke test** (writes to the Colour, needs Gabriel's go): NickelMenu, the current
+   reader-kobo build, a fresh token; change 0's checklist.
+2. **Fixes** (one PR each): change 3 first, then 2, then 4.
+3. **Docs** (change 5).
+
+## Design questions for Gabriel
+
+1. **Which firmware?** Read it first. If 4.x: stay on it, refuse the 6.0 beta and 5.x updates.
+   *Recommendation: stay on 4.x until NickelMenu supports 5.x/6.0. If the device already runs 5.x or
+   6.0, weigh a downgrade (data loss warned by Kobo, path unverified) against change 6; my lean is
+   the downgrade while the device is still empty, after checking a known-good MTK path.*
+2. **Colour or greys first?** *Recommendation: greys first for reader-kobo's own UI; do change 4 to
+   decide how EPUB/PDF are refreshed; leave change 7 for later.*
+3. **A separate device on reader-hub?** *Recommendation: yes, one token per Kobo.* Positions made on
+   the other Kobo then arrive as "someone else moved it" and are applied best-effort from the
+   approximate text count, which the current design already allows. Revisit the server-side native
+   locator cache (a non-goal "for one Kobo") only if cross-device positions prove too imprecise.
+4. **Same build for both devices?** *Recommendation: yes, one binary* (the target, glibc 2.19 sysroot
+   and `device.rs` already cover both).
+5. **Which device is the main one?** It sets priorities: if the Colour becomes the daily reader,
+   change 3 comes before daily use and change 2 before new features. *Recommendation: run both for a
+   few weeks, then decide.*
+6. **Push the MTK sleep guard upstream?** *Recommendation: yes, to thataboy then baskerville, after
+   it has run on the Colour for a while (PR #423 floated the idea); it keeps our divergence small.*
+
+## Sources
+
+- Plato: issue #364 (Libra/Clara Colour support), PR #423 (MTK suspend), commits `6506454` and
+  `38ecc13` in this repository.
+- KOReader: PR #12221 (Kaleido/MTK refactor, no suspend while charging), PR #12401 (Kobo v5
+  firmware, NTX plug ioctl), issue #12867 (touch lag on the Libra Colour, open), issue #16422
+  (fw 6.0 battery node), `frontend/device/kobo/device.lua` (battery paths).
+- Kobo help centre: firmware 5.18.270971 notes, downgrade warning.
+- NickelMenu site (pgaskin.net/NickelMenu): 4.x, not 5.x.
+- ReaderTweaks NickelMenu guide: no official 5.x/6.0 support; 6.0 beta for the Libra Colour, Clara
+  Colour and Clara BW.
