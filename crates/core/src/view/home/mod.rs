@@ -1440,11 +1440,20 @@ impl Home {
     }
 }
 
+impl Home {
+    fn update_frontlight_icon(&mut self, rq: &mut RenderQueue, context: &mut Context) {
+        if let Some(index) = locate::<TopBar>(self) {
+            self.child_mut(index).downcast_mut::<TopBar>().unwrap()
+                .update_frontlight_icon(rq, context);
+        }
+    }
+}
+
 impl View for Home {
     fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
         if let Event::Gesture(ref ge) = *evt {
-            if let Some((edge, up)) = edge_swipe(ge, self.rect, band_width(), has_warmth()) {
-                if let Some((start, end)) = stroke_ends(ge) {
+            if let Some((start, end)) = stroke_ends(ge) {
+                if let Some((edge, up)) = edge_swipe(start, end, self.rect, band_width(), has_warmth()) {
                     let above: Vec<Rectangle> = self.children[self.shelf_index + 1..]
                         .iter()
                         .filter(|c| !matches!(c.view_id(), Some(ViewId::LightNotif(_))))
@@ -1453,10 +1462,7 @@ impl View for Home {
                     if shelf_stroke(start, end, *self.children[self.shelf_index].rect(), &above) {
                         let switched_on = adjust_light(edge, up, self.rect.height() as i32, &mut self.children, hub, rq, context);
                         if switched_on {
-                            if let Some(index) = locate::<TopBar>(self) {
-                                self.child_mut(index).downcast_mut::<TopBar>().unwrap()
-                                    .update_frontlight_icon(rq, context);
-                            }
+                            self.update_frontlight_icon(rq, context);
                         }
                         return true;
                     }
@@ -1856,10 +1862,7 @@ impl View for Home {
                 true
             },
             Event::ToggleFrontlight => {
-                if let Some(index) = locate::<TopBar>(self) {
-                    self.child_mut(index).downcast_mut::<TopBar>().unwrap()
-                        .update_frontlight_icon(rq, context);
-                }
+                self.update_frontlight_icon(rq, context);
                 true
             },
             Event::Reseed => {

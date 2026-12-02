@@ -26,12 +26,12 @@ pub fn stroke_ends(gesture: &GestureEvent) -> Option<(Point, Point)> {
 /// Returns the edge and the upward vertical distance. The right edge is
 /// ignored without warmth so that the gesture keeps its usual meaning.
 pub fn edge_swipe(
-    gesture: &GestureEvent,
+    start: Point,
+    end: Point,
     rect: Rectangle,
     band: i32,
     has_warmth: bool,
 ) -> Option<(Edge, i32)> {
-    let (start, end) = stroke_ends(gesture)?;
     if !rect.includes(start) {
         return None;
     }
@@ -171,29 +171,18 @@ mod tests {
     #[test]
     fn edge_swipe_cases() {
         let w = true;
-        assert_eq!(edge_swipe(&swipe(pt!(20, 1000), pt!(30, 600)), r(), BAND, w), Some((Edge::Left, 400)));
-        assert_eq!(edge_swipe(&swipe(pt!(1250, 600), pt!(1240, 1000)), r(), BAND, w), Some((Edge::Right, -400)));
-        assert_eq!(edge_swipe(&swipe(pt!(20, 800), pt!(600, 820)), r(), BAND, w), None);
-        assert_eq!(edge_swipe(&swipe(pt!(300, 1000), pt!(300, 600)), r(), BAND, w), None);
-        let slanted = GestureEvent::SlantedSwipe { dir: DiagDir::SouthEast, start: pt!(20, 600), end: pt!(300, 1000) };
-        assert_eq!(edge_swipe(&slanted, r(), BAND, w), Some((Edge::Left, -400)));
-        let arrow = GestureEvent::Arrow { dir: Dir::East, start: pt!(20, 1000), end: pt!(25, 600) };
-        assert_eq!(edge_swipe(&arrow, r(), BAND, w), Some((Edge::Left, 400)));
-        let corner = GestureEvent::Corner { dir: DiagDir::NorthWest, start: pt!(1250, 1000), end: pt!(1200, 600) };
-        assert_eq!(edge_swipe(&corner, r(), BAND, w), Some((Edge::Right, 400)));
-        assert_eq!(edge_swipe(&GestureEvent::Tap(pt!(20, 1000)), r(), BAND, w), None);
-        let multi = GestureEvent::MultiSwipe {
-            dir: Dir::North,
-            starts: [pt!(20, 1000), pt!(40, 1000)],
-            ends: [pt!(30, 600), pt!(50, 600)],
-        };
-        assert_eq!(edge_swipe(&multi, r(), BAND, w), None);
+        assert_eq!(edge_swipe(pt!(20, 1000), pt!(30, 600), r(), BAND, w), Some((Edge::Left, 400)));
+        assert_eq!(edge_swipe(pt!(1250, 600), pt!(1240, 1000), r(), BAND, w), Some((Edge::Right, -400)));
+        assert_eq!(edge_swipe(pt!(20, 800), pt!(600, 820), r(), BAND, w), None);
+        assert_eq!(edge_swipe(pt!(300, 1000), pt!(300, 600), r(), BAND, w), None);
+        assert_eq!(edge_swipe(pt!(20, 600), pt!(300, 1000), r(), BAND, w), Some((Edge::Left, -400)));
+        assert_eq!(edge_swipe(pt!(1250, 1000), pt!(1200, 600), r(), BAND, w), Some((Edge::Right, 400)));
     }
 
     #[test]
     fn edge_swipe_without_warmth() {
-        assert_eq!(edge_swipe(&swipe(pt!(1250, 600), pt!(1240, 1000)), r(), BAND, false), None);
-        assert_eq!(edge_swipe(&swipe(pt!(20, 1000), pt!(30, 600)), r(), BAND, false), Some((Edge::Left, 400)));
+        assert_eq!(edge_swipe(pt!(1250, 600), pt!(1240, 1000), r(), BAND, false), None);
+        assert_eq!(edge_swipe(pt!(20, 1000), pt!(30, 600), r(), BAND, false), Some((Edge::Left, 400)));
     }
 
     #[test]
@@ -210,9 +199,19 @@ mod tests {
     fn stroke_ends_cases() {
         let ends = Some((pt!(20, 1000), pt!(30, 600)));
         assert_eq!(stroke_ends(&swipe(pt!(20, 1000), pt!(30, 600))), ends);
+        let slanted = GestureEvent::SlantedSwipe { dir: DiagDir::SouthEast, start: pt!(20, 1000), end: pt!(30, 600) };
+        assert_eq!(stroke_ends(&slanted), ends);
         let arrow = GestureEvent::Arrow { dir: Dir::East, start: pt!(20, 1000), end: pt!(30, 600) };
         assert_eq!(stroke_ends(&arrow), ends);
+        let corner = GestureEvent::Corner { dir: DiagDir::NorthWest, start: pt!(20, 1000), end: pt!(30, 600) };
+        assert_eq!(stroke_ends(&corner), ends);
         assert_eq!(stroke_ends(&GestureEvent::Tap(pt!(20, 1000))), None);
+        let multi = GestureEvent::MultiSwipe {
+            dir: Dir::North,
+            starts: [pt!(20, 1000), pt!(40, 1000)],
+            ends: [pt!(30, 600), pt!(50, 600)],
+        };
+        assert_eq!(stroke_ends(&multi), None);
     }
 
     #[test]
