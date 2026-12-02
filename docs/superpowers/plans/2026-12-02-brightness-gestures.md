@@ -37,7 +37,10 @@ un constructeur à place fixe pour la notification de lumière, que le lecteur r
 - Glissé horizontal qui part d'une bande : doit tourner la page — test dans la tâche 1 (`None`).
 - Glissé vers le bas lumière éteinte : ne doit rien allumer — test dans la tâche 1.
 - Plusieurs réglages en moins de 4 s : une seule notification, la minuterie d'une ancienne ne ferme
-  pas la nouvelle — test dans la tâche 3.
+  pas la nouvelle — test `light_notif_ids_differ` dans la tâche 3, puis vérifié dans l'émulateur
+  (tâche 4) et sur la liseuse (tâche 5).
+- Barres, clavier de recherche ou recadrage des marges affichés : un glissé de bord ne règle pas la
+  lumière, il garde son comportement actuel — garde de la tâche 4, vérifiée dans l'émulateur.
 - Intensité stockée non entière (ex. 42,6 venant des curseurs) : arrondie avant d'ajouter le pas —
   test dans la tâche 1.
 
@@ -63,7 +66,7 @@ un constructeur à place fixe pour la notification de lumière, que le lecteur r
   - `pub fn next_warmth(current: f32, up: i32, height: i32) -> f32` : pas `step(|up|, height, 10)` en
     crans natifs ; retourne la valeur Plato (0..100, multiple de 10).
 
-- [ ] **Step 1 : écrire les tests** (`mod tests` dans `light_gesture.rs`), rect = `rect![0, 0, 1264, 1680]`, band = 142 :
+- [ ] **Step 1 : écrire les tests** (`mod tests` dans `light_gesture.rs`), rect = `rect![0, 0, 1264, 1680]`, band = 141 :
   - `edge_swipe` : `Swipe` de (20, 1000) à (30, 600) → `Some((Left, 400))` ; de (1250, 600) à
     (1240, 1000) → `Some((Right, -400))` ; `Swipe` de (20, 800) à (600, 820) → `None` ; départ
     (300, 1000) → `None` ; `SlantedSwipe` de (20, 600) à (300, 1000) → `Some((Left, -400))` ;
@@ -103,7 +106,7 @@ Pas de test unitaire : `Reader` ne se construit pas sans document ; vérifié su
 
 **Files :**
 - Modify : `crates/core/src/view/mod.rs:541` (variante `ViewId::LightNotif(Id)`)
-- Modify : `crates/core/src/view/notification.rs` (constructeur, placement, `resize`, tests)
+- Modify : `crates/core/src/view/notification.rs` (constructeur, placement, tests)
 
 **Interfaces :**
 - Produces :
@@ -112,14 +115,19 @@ Pas de test unitaire : `Reader` ne se construit pas sans document ; vérifié su
     l'ancienne seulement), centrée horizontalement, `dy = small_height + padding` comme la place 0 de
     `new`, sans toucher `context.notification_index`.
   - `fn light_rect(text_width: i32, padding: i32, x_height: i32, screen_width: i32, small_height: i32) -> Rectangle`
-    (privée, pure) : le rectangle centré, utilisé par `new_light` et `resize`.
-  - `Notification::is_light(&self) -> bool`.
+    (privée, pure) : le rectangle centré, utilisé par `new_light`.
+  - Pas de méthode `is_light` : le lecteur reconnaît une notification de lumière à son
+    `view_id()` (`Some(ViewId::LightNotif(_))`).
+  - `resize` n'est pas modifié : les notifications ne sont pas redimensionnées par le lecteur
+    (`Reader::resize` ne touche pas ses enfants) ; après une rotation, elle reste au plus 4 s à son
+    ancienne place, comme les autres.
 
 - [ ] **Step 1 : écrire le test** `light_rect_is_centered_below_top_bar` : `light_rect(300, 30, 20, 1264, 60)` →
   largeur `300 + 3 × 30`, hauteur `7 × 20`, `min.x == (1264 - 390) / 2`, `min.y == 60 + 30`.
+  Et `light_notif_ids_differ` : deux `ViewId::LightNotif(ID_FEEDER.next())` successifs sont différents
+  (c'est ce qui empêche la minuterie de l'ancienne de fermer la nouvelle via `Event::Close(id)`).
 - [ ] **Step 2 : lancer** `cargo test -p plato-core notification` — FAIL.
-- [ ] **Step 3 : implémenter** `light_rect`, `new_light`, `is_light`, et dans `resize` recentrer une
-  notification de lumière avec `light_rect` (les autres gardent le calcul actuel).
+- [ ] **Step 3 : implémenter** `light_rect` et `new_light` (le calcul existant de `new` reste tel quel).
 - [ ] **Step 4 : lancer** `cargo test -p plato-core notification` — PASS.
 - [ ] **Step 5 : commit** `git commit -m "Fixed-position light notification"`
 
@@ -132,31 +140,40 @@ Pas de test unitaire : `Reader` ne se construit pas sans document ; vérifié su
 
 **Interfaces :**
 - Consumes : `light_gesture::{edge_swipe, next_intensity, next_warmth, Edge}` (tâche 1),
-  `Notification::new_light`, `is_light` (tâche 3).
+  `Notification::new_light`, `ViewId::LightNotif` (tâche 3).
 
-- [ ] **Step 1 : interception** au début de `handle_event`, avant le `match *evt` (les gardes
-  `if let` de `match` ne sont pas stables) : `if let Event::Gesture(ref ge) = *evt` et
-  `Some((edge, up)) = edge_swipe(ge, self.rect, band)`, alors `self.adjust_light(edge, up, hub, rq, context)`
-  et `return true`. Pour `Edge::Right` hors
-  `FrontlightKind::Premixed`, ne pas consommer : laisser le geste aux branches existantes.
+- [ ] **Step 1 : interception** au début de `handle_event`, avant le `match *evt`, en `if let`
+  imbriqués (crate en édition 2021 : ni gardes `if let` de `match`, ni `let` chaînés) :
+  `if let Event::Gesture(ref ge) = *evt`, puis `if let Some((edge, up)) = edge_swipe(ge, self.rect, band)`,
+  alors `self.adjust_light(edge, up, hub, rq, context)` et `return true`. Conditions :
+  - seulement si le lecteur n'a pas d'autre enfant que des notifications (`self.children` ne contient
+    que des vues dont `view_id()` est `MessageNotif` ou `LightNotif`). En lecture simple, le lecteur
+    n'a aucun enfant (`children: Vec::new()` à la construction) ; barres, clavier, menus et recadrage
+    des marges en ajoutent, et le geste garde alors son comportement actuel ;
+  - `Edge::Right` hors `FrontlightKind::Premixed` : ne pas consommer, laisser le geste aux branches
+    existantes ;
+  - `band = mm_to_px(12.0, CURRENT_DEVICE.dpi) as i32` (141 px à 300 ppi), `h = self.rect.height() as i32`.
 - [ ] **Step 2 : `adjust_light`** :
   - `Left` : `next_intensity(context.frontlight.levels().intensity, context.settings.frontlight, up, h)`.
     `None` → notification « Lumière éteinte ». Si la lumière était éteinte et `Some(v)` :
-    `context.set_frontlight(true)` puis `set_intensity(v)`, et mise à jour de l'icône de la barre du
-    haut comme dans la branche `Event::ToggleFrontlight` du lecteur (vers la ligne 5208). Sinon
-    `set_intensity(v)`. Notification « Lumière : {v} ».
+    `context.settings.frontlight_levels.intensity = v` puis `context.set_frontlight(true)` (une seule
+    écriture d'intensité, pas de flash à l'ancien niveau). Sinon `context.frontlight.set_intensity(v)`.
+    Notification « Lumière : {v} ».
   - `Right` : lumière éteinte → « Lumière éteinte » ; sinon `set_warmth(next_warmth(...))`,
     notification « Chaleur : {native} ».
-  - Une ligne `eprintln!` (vers `info.log`) : `light gesture: edge={:?} up={} distance={} step={} {before} -> {after}`
-    ou `... ignored (light off)`.
-- [ ] **Step 3 : `show_light_notif(text)`** : retire l'enfant `Notification` dont `is_light()` est vrai,
+  - Une ligne `eprintln!` (vers `info.log`) : `light gesture: edge={:?} up={} step={} {before} -> {after}`
+    ou `... ignored (light off)` ; le pas affiché est recalculé avec `step(up.abs(), h, 100 ou 10)`.
+- [ ] **Step 3 : `show_light_notif(text)`** : retire l'enfant dont `view_id()` est `Some(ViewId::LightNotif(_))`,
   s'il existe (`rq.add(RenderData::expose(rect, UpdateMode::Gui))` sur son rectangle), puis pousse
   `Notification::new_light(text, ...)` dans `self.children`.
 - [ ] **Step 4 : lancer** `cargo test -p plato-core` et `cargo check -p plato -p emulator` — PASS, sans
   nouvel avertissement.
-- [ ] **Step 5 : essai dans l'émulateur** (`cargo run -p emulator`, un EPUB) : glissés sur chaque bord à la
-  souris, une seule notification centrée en haut, glissé horizontal depuis un bord tourne la page.
-  L'émulateur n'a pas de vraie lumière : seule la logique et l'affichage s'y vérifient.
+- [ ] **Step 5 : essai dans l'émulateur** (`PRODUCT=storm MODEL_NUMBER=384 cargo run -p emulator`,
+  pour avoir l'écran 1264×1680 à 300 ppi et une lumière `Premixed` ; sans ces variables, l'émulateur
+  simule une Touch sans chaleur et le bord droit ne fait rien), un EPUB : glissés sur chaque bord à
+  la souris, plusieurs de suite en moins de 4 s (une seule notification, centrée en haut), glissé
+  horizontal depuis un bord (la page tourne), barres affichées (le glissé de bord ne règle pas la
+  lumière). L'émulateur n'a pas de vraie lumière : seule la logique et l'affichage s'y vérifient.
 - [ ] **Step 6 : commit** `git commit -m "Edge swipes adjust frontlight intensity and warmth in the reader"`
 
 ### Tâche 5 : essai sur les deux liseuses

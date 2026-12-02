@@ -25,7 +25,9 @@ Libra, qui ont plusieurs préréglages.
 - Suivre le doigt en direct pendant le glissé : le réglage se fait une seule fois, au relevé, comme
   dans KOReader.
 - De nouveaux réglages dans `Settings.toml` pour les zones, les pas ou les actions.
-- Les gestes de luminosité hors du lecteur (accueil, menus).
+- Les gestes de luminosité hors du lecteur (accueil, menus). La table des matières s'ouvre dans un
+  lecteur éphémère : les glissés de bord y règlent aussi la lumière, et le tap bas-gauche la quitte,
+  comme aujourd'hui.
 - Corriger le geste en L sud-ouest (`GestureEvent::Corner`), qui reste tel quel.
 - Les préréglages de lumière et le capteur de lumière.
 
@@ -98,7 +100,7 @@ Deux bandes verticales sur toute la hauteur de la vue du lecteur (`self.rect`) :
 
 - bande gauche : `x < rect.min.x + L` ;
 - bande droite : `x >= rect.max.x - L` ;
-- `L = mm_to_px(12 mm)` (≈ 142 px à 300 ppi), la même valeur sur les deux Libra, qui ont le même
+- `L = mm_to_px(12 mm)` (141 px à 300 ppi), la même valeur sur les deux Libra, qui ont le même
   écran (1264×1680, 300 ppi).
 
 Les bandes suivent l'orientation affichée : en paysage, ce sont les bords gauche et droit de l'écran
@@ -118,6 +120,10 @@ trait s'écarte de la droite entre ses extrémités de plus d'un cinquième de s
 `interpret_segment` (`gesture.rs`) en fait un `Arrow` ou un `Corner`, dont la direction est celle du
 coude, ici horizontale. Un glissé de lumière courbé ouvrirait alors le chapitre précédent ou suivant
 (`Arrow` ouest/est). Le pas se calcule de la même façon, sur `|end.y - start.y|`.
+
+Seulement quand le lecteur n'affiche que la page (et d'éventuelles notifications) : barres, clavier de
+recherche, menus ou recadrage des marges affichés, le geste garde son comportement actuel. Sinon le
+même glissé serait mangé par une barre s'il est droit, mais réglerait la lumière s'il est courbé.
 
 Le geste est alors consommé : ni tour de page, ni défilement, ni changement de chapitre, ni sortie du
 livre, ni rotation. Les autres gestes ne changent pas :
@@ -178,13 +184,16 @@ On travaille en entiers :
 - **Lumière allumée** (`context.settings.frontlight`) : `nouvelle = clamp(round(actuelle) ± pas, 1,
   100)`, puis `context.frontlight.set_intensity(nouvelle)`. La descente s'arrête à 1 : on n'éteint pas
   en glissant (accord de Gabriel, Q4).
-- **Lumière éteinte, glissé vers le haut** : allume la lumière (`context.set_frontlight(true)`, qui
-  remet la chaleur enregistrée), puis règle l'intensité à `clamp(pas, 1, 100)`, comme si l'on partait
-  de 0. La barre du haut met à jour son icône comme pour `Event::ToggleFrontlight`.
+- **Lumière éteinte, glissé vers le haut** : allume la lumière à l'intensité `clamp(pas, 1, 100)`,
+  comme si l'on partait de 0, avec la chaleur enregistrée : on écrit d'abord cette intensité dans
+  `settings.frontlight_levels`, puis `context.set_frontlight(true)`, pour une seule écriture
+  d'intensité (pas de flash à l'ancien niveau). Les barres n'étant pas affichées (voir plus haut),
+  aucune icône n'est à mettre à jour.
 - **Lumière éteinte, glissé vers le bas** : ne change rien ; la notification dit « Lumière éteinte ».
 
 L'intensité choisie est enregistrée comme aujourd'hui : `context.frontlight.levels()` est recopié dans
-`settings.frontlight_levels` à l'extinction et à la fermeture de Plato. Pas de changement à ce
+`settings.frontlight_levels` à l'extinction, à la mise en veille et à la fermeture de Plato. Pas de
+changement à ce
 mécanisme.
 
 ### Chaleur (bord droit)
