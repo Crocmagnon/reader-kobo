@@ -58,7 +58,6 @@ use plato_core::view::wikipedia::Wiki;
 pub const APP_NAME: &str = "Plato";
 const DEFAULT_ROTATION: i8 = 1;
 
-
 /// Also the action to carry out for the Wi-Fi manager's start.
 pub fn build_context(fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), Error> {
     let mut settings = load_toml::<Settings, _>(SETTINGS_PATH)?;
