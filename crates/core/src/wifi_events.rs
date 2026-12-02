@@ -10,7 +10,7 @@ use chrono::Local;
 use crate::context::Context;
 use crate::reader_hub::{ui as reader_hub, worker::Notice};
 use crate::view::{EntryId, Event};
-use crate::wifi::{Action, Radio, Use};
+use crate::wifi::{Action, Radio, Use, WifiManager};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -56,6 +56,7 @@ impl RadioWatch {
 pub fn handle(evt: &Event, context: &mut Context, hub: &Sender<Event>,
               read_radio: impl FnOnce() -> Option<Radio>) -> (Option<Action>, &'static str) {
     let now = Instant::now();
+    catch_up_off(&mut context.wifi, now);
     match *evt {
         Event::RequestNetwork(use_) => {
             let reason = if use_ == Use::Explicit { "gesture" } else { "fetcher" };
@@ -97,6 +98,16 @@ pub fn handle(evt: &Event, context: &mut Context, hub: &Sender<Event>,
     }
 }
 
+/// There is no `WifiPoll` while the radio is off: runs the `tick` it would have run, before
+/// anything switches the radio on. Off, it switches nothing, but forgets a switch-off asked
+/// while uses were in flight (`set_mode(Off)`) once they are released, which would otherwise cut
+/// the next radio switched on at its first poll.
+fn catch_up_off(wifi: &mut WifiManager, now: Instant) {
+    if wifi.radio() == Radio::Off {
+        wifi.tick(now);
+    }
+}
+
 /// Records the connection `NetUp` reports, keeping a signal level the poll already read.
 pub fn net_up(context: &mut Context) {
     if !matches!(context.wifi.radio(), Radio::Connected(_)) {
@@ -117,6 +128,22 @@ pub fn announce(action: Action, reason: &str, context: &mut Context) {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+    use crate::wifi::WifiMode;
+
+    #[test]
+    fn a_switch_off_asked_during_a_use_does_not_cut_the_next_radio() {
+        let t0 = Instant::now();
+        let (mut wifi, _) = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::Off, t0);
+        assert_eq!(wifi.request(Use::Automatic, t0), Ok(Some(Action::SwitchOn)));
+        // The switch-on failed: the radio is read off, so no more polls.
+        wifi.observe(Radio::Off, t0);
+        assert_eq!(wifi.set_mode(WifiMode::Off, t0), None);
+        wifi.release(t0);
+        catch_up_off(&mut wifi, t0);
+        assert_eq!(wifi.request(Use::Explicit, t0), Ok(Some(Action::SwitchOn)));
+        wifi.release(t0);
+        assert_eq!(wifi.tick(t0), None);
+    }
 
     #[test]
     fn polls_only_while_the_radio_is_not_off() {
