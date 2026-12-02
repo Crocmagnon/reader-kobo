@@ -982,6 +982,15 @@ pub fn run() -> Result<(), Error> {
                               SUSPEND_WAIT_DELAY, &tx, &mut tasks);
             },
             Event::Suspend => {
+                // Unreadable means not charging: a guard that can't read the battery must not
+                // keep the device awake until it is flat (KOReader #16422).
+                let charging = context.battery.status().is_ok_and(|v| v[0].is_wired());
+                if !CURRENT_DEVICE.may_suspend(charging) {
+                    println!("Not suspending while charging; retrying in {}s.", SUSPEND_WAIT_DELAY.as_secs());
+                    schedule_task(TaskId::Suspend, Event::Suspend,
+                                  SUSPEND_WAIT_DELAY, &tx, &mut tasks);
+                    continue;
+                }
                 if context.settings.auto_power_off > 0.0 {
                     context.rtc.iter().for_each(|rtc| {
                         rtc.set_alarm(context.settings.auto_power_off)
