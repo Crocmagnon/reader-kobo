@@ -61,7 +61,7 @@ pub fn step(distance: i32, height: i32, max: i32) -> i32 {
     (((max as f32 / 2.0) * x * x).ceil() as i32).max(1)
 }
 
-pub fn next_intensity(current: f32, on: bool, up: i32, height: i32) -> Option<f32> {
+pub fn next_intensity(current: f32, on: bool, up: i32, height: i32) -> Option<(f32, i32)> {
     let base = if on {
         current.round() as i32
     } else if up > 0 {
@@ -71,14 +71,14 @@ pub fn next_intensity(current: f32, on: bool, up: i32, height: i32) -> Option<f3
     };
     let delta = step(up.abs(), height, 100);
     let next = if up > 0 { base + delta } else { base - delta };
-    Some(next.clamp(1, 100) as f32)
+    Some((next.clamp(1, 100) as f32, delta))
 }
 
-pub fn next_warmth(current: f32, up: i32, height: i32) -> f32 {
+pub fn next_warmth(current: f32, up: i32, height: i32) -> (f32, i32) {
     let native = (current / 10.0).round() as i32;
     let delta = step(up.abs(), height, 10);
     let next = if up > 0 { native + delta } else { native - delta };
-    (next.clamp(0, 10) * 10) as f32
+    ((next.clamp(0, 10) * 10) as f32, delta)
 }
 
 pub fn band_width() -> i32 {
@@ -101,40 +101,41 @@ pub fn adjust_light(
 ) -> bool {
     let was_on = context.settings.frontlight;
     let levels = context.frontlight.levels();
+    let change = match edge {
+        Edge::Left => next_intensity(levels.intensity, was_on, up, height)
+            .map(|(next, step)| (levels.intensity, next, step)),
+        Edge::Right if was_on => {
+            let (next, step) = next_warmth(levels.warmth, up, height);
+            Some((levels.warmth, next, step))
+        }
+        Edge::Right => None,
+    };
     let mut switched_on = false;
-    let text = match edge {
-        Edge::Left => match next_intensity(levels.intensity, was_on, up, height) {
-            None => {
-                eprintln!("light gesture: edge={:?} up={} ignored (light off)", edge, up);
-                "Lumière éteinte".to_string()
-            }
-            Some(v) => {
-                if was_on {
-                    context.frontlight.set_intensity(v);
-                } else {
-                    context.settings.frontlight_levels.intensity = v;
-                    context.set_frontlight(true);
-                    switched_on = true;
+    let text = match change {
+        None => {
+            eprintln!("light gesture: edge={:?} up={} ignored (light off)", edge, up);
+            "Lumière éteinte".to_string()
+        }
+        Some((before, after, step)) => {
+            eprintln!(
+                "light gesture: edge={:?} up={} step={} {} -> {}",
+                edge, up, step, before, after
+            );
+            match edge {
+                Edge::Left => {
+                    if was_on {
+                        context.frontlight.set_intensity(after);
+                    } else {
+                        context.settings.frontlight_levels.intensity = after;
+                        context.set_frontlight(true);
+                        switched_on = true;
+                    }
+                    format!("Lumière : {}", after as i32)
                 }
-                eprintln!(
-                    "light gesture: edge={:?} up={} step={} {} -> {}",
-                    edge, up, step(up.abs(), height, 100), levels.intensity, v
-                );
-                format!("Lumière : {}", v as i32)
-            }
-        },
-        Edge::Right => {
-            if !was_on {
-                eprintln!("light gesture: edge={:?} up={} ignored (light off)", edge, up);
-                "Lumière éteinte".to_string()
-            } else {
-                let w = next_warmth(levels.warmth, up, height);
-                context.frontlight.set_warmth(w);
-                eprintln!(
-                    "light gesture: edge={:?} up={} step={} {} -> {}",
-                    edge, up, step(up.abs(), height, 10), levels.warmth, w
-                );
-                format!("Chaleur : {}", (w / 10.0).round() as i32)
+                Edge::Right => {
+                    context.frontlight.set_warmth(after);
+                    format!("Chaleur : {}", (after / 10.0).round() as i32)
+                }
             }
         }
     };
@@ -227,20 +228,20 @@ mod tests {
     #[test]
     fn intensity_values() {
         let h = 1680;
-        assert_eq!(next_intensity(42.0, true, 354, h), Some(46.0));
-        assert_eq!(next_intensity(42.6, true, 118, h), Some(44.0));
-        assert_eq!(next_intensity(3.0, true, -709, h), Some(1.0));
-        assert_eq!(next_intensity(95.0, true, 709, h), Some(100.0));
-        assert_eq!(next_intensity(0.0, false, 354, h), Some(4.0));
+        assert_eq!(next_intensity(42.0, true, 354, h), Some((46.0, 4)));
+        assert_eq!(next_intensity(42.6, true, 118, h), Some((44.0, 1)));
+        assert_eq!(next_intensity(3.0, true, -709, h), Some((1.0, 14)));
+        assert_eq!(next_intensity(95.0, true, 709, h), Some((100.0, 14)));
+        assert_eq!(next_intensity(0.0, false, 354, h), Some((4.0, 4)));
         assert_eq!(next_intensity(50.0, false, -354, h), None);
     }
 
     #[test]
     fn warmth_values() {
         let h = 1680;
-        assert_eq!(next_warmth(30.0, 354, h), 40.0);
-        assert_eq!(next_warmth(34.0, -709, h), 10.0);
-        assert_eq!(next_warmth(90.0, 1344, h), 100.0);
-        assert_eq!(next_warmth(10.0, -1344, h), 0.0);
+        assert_eq!(next_warmth(30.0, 354, h), (40.0, 1));
+        assert_eq!(next_warmth(34.0, -709, h), (10.0, 2));
+        assert_eq!(next_warmth(90.0, 1344, h), (100.0, 5));
+        assert_eq!(next_warmth(10.0, -1344, h), (0.0, 5));
     }
 }
