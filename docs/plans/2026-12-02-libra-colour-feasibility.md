@@ -203,11 +203,11 @@ Done:
   `~/.local/share/kobo-backups/libra-colour-2026-12-02/`.
 
 Open:
-1. **Put #40 on the Colour** at the next USB share (ask the chef): build `mtk-wifi-signal` (or
-   `main` once #40 is merged) with `tools/kobo-build.sh`, then copy `dist/plato` and
-   `dist/scripts/wifi-enable.sh` to the Colour's `.adds/reader-kobo/`. Check in `info.log`: the
-   `wifi: … signal:` line, no more `insmod … File exists`, and ask Gabriel whether the bars now
-   match Nickel's. If one module still shows « File exists », its loaded name differs from its file
+1. **Check #40 on the Colour.** Installed on 2026-12-02 around 22:40: `dist/plato` and
+   `dist/scripts/wifi-enable.sh` built from `mtk-wifi-signal` at `a056892`, copied to the Colour's
+   `.adds/reader-kobo/` (identical, checked with `cmp`). At the next USB share, check in
+   `info.log`: the `wifi: … signal:` line, no more `insmod … File exists`, and ask Gabriel whether
+   the bars now match Nickel's. If one module still shows « File exists », its loaded name differs from its file
    name (`cat /proc/modules` would tell).
 2. **Change 4, colour trial**: the Colour's `Settings.toml` already has `epub` and `pdf` in
    `dithered-kinds`, so EPUB/PDF use the colour waveforms. Ask Gabriel to compare a Readeck
