@@ -1446,7 +1446,10 @@ impl View for Home {
             if let Some((edge, up)) = edge_swipe(ge, self.rect, band_width(), has_warmth()) {
                 if let Some((start, end)) = stroke_ends(ge) {
                     let above: Vec<Rectangle> = self.children[self.shelf_index + 1..]
-                        .iter().map(|c| *c.rect()).collect();
+                        .iter()
+                        .filter(|c| !matches!(c.view_id(), Some(ViewId::LightNotif(_))))
+                        .map(|c| *c.rect())
+                        .collect();
                     if shelf_stroke(start, end, *self.children[self.shelf_index].rect(), &above) {
                         let switched_on = adjust_light(edge, up, self.rect.height() as i32, &mut self.children, hub, rq, context);
                         if switched_on {
