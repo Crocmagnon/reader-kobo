@@ -19,7 +19,7 @@ impl StateStore for JsonFileStore {
         let bytes = match fs::read(&self.path) {
             Ok(bytes) => bytes,
             Err(e) => {
-                eprintln!("reader-hub: no state file ({e}): starting from scratch");
+                eprintln!("reader-hub: can't read the state file ({e}): starting from scratch");
                 return ClientState::default();
             }
         };

@@ -12,7 +12,11 @@ sync
 
 # Suspend to RAM.
 if ! echo mem > /sys/power/state; then
-	# The driver that refused shows in the kernel log (on MediaTek, often hwtcon).
-	echo "suspend.sh: the kernel refused to suspend; dmesg:"
-	dmesg | tail -n 20
+	echo "suspend.sh: the kernel refused to suspend"
+	# The driver that refused shows in the kernel log (on MediaTek, often hwtcon). Once per
+	# boot: refusals can repeat every 17 s all night.
+	if [ ! -e /tmp/plato-suspend-refusal-logged ]; then
+		touch /tmp/plato-suspend-refusal-logged
+		dmesg | tail -n 20
+	fi
 fi
