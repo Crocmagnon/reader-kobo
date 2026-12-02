@@ -1,5 +1,11 @@
+use crate::context::Context;
+use crate::device::{CURRENT_DEVICE, FrontlightKind};
+use crate::framebuffer::UpdateMode;
 use crate::geom::{Point, Rectangle};
 use crate::gesture::GestureEvent;
+use crate::unit::mm_to_px;
+use crate::view::notification::Notification;
+use crate::view::{Hub, RenderData, RenderQueue, View, ViewId};
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Edge {
@@ -67,6 +73,78 @@ pub fn next_warmth(current: f32, up: i32, height: i32) -> f32 {
     let delta = step(up.abs(), height, 10);
     let next = if up > 0 { native + delta } else { native - delta };
     (next.clamp(0, 10) * 10) as f32
+}
+
+pub fn band_width() -> i32 {
+    mm_to_px(12.0, CURRENT_DEVICE.dpi) as i32
+}
+
+pub fn has_warmth() -> bool {
+    CURRENT_DEVICE.frontlight_kind() == FrontlightKind::Premixed
+}
+
+/// Returns true when this swipe switched the light on.
+pub fn adjust_light(
+    edge: Edge,
+    up: i32,
+    height: i32,
+    children: &mut Vec<Box<dyn View>>,
+    hub: &Hub,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) -> bool {
+    let was_on = context.settings.frontlight;
+    let levels = context.frontlight.levels();
+    let mut switched_on = false;
+    let text = match edge {
+        Edge::Left => match next_intensity(levels.intensity, was_on, up, height) {
+            None => {
+                eprintln!("light gesture: edge={:?} up={} ignored (light off)", edge, up);
+                "Lumière éteinte".to_string()
+            }
+            Some(v) => {
+                if was_on {
+                    context.frontlight.set_intensity(v);
+                } else {
+                    context.settings.frontlight_levels.intensity = v;
+                    context.set_frontlight(true);
+                    switched_on = true;
+                }
+                eprintln!(
+                    "light gesture: edge={:?} up={} step={} {} -> {}",
+                    edge, up, step(up.abs(), height, 100), levels.intensity, v
+                );
+                format!("Lumière : {}", v as i32)
+            }
+        },
+        Edge::Right => {
+            if !was_on {
+                eprintln!("light gesture: edge={:?} up={} ignored (light off)", edge, up);
+                "Lumière éteinte".to_string()
+            } else {
+                let w = next_warmth(levels.warmth, up, height);
+                context.frontlight.set_warmth(w);
+                eprintln!(
+                    "light gesture: edge={:?} up={} step={} {} -> {}",
+                    edge, up, step(up.abs(), height, 10), levels.warmth, w
+                );
+                format!("Chaleur : {}", (w / 10.0).round() as i32)
+            }
+        }
+    };
+
+    if let Some(index) = children.iter().position(|c| matches!(c.view_id(), Some(ViewId::LightNotif(_)))) {
+        let old = children.remove(index);
+        rq.add(RenderData::expose(*old.rect(), UpdateMode::Gui));
+    }
+    children.push(Box::new(Notification::new_light(text, hub, rq, context)));
+    switched_on
+}
+
+pub fn only_notifications(children: &[Box<dyn View>]) -> bool {
+    children
+        .iter()
+        .all(|c| matches!(c.view_id(), Some(ViewId::MessageNotif(_)) | Some(ViewId::LightNotif(_))))
 }
 
 #[cfg(test)]
