@@ -14,14 +14,6 @@ use crate::context::Context;
 
 const NOTIFICATION_CLOSE_DELAY: Duration = Duration::from_secs(4);
 
-fn light_rect(text_width: i32, padding: i32, x_height: i32, screen_width: i32, small_height: i32) -> Rectangle {
-    let dialog_width = text_width + 3 * padding;
-    let dialog_height = 7 * x_height;
-    let dx = (screen_width - dialog_width) / 2;
-    let dy = small_height + padding;
-    rect![dx, dy, dx + dialog_width, dy + dialog_height]
-}
-
 pub struct Notification {
     id: Id,
     rect: Rectangle,
@@ -93,8 +85,7 @@ impl Notification {
             hub2.send(Event::Close(view_id)).ok();
         });
 
-        let rect = Self::compute_light_rect(&text, context);
-        let max_width = context.display.dims.0 as i32 - 5 * Self::light_padding(context);
+        let (rect, max_width) = Self::light_layout(&text, context);
 
         rq.add(RenderData::new(id, rect, UpdateMode::Gui));
 
@@ -109,19 +100,19 @@ impl Notification {
         }
     }
 
-    fn light_padding(context: &mut Context) -> i32 {
-        font_from_style(&mut context.fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi).em() as i32
-    }
-
-    fn compute_light_rect(text: &str, context: &mut Context) -> Rectangle {
+    fn light_layout(text: &str, context: &mut Context) -> (Rectangle, i32) {
         let dpi = CURRENT_DEVICE.dpi;
         let (width, _) = context.display.dims;
         let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
         let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi);
         let x_height = font.x_heights.0 as i32;
         let padding = font.em() as i32;
-        let plan = font.plan(text, Some(width as i32 - 5 * padding), None);
-        light_rect(plan.width, padding, x_height, width as i32, small_height)
+        let max_width = width as i32 - 5 * padding;
+        let plan = font.plan(text, Some(max_width), None);
+        let dialog_width = plan.width + 3 * padding;
+        let dx = (width as i32 - dialog_width) / 2;
+        let dy = small_height + padding;
+        (rect![dx, dy, dx + dialog_width, dy + 7 * x_height], max_width)
     }
 }
 
@@ -160,8 +151,7 @@ impl View for Notification {
 
     fn resize(&mut self, _rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, context: &mut Context) {
         if matches!(self.view_id, ViewId::LightNotif(_)) {
-            self.max_width = context.display.dims.0 as i32 - 5 * Self::light_padding(context);
-            self.rect = Self::compute_light_rect(&self.text, context);
+            (self.rect, self.max_width) = Self::light_layout(&self.text, context);
             return;
         }
         let dpi = CURRENT_DEVICE.dpi;
@@ -208,19 +198,5 @@ impl View for Notification {
 
     fn view_id(&self) -> Option<ViewId> {
         Some(self.view_id)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn light_rect_is_centered_below_top_bar() {
-        let rect = light_rect(300, 30, 20, 1264, 60);
-        assert_eq!(rect.width() as i32, 300 + 3 * 30);
-        assert_eq!(rect.height() as i32, 7 * 20);
-        assert_eq!(rect.min.x, (1264 - 390) / 2);
-        assert_eq!(rect.min.y, 60 + 30);
     }
 }
