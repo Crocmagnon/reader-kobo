@@ -1,6 +1,6 @@
 # reader-kobo on the Kobo Libra Colour: feasibility study
 
-Status: study only. Nothing was written to any e-reader. Date: 2026-12-02.
+Status: study accepted; phase 1 (install and smoke test) under way, see "Phases". Date: 2026-12-02.
 
 Goal: run reader-kobo (this Plato fork, synced with reader-hub) on Gabriel's new Kobo Libra Colour,
 next to the Libra H₂O it already runs on.
@@ -157,13 +157,34 @@ Total for a 4.x device: about **2.5 to 5 days**, most of it testing.
 
 ## Phases
 
-0. **Identify**: model and firmware read over USB on 2026-12-02 (done). Once a shell is available
-   (after phase 1): `/proc/cpuinfo`, `free`,
-   `ls /sys/class/power_supply`, and Nickel's `PRODUCT`, `PLATFORM`, `WIFI_MODULE`, `INTERFACE`.
-1. **Install and smoke test** (writes to the Colour, needs Gabriel's go): NickelMenu, the current
-   reader-kobo build, a fresh token; change 0's checklist.
-2. **Fixes** (one PR each): change 3 first, then 2, then 4.
+0. **Identify**: model and firmware read over USB on 2026-12-02 (done). Once a shell is available:
+   `/proc/cpuinfo`, `free`, `ls /sys/class/power_supply`, and Nickel's `PRODUCT`, `PLATFORM`,
+   `WIFI_MODULE`, `INTERFACE`.
+1. **Install and smoke test**: staged on 2026-12-02, smoke test pending (Gabriel).
+   - Change 1 done: device « Libra Colour » created in reader-hub by Gabriel; its token is kept in
+     `~/.config/reader-hub/libra-colour.token` (0600) on the workstation.
+   - Written to the Colour: `.kobo/KoboRoot.tgz` (NickelMenu v0.6.0, SHA-256 `322ff9aa…d064af`),
+     `.adds/nm/reader-hub`, `.adds/reader-kobo/` (main plus the first commit of #39), and a
+     `Settings.toml` copied from the H₂O's (without `[last-book]`, with this device's token and
+     `epub`/`pdf` added to `dithered-kinds` for change 4).
+   - Next: Gabriel ejects (Nickel installs NickelMenu), runs change 0's checklist on battery, then
+     the guard check (plugged in, power button: the sleep screen shows, `info.log` says
+     « Not suspending while charging », the device stays awake), and shares USB storage from
+     Plato so `info.log` can be read. Until #39 is proved, the Colour must not be left asleep on a
+     charger.
+2. **Fixes** (one PR each): change 3 first (#39, draft), then 2, then 4.
 3. **Docs** (change 5).
+
+## Decisions (Gabriel, 2026-12-02)
+
+All the recommendations below were accepted:
+
+1. Stay on 4.46; refuse the 6.0 beta and 5.x updates until NickelMenu supports them.
+2. Greys first for reader-kobo's own UI, with an `epub`/`pdf` `dithered-kinds` trial (change 4).
+3. One reader-hub token per Kobo.
+4. One binary for both devices.
+5. Run both devices for a few weeks, then decide which is the main one.
+6. Offer the MTK sleep guard upstream later, once it has run on the Colour.
 
 ## Design questions for Gabriel
 
