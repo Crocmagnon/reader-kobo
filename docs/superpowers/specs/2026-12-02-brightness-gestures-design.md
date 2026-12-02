@@ -133,18 +133,23 @@ actuel. Sinon le même glissé serait mangé par une barre s'il est droit, mais 
 s'il est courbé. (Gabriel a demandé que ça marche aussi dans l'accueil ; rien ne change pour le
 lecteur avec les barres affichées.)
 
-**Dans l'accueil**, seulement quand le point de départ est dans la liste de livres (la vue `Shelf`,
-`self.children[self.shelf_index]`), dans une des bandes. Les barres de l'accueil (barre du haut,
-barre de navigation, barre d'adresse, barre du bas) sont toujours affichées et gardent leurs gestes :
-un glissé qui part d'elles ne règle pas la lumière. Les menus et fenêtres posés sur l'accueil
-(`Menu`, `Dialog`, `FrontlightWindow`) reçoivent les gestes avant l'accueil et les gardent, comme
-aujourd'hui. Le clavier ne mange que les gestes qui partent de lui.
+**Dans l'accueil**, seulement quand le trait **part et finit** dans la liste de livres (la vue `Shelf`,
+`self.children[self.shelf_index]`), et qu'aucune vue posée au-dessus de la liste (enfant d'indice
+supérieur à `shelf_index` : clavier, barre de recherche remontée sur la liste, notification) ne
+contient son départ ou son arrivée. Les barres de l'accueil (barre du haut, barre de navigation,
+barre d'adresse, barre du bas) sont toujours affichées et gardent leurs gestes : un trait qui part
+d'elles ou qui y finit ne règle pas la lumière. Sans cette règle, le même trait serait pris par une
+barre ou le clavier s'il est droit (ils ne prennent que les `Swipe` droits), mais réglerait la lumière
+s'il est courbé. Les menus et fenêtres posés sur l'accueil (`Menu`, `Dialog`, `FrontlightWindow`)
+prennent déjà tous les gestes avant l'accueil.
+
+Conséquence : le plus long glissé possible dans la liste fait environ 75 % de la hauteur d'écran au
+lieu de 80 % : le plus grand pas d'intensité d'un seul glissé y est d'environ 44 au lieu de 50. À
+juger sur la liseuse.
 
 Ce que ça coûte dans l'accueil, en partant d'une bande dans la liste et en glissant surtout
-verticalement :
+verticalement sans en sortir :
 
-- le glissé vers le haut qui va de la liste jusqu'à la barre du haut ne masque plus les barres de
-  navigation et d'adresse (il faut partir hors des bandes) ;
 - les gestes en `<` et `>` (`Arrow` ouest/est : première/dernière page de la liste) et en L
   (`Corner` : livre précédent/suivant ayant changé de statut) ne font plus leur action ;
 - les `Arrow` nord/sud (dossier racine, barre de recherche), surtout horizontaux, sont intacts, comme
@@ -254,7 +259,10 @@ Placement et remplacement :
   du haut (la même hauteur `dy` que la première place de `Notification::new`). Elle n'utilise pas la
   rotation des six places de `context.notification_index`.
 - Une seule à la fois : si une notification de lumière est déjà affichée, elle est retirée (sa zone
-  est redessinée) avant d'afficher la nouvelle. La minuterie de fermeture d'une ancienne notification
+  est redessinée) avant d'afficher la nouvelle. Elle reste centrée en haut après une rotation (l'accueil
+  redimensionne ses notifications ; le lecteur, non). Quand un livre s'ouvre depuis l'accueil, une
+  notification de lumière encore affichée sur l'accueil est retirée, pour ne pas la retrouver figée au
+  retour, posée sur la première rangée de livres. La minuterie de fermeture d'une ancienne notification
   ne doit pas fermer la nouvelle.
 - Elle se ferme seule après le délai des notifications de Plato (4 s, `NOTIFICATION_CLOSE_DELAY`).
 

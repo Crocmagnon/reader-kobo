@@ -44,8 +44,11 @@ réglage.
 - Barres, clavier de recherche ou recadrage des marges affichés dans le lecteur : un glissé de bord
   ne règle pas la lumière, il garde son comportement actuel — garde de la tâche 4, vérifiée dans
   l'émulateur.
-- Accueil, glissé qui part d'une barre (haut, navigation, bas) dans une bande : comportement actuel,
-  pas de réglage — garde de la tâche 5, vérifiée dans l'émulateur.
+- Accueil, trait qui part d'une barre ou y finit, ou qui part du clavier, dans une bande :
+  comportement actuel, pas de réglage, qu'il soit droit ou courbé — test `shelf_stroke` de la tâche 5,
+  et émulateur.
+- Accueil, lumière réglée puis livre ouvert en moins de 4 s : au retour, pas de notification figée —
+  tâche 5, émulateur.
 - Accueil, lumière allumée par un glissé : l'icône de la barre du haut suit — tâche 5, émulateur.
 - Intensité stockée non entière (ex. 42,6 venant des curseurs) : arrondie avant d'ajouter le pas —
   test dans la tâche 1.
@@ -66,8 +69,9 @@ réglage.
     est dans une bande (`start.x < rect.min.x + band` ou `start.x >= rect.max.x - band`, et
     `rect.includes(start)`) et `|dy| > |dx|` ; `dy_vers_le_haut = start.y - end.y`. `None` pour le
     bord droit si `!has_warmth` (le geste garde alors son comportement actuel). Sinon `None`.
-  - `pub fn gesture_start(gesture: &GestureEvent) -> Option<Point>` : le `start` des quatre traits d'un
-    doigt ci-dessus, `None` pour tout autre geste (utilisée par l'accueil, tâche 5).
+  - `pub fn stroke_ends(gesture: &GestureEvent) -> Option<(Point, Point)>` : `(start, end)` des quatre
+    traits d'un doigt ci-dessus, `None` pour tout autre geste ; `edge_swipe` s'en sert, et l'accueil
+    aussi (tâche 5).
   - `pub fn step(distance: i32, height: i32, max: i32) -> i32`
   - `pub fn next_intensity(current: f32, on: bool, up: i32, height: i32) -> Option<f32>` : `up` est la
     distance verticale signée (positive = vers le haut), le pas vaut `step(|up|, height, 100)`.
@@ -84,8 +88,8 @@ réglage.
     `MultiSwipe` → `None`. Tous avec `has_warmth = true`, plus : `Swipe` de (1250, 600) à (1240, 1000)
     avec `has_warmth = false` → `None`, et de (20, 1000) à (30, 600) avec `has_warmth = false` →
     `Some((Left, 400))`.
-  - `gesture_start` : `Swipe` de (20, 1000) → `Some((20, 1000))` ; `Arrow` de (20, 1000) →
-    `Some((20, 1000))` ; `Tap((20, 1000))` → `None`.
+  - `stroke_ends` : `Swipe` de (20, 1000) à (30, 600) → `Some(((20, 1000), (30, 600)))` ; `Arrow` idem ;
+    `Tap((20, 1000))` → `None`.
   - `step` avec hauteur 1680 : distances 118, 354, 709, 1344, 2000 → 1, 4, 14, 50, 50 pour `max = 100` ;
     → 1, 1, 2, 5, 5 pour `max = 10` ; distance 1 → 1.
   - `next_intensity`, hauteur 1680 : `(42.0, true, 354)` → `Some(46.0)` ; `(42.6, true, 118)` →
@@ -131,16 +135,17 @@ Pas de test unitaire : `Reader` ne se construit pas sans document ; vérifié su
     (privée, pure) : le rectangle centré, utilisé par `new_light`.
   - Pas de méthode `is_light` : le lecteur reconnaît une notification de lumière à son
     `view_id()` (`Some(ViewId::LightNotif(_))`).
-  - `resize` n'est pas modifié : les notifications ne sont pas redimensionnées par le lecteur
-    (`Reader::resize` ne touche pas ses enfants) ; après une rotation, elle reste au plus 4 s à son
-    ancienne place, comme les autres.
+  - `resize` : pour une notification de lumière (`view_id` `LightNotif`), recalculer le rectangle avec
+    `light_rect` (l'accueil redimensionne ses enfants à la rotation, `home/mod.rs` vers la ligne 1960 ;
+    sans cela, elle irait dans une place latérale selon `index`). Les autres gardent le calcul actuel.
+    `new_light` stocke `index: 0`, inutilisé pour elle.
 
 - [ ] **Step 1 : écrire le test** `light_rect_is_centered_below_top_bar` : `light_rect(300, 30, 20, 1264, 60)` →
   largeur `300 + 3 × 30`, hauteur `7 × 20`, `min.x == (1264 - 390) / 2`, `min.y == 60 + 30`.
   Et `light_notif_ids_differ` : deux `ViewId::LightNotif(ID_FEEDER.next())` successifs sont différents
   (c'est ce qui empêche la minuterie de l'ancienne de fermer la nouvelle via `Event::Close(id)`).
 - [ ] **Step 2 : lancer** `cargo test -p plato-core notification` — FAIL.
-- [ ] **Step 3 : implémenter** `light_rect` et `new_light` (le calcul existant de `new` reste tel quel).
+- [ ] **Step 3 : implémenter** `light_rect`, `new_light` et la branche de `resize` (le calcul existant de `new` reste tel quel).
 - [ ] **Step 4 : lancer** `cargo test -p plato-core notification` — PASS.
 - [ ] **Step 5 : commit** `git commit -m "Fixed-position light notification"`
 
@@ -199,28 +204,45 @@ Pas de test unitaire : `Reader` ne se construit pas sans document ; vérifié su
 **Files :**
 - Modify : `crates/core/src/view/home/mod.rs` : interception en tête de `Home::handle_event` (avant le
   `match *evt` ; la branche `GestureEvent::Swipe` est vers la ligne 1445).
+- Modify : `crates/core/src/view/light_gesture.rs` (`shelf_stroke` et son test)
+- Modify : `crates/plato/src/app.rs` : branche `Event::Open(info)` (vers la ligne 1154).
 
 **Interfaces :**
-- Consumes : `light_gesture::{edge_swipe, gesture_start, band_width, has_warmth, adjust_light}`
+- Consumes : `light_gesture::{edge_swipe, stroke_ends, band_width, has_warmth, adjust_light}`
   (tâches 1 et 4).
+- Produces : `pub fn shelf_stroke(start: Point, end: Point, shelf: Rectangle, above: &[Rectangle]) -> bool` :
+  `true` si `shelf` contient `start` et `end` et qu'aucun rectangle de `above` ne contient l'un ou
+  l'autre.
+
+- [ ] **Step 0 : test** `shelf_stroke` (shelf = `rect![0, 200, 1264, 1500]`) : (20, 1000)→(30, 600),
+  `above` vide → `true` ; arrivée (30, 100) (barre du haut) → `false` ; départ (20, 1550) (barre du
+  bas) → `false` ; `above = [rect![0, 1100, 1264, 1500]]` (clavier) et départ (20, 1200) → `false`.
+  Lancer `cargo test -p plato-core shelf_stroke` — FAIL, implémenter, PASS.
 
 - [ ] **Step 1 : interception**, mêmes `if let` imbriqués que dans le lecteur, avec
   `edge_swipe(ge, self.rect, band_width(), has_warmth())`, et la condition propre à l'accueil :
-  `gesture_start(ge)` est dans `self.children[self.shelf_index].rect()` (la liste de livres). Les
-  barres de l'accueil sont des enfants toujours présents : ne pas reprendre la condition « aucun
-  enfant » du lecteur. Les menus et fenêtres reçoivent les gestes avant l'accueil et les gardent déjà
+  `shelf_stroke(start, end, *self.children[self.shelf_index].rect(), &above)`, avec `(start, end)` de
+  `stroke_ends(ge)` et `above` les rectangles de `self.children[self.shelf_index + 1..]`. Les barres de
+  l'accueil sont des enfants toujours présents : ne pas reprendre la condition « aucun enfant » du
+  lecteur. Les menus et fenêtres reçoivent les gestes avant l'accueil et les gardent déjà
   (`Menu`, `Dialog`, `FrontlightWindow`). Hauteur passée à `adjust_light` : `self.rect.height() as i32`.
 - [ ] **Step 2 : icône** : si `adjust_light` retourne `true`, mettre à jour l'icône de la barre du haut
   comme la branche `Event::ToggleFrontlight` de l'accueil (vers la ligne 1835 : `locate::<TopBar>`
   puis `update_frontlight_icon`).
-- [ ] **Step 3 : lancer** `cargo test -p plato-core` et `cargo check -p plato -p emulator` — PASS, sans
+- [ ] **Step 3 : ouverture d'un livre** : dans `app.rs`, branche `Event::Open(info)`, avant que l'accueil
+  passe dans l'historique, retirer de `view.children_mut()` les enfants dont `view_id()` est
+  `Some(ViewId::LightNotif(_))` (le lecteur qui s'ouvre redessine tout l'écran ; `Event::Close` ne
+  cherche que dans la vue courante, la notification resterait sinon figée sur l'accueil).
+- [ ] **Step 4 : lancer** `cargo test -p plato-core` et `cargo check -p plato -p emulator` — PASS, sans
   nouvel avertissement.
-- [ ] **Step 4 : essai dans l'émulateur** (mêmes variables que la tâche 4) : glissés de bord sur la liste
+- [ ] **Step 5 : essai dans l'émulateur** (mêmes variables que la tâche 4) : glissés de bord sur la liste
   (une seule notification), lumière éteinte puis glissé vers le haut (l'icône de la barre du haut
   change), glissé horizontal sur la liste (la page de la liste change), tap sur un livre dans une
-  bande (il s'ouvre), glissé vertical qui part de la barre du haut ou du bas dans une bande
-  (comportement actuel).
-- [ ] **Step 5 : commit** `git commit -m "Edge swipes adjust the frontlight on the home shelf"`
+  bande (il s'ouvre), traits droits et courbés qui partent de la barre du haut ou du bas ou qui y
+  finissent (comportement actuel), clavier affiché (un trait courbé sur une touche de bord ne règle
+  pas la lumière), réglage puis ouverture d'un livre en moins de 4 s puis retour (pas de notification
+  figée), rotation avec une notification de lumière affichée (elle reste centrée).
+- [ ] **Step 6 : commit** `git commit -m "Edge swipes adjust the frontlight on the home shelf"`
 
 ### Tâche 6 : essai sur les deux liseuses
 
