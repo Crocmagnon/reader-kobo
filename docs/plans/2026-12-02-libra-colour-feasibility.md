@@ -160,19 +160,30 @@ Total for a 4.x device: about **2.5 to 5 days**, most of it testing.
 0. **Identify**: model and firmware read over USB on 2026-12-02 (done). Once a shell is available:
    `/proc/cpuinfo`, `free`, `ls /sys/class/power_supply`, and Nickel's `PRODUCT`, `PLATFORM`,
    `WIFI_MODULE`, `INTERFACE`.
-1. **Install and smoke test**: staged on 2026-12-02, smoke test pending (Gabriel).
+1. **Install and smoke test**: installed on 2026-12-02; first smoke test done, second pending.
    - Change 1 done: device « Libra Colour » created in reader-hub by Gabriel; its token is kept in
      `~/.config/reader-hub/libra-colour.token` (0600) on the workstation.
    - Written to the Colour: `.kobo/KoboRoot.tgz` (NickelMenu v0.6.0, SHA-256 `322ff9aa…d064af`),
      `.adds/nm/reader-hub`, `.adds/reader-kobo/` (main plus the first commit of #39), and a
      `Settings.toml` copied from the H₂O's (without `[last-book]`, with this device's token and
      `epub`/`pdf` added to `dithered-kinds` for change 4).
-   - Next: Gabriel ejects (Nickel installs NickelMenu), runs change 0's checklist on battery, then
-     the guard check (plugged in, power button: the sleep screen shows, `info.log` says
-     « Not suspending while charging », the device stays awake), and shares USB storage from
-     Plato so `info.log` can be read. Until #39 is proved, the Colour must not be left asleep on a
-     charger.
-2. **Fixes** (one PR each): change 3 first (#39, draft), then 2, then 4.
+   - Smoke test (Gabriel, 2026-12-02, about 21:51–22:01): rotation, touch, page buttons,
+     frontlight warmth, night mode, reader-hub sync (first sync 76 s, then ~15 s from Wi-Fi on), a
+     colour cover and a Readeck article with images all fine. Wi-Fi on/off and sleep/wake tried a
+     few times, not ten.
+   - Guard: proved on the device. On a wall charger, `info.log` shows three « Not suspending while
+     charging » and no suspend; the power button woke it.
+   - Not yet proved: a real sleep on battery. The wakes came 4–5 s after the power button, before
+     `Suspend` fires (3 s + 15 s); `info.log` has no « Went to sleep ».
+   - Wi-Fi level: the indicator shows the minimum where Nickel shows full bars. #40 logs the
+     driver's `/proc/net/wireless` line and `wpa_cli signal_poll` once per connection to fix the
+     mapping (change 2). `wifi-enable.sh` re-runs `insmod` on loaded modules (« File exists »):
+     harmless, to tidy in change 2.
+   - One unexplained Plato restart around 21:56, with no error in `info.log`.
+   - Installed since: the binary of #40 (on top of the final #39), nothing else changed.
+   - Next: real sleep on battery (wait 30 s before waking, three times), sleep on a charger then
+     unplug (must go to sleep), Wi-Fi on where Nickel showed full bars, then `info.log`.
+2. **Fixes** (one PR each): change 3 first (#39, draft), then 2 (#40 first logs the data), then 4.
 3. **Docs** (change 5).
 
 ## Decisions (Gabriel, 2026-12-02)
