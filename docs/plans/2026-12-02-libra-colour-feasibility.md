@@ -192,7 +192,7 @@ Done:
 - #38 (this study) and #39 (MTK sleep guard) merged into `main`. On the Colour: three real sleeps
   on battery, and the guard deferring sleep on a charger (`battery: Some(Charging)`). Not tested:
   unplugging while deferred, which should put the device to sleep.
-- #40 (change 2), ready for review: with `wlan_drv_gen4m` the quality column of
+- #40 (change 2), merged into `main` as `1618f8e`: with `wlan_drv_gen4m` the quality column of
   `/proc/net/wireless` is always 0 and the level column is the dBm as an unsigned byte (`209.` =
   −47 dBm = `wpa_cli` RSSI; Nickel showed 4 bars where Plato showed 1). `signal_level` now puts that
   dBm on the 0..70 quality scale (dBm + 110); `wifi-enable.sh` no longer reloads loaded modules;
@@ -204,7 +204,7 @@ Done:
 
 Open:
 1. **Check #40 on the Colour.** Installed on 2026-12-02 around 22:40: `dist/plato` and
-   `dist/scripts/wifi-enable.sh` built from `mtk-wifi-signal` at `a056892`, copied to the Colour's
+   `dist/scripts/wifi-enable.sh` built from `mtk-wifi-signal` at `a056892` (same code as the merged `1618f8e`), copied to the Colour's
    `.adds/reader-kobo/` (identical, checked with `cmp`). At the next USB share, check in
    `info.log`: the `wifi: … signal:` line, no more `insmod … File exists`, and ask Gabriel whether
    the bars now match Nickel's. If one module still shows « File exists », its loaded name differs from its file
