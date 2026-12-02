@@ -136,10 +136,16 @@ usb_session() {
 while :; do
 	# Clear stale requests before starting. A crash must not cause a loop.
 	rm -f /tmp/plato_restart /tmp/plato_usb_share || break
+	# A low uptime at start means the device rebooted; no exit line before it means Plato
+	# went down with the device.
+	echo "plato-supervisor: $(date "+%Y-%m-%d %H:%M:%S") starting Plato, uptime $(cut -d " " -f 1 /proc/uptime) s" >> "$WORKDIR/info.log"
 	(
 		cd "$WORKDIR" || exit 1
 		PLATO_USB_RESULT="$USB_RESULT" LIBC_FATAL_STDERR_=1 exec ./plato >> info.log 2>&1
 	)
+	PLATO_STATUS=$?
+	# Above 128: killed by signal (status - 128).
+	echo "plato-supervisor: $(date "+%Y-%m-%d %H:%M:%S") Plato exited with status $PLATO_STATUS" >> "$WORKDIR/info.log"
 	USB_RESULT=
 	[ -e /tmp/reboot ] && break
 	[ -e /tmp/power_off ] && break

@@ -11,4 +11,8 @@ sleep 2
 sync
 
 # Suspend to RAM.
-echo mem > /sys/power/state
+if ! echo mem > /sys/power/state; then
+	# The driver that refused shows in the kernel log (on MediaTek, often hwtcon).
+	echo "suspend.sh: the kernel refused to suspend; dmesg:"
+	dmesg | tail -n 20
+fi
