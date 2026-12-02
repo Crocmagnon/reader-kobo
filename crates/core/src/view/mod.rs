@@ -540,6 +540,7 @@ pub enum ViewId {
     TopBottomBars,
     TableOfContents,
     MessageNotif(Id),
+    LightNotif(Id),
     SubMenu(u8),
     Scrubber,
     ThemeMenu,
