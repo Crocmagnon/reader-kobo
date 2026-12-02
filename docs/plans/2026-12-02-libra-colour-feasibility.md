@@ -186,6 +186,36 @@ Total for a 4.x device: about **2.5 to 5 days**, most of it testing.
 2. **Fixes** (one PR each): change 3 first (#39, draft), then 2 (#40 first logs the data), then 4.
 3. **Docs** (change 5).
 
+## Handoff (2026-12-02, about 22:15)
+
+State:
+- Second smoke test done: three real sleeps on battery (`Went to sleep` / `Woke up`), and the guard
+  deferred sleep on a charger with `battery: Some(Charging)`. Not tested: unplugging while
+  deferred, which should put the device to sleep. #39 (guard) is ready for review.
+- Wi-Fi level: with `wlan_drv_gen4m`, the quality column of `/proc/net/wireless` is always `0`, and
+  the level column holds the dBm as an unsigned byte (`209.`–`220.`, that is −47 to −36 dBm,
+  matching `wpa_cli signal_poll` `RSSI=-47`…`-36`; Nickel showed 4 bars). Fix for change 2, on
+  branch `mtk-wifi-signal` (#40, stacked on #39): in `signal_level` (`crates/core/src/wifi.rs`),
+  when the quality is 0, read the level column (subtract 256 above 127) and map dBm to 1..=3, with
+  a test built from these lines. Also skip the `insmod` calls in `scripts/wifi-enable.sh`'s `wmt`
+  path when the modules are already loaded. Then build (`tools/kobo-build.sh`) and copy
+  `dist/plato` alone to the Colour's `.adds/reader-kobo/` at the next USB share.
+- Nickel indexed reader-kobo's SVG icons. Fixed on 2026-12-02 with Gabriel's go: the `.adds/`
+  rows were removed from `content` (132) and `volume_shortcovers` (66) in `KoboReader.sqlite`, and
+  the H₂O's `ExcludeSyncFolders` line was added under `[FeatureSettings]`. Backups:
+  `~/.local/share/kobo-backups/libra-colour-2026-12-02/`.
+- Branches: `libra-colour-study` (#38, this study), `mtk-sleep-guard` (#39), `mtk-wifi-signal`
+  (#40), all in the worktree `.claude/worktrees/kobo-colour`.
+
+Rules that still hold: identify the Colour by model 390 in `.kobo/version` before any write (the
+H₂O, model 384, is often mounted too and must not be touched); write to a device only with
+Gabriel's go, relayed by the chef; report to the chef.
+
+Not to redo: the hardware study, the firmware check (4.46), the reader-hub token
+(`~/.config/reader-hub/libra-colour.token`), the NickelMenu install.
+
+Next after #40: change 4 (look at EPUB/PDF with `dithered-kinds` on the Colour), change 5 (docs).
+
 ## Decisions (Gabriel, 2026-12-02)
 
 All the recommendations below were accepted:
