@@ -4176,7 +4176,7 @@ impl View for Reader {
                                         self.quit(context);
                                         hub.send(Event::Back).ok();
                                     } else {
-                                        hub.send(Event::Show(ViewId::TableOfContents)).ok();
+                                        hub.send(Event::ToggleFrontlight).ok();
                                     }
                                 } else {
                                     self.go_to_neighbor(CycleDir::Previous, hub, rq, context);
