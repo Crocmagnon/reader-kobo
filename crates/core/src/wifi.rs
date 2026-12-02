@@ -194,16 +194,37 @@ impl Lease {
 }
 
 /// Signal level `1..=3` from the "link quality" column of `/proc/net/wireless`
-/// (the driver's scale tops out at 70). Thresholds, to tune on the device:
-/// 1 up to 23, 2 up to 46, 3 above. `None` when the interface or the value is missing.
+/// (the driver's scale tops out at 70): 1 up to 23, 2 up to 46, 3 above. Drivers that leave
+/// the quality at 0 (MediaTek `wlan_drv_gen4m`) are read from the level column, in dBm:
+/// 3 from -60, 2 from -70, 1 below. `None` when the interface or the value is missing.
 pub fn signal_level(proc_net_wireless: &str, interface: &str) -> Option<u8> {
     let rest = proc_net_wireless.lines().find_map(|l| l.trim_start().strip_prefix(interface)?.strip_prefix(':'))?;
-    let quality: f32 = rest.split_whitespace().nth(1)?.trim_end_matches('.').parse().ok()?;
+    let mut columns = rest.split_whitespace().skip(1).map(|c| c.trim_end_matches('.').parse::<f32>());
+    let quality = columns.next()?.ok()?;
+    if quality == 0.0 {
+        if let Some(dbm) = columns.next().and_then(Result::ok).and_then(level_dbm) {
+            return Some(match dbm {
+                d if d >= -60.0 => 3,
+                d if d >= -70.0 => 2,
+                _ => 1,
+            });
+        }
+    }
     Some(match quality {
         q if q <= 23.0 => 1,
         q if q <= 46.0 => 2,
         _ => 3,
     })
+}
+
+/// The level column in dBm: some drivers print it as an unsigned byte (209 for -47 dBm).
+/// `None` for 0, which drivers use for "no value".
+fn level_dbm(level: f32) -> Option<f32> {
+    match level {
+        l if l == 0.0 => None,
+        l if l > 63.0 => Some(l - 256.0),
+        l => Some(l),
+    }
 }
 
 /// Whether `/proc/net/route` holds a default route (destination `00000000`) through `interface`.
@@ -425,7 +446,19 @@ mod tests {
         assert_eq!(signal_level(&wireless("24."), "wlan0"), Some(2));
         assert_eq!(signal_level(&wireless("46."), "wlan0"), Some(2));
         assert_eq!(signal_level(&wireless("47."), "wlan0"), Some(3));
-        assert_eq!(signal_level(&wireless("0."), "wlan0"), Some(1));
+    }
+
+    // MediaTek wlan_drv_gen4m (Libra Colour): no link quality, the level is the dBm as an
+    // unsigned byte (209 is -47 dBm, the RSSI wpa_cli reported there; Nickel showed full bars).
+    #[test]
+    fn signal_from_level_when_quality_is_zero() {
+        let gen4m = |level: &str| WIRELESS.replace("54.  -56.", &format!("0.  {level}"));
+        assert_eq!(signal_level(&gen4m("220."), "wlan0"), Some(3));
+        assert_eq!(signal_level(&gen4m("209."), "wlan0"), Some(3));
+        assert_eq!(signal_level(&gen4m("190."), "wlan0"), Some(2));
+        assert_eq!(signal_level(&gen4m("180."), "wlan0"), Some(1));
+        assert_eq!(signal_level(&gen4m("-50."), "wlan0"), Some(3));
+        assert_eq!(signal_level(&gen4m("0."), "wlan0"), Some(1));
     }
 
     #[test]
