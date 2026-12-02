@@ -7,7 +7,7 @@ next to the Libra H₂O it already runs on.
 
 ## Verdict
 
-Feasible, at low cost, **provided the Libra Colour runs a 4.x firmware**. Plato upstream has
+Feasible, at low cost: the Libra Colour runs **firmware 4.46.23852**, a 4.x, where NickelMenu is expected to work. Plato upstream has
 supported the Libra Colour (`monza`) since commit `6506454` (November 2024), and reader-kobo
 inherits all of it: the hardware layer (`device.rs`, `framebuffer/`, `frontlight/`, `battery/`,
 `input.rs`, `scripts/`, `contrib/plato.sh`) is identical to the fork's upstream merge base `864293d`.
@@ -15,13 +15,14 @@ reader-kobo's own additions are device-independent, except the Wi-Fi manager's s
 `crates/plato/src/app.rs` (`read_radio`, `run_wifi_script`), which use generic Linux interfaces
 parsed in `crates/core/src/wifi.rs`.
 
-The real risk is the firmware. Besides the 4.x line, Kobo ships a **5.x** line (5.18.270971 is
+The remaining risk is a firmware update. Besides the 4.x line, Kobo ships a **5.x** line (5.18.270971 is
 published for the Libra Colour, Clara Colour and Clara BW) and a **6.0 beta** for the same models.
 NickelMenu officially supports neither: on 5.x/6.0, the launcher, not reader-kobo, is the blocker.
 
-The Libra Colour was **not plugged in** during this study (only the Libra H₂O was: serial `N873…`,
-firmware 4.38.23852, model 384; it was only read). Every claim below about the Colour comes from
-code and public sources and needs the on-device checks of phase 0.
+The Libra Colour was plugged in at the end of the study and only read: `.kobo/version` gives serial
+`N428…`, kernel 4.9.77, firmware 4.46.23852, model 390; the user partition is empty (27 GB free, no
+`.adds/`). The Libra H₂O (`N873…`, firmware 4.38.23852, model 384) was also mounted and left alone.
+Everything else about the Colour comes from code and public sources and needs the on-device checks.
 
 ## Hardware compared
 
@@ -42,7 +43,7 @@ code and public sources and needs the on-device checks of phase 0.
 | Stylus | no | Kobo Stylus 2 | Not supported by Plato on this model; out of scope |
 | Battery sysfs | probably `mc13892_bat` (KOReader's default) | `bd71827_bat` on 4.x, `battery` on 6.0 | Plato tries all three paths |
 | USB storage | Freescale gadget | MTK gadget | Upstream `usb-*.sh` handle MTK since `38ecc13` |
-| Firmware | 4.38.23852 | **unknown, to read**: 4.x, 5.x or 6.0 beta | Decides the launcher |
+| Firmware | 4.38.23852 | 4.46.23852 (kernel 4.9.77) | 4.x: NickelMenu expected to work (its official test range stops at 4.31, with a failsafe beyond) |
 
 ¹ From public specifications, not checked on the device: confirm on it (`/proc/cpuinfo`, `free`).
 
@@ -134,12 +135,12 @@ Risks:
 | Kernel hang when asleep while charging (wall or computer) | Real on MTK per KOReader | Change 3 before daily use; until then, never let it sleep plugged in |
 | Wi-Fi stuck after many on/off cycles | Unknown | Cycle test in change 0 |
 | A Nickel update to 5.x/6.0 during a Kobo-store sync | Medium | Don't join the beta; check the version before each store sync. Any update also disables NickelMenu: reinstall |
-| Device already on 5.x/6.0 | Unknown | No supported launcher: design question 1. Kobo warns a downgrade can erase books, annotations and statistics, and an MTK downgrade path is unverified here (one report of 5.18 → 4.45 on a Libra Colour) |
+| Device already on 5.x/6.0 | Ruled out: it runs 4.46 | No supported launcher: design question 1. Kobo warns a downgrade can erase books, annotations and statistics, and an MTK downgrade path is unverified here (one report of 5.18 → 4.45 on a Libra Colour) |
 | Kaleido ghosting and dimmer whites | Certain, hardware | Accept; tune refresh settings |
 
 ## Probable changes in reader-kobo
 
-Estimates in focused working days, assuming the device is on 4.x.
+Estimates in focused working days, for the device as it is (4.46).
 
 | # | Change | Why | Estimate |
 |---|---|---|---|
@@ -156,8 +157,8 @@ Total for a 4.x device: about **2.5 to 5 days**, most of it testing.
 
 ## Phases
 
-0. **Identify** (read-only over USB, needs Gabriel to plug the Colour in): model and firmware from
-   `.kobo/version`. Then, once a shell is available (after phase 1), `/proc/cpuinfo`, `free`,
+0. **Identify**: model and firmware read over USB on 2026-12-02 (done). Once a shell is available
+   (after phase 1): `/proc/cpuinfo`, `free`,
    `ls /sys/class/power_supply`, and Nickel's `PRODUCT`, `PLATFORM`, `WIFI_MODULE`, `INTERFACE`.
 1. **Install and smoke test** (writes to the Colour, needs Gabriel's go): NickelMenu, the current
    reader-kobo build, a fresh token; change 0's checklist.
@@ -166,10 +167,9 @@ Total for a 4.x device: about **2.5 to 5 days**, most of it testing.
 
 ## Design questions for Gabriel
 
-1. **Which firmware?** Read it first. If 4.x: stay on it, refuse the 6.0 beta and 5.x updates.
-   *Recommendation: stay on 4.x until NickelMenu supports 5.x/6.0. If the device already runs 5.x or
-   6.0, weigh a downgrade (data loss warned by Kobo, path unverified) against change 6; my lean is
-   the downgrade while the device is still empty, after checking a known-good MTK path.*
+1. **Stay on 4.46?** The device runs 4.46.23852. *Recommendation: yes: refuse the 6.0 beta and 5.x
+   updates until NickelMenu supports them; check the version after each Kobo-store sync, and avoid
+   store syncs on Wi-Fi when not needed. Change 6 only if an update slips through.*
 2. **Colour or greys first?** *Recommendation: greys first for reader-kobo's own UI; do change 4 to
    decide how EPUB/PDF are refreshed; leave change 7 for later.*
 3. **A separate device on reader-hub?** *Recommendation: yes, one token per Kobo.* Positions made on
