@@ -273,8 +273,14 @@ uptime (a start with no exit before it is a restart of the device), the state fi
 and save, the kernel log at the first refused sleep, and once per boot the kernel command line,
 the reset-related kernel lines and any new kernel log kept from before the boot (pstore,
 `last_kmsg`) with its crash markers, copied to `.adds/reader-kobo/crash/`. Such a log may hold the
-previous boot's log after a clean restart too: the markers (panic, oops, watchdog) tell. Whether the Colour keeps such a log is unknown until it
-reboots again.
+previous boot's log after a clean restart too: the markers (panic, oops, watchdog) tell.
+
+The Colour keeps no kernel log across a reboot (#48 on the device, 2026-12-03): `boot: no saved
+kernel log (pstore, last_kmsg)`, and the kernel command line (`androidboot.hardware=mt8512`)
+carries no boot reason. By the time Plato is launched from Nickel, `dmesg` has no reset-related
+line left either. The cause of a next reboot will have to be inferred from the `boot:` and
+`plato-supervisor:` lines (a start with no exit before it, the uptime giving the boot time) and
+what precedes them in `info.log`, such as the `dmesg` of a first refused sleep.
 
 ## Decisions (Gabriel, 2026-12-02)
 
