@@ -33,7 +33,9 @@ def check_version(version, latest):
 
 
 def readelf(*args):
-    return subprocess.run(["readelf", "-W", *args], check=True, capture_output=True, text=True).stdout
+    # Not check=True: some binutils exit 1 on `-n` when the file has no notes, the expected case.
+    # A file readelf cannot read fails the ARM header check instead.
+    return subprocess.run(["readelf", "-W", *args], capture_output=True, text=True).stdout
 
 
 def elf_problems(path, shipped):
