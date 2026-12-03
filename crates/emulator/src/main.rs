@@ -36,6 +36,7 @@ use plato_core::view::calculator::Calculator;
 use plato_core::view::sketch::Sketch;
 use plato_core::view::touch_events::TouchEvents;
 use plato_core::view::rotation_values::RotationValues;
+use plato_core::view::image_viewer::ImageViewer;
 use plato_core::view::common::{locate, locate_by_id, transfer_notifications, overlapping_rectangle};
 use plato_core::view::common::{toggle_input_history_menu, toggle_keyboard_layout_menu};
 use plato_core::helpers::{load_toml, save_toml};
@@ -560,9 +561,15 @@ fn main() -> Result<(), Error> {
                 },
                 Event::Close(id) => {
                     if let Some(index) = locate_by_id(view.as_ref(), id) {
+                        let turned = view.child(index).downcast_ref::<ImageViewer>()
+                                         .map(ImageViewer::rotation)
+                                         .filter(|&n| n != context.display.rotation);
                         let rect = overlapping_rectangle(view.child(index));
                         rq.add(RenderData::expose(rect, UpdateMode::Gui));
                         view.children_mut().remove(index);
+                        if let Some(n) = turned {
+                            tx.send(Event::Select(EntryId::Rotate(n))).ok();
+                        }
                     }
                 },
                 Event::Select(EntryId::About) => {

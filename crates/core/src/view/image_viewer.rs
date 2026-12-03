@@ -8,7 +8,7 @@ use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
-use crate::view::{View, Event, EntryId, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, ViewId};
+use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, ViewId};
 
 /// Maps a vector of the screen as laid out at one display rotation to the same physical
 /// vector on the screen as laid out at another, from the axis swaps and mirrors the
@@ -97,6 +97,11 @@ impl ImageViewer {
         rq.add(RenderData::new(id, rect, UpdateMode::Full));
         Some(ImageViewer { id, rect, children: Vec::new(), path, data, rotation, pixmap })
     }
+
+    /// How the device is held, as a display rotation.
+    pub fn rotation(&self) -> i8 {
+        self.rotation
+    }
 }
 
 /// The image scaled to fill as much of `rect` as it can when the device is held as it is
@@ -132,10 +137,6 @@ impl View for ImageViewer {
         }
         if closes(evt) {
             hub.send(Event::Close(ViewId::ImageViewer)).ok();
-            // The book takes the orientation the device was turned to while the image was shown.
-            if self.rotation != context.display.rotation {
-                hub.send(Event::Select(EntryId::Rotate(self.rotation))).ok();
-            }
         }
         matches!(evt, Event::Gesture(..) | Event::Device(DeviceEvent::Finger { .. } | DeviceEvent::Button { .. }))
     }
