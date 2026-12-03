@@ -82,7 +82,8 @@ pub struct ImageViewer {
     children: Vec<Box<dyn View>>,
     path: String,
     data: Vec<u8>,
-    // The display rotation the image is laid out for.
+    // How the device is held, as the display rotation that would match it; the display
+    // itself doesn't turn.
     rotation: i8,
     pixmap: Pixmap,
 }
@@ -139,6 +140,10 @@ impl View for ImageViewer {
         let x0 = self.rect.min.x + (self.rect.width() as i32 - self.pixmap.width as i32) / 2;
         let y0 = self.rect.min.y + (self.rect.height() as i32 - self.pixmap.height as i32) / 2;
         fb.draw_pixmap(&self.pixmap, pt!(x0, y0));
+        // Night mode inverts the whole screen; keep the image as it is, like the reader does.
+        if fb.inverted() {
+            fb.invert_region(&rect![x0, y0, x0 + self.pixmap.width as i32, y0 + self.pixmap.height as i32]);
+        }
     }
 
     fn view_id(&self) -> Option<ViewId> {
