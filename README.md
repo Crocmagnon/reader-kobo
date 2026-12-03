@@ -35,14 +35,14 @@ One binary for both devices, each with its own reader-hub device token:
    ```
 
    Nickel then ignores dot folders at the root (`.adds/` included, `.kobo*` and `.adobe*` excepted) and dot files in sub-folders: books kept in a hidden folder no longer show in Nickel.
-2. Take the package `reader-kobo-<version>-kobo.zip` of the latest [release](https://github.com/Crocmagnon/reader-kobo/releases) (or build it, see [doc/BUILD.md](doc/BUILD.md), `tools/kobo-build.sh`) and copy its contents (or those of `dist/`) to `/mnt/onboard/.adds/reader-kobo/` on the e-reader. Copy also its `reader-kobo-launch.sh` one level up, to `/mnt/onboard/.adds/reader-kobo-launch.sh`: this launcher repairs an interrupted update before starting reader-kobo, and updates never replace it. Share the e-reader from Nickel, not from reader-kobo: a reader-kobo already running keeps its old supervisor, which does not switch to the next update.
+2. Take the package `reader-kobo-<version>-kobo.zip` of the latest [release](https://github.com/Crocmagnon/reader-kobo/releases) (or build it, see [doc/BUILD.md](doc/BUILD.md), `tools/kobo-build.sh`) and copy its contents (or those of `dist/`) to `/mnt/onboard/.adds/reader-kobo/` on the e-reader. Copy also its `reader-kobo-launch.sh` one level up, to `/mnt/onboard/.adds/reader-kobo-launch.sh`: this launcher repairs an interrupted update before starting reader-kobo, and updates never replace it. When reader-kobo is already installed, share the e-reader from Nickel with reader-kobo quit, not from reader-kobo: during reader-kobo's own USB share its supervisor stays in memory, so the one just copied only runs once reader-kobo is quit.
 3. With [NickelMenu](https://pgaskin.net/NickelMenu/), create `/mnt/onboard/.adds/nm/reader-hub` with the line from `contrib/nickelmenu-reader-hub`:
 
    ```
    menu_item : main : Reader hub : cmd_spawn : quiet : exec /bin/sh /mnt/onboard/.adds/reader-kobo-launch.sh
    ```
 
-   Then restart the e-reader, so that NickelMenu reads the new line.
+   Then restart the e-reader if the entry does not show up.
 
 4. Create `/mnt/onboard/.adds/reader-kobo/Settings.toml` from `Settings-sample.toml` and add:
 
