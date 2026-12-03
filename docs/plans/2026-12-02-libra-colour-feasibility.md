@@ -257,6 +257,9 @@ Established:
   `FSCK*.REC`, `.tmp` or `.part` left (`fsck.fat -a` truncates without saving).
 - Not the known MTK hang when sleeping on a charger (#39): it was not plugged in.
 - Refused sleeps alone don't restart the device: KOReader sees them in loops on the Colour.
+- The device booted at about 23:56:20: on 2026-12-03 at 09:06:19 the first #48 start line gave an
+  uptime of 32 999.98 s. The kernel kept running, or hung, for up to ~6 minutes after the last
+  line before restarting, which fits a hang then the watchdog.
 
 Open: what crashed the kernel (likely around the aborted suspends, `hwtcon` or the MediaTek Wi-Fi
 driver, then the watchdog). Nothing in `info.log` can tell. Fixed meanwhile: a lost state no longer
