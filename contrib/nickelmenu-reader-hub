@@ -1,1 +1,1 @@
-menu_item : main : Reader hub : cmd_spawn : quiet : exec /mnt/onboard/.adds/reader-kobo/plato.sh
+menu_item : main : Reader hub : cmd_spawn : quiet : exec /bin/sh /mnt/onboard/.adds/reader-kobo-launch.sh

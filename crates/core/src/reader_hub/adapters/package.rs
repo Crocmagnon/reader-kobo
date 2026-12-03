@@ -1,5 +1,7 @@
 //! An update's files on the device, next to the installed directory: the download in
-//! `reader-kobo.update/`, the unpacked package in `reader-kobo.new/`.
+//! `reader-kobo.update/`, the unpacked package in `reader-kobo.new/`, the previous version in
+//! `reader-kobo.prev/` and a version rolled back in `reader-kobo.bad/`. `contrib/plato.sh` and
+//! `contrib/reader-kobo-launch.sh` switch and roll back.
 
 use crate::reader_hub::domain::update::{user_files, Manifest, UpdateError};
 use sha2::{Digest, Sha256};
@@ -12,11 +14,16 @@ use std::path::{Path, PathBuf};
 const INSTALLED_DIR: &str = "reader-kobo";
 const UPDATE_DIR: &str = "reader-kobo.update";
 const NEW_DIR: &str = "reader-kobo.new";
+const PREV_DIR: &str = "reader-kobo.prev";
+const BAD_DIR: &str = "reader-kobo.bad";
 const MANIFEST: &str = "MANIFEST";
 /// In the installed directory: the version a rollback refused.
 const REFUSED: &str = ".update-refused";
-/// In the new directory: written by the installation, read by the supervisor.
+/// In the new directory: written by the installation, read by the supervisor and the launcher.
+/// `version=`, `from=` and `state=` lines; `state=pending` until the new version validates
+/// itself with `state=ok`.
 const UPDATE: &str = ".update";
+const PENDING: &str = "state=pending";
 /// Plato's binary, checked to be an ARM executable before anything switches to it.
 const BINARY: &str = "plato";
 
@@ -28,12 +35,21 @@ pub struct Dirs {
     pub update: PathBuf,
     /// The next version, unpacked and checked.
     pub new: PathBuf,
+    /// The version before the running one, and one rolled back: both left by an earlier update.
+    pub prev: PathBuf,
+    pub bad: PathBuf,
 }
 
 impl Dirs {
     pub fn beside(installed: PathBuf) -> Dirs {
         let parent = installed.parent().map(Path::to_path_buf).unwrap_or_default();
-        Dirs { update: parent.join(UPDATE_DIR), new: parent.join(NEW_DIR), installed }
+        Dirs {
+            update: parent.join(UPDATE_DIR),
+            new: parent.join(NEW_DIR),
+            prev: parent.join(PREV_DIR),
+            bad: parent.join(BAD_DIR),
+            installed,
+        }
     }
 
     /// The version a rollback refused, if any.
@@ -46,7 +62,18 @@ impl Dirs {
         self.update.join("package.zip")
     }
 
-    /// Removes what an earlier attempt left, and creates the download's directory. Refuses
+    /// Marks `new` as ready for the supervisor, which switches to it when Plato restarts: the
+    /// files reach the disk before `.update` does.
+    pub fn mark_ready(&self, version: &str, from: &str) -> io::Result<()> {
+        sync();
+        fs::write(self.new.join(UPDATE), format!("version={version}\nfrom={from}\n{PENDING}\n"))?;
+        sync();
+        Ok(())
+    }
+
+    /// Removes what an earlier update left, and creates the download's directory: the running
+    /// version validated itself, or it would not be running, so the previous one can go. The
+    /// supervisor never removes a directory while it switches. Refuses
     /// unless the installed directory is an installation (named `reader-kobo`, with `plato.sh`,
     /// without `Cargo.toml`): the emulator runs from a clone, which may well be named
     /// `reader-kobo`, and whose siblings and files are not an installation's.
@@ -60,7 +87,15 @@ impl Dirs {
                 self.installed.display()
             )));
         }
-        for dir in [&self.update, &self.new] {
+        // Still on trial (an update installed within its first 30 s, or a validation that could
+        // not be written): it runs well enough to install, and `.prev` is about to go.
+        if let Some(trial) = Trial::of(&self.installed) {
+            trial.validate();
+            if Trial::of(&self.installed).is_some() {
+                return Err(io::Error::other(format!("{} is still on trial", trial.version())));
+            }
+        }
+        for dir in [&self.update, &self.new, &self.prev, &self.bad] {
             match fs::remove_dir_all(dir) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => {}
@@ -68,6 +103,43 @@ impl Dirs {
         }
         sync();
         fs::create_dir_all(&self.update)
+    }
+}
+
+/// The running version, on trial since the supervisor switched to it: until it validates
+/// itself, the supervisor and the launcher roll it back when it quits or the device restarts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Trial {
+    path: PathBuf,
+    version: String,
+}
+
+impl Trial {
+    /// None unless the `.update` of `installed` is pending.
+    pub fn of(installed: &Path) -> Option<Trial> {
+        let path = installed.join(UPDATE);
+        let text = fs::read_to_string(&path).ok()?;
+        let version = text.lines().find_map(|l| l.strip_prefix("version=")).unwrap_or("?").to_string();
+        text.lines().any(|l| l == PENDING).then_some(Trial { path, version })
+    }
+
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
+    /// Validates the version, unless already done: the supervisor no longer rolls it back.
+    pub fn validate(&self) {
+        let text = match fs::read_to_string(&self.path) {
+            Ok(t) if t.lines().any(|l| l == PENDING) => t,
+            _ => return,
+        };
+        match fs::write(&self.path, text.replace(PENDING, "state=ok")) {
+            Ok(()) => {
+                sync();
+                eprintln!("reader-hub: update: {} validated", self.version);
+            }
+            Err(e) => eprintln!("reader-hub: update: can't validate {}: {e}", self.version),
+        }
     }
 }
 
@@ -314,7 +386,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn prepare_clears_earlier_attempts_only() {
+    fn prepare_clears_what_earlier_updates_left() {
         let dir = TempDir::new("pkg-prepare");
         let dirs = Dirs::beside(dir.join("reader-kobo"));
         assert_eq!(dirs.new, dir.join("reader-kobo.new"));
@@ -324,10 +396,41 @@ pub(crate) mod tests {
         }
         fs::write(dir.join("reader-kobo/plato.sh"), "").unwrap();
         dirs.prepare().unwrap();
-        assert!(!dirs.new.exists());
+        assert!(!dirs.new.exists() && !dirs.prev.exists() && !dirs.bad.exists());
         assert!(dirs.update.exists() && !dirs.update.join("f").exists());
-        for kept in ["reader-kobo", "reader-kobo.prev", "reader-kobo.bad"] {
-            assert!(dir.join(kept).join("f").exists(), "{kept}");
-        }
+        assert!(dir.join("reader-kobo/f").exists());
+    }
+
+    #[test]
+    fn prepare_validates_the_version_on_trial_before_removing_prev() {
+        let dir = TempDir::new("pkg-prepare-trial");
+        let dirs = Dirs::beside(dir.join("reader-kobo"));
+        fs::create_dir_all(&dirs.prev).unwrap();
+        fs::create_dir_all(&dirs.installed).unwrap();
+        fs::write(dirs.installed.join("plato.sh"), "").unwrap();
+        fs::write(dirs.installed.join(".update"), "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n").unwrap();
+        dirs.prepare().unwrap();
+        assert_eq!(Trial::of(&dirs.installed), None);
+        assert!(!dirs.prev.exists());
+    }
+
+    #[test]
+    fn a_ready_version_is_on_trial_until_validated() {
+        let dir = TempDir::new("pkg-trial");
+        let dirs = Dirs::beside(dir.join("reader-kobo"));
+        fs::create_dir_all(&dirs.new).unwrap();
+        dirs.mark_ready("2099.1.1", "2026.12.1").unwrap();
+        // What contrib/plato.sh and contrib/reader-kobo-launch.sh read.
+        let update = fs::read_to_string(dirs.new.join(".update")).unwrap();
+        assert_eq!(update, "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n");
+
+        let trial = Trial::of(&dirs.new).unwrap();
+        assert_eq!(trial.version(), "2099.1.1");
+        trial.validate();
+        let update = fs::read_to_string(dirs.new.join(".update")).unwrap();
+        assert_eq!(update, "version=2099.1.1\nfrom=2026.12.1\nstate=ok\n");
+        assert_eq!(Trial::of(&dirs.new), None);
+        trial.validate();
+        assert_eq!(Trial::of(&dirs.installed), None);
     }
 }

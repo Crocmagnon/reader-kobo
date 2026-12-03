@@ -121,6 +121,8 @@ jobs:
           READER_KOBO_VERSION: ${{ steps.version.outputs.version }}
         run: |
           set -euo pipefail
+          # Builds a Plato that crashes on purpose, to try the rollback (doc/BUILD.md).
+          [ -z "${READER_KOBO_TEST_CRASH:-}" ] || { echo "READER_KOBO_TEST_CRASH is set"; exit 1; }
           ./tools/kobo-build.sh
           python3 tools/release_check.py dist dist "$READER_KOBO_VERSION"
           mkdir release

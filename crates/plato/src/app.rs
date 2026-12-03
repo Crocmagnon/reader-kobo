@@ -81,6 +81,9 @@ const POWER_INPUTS: [&str; 3] = ["/dev/input/by-path/platform-bd71828-pwrkey.6.a
 
 
 const BATTERY_REFRESH_INTERVAL: Duration = Duration::from_secs(299);
+/// A version on trial after an update validates itself once its first screen has been up this
+/// long.
+const UPDATE_TRIAL: Duration = Duration::from_secs(30);
 const AUTO_SUSPEND_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
 const SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(15);
 const PREPARE_SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(3);
@@ -589,6 +592,18 @@ pub fn run() -> Result<(), Error> {
     if usb_result == "failed" {
         tx.send(Event::Notify("Could not start USB sharing. See info.log.".to_string())).ok();
     }
+    if let Some(message) = reader_hub::rolled_back() {
+        tx.send(Event::Notify(message)).ok();
+    }
+    // Rolled back by the supervisor unless validated: 30 s after the first screen, which also
+    // covers the first automatic sync, or at once on a voluntary exit or sleep.
+    let trial = reader_hub::trial();
+    let mut trial_timer = trial.clone();
+    if option_env!("READER_KOBO_TEST_CRASH").is_some() {
+        // A test build only (doc/BUILD.md): exercises the rollback of an update.
+        eprintln!("READER_KOBO_TEST_CRASH: exiting before the first screen.");
+        std::process::exit(1);
+    }
 
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     let (mut stock_asleep, mut wake_generation) = (false, 0u32);
@@ -1009,6 +1024,9 @@ pub fn run() -> Result<(), Error> {
                 let path = Path::new(SETTINGS_PATH);
                 save_toml(&context.settings, path).map_err(|e| eprintln!("Can't save settings: {:#}.", e)).ok();
                 reader_hub::suspending(&context);
+                if let Some(trial) = &trial {
+                    trial.validate();
+                }
                 context.library.flush();
 
                 if context.settings.frontlight {
@@ -1491,10 +1509,21 @@ pub fn run() -> Result<(), Error> {
         #[cfg(feature = "page-profiling")]
         plato_core::tap_profile::point("event handled");
         process_render_queue(view.as_ref(), &mut rq, &mut context, &mut updating);
+        if let Some(trial) = trial_timer.take() {
+            thread::spawn(move || {
+                thread::sleep(UPDATE_TRIAL);
+                trial.validate();
+            });
+        }
 
         while let Some(ce) = bus.pop_front() {
             tx.send(ce).ok();
         }
+    }
+
+    // Every way out of the loop is a voluntary exit.
+    if let Some(trial) = &trial {
+        trial.validate();
     }
 
     // USB sharing, restart, power off: the scripts already decided run before Plato exits.
