@@ -148,7 +148,7 @@ impl fmt::Display for StatusLine {
             StatusLine::Unreachable => write!(f, "Serveur injoignable"),
             StatusLine::Unauthorized => write!(f, "Jeton refusé"),
             StatusLine::SaveRefused(e) => write!(f, "Ajout à Readeck refusé : {e}"),
-            StatusLine::UpdateDownloading(p) => write!(f, "Téléchargement màj {p} %"),
+            StatusLine::UpdateDownloading(p) => write!(f, "Télécharg. màj {p} %"),
             StatusLine::UpdatePreparing => write!(f, "Vérification màj…"),
             StatusLine::UpdateRestarting => write!(f, "Redémarrage màj…"),
             StatusLine::UpdateFailed(e) => write!(f, "Màj : {e}"),
@@ -1202,7 +1202,7 @@ mod tests {
             "Téléchargement 3/12"
         );
         // The Libra Colour shows 21 characters of the bottom bar's label in full and cuts 24.
-        assert_eq!(StatusLine::UpdateDownloading(42).to_string(), "Téléchargement màj 42 %");
+        assert_eq!(StatusLine::UpdateDownloading(100).to_string(), "Télécharg. màj 100 %");
         assert_eq!(StatusLine::UpdatePreparing.to_string(), "Vérification màj…");
         assert_eq!(StatusLine::UpdateRestarting.to_string(), "Redémarrage màj…");
         assert_eq!(file_name("d1", "0123456789abcdef"), "d1-0123456789ab.epub");
