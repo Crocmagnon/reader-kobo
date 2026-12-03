@@ -33,6 +33,8 @@ for part in json.loads(os.environ["TEST_ACTIONS"])[count].split("+"):
     elif part == "install":
         adds = Path.cwd().parent
         (adds / "reader-kobo.staged").rename(adds / "reader-kobo.new")
+    elif part == "breakmv":
+        (root / "breakmv").touch()
     elif part == "restart":
         (root / "restart").touch()
     elif part == "crash":
@@ -60,6 +62,11 @@ class Adds:
             path = commands / command
             path.write_text("#!/bin/sh\n")
             path.chmod(0o755)
+        # Once the probe asks for it, a move to reader-kobo fails.
+        mv = commands / "mv"
+        mv.write_text('#!/bin/sh\n[ -e "$TEST_ROOT/breakmv" ] && [ "${2##*/}" = reader-kobo ] && exit 1\n'
+                      'PATH=${PATH#*:} exec mv "$@"\n')
+        mv.chmod(0o755)
         self.env = dict(os.environ, TEST_ROOT=str(root), PATH=str(commands) + os.pathsep + os.environ["PATH"])
 
     def dir(self, suffix=""):
@@ -182,6 +189,26 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(self.a.trace(), ["plato:old", "nickel:old"])
         self.assertIn("2099.1.1 did not start", (self.a.dir() / "info.log").read_text())
 
+    def test_keeps_a_pending_version_when_bad_exists(self):
+        self.a.version(".staged", "new", pending("2099.1.1"))
+        self.a.version(".bad", "older")
+        self.a.supervise(["install+restart", "crash"])
+        self.assertEqual(self.a.trace(), ["plato:old", "plato:new", "nickel:new"])
+        self.assertEqual((self.a.name(".prev"), self.a.name(".bad")), ("old", "older"))
+
+    def test_does_not_switch_to_an_update_cut_while_written(self):
+        self.a.version(".new", "new", "version=2099.1.1\n")
+        self.a.supervise(["quit"])
+        self.assertEqual(self.a.trace(), ["plato:old", "nickel:old"])
+        self.assertEqual(self.a.name(".new"), "new")
+
+    def test_nickel_starts_even_when_reader_kobo_cannot_be_put_back(self):
+        self.a.version(".staged", "new", pending("2099.1.1"))
+        # Moving to reader-kobo fails from the rollback on: neither .prev nor .bad comes back.
+        self.a.supervise(["install+restart", "crash+breakmv"])
+        self.assertEqual(self.a.trace(), ["plato:old", "plato:new", "nickel:old"])
+        self.assertEqual((self.a.name(), self.a.name(".prev"), self.a.name(".bad")), (None, "old", "new"))
+
 
 class LauncherTests(unittest.TestCase):
     def setUp(self):
@@ -227,6 +254,23 @@ class LauncherTests(unittest.TestCase):
         self.a.launch()
         self.assertEqual(self.a.trace(), ["plato.sh:old refused:2099.1.1"])
         self.assertIn("does not parse", (self.a.dir() / "info.log").read_text())
+
+    def test_rolls_back_a_nickel_launcher_that_does_not_parse(self):
+        # Plato's exit would otherwise leave a frozen screen, without Nickel.
+        self.a.version("", "new", "version=2099.1.1\nfrom=2026.12.1\nstate=ok\n", plato_sh=SHOW_LAUNCH)
+        (self.a.dir() / "nickel.sh").write_text("if then fi\n")
+        self.a.version(".prev", "old", plato_sh=SHOW_LAUNCH)
+        self.a.launch()
+        self.assertEqual(self.a.trace(), ["plato.sh:old refused:2099.1.1"])
+
+    def test_starts_a_pending_version_when_bad_exists(self):
+        self.a.version("", "new", pending("2099.1.1"), plato_sh=SHOW_LAUNCH)
+        self.a.version(".prev", "old", plato_sh=SHOW_LAUNCH)
+        self.a.version(".bad", "older", plato_sh=SHOW_LAUNCH)
+        self.a.launch()
+        self.assertEqual(self.a.trace(), ["plato.sh:new refused:"])
+        self.assertEqual((self.a.name(".prev"), self.a.name(".bad")), ("old", "older"))
+        self.assertIn("starting it anyway", (self.a.dir() / "info.log").read_text())
 
     def test_starts_a_pending_version_with_nowhere_to_go_back(self):
         self.a.version("", "new", pending("2099.1.1"), plato_sh=SHOW_LAUNCH)

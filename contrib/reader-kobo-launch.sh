@@ -63,11 +63,12 @@ elif grep -qx "state=pending" "$DIR/.update" 2>/dev/null; then
 	else
 		note "$WHY; no $PREV to go back to, starting it anyway"
 	fi
-elif ! sh -n "$DIR/plato.sh" 2>/dev/null; then
+elif ! sh -n "$DIR/plato.sh" 2>/dev/null || ! sh -n "$DIR/nickel.sh" 2>/dev/null; then
+	# plato.sh starts Plato; the supervisor starts nickel.sh as Plato quits.
 	if [ -d "$PREV" ]; then
-		restore_prev "$DIR/plato.sh does not parse"
+		restore_prev "$DIR/plato.sh or nickel.sh does not parse"
 	else
-		note "$DIR/plato.sh does not parse; no $PREV to go back to"
+		note "$DIR/plato.sh or nickel.sh does not parse; no $PREV to go back to"
 	fi
 fi
 

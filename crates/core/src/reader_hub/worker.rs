@@ -2068,6 +2068,7 @@ mod tests {
         // Plato restarts: until then, no sync writes.
         r.send(MANUAL);
         r.send(UPDATE);
+        r.send(Command::ModeChanged { may_ask_wifi: true });
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 1);
         assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Installed("2099.1.1".into())));

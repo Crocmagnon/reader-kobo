@@ -144,6 +144,11 @@ update_version() {
 switch_update() {
 	[ -e "$NEW/.update" ] || return 0
 	VERSION=$(update_version "$NEW/.update")
+	# Cut while written: switching would leave a version no rollback covers.
+	if ! grep -qx "state=pending" "$NEW/.update"; then
+		log "update: not switching to $NEW: its .update is not pending"
+		return 0
+	fi
 	if [ ! -d "$WORKDIR" ] || [ -e "$PREV" ]; then
 		log "update: not switching to $VERSION: needs $WORKDIR and no $PREV"
 		return 0
@@ -245,6 +250,13 @@ while :; do
 	rollback_update && continue
 	[ -e /tmp/plato_restart ] || break
 done
+
+# Two failed renames can leave no reader-kobo: Nickel must start all the same. The launcher
+# repairs at the next start.
+for DIR in "$WORKDIR" "$PREV" "$BAD"; do
+	[ -d "$DIR" ] && break
+done
+WORKDIR=$DIR
 
 [ "$ORIG_BPP" ] && "$WORKDIR/bin/utils/fbdepth" -q -d "$ORIG_BPP"
 

@@ -87,6 +87,14 @@ impl Dirs {
                 self.installed.display()
             )));
         }
+        // Still on trial (an update installed within its first 30 s, or a validation that could
+        // not be written): it runs well enough to install, and `.prev` is about to go.
+        if let Some(trial) = Trial::of(&self.installed) {
+            trial.validate();
+            if Trial::of(&self.installed).is_some() {
+                return Err(io::Error::other(format!("{} is still on trial", trial.version())));
+            }
+        }
         for dir in [&self.update, &self.new, &self.prev, &self.bad] {
             match fs::remove_dir_all(dir) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
@@ -391,6 +399,19 @@ pub(crate) mod tests {
         assert!(!dirs.new.exists() && !dirs.prev.exists() && !dirs.bad.exists());
         assert!(dirs.update.exists() && !dirs.update.join("f").exists());
         assert!(dir.join("reader-kobo/f").exists());
+    }
+
+    #[test]
+    fn prepare_validates_the_version_on_trial_before_removing_prev() {
+        let dir = TempDir::new("pkg-prepare-trial");
+        let dirs = Dirs::beside(dir.join("reader-kobo"));
+        fs::create_dir_all(&dirs.prev).unwrap();
+        fs::create_dir_all(&dirs.installed).unwrap();
+        fs::write(dirs.installed.join("plato.sh"), "").unwrap();
+        fs::write(dirs.installed.join(".update"), "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n").unwrap();
+        dirs.prepare().unwrap();
+        assert_eq!(Trial::of(&dirs.installed), None);
+        assert!(!dirs.prev.exists());
     }
 
     #[test]
