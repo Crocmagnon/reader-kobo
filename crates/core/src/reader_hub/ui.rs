@@ -340,18 +340,21 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
 }
 
 /// The status line, shown instead of the library label when the reader-hub library is selected,
-/// with the update found, if any.
+/// the update found first, if any.
 pub fn status_text(context: &Context) -> Option<String> {
     let s = active(context)?;
-    let line = s.status.as_ref()?;
+    Some(status_label(s.status.as_ref()?, s.offer.as_ref()))
+}
+
+fn status_label(line: &StatusLine, offer: Option<&Offer>) -> String {
     let updating = matches!(
         line,
         StatusLine::UpdateDownloading(_) | StatusLine::UpdatePreparing | StatusLine::UpdateReady(_) | StatusLine::UpdateFailed(_)
     );
-    Some(match &s.offer {
-        Some(o) if !updating => format!("{line} · màj {}", o.version()),
+    match offer {
+        Some(o) if !updating => format!("màj {} · {line}", o.version()),
         _ => line.to_string(),
-    })
+    }
 }
 
 #[cfg(test)]
@@ -382,5 +385,13 @@ mod tests {
         wifi.observe(Radio::Connected(None), now);
         assert_eq!(s.want_wifi(&mut wifi, true, false, now), None);
         assert_eq!(rx.try_recv(), Ok(Command::NetUp { may_ask_wifi: true }));
+    }
+
+    /// The bottom bar shows about 25 characters before its ellipsis: the update must come first.
+    #[test]
+    fn update_found_leads_the_status_line() {
+        let offer = Offer::new("2099.1.1", 1, &"0".repeat(64)).unwrap();
+        let label = status_label(&StatusLine::SyncedAt("21 h 26".into()), Some(&offer));
+        assert!(label.starts_with("màj 2099.1.1"), "{label}");
     }
 }
