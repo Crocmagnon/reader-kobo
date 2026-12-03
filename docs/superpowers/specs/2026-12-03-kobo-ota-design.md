@@ -1,6 +1,6 @@
 # reader-kobo : mises à jour par le Wi-Fi, via reader-hub
 
-Date : 2026-12-03. Statut : conception, en attente de la validation de Gabriel. Plan :
+Date : 2026-12-03. Statut : Gabriel a autorisé l'implémentation sans attendre la relecture du plan (2026-12-03). Plan :
 `docs/plans/2026-12-03-kobo-ota.md`.
 
 ## Pourquoi
@@ -81,9 +81,13 @@ Décisions de Gabriel (2026-12-03, transmises par le chef) :
   `keyboard-layouts/*-user.json` et `dictionaries/`. `dist.sh` exclut déjà les fichiers `*-user.*`
   du paquet. L'état reader-hub (`.reader-hub-state.json`) est dans la bibliothèque, il n'est pas
   concerné.
-- **Partition** : `/mnt/onboard` est en FAT32. On ne peut donc ni faire de lien symbolique, ni
-  garder les droits d'exécution d'un zip. Le renommage d'un dossier se fait en une seule opération.
-  Il reste plusieurs Go de libre.
+- **Partition** : `/mnt/onboard` est en FAT32 (vfat). Pas de lien symbolique, pas de droits
+  d'exécution conservés. Un renommage n'y est **pas** atomique face à une coupure : vfat écrit la
+  nouvelle entrée puis efface l'ancienne, à travers le cache d'écriture. Une coupure peut perdre le
+  renommage ou laisser deux entrées sur le même contenu. D'où les `sync` après chaque étape et la
+  règle de ne jamais supprimer un dossier pendant la bascule (voir « Bascule »). Il reste plusieurs
+  Go de libre. Les liseuses gardent aussi, à la main, un `plato.prev` dans le dossier
+  (`ecosystem.md`) : il sera recopié comme fichier de l'utilisateur, ce qui est sans gravité.
 - **Côté liseuse** :
   - le client reader-hub est dans `crates/core/src/reader_hub/adapters/wire.rs` (reqwest bloquant,
     rustls). Son délai de 30 s couvre toute la requête, donc un téléchargement de 25 Mo a besoin de
@@ -156,7 +160,7 @@ Décisions de Gabriel (2026-12-03, transmises par le chef) :
 - **Version** : `AAAA.M.N`, comme la X4, sous le tag `kobo-AAAA.M.N`. Elle ne remplace pas la
   version de Plato : la CI la passe au build (`READER_KOBO_VERSION`, lue par `option_env!`).
   « À propos » affiche « reader-kobo 2026.12.1 — fork de Plato 0.9.45 ». Un build local sans cette
-  variable s'appelle `dev`, avec le hash du commit s'il est connu.
+  variable s'appelle `dev`.
 - **Comparaison** (côté liseuse, comme `isNewerVersion` de la X4) : trois entiers. La même version
   n'est jamais plus récente. Une version installée qui ne se lit pas (`dev`) compte comme 0.0.0 :
   un build local se voit donc proposer la dernière release. Cette proposition reste confirmée à la
@@ -167,14 +171,17 @@ Décisions de Gabriel (2026-12-03, transmises par le chef) :
     qu'un brouillon ;
   - vérifie que la version est plus grande que la dernière release ;
   - construit avec un jeton en lecture seule. Seul le job de publication peut écrire ;
-  - épingle la koxtoolchain et la release Plato 0.9.45 par leur SHA-256 ;
+  - épingle ses entrées par leur SHA-256 : la koxtoolchain `2026.08` (`kobov4.tar.zst`, celle
+    du build local, `42baff34…`), la release Plato `0.9.45` (`plato-0.9.45.zip`, `d89b828f…`), et
+    Rust `1.99.1` ;
   - vérifie le binaire : ARM EABI5 hard-float, GLIBC ≤ 2.18, bibliothèques `NEEDED` présentes,
     `.note.ABI-tag` retiré, version présente dans les chaînes du binaire ;
   - publie `reader-kobo-<version>-kobo.zip` et `SHA256SUMS`. Les releases ne se modifient pas :
     une release ratée se corrige par N+1.
-- **Paquet** : le zip de `dist/` plus un fichier `MANIFEST` qui liste chaque fichier livré et ses
-  droits d'exécution (FAT32 ne les garde pas, mais `/bin/sh plato.sh` et les scripts appelés par
-  `sh` n'en ont pas besoin. Le manifeste sert au tri des fichiers de l'utilisateur, voir plus bas).
+- **Paquet** : le zip de `dist/` plus un fichier `MANIFEST` qui donne, pour chaque fichier livré,
+  son SHA-256 et son chemin (au format de `sha256sum`). Il sert à deux choses : vérifier chaque
+  fichier après l'extraction, et trier les fichiers de l'utilisateur (voir plus bas). Les droits
+  d'exécution n'ont pas besoin d'y être : FAT32 ne les garde pas.
 
 ### Le pont de reader-hub
 
@@ -194,14 +201,14 @@ Décisions de Gabriel (2026-12-03, transmises par le chef) :
   `api_url` restent communs.
 - **Routage** : le board de la requête choisit la source. Un board inconnu reçoit 404, comme
   aujourd'hui quand rien n'est configuré.
-- **La table `offered` survit au redémarrage** : `Open` sert tout hash présent dans le cache et
-  vérifié contre un `SHA256SUMS`. Le cache n'est rempli que par le pont, après vérification. Cela
-  corrige le défaut connu.
+- **La table `offered` survit au redémarrage** : `Open` sert tout fichier présent dans le cache. Le
+  cache est adressé par le contenu (`Put` range sous le hash calculé) et n'est rempli que par le
+  pont, après vérification : inutile de revérifier. Cela corrige le défaut connu.
 - **Préparation** : pendant que reader-hub télécharge un paquet, `latest` répond 503 avec un
   `Retry-After`, au lieu de faire attendre la liseuse. La liseuse affiche « reader-hub prépare la
   mise à jour, réessaie dans une minute ». La vérification après synchro se tait et réessaiera à
   la synchro suivante. Le téléchargement continue, détaché de la requête, avec un délai porté à
-  15 min pour 64 Mio.
+  15 min pour 64 Mio. La X4 traite ce 503 comme une erreur générique (« réessaie »), ce qui suffit.
 - Le `User-Agent` journalisé (`reader-kobo/2026.12.1 (Kobo 390)`) suffit pour savoir quelle version
   tourne. Afficher la version dans l'interface web n'est pas dans ce périmètre.
 
@@ -223,48 +230,88 @@ Décisions de Gabriel (2026-12-03, transmises par le chef) :
 - **Installation**, toujours depuis le menu et après confirmation (version installée → nouvelle,
   taille) :
   1. Le worker attend la fin de la synchro en cours et n'en lance pas d'autre jusqu'au redémarrage.
-  2. Il télécharge `GET /api/v1/firmware/{sha256}` dans `/mnt/onboard/.adds/reader-kobo.update/package.zip`.
+  2. Il nettoie ce qu'une installation précédente a laissé : `reader-kobo.update/`,
+     `reader-kobo.new/` partiel, `reader-kobo.bad/`, et l'ancien `reader-kobo.prev/` (la version
+     installée est validée, sinon on ne serait pas là). Puis `sync`. Aucun dossier n'est donc
+     supprimé pendant la bascule.
+  3. Il télécharge `GET /api/v1/firmware/{sha256}` dans `/mnt/onboard/.adds/reader-kobo.update/package.zip`.
      Il calcule le SHA-256 au fil de l'eau et affiche la progression dans la ligne d'état. Le
      client HTTP a son propre délai, par blocs. La reprise par `Range` est faite si elle est
      simple, sinon le téléchargement repart de zéro.
-  3. Il vérifie la taille et le SHA-256 par rapport à l'offre. En cas d'écart, il supprime le
+  4. Il vérifie la taille et le SHA-256 par rapport à l'offre. En cas d'écart, il supprime le
      fichier et affiche « Fichier corrompu ».
-  4. Il décompresse dans `.adds/reader-kobo.new/`, puis vérifie le `MANIFEST` : tous les fichiers
-     sont présents, et le binaire `plato` est un ELF ARM.
-  5. Il recopie les fichiers de l'utilisateur de l'ancien dossier vers le nouveau : tout fichier de
+  5. Il décompresse dans `.adds/reader-kobo.new/`, puis vérifie chaque fichier contre le
+     `MANIFEST` (SHA-256), et que `plato` est un ELF ARM. Il supprime ensuite
+     `reader-kobo.update/`.
+  6. Il recopie les fichiers de l'utilisateur de l'ancien dossier vers le nouveau : tout fichier de
      l'ancien dossier qui n'est pas dans le `MANIFEST` de l'ancien paquet. Si l'ancien dossier n'a
      pas de manifeste (installé à la main), on prend ce qui n'est pas dans le `MANIFEST` du nouveau.
-  6. Il écrit `.adds/reader-kobo.new/.update` : version, ancienne version, état `pending`.
-  7. Il enregistre les réglages et quitte avec `ExitStatus::Restart`. Le livre en cours rouvre au
+     `MANIFEST` et `.update` ne sont jamais recopiés. Les `dictionaries/` sont recopiés, donc en
+     double dans `.prev` jusqu'à la mise à jour suivante. `Settings.toml`, `info.log` et
+     `archive.log` sont recopiés plus tard par le superviseur (étape 2 de la bascule) : Plato les
+     écrit encore en quittant.
+  7. `sync`, puis il écrit `.adds/reader-kobo.new/.update` (version, ancienne version, état
+     `pending`), puis `sync` à nouveau : `.update` n'atteint le disque qu'après les fichiers.
+  8. Il enregistre les réglages et quitte avec `ExitStatus::Restart`. Le livre en cours rouvre au
      redémarrage si `resume-reading` est actif.
 - **Bascule par le superviseur** (`contrib/plato.sh`). Avant chaque lancement de Plato, si
   `.adds/reader-kobo.new/.update` existe :
-  1. Il supprime l'ancien `.adds/reader-kobo.prev/`.
-  2. Il renomme `reader-kobo` en `reader-kobo.prev`, puis `reader-kobo.new` en `reader-kobo`.
-  3. Il écrit la bascule dans `info.log`.
+  1. Il vérifie l'état de départ : `reader-kobo` existe, `reader-kobo.prev` n'existe pas. Sinon il
+     n'échange rien, l'écrit dans `info.log` et lance la version en place. Chaque étape suivante
+     vérifie son code de retour et que sa cible n'existait pas : `mv a b` vers un `b` existant
+     déplacerait `a` *dans* `b`, et `mv -T` n'est pas sûr d'exister dans le busybox de la Kobo.
+  2. Il recopie `Settings.toml`, `info.log` et `archive.log` de `reader-kobo` vers
+     `reader-kobo.new`, puis `sync`.
+  3. Il renomme `reader-kobo` en `reader-kobo.prev`, `sync`, puis `reader-kobo.new` en
+     `reader-kobo`, `sync`.
+  4. Il écrit la bascule dans `info.log`.
 
-  Chaque renommage est une seule opération en FAT32. Si le courant coupe entre les deux, le
-  lancement suivant de `plato.sh` est impossible, puisque le chemin n'existe plus. C'est pour
-  cela que l'entrée NickelMenu lance un petit lanceur qui répare d'abord (voir plus bas).
-- **Validation** : la nouvelle version passe `.update` à l'état `ok` dès qu'elle a peint son
-  premier écran (accueil ou livre rouvert), comme `markFirmwareValid` de la X4.
+  Si le courant coupe entre les deux renommages, le chemin `reader-kobo` n'existe plus et
+  `plato.sh` ne peut plus être lancé. C'est pour cela que l'entrée NickelMenu lance un petit
+  lanceur qui répare d'abord (voir plus bas). Une coupure *pendant* un renommage peut, en vfat,
+  laisser deux entrées sur le même contenu. Ce cas n'est pas réparé automatiquement : Nickel
+  reste utilisable et l'USB permet de réparer. Comme aucun dossier n'est supprimé pendant la
+  bascule, aucune donnée n'est perdue.
+- **Validation** : la nouvelle version passe `.update` à l'état `ok`, puis fait un `sync`, 30 s
+  après avoir peint son premier écran (accueil ou livre rouvert). C'est `markFirmwareValid` de la
+  X4, avec un délai qui couvre aussi la première synchro automatique. Une version qui plante plus
+  tard est validée quand même, comme sur la X4 : il reste le retour arrière manuel.
 - **Retour arrière automatique** : si Plato quitte alors que `.update` est encore `pending`, le
   superviseur fait l'échange inverse. Cela couvre les plantages, les signaux et tous les codes de
-  sortie. `reader-kobo` redevient l'ancien dossier, et la version refusée est gardée dans
-  `reader-kobo.bad`. Le superviseur écrit `info.log` et relance l'ancienne version, qui affiche
-  « Mise à jour 2026.12.3 annulée : elle n'a pas démarré ». Cette version n'est plus proposée,
-  par la pastille ou par le menu, avant qu'une plus récente sorte.
+  sortie. Le test se fait **avant** le `[ -e /tmp/plato_restart ] || break` de la boucle, et se
+  termine par un `continue` qui relance l'ancienne version.
+  1. Il renomme `reader-kobo` en `reader-kobo.bad`, puis `reader-kobo.prev` en `reader-kobo`, avec
+     les mêmes vérifications et les mêmes `sync`.
+  2. Il écrit la version refusée dans `reader-kobo/.update-refused`. C'est un fichier de
+     l'utilisateur (absent du `MANIFEST`) : il survit aux redémarrages et aux mises à jour.
+  3. Il écrit `info.log` et relance l'ancienne version. Celle-ci affiche « Mise à jour 2026.12.3
+     annulée : elle n'a pas démarré », et ne propose plus cette version, ni par la pastille ni par
+     le menu, tant qu'une plus récente n'est pas sortie.
+- **Le `plato.sh` de la nouvelle version** n'est pas lancé pendant l'essai : le superviseur en
+  mémoire est celui de l'ancienne version, qui lance directement le binaire. Pour qu'un
+  `plato.sh` cassé ne bloque pas le lancement suivant, le lanceur vérifie sa syntaxe (`sh -n`) et
+  revient sur `.prev` si elle est fausse. Les tests shell de `contrib/tests/` couvrent son
+  comportement dans la CI. Une erreur que ni l'un ni l'autre ne voit demande l'USB.
+- **Un contrat permanent** : le superviseur de la version N bascule vers N+1, et annule N+1 si
+  besoin. Les noms `reader-kobo.new`, `.prev`, `.bad`, `.update`, `.update-refused`, le
+  `MANIFEST`, ainsi que le format et les états de `.update`, ne peuvent donc plus changer sans
+  rester compatibles avec les versions déjà installées.
 - **Lanceur de réparation** : l'entrée NickelMenu change pour
   `exec /bin/sh /mnt/onboard/.adds/reader-kobo-launch.sh`. Ce lanceur, minuscule, n'est jamais
   remplacé par une mise à jour :
   - si `reader-kobo` manque et que `reader-kobo.prev` existe, il remet `.prev` en place ;
   - si `reader-kobo/.update` est `pending` au lancement, la liseuse a redémarré pendant l'essai :
-    il revient en arrière ;
+    il revient en arrière, comme le superviseur ;
+  - si `sh -n reader-kobo/plato.sh` échoue et que `.prev` existe, il revient en arrière ;
   - ensuite il fait `exec` sur `reader-kobo/plato.sh`.
 
   Il est installé une fois, par USB, avec la version qui apporte la mise à jour automatique.
-- **Retour arrière manuel** : par USB, renommer `reader-kobo.prev` en `reader-kobo` (procédure
-  dans le README). Il n'y a pas d'entrée de menu pour cela.
+- **Batterie** : pas de seuil avant l'installation, comme pour la X4 (`arbitrages.md` de
+  reader-hub). Le téléchargement se fait par le Wi-Fi déjà utilisé par la synchro, et la bascule
+  dure quelques secondes.
+- **Retour arrière manuel** : par USB, renommer `reader-kobo` en `reader-kobo.bad` puis
+  `reader-kobo.prev` en `reader-kobo` (procédure dans le README). Il n'y a pas d'entrée de menu
+  pour cela.
 - **Journal** : `info.log` reçoit les vérifications (version proposée, ou raison de l'échec), le
   début et la fin du téléchargement (taille, durée), l'écart de SHA-256, la bascule, la validation
   et le retour arrière. C'est la première chose à lire si une mise à jour se passe mal.
