@@ -2045,6 +2045,7 @@ mod tests {
             ("reader-kobo/css/reader-user.css", "mine"),
             ("reader-kobo/Settings.toml", "settings"),
             ("reader-kobo/plato", "running"),
+            ("reader-kobo/plato.sh", "#! /bin/sh"),
             ("reader-kobo.prev/plato", "previous"),
             ("reader-kobo.bad/plato", "refused"),
         ] {
@@ -2088,7 +2089,7 @@ mod tests {
         let fw = FakeFirmware::default();
         *fw.package.lock().unwrap() = b"not a zip".to_vec();
         let r = rig_updates("update-not-zip", reading(), FakeHub::default(), fw, Timing::default());
-        fs::create_dir_all(r.dir.join("adds/reader-kobo")).unwrap();
+        installation(&r);
         r.send(Command::Update { install: Some(offer("2099.1.1", b"not a zip")), may_ask_wifi: true });
         let (notices, _, _, dir) = r.finish();
         assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Failed(UpdateError::Corrupt)));
@@ -2096,9 +2097,16 @@ mod tests {
         assert!(!dir.join("adds/reader-kobo.new").exists());
     }
 
+    /// An installed reader-kobo, as `Dirs::prepare` expects it.
+    fn installation(r: &Rig) {
+        fs::create_dir_all(r.dir.join("adds/reader-kobo")).unwrap();
+        fs::write(r.dir.join("adds/reader-kobo/plato.sh"), "#! /bin/sh").unwrap();
+    }
+
     #[test]
     fn an_installation_holds_wifi_when_the_sync_did_not_ask() {
         let r = rig_updates("update-wifi", reading(), FakeHub::default(), FakeFirmware::default(), Timing::default());
+        installation(&r);
         r.send(Command::Update { install: Some(offer("2099.1.1", b"x")), may_ask_wifi: true });
         let (notices, ..) = r.finish();
         let wifi: Vec<_> = notices.iter().filter(|n| matches!(n, Notice::WantWifi { .. })).collect();
@@ -2113,7 +2121,7 @@ mod tests {
         let fw = FakeFirmware::default();
         *fw.package.lock().unwrap() = b"tampered".to_vec();
         let r = rig_updates("update-corrupt", reading(), FakeHub::default(), fw, Timing::default());
-        fs::create_dir_all(r.dir.join("adds/reader-kobo")).unwrap();
+        installation(&r);
         r.send(Command::Update { install: Some(offer("2099.1.1", b"original")), may_ask_wifi: true });
         let (notices, _, _, dir) = r.finish();
         assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Failed(UpdateError::Corrupt)));

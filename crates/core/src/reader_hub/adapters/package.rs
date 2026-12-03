@@ -47,10 +47,14 @@ impl Dirs {
     }
 
     /// Removes what an earlier attempt left, and creates the download's directory. Refuses
-    /// unless the installed directory is a `reader-kobo` one: the emulator runs from the
-    /// repository, whose siblings and files are not an installation's.
+    /// unless the installed directory is an installation (named `reader-kobo`, with `plato.sh`,
+    /// without `Cargo.toml`): the emulator runs from a clone, which may well be named
+    /// `reader-kobo`, and whose siblings and files are not an installation's.
     pub fn prepare(&self) -> io::Result<()> {
-        if self.installed.file_name() != Some(INSTALLED_DIR.as_ref()) {
+        let installed = self.installed.file_name() == Some(INSTALLED_DIR.as_ref())
+            && self.installed.join("plato.sh").is_file()
+            && !self.installed.join("Cargo.toml").exists();
+        if !installed {
             return Err(io::Error::other(format!(
                 "{} is not an installed {INSTALLED_DIR} (READER_KOBO_DIR sets it)",
                 self.installed.display()
@@ -294,9 +298,19 @@ pub(crate) mod tests {
     #[test]
     fn prepare_refuses_a_directory_that_is_not_an_installation() {
         let dir = TempDir::new("pkg-not-installed");
-        fs::create_dir_all(dir.join("repo")).unwrap();
-        assert!(Dirs::beside(dir.join("repo")).prepare().is_err());
+        let clone = dir.join("reader-kobo");
+        fs::create_dir_all(clone.join("contrib")).unwrap();
+        fs::write(clone.join("contrib/plato.sh"), "").unwrap();
+        fs::write(clone.join("Cargo.toml"), "").unwrap();
+        assert!(Dirs::beside(clone.clone()).prepare().is_err());
+        fs::write(clone.join("plato.sh"), "").unwrap();
+        assert!(Dirs::beside(clone.clone()).prepare().is_err());
+        fs::create_dir_all(dir.join("other")).unwrap();
+        fs::write(dir.join("other/plato.sh"), "").unwrap();
+        assert!(Dirs::beside(dir.join("other")).prepare().is_err());
         assert!(!dir.join("reader-kobo.update").exists());
+        fs::remove_file(clone.join("Cargo.toml")).unwrap();
+        assert!(Dirs::beside(clone).prepare().is_ok());
     }
 
     #[test]
@@ -308,6 +322,7 @@ pub(crate) mod tests {
             fs::create_dir_all(dir.join(d)).unwrap();
             fs::write(dir.join(d).join("f"), "").unwrap();
         }
+        fs::write(dir.join("reader-kobo/plato.sh"), "").unwrap();
         dirs.prepare().unwrap();
         assert!(!dirs.new.exists());
         assert!(dirs.update.exists() && !dirs.update.join("f").exists());
