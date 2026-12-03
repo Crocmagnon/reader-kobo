@@ -169,6 +169,9 @@ impl View for Intermission {
                 let max_width = self.rect.width() as i32 - 3 * padding;
                 let mut plan = font.plan(text, None, None);
 
+                // The logo's size and place, from the nominal font: the same under every text.
+                let x_height = font.x_heights.0 as i32;
+
                 if plan.width > max_width {
                     let scale = max_width as f32 / plan.width as f32;
                     let size = (scale * DISPLAY_STYLE.size as f32) as u32;
@@ -176,15 +179,12 @@ impl View for Intermission {
                     plan = font.plan(text, None, None);
                 }
 
-                let x_height = font.x_heights.0 as i32;
-
                 let dx = (self.rect.width() as i32 - plan.width) / 2;
                 let dy = (self.rect.height() as i32) / 3;
 
                 font.render(fb, scheme[1], &plan, pt!(dx, dy));
 
                 let path = logo_path(self.halt, fb.inverted());
-                // Sized on the font's nominal em, before a long text shrinks it: the same under every text.
                 let side = 4 * padding as u32 / 5;
                 if let Some(pixmap) = logo_pixmap(path, side, CURRENT_DEVICE.color_samples()) {
                     let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
@@ -290,7 +290,8 @@ mod tests {
             for side in [37, 101, 131] {
                 let pixmap = logo_pixmap(&path, side, 1).expect("logo renders");
                 assert_eq!((pixmap.width, pixmap.height), (side, side), "{}", path.display());
-                assert_eq!(pixmap.get_pixel(0, 0).gray(), background, "{} corner", path.display());
+                // The bottom-right corner is where a fractional side leaves its line.
+                assert_eq!(pixmap.get_pixel(side - 1, side - 1).gray(), background, "{} corner", path.display());
                 let edge = pixmap.get_pixel(side - 1, side / 2).gray();
                 assert!(edge != 255 && edge != 0, "{} edge {}", path.display(), edge);
             }
@@ -298,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_logo_leaves_the_text_alone() {
+    fn a_missing_logo_gives_no_pixmap() {
         assert!(logo_pixmap("icons/missing.svg", 131, 1).is_none());
     }
 }
