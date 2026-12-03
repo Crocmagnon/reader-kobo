@@ -77,7 +77,9 @@ jobs:
                 { echo "tag $GITHUB_REF_NAME is not on origin/main"; exit 1; }
               ;;
             workflow_dispatch) version="$INPUT_VERSION" ;;
-            *) version="$(date -u +%Y).$(date -u +%-m).999" ;;  # a PR build is never released
+            # A PR build is never released; below every release, so a device trying it is
+            # still offered the next one.
+            *) version="0.0.$GITHUB_RUN_NUMBER" ;;
           esac
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             err="$RUNNER_TEMP/gh-err.txt"
