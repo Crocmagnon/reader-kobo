@@ -274,8 +274,11 @@ Décisions de Gabriel (2026-12-03, transmises par le chef) :
   bascule, aucune donnée n'est perdue.
 - **Validation** : la nouvelle version passe `.update` à l'état `ok`, puis fait un `sync`, 30 s
   après avoir peint son premier écran (accueil ou livre rouvert). C'est `markFirmwareValid` de la
-  X4, avec un délai qui couvre aussi la première synchro automatique. Une version qui plante plus
-  tard est validée quand même, comme sur la X4 : il reste le retour arrière manuel.
+  X4, avec un délai qui couvre aussi la première synchro automatique. Une sortie volontaire
+  pendant ces 30 s (Quitter, Redémarrer, Partager par USB, Éteindre, Redémarrer la liseuse) et la
+  mise en veille valident tout de suite, comme la X4 avant son sommeil profond : seul un plantage
+  déclenche le retour arrière. Une version qui plante plus tard est validée quand même, comme sur
+  la X4 : il reste le retour arrière manuel.
 - **Retour arrière automatique** : si Plato quitte alors que `.update` est encore `pending`, le
   superviseur fait l'échange inverse. Cela couvre les plantages, les signaux et tous les codes de
   sortie. Le test se fait **avant** le `[ -e /tmp/plato_restart ] || break` de la boucle, et se
@@ -299,10 +302,16 @@ Décisions de Gabriel (2026-12-03, transmises par le chef) :
 - **Lanceur de réparation** : l'entrée NickelMenu change pour
   `exec /bin/sh /mnt/onboard/.adds/reader-kobo-launch.sh`. Ce lanceur, minuscule, n'est jamais
   remplacé par une mise à jour :
-  - si `reader-kobo` manque et que `reader-kobo.prev` existe, il remet `.prev` en place ;
+  - si `reader-kobo` manque et que `reader-kobo.prev` existe, il remet `.prev` en place : une
+    coupure entre les deux renommages d'une bascule ou d'un retour arrière ;
   - si `reader-kobo/.update` est `pending` au lancement, la liseuse a redémarré pendant l'essai :
     il revient en arrière, comme le superviseur ;
   - si `sh -n reader-kobo/plato.sh` échoue et que `.prev` existe, il revient en arrière ;
+  - chaque fois qu'il remet `.prev` en place, il écrit `.update-refused` avec la version
+    abandonnée, lue dans le `.update` de `reader-kobo.bad` ou de l'ancien `reader-kobo`. Ainsi la
+    pastille ne la repropose pas, quel que soit le chemin du retour arrière ;
+  - sans `.prev` (après un retour arrière manuel, par exemple), il ne répare rien, l'écrit dans
+    `info.log` et lance quand même ;
   - ensuite il fait `exec` sur `reader-kobo/plato.sh`.
 
   Il est installé une fois, par USB, avec la version qui apporte la mise à jour automatique.
