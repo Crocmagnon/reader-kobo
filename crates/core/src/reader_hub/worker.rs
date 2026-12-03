@@ -1201,13 +1201,10 @@ mod tests {
             StatusLine::Downloading { done: 3, total: 12 }.to_string(),
             "Téléchargement 3/12"
         );
-        // The bottom bar cuts the label after about 25 characters.
+        // The Libra Colour shows 21 characters of the bottom bar's label in full and cuts 24.
         assert_eq!(StatusLine::UpdateDownloading(42).to_string(), "Téléchargement màj 42 %");
         assert_eq!(StatusLine::UpdatePreparing.to_string(), "Vérification màj…");
-        let restarting = StatusLine::UpdateRestarting.to_string();
-        assert_eq!(restarting, "Redémarrage màj…");
-        // The Libra Colour cut the 24 characters of "Redémarrage pour la màj…".
-        assert!(restarting.chars().count() <= 21);
+        assert_eq!(StatusLine::UpdateRestarting.to_string(), "Redémarrage màj…");
         assert_eq!(file_name("d1", "0123456789abcdef"), "d1-0123456789ab.epub");
         assert_eq!(file_name("d1", "v1"), "d1-v1.epub");
     }

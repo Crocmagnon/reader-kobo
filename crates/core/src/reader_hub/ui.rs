@@ -366,7 +366,7 @@ pub fn status_text(context: &Context) -> Option<String> {
     Some(status_label(s.status.as_ref()?, s.offer.as_ref()))
 }
 
-/// The version stays in the menu entry: the label is cut after about 25 characters.
+/// The version stays in the menu entry: the label is cut after about 21 characters.
 fn status_label(line: &StatusLine, offer: Option<&Offer>) -> String {
     match (line, offer) {
         (StatusLine::SyncedAt(_), Some(_)) => format!("màj · {line}"),
@@ -404,7 +404,7 @@ mod tests {
         assert_eq!(rx.try_recv(), Ok(Command::NetUp { may_ask_wifi: true }));
     }
 
-    /// The bottom bar shows about 25 characters before its ellipsis: the update must come first,
+    /// The bottom bar shows about 21 characters before its ellipsis: the update must come first,
     /// short, and never hide a problem.
     #[test]
     fn update_found_leads_a_healthy_status_line_only() {
