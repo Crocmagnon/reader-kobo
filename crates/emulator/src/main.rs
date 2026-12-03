@@ -655,7 +655,9 @@ fn main() -> Result<(), Error> {
                 },
                 Event::Device(DeviceEvent::RotateScreen(n)) => {
                     if locate_by_id(view.as_ref(), ViewId::ImageViewer).is_some() {
-                        handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
+                        if view.might_rotate() {
+                            handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
+                        }
                     } else {
                         tx.send(Event::Select(EntryId::Rotate(n))).ok();
                     }

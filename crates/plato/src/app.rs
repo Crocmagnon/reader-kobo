@@ -1388,6 +1388,9 @@ pub fn run() -> Result<(), Error> {
                     } else {
                         rq.add(RenderData::new(view.id(), context.fb.rect(), UpdateMode::Full));
                     }
+                } else {
+                    // A closed image viewer leaves its image on screen for the rotation to redraw.
+                    rq.add(RenderData::new(view.id(), context.fb.rect(), UpdateMode::Full));
                 }
             },
             Event::Select(EntryId::SetRotationLock(rotation_lock)) => {
