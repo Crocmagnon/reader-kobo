@@ -22,12 +22,18 @@ on:
       - 'tools/release_check.py'
       - 'thirdparty/download.sh'
       - 'mupdf_wrapper/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'crates/*/Cargo.toml'
   workflow_dispatch:
     inputs:
       version:
         description: 'Version (YYYY.M.N) of the draft release built from main'
         required: true
 
+# Releases run one at a time, so that the last published is the newest (--latest). GitHub keeps
+# only one pending run per group: push one tag, wait for its release, then the next.
 concurrency:
   group: reader-kobo-release-${{ github.event_name == 'pull_request' && github.ref || 'release' }}
   cancel-in-progress: false
@@ -73,12 +79,12 @@ jobs:
             workflow_dispatch) version="$INPUT_VERSION" ;;
             *) version="$(date -u +%Y).$(date -u +%-m).999" ;;  # a PR build is never released
           esac
-          err="$RUNNER_TEMP/gh-err.txt"
-          if ! latest="$(gh release list --exclude-drafts --json tagName -q '[.[].tagName | select(startswith("kobo-"))][0] // ""' 2>"$err")"; then
-            cat "$err"; exit 1
-          fi
-          echo "version $version, latest release '${latest}'"
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            err="$RUNNER_TEMP/gh-err.txt"
+            if ! latest="$(gh release list --exclude-drafts --json tagName -q '[.[].tagName | select(startswith("kobo-"))][0] // ""' 2>"$err")"; then
+              cat "$err"; exit 1
+            fi
+            echo "version $version, latest release '${latest}'"
             python3 tools/release_check.py version "$version" "$latest"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -98,7 +104,6 @@ jobs:
             ln -s "$f" "$tc/tcbin/arm-linux-gnueabihf-${f##*/arm-kobov4-linux-gnueabihf-}"
           done
           echo "KOBO_TC_BIN=$tc/tcbin" >> "$GITHUB_ENV"
-          echo "PATCHELF_BIN=/usr/bin" >> "$GITHUB_ENV"
           rustup toolchain install "$RUST_VERSION" --profile minimal --target arm-unknown-linux-gnueabihf
           rustup default "$RUST_VERSION"
 

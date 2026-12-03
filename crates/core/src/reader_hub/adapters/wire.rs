@@ -668,8 +668,10 @@ mod tests {
             .to_ascii_lowercase()
             .contains("authorization: bearer tok\r\n"));
         assert!(
-            req.to_ascii_lowercase()
-                .contains("user-agent: reader-kobo/dev (kobo "),
+            req.to_ascii_lowercase().contains(&format!(
+                "user-agent: reader-kobo/{} (kobo ",
+                crate::reader_hub::VERSION
+            )),
             "{req}"
         );
         assert!(

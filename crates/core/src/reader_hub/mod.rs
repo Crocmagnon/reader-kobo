@@ -14,9 +14,13 @@ pub const VERSION: &str = match option_env!("READER_KOBO_VERSION") {
 };
 
 /// `reader-kobo/<version> (Kobo <model number>)`, logged by reader-hub. `MODEL_NUMBER` is
-/// exported by `plato.sh` from `.kobo/version`.
+/// exported by `plato.sh` from `.kobo/version`; anything but digits becomes `?`, since an invalid
+/// header value would fail the whole HTTP client, syncs included.
 pub fn user_agent() -> String {
-    let model = std::env::var("MODEL_NUMBER").unwrap_or_else(|_| "?".to_string());
+    let model = std::env::var("MODEL_NUMBER")
+        .ok()
+        .filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit()))
+        .unwrap_or_else(|| "?".to_string());
     format!("reader-kobo/{VERSION} (Kobo {model})")
 }
 

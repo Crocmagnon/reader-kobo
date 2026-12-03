@@ -107,10 +107,10 @@ You can install the importer with:
 
 ## Releases (reader-kobo)
 
-`.github/workflows/reader-kobo-release.yml` builds the package on GitHub with the same toolchain (koxtoolchain `2026.08` `kobov4`, Plato's `0.9.45` release, Rust `1.99.1`, all pinned by SHA-256), checks it with `tools/release_check.py` (ARM hard-float, GLIBC ≤ 2.18, no `.note.ABI-tag`, needed libraries shipped, version in the binary, `MANIFEST` matching), and publishes `reader-kobo-<version>-kobo.zip` (the contents of `dist/`) and `SHA256SUMS`. reader-hub offers it to the e-readers (board `kobo`).
+`.github/workflows/reader-kobo-release.yml` builds the package on GitHub with the same toolchain (koxtoolchain `2026.08` `kobov4` and Plato's `0.9.45` release, pinned by SHA-256; Rust `1.99.1`; `patchelf` from Ubuntu; MuPDF's sources, used only for the wrapper's headers, fetched by `thirdparty/download.sh` as in a local build), checks it with `tools/release_check.py` (ARM hard-float, GLIBC ≤ 2.18, no `.note.ABI-tag`, needed libraries shipped, version in the binary, `MANIFEST` matching), and publishes `reader-kobo-<version>-kobo.zip` (the contents of `dist/`) and `SHA256SUMS`. reader-hub offers it to the e-readers (board `kobo`).
 
-- Release: tag a commit of `main` with `kobo-AAAA.M.N` (greater than the latest release) and push the tag. The release is published once built.
-- Dry run: run the workflow by hand with a version; it builds `main` and leaves a draft release, to delete by hand.
+- Release: tag a commit of `main` with `kobo-AAAA.M.N` (greater than the latest release) and push the tag. The release is published once built. Push one tag at a time: GitHub keeps only one waiting run, and cancels the others.
+- Dry run: run the workflow by hand with a version; it builds `main` and leaves a draft release, to delete by hand before tagging that version.
 - A pull request touching the build scripts or the workflow builds the package without releasing it (artifact `release`).
 - Releases are never edited: a bad release is replaced by the next version.
 
