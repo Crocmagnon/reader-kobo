@@ -2441,8 +2441,11 @@ mod tests {
             assert!(rects[1].min.y >= rects[0].max.y, "{markup}: {rects:?}");
         }
         let (_, pages) = layout("<p>Before <img src='cap.svg'/> after</p>", "img {width:90%;}", 1000, 0);
-        assert_eq!(images(&pages).len(), 1);
-        assert_eq!(texts(&pages).iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["Before", "after"]);
+        let rects = images(&pages);
+        assert_eq!(rects.len(), 1);
+        let text = texts(&pages);
+        assert_eq!(text.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(), ["Before", "after"]);
+        assert!(text[1].rect.min.x > rects[0].max.x || text[1].rect.min.y >= rects[0].max.y, "{:?} {:?}", rects[0], text[1].rect);
     }
 
     #[test]
