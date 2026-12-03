@@ -285,6 +285,42 @@ cause of a next reboot will be inferred from the `boot:` and `plato-supervisor:`
 with no exit before it, the uptime giving the boot time) and what precedes them in `info.log`,
 such as the `dmesg` of a first refused sleep.
 
+## USB share delay (2026-12-03)
+
+When the share is accepted at once, the Colour shows up on the computer about 22 s after the
+plug; the Libra H₂O in 0.1–0.2 s (50 plugs since 2026-11-21). Not caused by reader-kobo: the
+Colour's first plug into Gabriel's PC (2026-12-02, under Nickel, before reader-kobo was
+installed) already took 21.8 s. Nothing to fix in reader-kobo (Gabriel's decision).
+
+Cause: as soon as the cable is plugged in, the Colour shows the host a high-speed device although
+no gadget is bound yet, and that device never answers. The host's kernel log has
+`new high-speed USB device`, then `device descriptor read/64, error -110` at +5–6 s and +21 s
+(each read waits `usbcore.initial_descriptor_timeout`, 5 s here, and is retried). Only the next
+try, with a new device number, sees the gadget that Nickel or `usb-enable.sh` bound in the
+meantime. When the share was accepted 37 to 61 s after the plug (3 plugs, 2026-12-02 and 03), the
+early device left no error in the log and the gadget was seen at once (0.1 s). The 4 fast shares
+in the host's log (2026-12-02 and 03) had no early device: the host's first line came with the
+bind.
+
+Measured with Gabriel, Colour under Nickel alone (reader-kobo not running), one plug per case:
+
+| Case | Shows up on the host |
+|---|---|
+| Accepted after 37 s | at once after « Connect »; the device was seen at the plug, before any share |
+| Accepted at once, Colour's usual USB-C port (CPU's xHCI, bus 1) | 21.7 s, two timeouts |
+| Accepted at once, H₂O's usual port (chipset's xHCI, bus 6, other cable) | 21.8 s, two timeouts |
+
+The 12 other slow plugs on 2026-12-03 have the same pattern; the 5 matched against `info.log`
+(`SwitchOff: USB sharing`, `Plato exited`) were under Plato, which bound the gadget 2 to 5 s after
+the plug. So it is the Colour's MTK kernel or hardware, shared by Nickel and reader-kobo, and not the
+port, controller or cable (one PC tested). Not tested: the H₂O on the Colour's USB-C port (no
+cable).
+
+Not done, kept in case the delay becomes a nuisance: toggling the UDC's `soft_connect` off and on
+in `usb-enable.sh` right after the bind, to force a fresh enumeration (uncertain gain: the host may
+still wait for the timeout in progress), or lowering `usbcore.initial_descriptor_timeout` on the
+PC.
+
 ## Decisions (Gabriel, 2026-12-02)
 
 All the recommendations below were accepted:
