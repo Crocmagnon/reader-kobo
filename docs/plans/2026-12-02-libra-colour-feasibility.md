@@ -310,9 +310,9 @@ Measured with Gabriel, Colour under Nickel alone (reader-kobo not running), one 
 | Accepted at once, Colour's usual USB-C port (CPU's xHCI, bus 1) | 21.7 s, two timeouts |
 | Accepted at once, H₂O's usual port (chipset's xHCI, bus 6, other cable) | 21.8 s, two timeouts |
 
-The 12 slow plugs under Plato on 2026-12-03 have the same pattern; for the 5 matched against
-`info.log` (`SwitchOff: USB sharing`, `Plato exited`), Plato bound the gadget 2 to 5 s after the
-plug. So it is the Colour's MTK kernel or hardware, shared by Nickel and reader-kobo, and not the
+The 12 other slow plugs on 2026-12-03 have the same pattern; the 5 matched against `info.log`
+(`SwitchOff: USB sharing`, `Plato exited`) were under Plato, which bound the gadget 2 to 5 s after
+the plug. So it is the Colour's MTK kernel or hardware, shared by Nickel and reader-kobo, and not the
 port, controller or cable (one PC tested). Not tested: the H₂O on the Colour's USB-C port (no
 cable).
 
