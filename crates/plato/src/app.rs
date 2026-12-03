@@ -789,13 +789,7 @@ pub fn run() -> Result<(), Error> {
                 _ => {}
             }
         }
-        // Shown over any view; the home view then updates its status line below.
-        if let Event::ReaderHub(Notice::Update(ref update)) = evt {
-            if let Some(prompt) = reader_hub::on_update(&mut context, update) {
-                let prompt = prompt.into_view(&tx, &mut rq, &mut context);
-                view.children_mut().push(prompt);
-            }
-        }
+        reader_hub::on_app_event(&evt, view.as_mut(), &tx, &mut rq, &mut context);
         match evt {
             Event::Device(de) => {
                 match de {

@@ -9,11 +9,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// The supervisor of every installed version relies on these names: they can't change.
+const INSTALLED_DIR: &str = "reader-kobo";
 const UPDATE_DIR: &str = "reader-kobo.update";
 const NEW_DIR: &str = "reader-kobo.new";
 const MANIFEST: &str = "MANIFEST";
 /// In the installed directory: the version a rollback refused.
 const REFUSED: &str = ".update-refused";
+/// In the new directory: written by the installation, read by the supervisor.
+const UPDATE: &str = ".update";
 /// Plato's binary, checked to be an ARM executable before anything switches to it.
 const BINARY: &str = "plato";
 
@@ -43,8 +46,16 @@ impl Dirs {
         self.update.join("package.zip")
     }
 
-    /// Removes what an earlier attempt left, and creates the download's directory.
+    /// Removes what an earlier attempt left, and creates the download's directory. Refuses
+    /// unless the installed directory is a `reader-kobo` one: the emulator runs from the
+    /// repository, whose siblings and files are not an installation's.
     pub fn prepare(&self) -> io::Result<()> {
+        if self.installed.file_name() != Some(INSTALLED_DIR.as_ref()) {
+            return Err(io::Error::other(format!(
+                "{} is not an installed {INSTALLED_DIR} (READER_KOBO_DIR sets it)",
+                self.installed.display()
+            )));
+        }
         for dir in [&self.update, &self.new] {
             match fs::remove_dir_all(dir) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
@@ -137,6 +148,9 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<Manifest, UpdateError> {
     }
 
     let manifest = read_manifest(dest).ok_or_else(|| corrupt("MANIFEST missing or malformed".into()))?;
+    if let Some(own) = [UPDATE, REFUSED].into_iter().find(|f| manifest.contains(f)) {
+        return Err(corrupt(format!("ships {own}, which only the device writes")));
+    }
     let mut unpacked = files_under(dest).map_err(local)?;
     unpacked.remove(MANIFEST);
     let listed: BTreeSet<String> = manifest.files().map(|(p, _)| p.to_string()).collect();
@@ -239,6 +253,11 @@ pub(crate) mod tests {
         package(&zip, &x86, None);
         assert_eq!(unpack(&zip, &dir.join("c")), Err(UpdateError::Corrupt));
 
+        let mut own = good_files();
+        own.push((".update", b"2099.1.1 pending"));
+        package(&zip, &own, None);
+        assert_eq!(unpack(&zip, &dir.join("f")), Err(UpdateError::Corrupt));
+
         package(&zip, &good_files(), Some("garbage"));
         assert_eq!(unpack(&zip, &dir.join("d")), Err(UpdateError::Corrupt));
 
@@ -270,6 +289,14 @@ pub(crate) mod tests {
         assert_eq!(fs::read_to_string(new.join("dictionaries/fr/fr.dict")).unwrap(), "dict");
         assert_eq!(fs::read(new.join("css/epub.css")).unwrap(), b"p {}");
         assert!(!new.join("Settings.toml").exists() && !new.join("info.log").exists());
+    }
+
+    #[test]
+    fn prepare_refuses_a_directory_that_is_not_an_installation() {
+        let dir = TempDir::new("pkg-not-installed");
+        fs::create_dir_all(dir.join("repo")).unwrap();
+        assert!(Dirs::beside(dir.join("repo")).prepare().is_err());
+        assert!(!dir.join("reader-kobo.update").exists());
     }
 
     #[test]

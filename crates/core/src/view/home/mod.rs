@@ -1649,10 +1649,6 @@ impl View for Home {
                 }
                 true
             },
-            Event::Select(EntryId::ReaderHubInstall) => {
-                reader_hub::install(context);
-                true
-            },
             Event::ReaderHub(ref notice) => {
                 if reader_hub::on_notice(context, notice) {
                     // The manifest may change the libraries: list the directory again,

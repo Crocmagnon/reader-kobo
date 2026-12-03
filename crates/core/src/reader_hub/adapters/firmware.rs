@@ -30,16 +30,18 @@ pub struct HttpFirmware {
     client: Option<Client>,
     url: String,
     token: String,
+    /// Between two attempts of a download: a Wi-Fi hiccup would otherwise use them all at once.
+    retry_pause: Duration,
 }
 
 impl HttpFirmware {
     pub fn new(url: &str, token: &str) -> Self {
-        Self::with_timeout(url, token, Duration::from_secs(30))
+        Self::with_timeout(url, token, Duration::from_secs(30), Duration::from_secs(3))
     }
 
     /// `timeout` bounds the wait for the reply's head, then each read of its body: a 25 MB
     /// package takes longer than that as a whole.
-    pub(crate) fn with_timeout(url: &str, token: &str, timeout: Duration) -> Self {
+    pub(crate) fn with_timeout(url: &str, token: &str, timeout: Duration, retry_pause: Duration) -> Self {
         // No idle connections kept, as for the sync: the radio goes off in between.
         let client = Client::builder()
             .user_agent(crate::reader_hub::user_agent())
@@ -52,6 +54,7 @@ impl HttpFirmware {
             client,
             url: url.trim_end_matches('/').to_string(),
             token: token.to_string(),
+            retry_pause,
         }
     }
 
@@ -175,10 +178,13 @@ impl Firmware for HttpFirmware {
         loop {
             match self.attempt(offer, &mut partial)? {
                 Attempt::Done => break,
+                // Cut after the last byte: a range from there would only get a 416.
+                Attempt::Cut(_) if partial.written == offer.size() => break,
                 Attempt::Cut(e) if attempt == ATTEMPTS => return Err(e),
                 Attempt::Cut(e) => {
                     eprintln!("reader-hub: update: download cut at {} bytes ({e:?}), resuming", partial.written);
                     attempt += 1;
+                    std::thread::sleep(self.retry_pause);
                 }
             }
         }
@@ -192,6 +198,10 @@ impl Firmware for HttpFirmware {
 mod tests {
     use super::*;
     use crate::reader_hub::test_support::{http, serve, serve_each, TempDir};
+
+    fn firmware(url: &str) -> HttpFirmware {
+        HttpFirmware::with_timeout(url, "t", Duration::from_secs(30), Duration::ZERO)
+    }
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     /// SHA-256 of "0123456789".
@@ -274,7 +284,7 @@ mod tests {
         let rest = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\n\
                     Connection: close\r\n\r\n456789";
         let (url, req) = serve_each(vec![cut("0123", 10), rest.as_bytes().to_vec()]);
-        let got = HttpFirmware::new(&url, "t").download(&digits_offer(), &dest, &mut |_| {}).unwrap();
+        let got = firmware(&url).download(&digits_offer(), &dest, &mut |_| {}).unwrap();
         assert_eq!(got.sha256, DIGITS_SHA);
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "0123456789");
         assert!(!req.recv().unwrap().to_ascii_lowercase().contains("range:"));
@@ -285,10 +295,21 @@ mod tests {
     fn download_restarts_when_the_range_is_ignored() {
         let dir = TempDir::new("fw-restart");
         let dest = dir.join("package.zip");
-        let (url, _req) = serve_each(vec![cut("0123", 10), http("200 OK", "0123456789")]);
-        let got = HttpFirmware::new(&url, "t").download(&digits_offer(), &dest, &mut |_| {}).unwrap();
+        let (url, req) = serve_each(vec![cut("0123", 10), http("200 OK", "0123456789")]);
+        let got = firmware(&url).download(&digits_offer(), &dest, &mut |_| {}).unwrap();
         assert_eq!(got, Downloaded { size: 10, sha256: DIGITS_SHA.into() });
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "0123456789");
+        req.recv().unwrap();
+        assert!(req.recv().unwrap().to_ascii_lowercase().contains("range: bytes=4-\r\n"));
+    }
+
+    #[test]
+    fn a_download_cut_after_its_last_byte_is_complete() {
+        let dir = TempDir::new("fw-cut-at-end");
+        let dest = dir.join("package.zip");
+        let (url, _req) = serve(cut("0123456789", 11));
+        let got = firmware(&url).download(&digits_offer(), &dest, &mut |_| {}).unwrap();
+        assert_eq!(got, Downloaded { size: 10, sha256: DIGITS_SHA.into() });
     }
 
     #[test]
@@ -297,7 +318,7 @@ mod tests {
         let dest = dir.join("package.zip");
         let cuts = (0..ATTEMPTS).map(|_| cut("0", 10)).collect();
         let (url, _req) = serve_each(cuts);
-        let got = HttpFirmware::new(&url, "t").download(&digits_offer(), &dest, &mut |_| {});
+        let got = firmware(&url).download(&digits_offer(), &dest, &mut |_| {});
         assert_eq!(got, Err(UpdateError::Unreachable));
     }
 
@@ -319,6 +340,39 @@ mod tests {
         assert_eq!(got, Err(UpdateError::Unauthorized));
     }
 
+    /// Serves `chunks` of the body, `every` apart, on each connection.
+    fn trickle(head: &'static str, chunks: Vec<&'static str>, every: Duration) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
+                crate::reader_hub::test_support::read_request(&mut reader);
+                stream.write_all(head.as_bytes()).unwrap();
+                for c in &chunks {
+                    std::thread::sleep(every);
+                    if stream.write_all(c.as_bytes()).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+        url
+    }
+
+    #[test]
+    fn a_slow_download_outlasts_the_timeout_while_bytes_come() {
+        let dir = TempDir::new("fw-slow");
+        let dest = dir.join("package.zip");
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n";
+        let url = trickle(head, vec!["01", "23", "45", "67", "89"], Duration::from_millis(100));
+        // 500 ms in all, never 200 ms without a byte.
+        let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200), Duration::ZERO);
+        let got = fw.download(&digits_offer(), &dest, &mut |_| {}).unwrap();
+        assert_eq!(got.sha256, DIGITS_SHA);
+    }
+
     #[test]
     fn a_stalled_body_times_out() {
         let dir = TempDir::new("fw-stall");
@@ -334,7 +388,7 @@ mod tests {
                 std::thread::sleep(Duration::from_secs(2));
             }
         });
-        let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200));
+        let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200), Duration::ZERO);
         assert_eq!(fw.download(&digits_offer(), &dest, &mut |_| {}), Err(UpdateError::Unreachable));
     }
 }

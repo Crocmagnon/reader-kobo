@@ -434,13 +434,7 @@ fn main() -> Result<(), Error> {
         }
 
         while let Ok(evt) = rx.recv_timeout(Duration::from_millis(20)) {
-            // Shown over any view; the home view then updates its status line below.
-            if let Event::ReaderHub(plato_core::reader_hub::worker::Notice::Update(ref update)) = evt {
-                if let Some(prompt) = plato_core::reader_hub::ui::on_update(&mut context, update) {
-                    let prompt = prompt.into_view(&tx, &mut rq, &mut context);
-                    view.children_mut().push(prompt);
-                }
-            }
+            plato_core::reader_hub::ui::on_app_event(&evt, view.as_mut(), &tx, &mut rq, &mut context);
             match evt {
                 Event::Open(info) => {
                     let rotation = context.display.rotation;

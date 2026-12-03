@@ -12,7 +12,9 @@ use crate::library::Library;
 use crate::metadata::{SimpleStatus, SortMethod};
 use crate::settings::{LibraryMode, LibrarySettings, Settings};
 use crate::view::dialog::Dialog;
+use crate::view::intermission::Intermission;
 use crate::view::notification::Notification;
+use crate::view::common::locate;
 use crate::view::{EntryId, Event, Hub, RenderData, RenderQueue, View, ViewId};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -185,8 +187,27 @@ pub fn install(context: &Context) {
     s.tx.send(Command::Update { install: Some(offer), may_ask_wifi }).ok();
 }
 
-/// Records an update notice; what to show, wherever the reader is.
-pub fn on_update(context: &mut Context, notice: &UpdateNotice) -> Option<Prompt> {
+/// What the main loop does for updates before dispatching `evt`, whatever the view: shows the
+/// prompts of update notices (the home view then updates its status line), and installs once
+/// confirmed. Nothing is drawn over the sleep screen: the status line keeps the update found.
+pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+    match evt {
+        Event::ReaderHub(Notice::Update(update)) => {
+            let Some(prompt) = on_update(context, update) else { return };
+            if locate::<Intermission>(view).is_some() {
+                eprintln!("reader-hub: update: not shown while asleep: {prompt:?}");
+                return;
+            }
+            let prompt = prompt.into_view(hub, rq, context);
+            view.children_mut().push(prompt);
+        }
+        Event::Select(EntryId::ReaderHubInstall) => install(context),
+        _ => {}
+    }
+}
+
+/// Records an update notice; what to show.
+fn on_update(context: &mut Context, notice: &UpdateNotice) -> Option<Prompt> {
     let s = context.reader_hub.as_mut()?;
     match notice {
         UpdateNotice::Checked { offer, manual } => {

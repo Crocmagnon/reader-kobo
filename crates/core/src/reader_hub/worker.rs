@@ -421,8 +421,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
             }
         };
-        // Before giving the network back: the update uses the sync's.
-        self.after_sync(result);
+        // Before giving the network back.
+        self.after_sync(result, asked);
         if asked {
             (self.notify)(Notice::WantWifi { on: false, manual: ask.manual });
         }
@@ -440,7 +440,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     /// Checks for an update, or installs it, as asked from the menu; otherwise checks at most
     /// every `timing.update_every`. Only after a successful sync: its network is up, and its
     /// failure says why the update can't be done.
-    fn after_sync(&mut self, result: SyncResult) {
+    /// `wifi_held`: the sync holds a use of Wi-Fi until it returns.
+    fn after_sync(&mut self, result: SyncResult, wifi_held: bool) {
         let asked = self.updates.asked.take();
         let error = match result {
             SyncResult::Ok => None,
@@ -456,7 +457,17 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             return;
         }
         match asked {
-            Some(UpdateAsk::Install(offer)) => self.install(&offer),
+            Some(UpdateAsk::Install(offer)) => {
+                // The sync found the network without asking for Wi-Fi: hold it all the same, or
+                // the radio goes off on its idle delay in the middle of the download.
+                if !wifi_held {
+                    (self.notify)(Notice::WantWifi { on: true, manual: true });
+                }
+                self.install(&offer);
+                if !wifi_held {
+                    (self.notify)(Notice::WantWifi { on: false, manual: true });
+                }
+            }
             Some(UpdateAsk::Check) => self.check(true),
             None if self.updates.last_check.is_none_or(|t| t.elapsed() >= self.timing.update_every) => {
                 self.check(false)
@@ -546,10 +557,14 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         eprintln!("reader-hub: update: downloaded {} bytes in {} s", got.size, start.elapsed().as_secs());
         (self.notify)(Notice::Status(StatusLine::UpdatePreparing));
         let manifest = package::unpack(&zip, &dirs.new).inspect_err(|_| {
+            let _ = fs::remove_dir_all(&dirs.update);
             let _ = fs::remove_dir_all(&dirs.new);
         })?;
         fs::remove_dir_all(&dirs.update).map_err(local)?;
-        let carried = package::carry_user_files(&dirs.installed, &dirs.new, &manifest).map_err(local)?;
+        let carried = package::carry_user_files(&dirs.installed, &dirs.new, &manifest).map_err(|e| {
+            let _ = fs::remove_dir_all(&dirs.new);
+            local(e)
+        })?;
         package::sync();
         Ok(carried)
     }
@@ -606,6 +621,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
                 // A manual sync makes the pass manual: Wi-Fi is taken again as an explicit
                 // use, which forces a scan.
+                Ok(cmd @ Command::Update { .. }) if !ask.manual => {
+                    self.handle(cmd);
+                    ask.manual = true;
+                    (self.notify)(Notice::WantWifi { on: false, manual: false });
+                    (self.notify)(Notice::WantWifi { on: true, manual: true });
+                }
                 Ok(Command::Sync { manual: true, .. }) if !ask.manual => {
                     ask.manual = true;
                     (self.notify)(Notice::WantWifi { on: false, manual: false });
@@ -2020,9 +2041,17 @@ mod tests {
         *fw.package.lock().unwrap() = bytes.clone();
         let r = rig_updates("update-install", reading(), FakeHub::default(), fw, Timing::default());
         let adds = r.dir.join("adds");
-        fs::create_dir_all(adds.join("reader-kobo/css")).unwrap();
-        fs::write(adds.join("reader-kobo/css/reader-user.css"), "mine").unwrap();
-        fs::write(adds.join("reader-kobo/Settings.toml"), "settings").unwrap();
+        for (rel, text) in [
+            ("reader-kobo/css/reader-user.css", "mine"),
+            ("reader-kobo/Settings.toml", "settings"),
+            ("reader-kobo/plato", "running"),
+            ("reader-kobo.prev/plato", "previous"),
+            ("reader-kobo.bad/plato", "refused"),
+        ] {
+            fs::create_dir_all(adds.join(rel).parent().unwrap()).unwrap();
+            fs::write(adds.join(rel), text).unwrap();
+        }
+        let before = tree(&adds);
         r.send(Command::Update { install: Some(offer("2099.1.1", &bytes)), may_ask_wifi: true });
         let (notices, _, _, _dir) = r.finish();
         assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Prepared("2099.1.1".into())));
@@ -2031,11 +2060,52 @@ mod tests {
         assert_eq!(s.last(), Some(&StatusLine::UpdateReady("2099.1.1".into())));
         assert_eq!(fs::read_to_string(adds.join("reader-kobo.new/css/reader-user.css")).unwrap(), "mine");
         assert!(adds.join("reader-kobo.new/plato").exists());
-        // Phase 3: nothing switches, nothing in place changes, the download is gone.
+        // Phase 3: nothing switches, nothing else changes, the download is gone.
         assert!(!adds.join("reader-kobo.new/.update").exists());
         assert!(!adds.join("reader-kobo.new/Settings.toml").exists());
-        assert!(!adds.join("reader-kobo/plato").exists());
-        assert!(!adds.join("reader-kobo.update").exists());
+        let mut after = tree(&adds);
+        after.retain(|(p, _)| !p.starts_with("reader-kobo.new/"));
+        assert_eq!(after, before);
+    }
+
+    /// Every file under `dir`, by relative path, with its content.
+    fn tree(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut files: Vec<_> = walkdir::WalkDir::new(dir)
+            .into_iter()
+            .map(Result::unwrap)
+            .filter(|e| e.file_type().is_file())
+            .map(|e| {
+                let rel = e.path().strip_prefix(dir).unwrap().to_str().unwrap().to_string();
+                (rel, fs::read(e.path()).unwrap())
+            })
+            .collect();
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn a_package_refused_after_download_leaves_nothing() {
+        let fw = FakeFirmware::default();
+        *fw.package.lock().unwrap() = b"not a zip".to_vec();
+        let r = rig_updates("update-not-zip", reading(), FakeHub::default(), fw, Timing::default());
+        fs::create_dir_all(r.dir.join("adds/reader-kobo")).unwrap();
+        r.send(Command::Update { install: Some(offer("2099.1.1", b"not a zip")), may_ask_wifi: true });
+        let (notices, _, _, dir) = r.finish();
+        assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Failed(UpdateError::Corrupt)));
+        assert!(!dir.join("adds/reader-kobo.update").exists());
+        assert!(!dir.join("adds/reader-kobo.new").exists());
+    }
+
+    #[test]
+    fn an_installation_holds_wifi_when_the_sync_did_not_ask() {
+        let r = rig_updates("update-wifi", reading(), FakeHub::default(), FakeFirmware::default(), Timing::default());
+        r.send(Command::Update { install: Some(offer("2099.1.1", b"x")), may_ask_wifi: true });
+        let (notices, ..) = r.finish();
+        let wifi: Vec<_> = notices.iter().filter(|n| matches!(n, Notice::WantWifi { .. })).collect();
+        assert_eq!(
+            wifi,
+            [&Notice::WantWifi { on: true, manual: true }, &Notice::WantWifi { on: false, manual: true }]
+        );
     }
 
     #[test]
@@ -2043,11 +2113,12 @@ mod tests {
         let fw = FakeFirmware::default();
         *fw.package.lock().unwrap() = b"tampered".to_vec();
         let r = rig_updates("update-corrupt", reading(), FakeHub::default(), fw, Timing::default());
+        fs::create_dir_all(r.dir.join("adds/reader-kobo")).unwrap();
         r.send(Command::Update { install: Some(offer("2099.1.1", b"original")), may_ask_wifi: true });
         let (notices, _, _, dir) = r.finish();
         assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Failed(UpdateError::Corrupt)));
         assert_eq!(statuses(&notices).last(), Some(&StatusLine::UpdateFailed(UpdateError::Corrupt)));
+        assert!(dir.join("adds/reader-kobo.update").exists());
         assert!(!dir.join("adds/reader-kobo.update/package.zip").exists());
-        assert!(!dir.join("adds/reader-kobo.new").exists());
     }
 }
