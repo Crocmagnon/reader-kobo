@@ -150,7 +150,7 @@ impl fmt::Display for StatusLine {
             StatusLine::SaveRefused(e) => write!(f, "Ajout à Readeck refusé : {e}"),
             StatusLine::UpdateDownloading(p) => write!(f, "Téléchargement màj {p} %"),
             StatusLine::UpdatePreparing => write!(f, "Vérification màj…"),
-            StatusLine::UpdateRestarting => write!(f, "Redémarrage pour la màj…"),
+            StatusLine::UpdateRestarting => write!(f, "Redémarrage màj…"),
             StatusLine::UpdateFailed(e) => write!(f, "Màj : {e}"),
         }
     }
@@ -1204,7 +1204,10 @@ mod tests {
         // The bottom bar cuts the label after about 25 characters.
         assert_eq!(StatusLine::UpdateDownloading(42).to_string(), "Téléchargement màj 42 %");
         assert_eq!(StatusLine::UpdatePreparing.to_string(), "Vérification màj…");
-        assert_eq!(StatusLine::UpdateRestarting.to_string(), "Redémarrage pour la màj…");
+        let restarting = StatusLine::UpdateRestarting.to_string();
+        assert_eq!(restarting, "Redémarrage màj…");
+        // The Libra Colour cut the 24 characters of "Redémarrage pour la màj…".
+        assert!(restarting.chars().count() <= 21);
         assert_eq!(file_name("d1", "0123456789abcdef"), "d1-0123456789ab.epub");
         assert_eq!(file_name("d1", "v1"), "d1-v1.epub");
     }
