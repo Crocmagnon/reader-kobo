@@ -28,6 +28,7 @@ class MtkEnableTests(unittest.TestCase):
                 (gadget / "functions" / "mass_storage.0" / "lun.0").mkdir(parents=True)
                 (gadget / "configs" / "c.1" / "strings" / "0x409").mkdir(parents=True)
                 (gadget / "configs" / "c.1" / "mass_storage.0").symlink_to(gadget / "functions" / "mass_storage.0")
+                (gadget / "functions" / "mass_storage.0" / "lun.0" / "ro").write_text("1\n")
                 (gadget / "UDC").write_text("")
             script = (SCRIPT.read_text()
                       .replace(GADGET, str(gadget))
@@ -43,12 +44,18 @@ class MtkEnableTests(unittest.TestCase):
             self.assertEqual((gadget / "functions" / "mass_storage.0" / "lun.0" / "file").read_text(),
                              str(root / "mmcblk") + "0p12\n")
             self.assertEqual((gadget / "UDC").read_text(), "11211000.usb\n")
+            return result.stdout.replace(str(gadget), "G1").splitlines()
 
     def test_fresh_gadget(self):
-        self.run_enable()
+        self.assertEqual(self.run_enable(), [])
 
     def test_unbound_gadget_left_by_nickel(self):
-        self.run_enable(leftover=True)
+        lines = self.run_enable(leftover=True)
+        self.assertEqual(lines[0], "Existing USB gadget, UDC '':")
+        self.assertIn("  configs/c.1/mass_storage.0 -> G1/functions/mass_storage.0", lines)
+        self.assertIn("  configs/c.1/strings/", lines)
+        self.assertIn("  functions/mass_storage.0/", lines)
+        self.assertIn("  functions/mass_storage.0/lun.0/ro = 1", lines)
 
 
 if __name__ == "__main__":

@@ -2,8 +2,25 @@
 
 set -e
 
+# A gadget left by another share (Nickel's) keeps the settings we don't write.
+log_gadget() {
+	dir=/sys/kernel/config/usb_gadget/g1
+	[ -d "$dir" ] || return 0
+	echo "Existing USB gadget, UDC '$(cat "$dir"/UDC 2>/dev/null)':"
+	for entry in "$dir"/configs/* "$dir"/configs/*/* "$dir"/functions/* "$dir"/functions/*/lun.*/*; do
+		if [ -L "$entry" ]; then
+			echo "  ${entry#"$dir"/} -> $(readlink "$entry")"
+		elif [ -d "$entry" ]; then
+			echo "  ${entry#"$dir"/}/"
+		elif [ -f "$entry" ]; then
+			echo "  ${entry#"$dir"/} = $(cat "$entry" 2>/dev/null)"
+		fi
+	done
+}
+
 # Status 2 means no filesystems were detached and no export was attempted.
 grep -q ' /mnt/onboard ' /proc/mounts || exit 2
+log_gadget
 if grep -qE '^g_(file|mass)_storage ' /proc/modules ||
    [ -n "$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
 	echo "A USB storage gadget is already active."
