@@ -1,6 +1,7 @@
 //! The UI thread's side of the sync: what Plato's main loop and home view call.
 
 use crate::wifi::{Action, Lease, Radio, Use, WifiManager};
+use super::adapters::package::Trial;
 use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::domain::ports::StateStore;
@@ -145,12 +146,14 @@ pub enum Prompt {
     Notify(String),
     /// Asks before installing.
     Confirm(String),
+    /// Shows this while Plato restarts for the supervisor to switch versions.
+    Restart(String),
 }
 
 impl Prompt {
     pub fn into_view(self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Box<dyn View> {
         match self {
-            Prompt::Notify(text) => Box::new(Notification::new(text, hub, rq, context)),
+            Prompt::Notify(text) | Prompt::Restart(text) => Box::new(Notification::new(text, hub, rq, context)),
             Prompt::Confirm(text) => {
                 let event = Some(Event::Select(EntryId::ReaderHubInstall));
                 let dialog = Dialog::new(ViewId::UpdateDialog, event, text, context);
@@ -194,6 +197,10 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
     match evt {
         Event::ReaderHub(Notice::Update(update)) => {
             let Some(prompt) = on_update(context, update) else { return };
+            // Plato's restart saves the reading position, even asleep.
+            if matches!(prompt, Prompt::Restart(_)) {
+                hub.send(Event::Select(EntryId::Restart)).ok();
+            }
             if locate::<Intermission>(view).is_some() {
                 eprintln!("reader-hub: update: not shown while asleep: {prompt:?}");
                 return;
@@ -223,11 +230,24 @@ fn on_update(context: &mut Context, notice: &UpdateNotice) -> Option<Prompt> {
             }
         }
         UpdateNotice::Failed(e) => Some(Prompt::Notify(format!("Mise à jour impossible : {e}."))),
-        // ponytail: phase 3 of docs/plans/2026-12-03-kobo-ota.md; phase 4 restarts Plato instead.
-        UpdateNotice::Prepared(v) => {
-            Some(Prompt::Notify(format!("Mise à jour {v} téléchargée et vérifiée, pas encore installée.")))
-        }
+        UpdateNotice::Installed(v) => Some(Prompt::Restart(format!("Installation de reader-kobo {v}…"))),
     }
+}
+
+/// The running version, if on trial after an update: Plato validates it once it has shown its
+/// first screen for a while, or as it quits or sleeps.
+pub fn trial() -> Option<Trial> {
+    let trial = Trial::of(&installed_dir())?;
+    eprintln!("reader-hub: update: {} on trial", trial.version());
+    Some(trial)
+}
+
+/// What to tell the reader at startup when the launcher or the supervisor rolled an update back
+/// just before: they set `PLATO_UPDATE_REFUSED` for this start only.
+pub fn rolled_back() -> Option<String> {
+    let version = std::env::var("PLATO_UPDATE_REFUSED").ok().filter(|v| !v.is_empty())?;
+    eprintln!("reader-hub: update: {version} was rolled back");
+    Some(format!("Mise à jour {version} annulée : elle n'a pas démarré."))
 }
 
 /// « Ajouter à Readeck »: the worker queues the link, sent with the next sync (started now if

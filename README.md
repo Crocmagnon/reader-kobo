@@ -35,11 +35,11 @@ One binary for both devices, each with its own reader-hub device token:
    ```
 
    Nickel then ignores dot folders at the root (`.adds/` included, `.kobo*` and `.adobe*` excepted) and dot files in sub-folders: books kept in a hidden folder no longer show in Nickel.
-2. Take the package `reader-kobo-<version>-kobo.zip` of the latest [release](https://github.com/Crocmagnon/reader-kobo/releases) (or build it, see [doc/BUILD.md](doc/BUILD.md), `tools/kobo-build.sh`) and copy its contents (or those of `dist/`) to `/mnt/onboard/.adds/reader-kobo/` on the e-reader.
+2. Take the package `reader-kobo-<version>-kobo.zip` of the latest [release](https://github.com/Crocmagnon/reader-kobo/releases) (or build it, see [doc/BUILD.md](doc/BUILD.md), `tools/kobo-build.sh`) and copy its contents (or those of `dist/`) to `/mnt/onboard/.adds/reader-kobo/` on the e-reader. Copy also its `reader-kobo-launch.sh` one level up, to `/mnt/onboard/.adds/reader-kobo-launch.sh`: this launcher repairs an interrupted update before starting reader-kobo, and updates never replace it.
 3. With [NickelMenu](https://pgaskin.net/NickelMenu/), create `/mnt/onboard/.adds/nm/reader-hub` with the line from `contrib/nickelmenu-reader-hub`:
 
    ```
-   menu_item : main : Reader hub : cmd_spawn : quiet : exec /mnt/onboard/.adds/reader-kobo/plato.sh
+   menu_item : main : Reader hub : cmd_spawn : quiet : exec /bin/sh /mnt/onboard/.adds/reader-kobo-launch.sh
    ```
 
 4. Create `/mnt/onboard/.adds/reader-kobo/Settings.toml` from `Settings-sample.toml` and add:
@@ -54,6 +54,15 @@ One binary for both devices, each with its own reader-hub device token:
    [reader]
    ignore-document-css = true  # recommended: Readeck article CSS is replaced by css/epub-user.css
    ```
+
+### Updates (reader-kobo)
+
+From then on, reader-kobo updates itself through reader-hub: after a sync finds a newer release, the bottom bar starts with « màj · » and the status menu offers « Mettre à jour (<version>) ». Once confirmed, the e-reader downloads the package, checks it, and restarts reader-kobo on the new version.
+
+- An update keeps `Settings.toml`, `info.log`, `archive.log` and every file its package does not ship (`css/*-user.css`, `keyboard-layouts/*-user.json`, `dictionaries/`, `config.sh`…). Everything else is replaced by the package.
+- The previous version stays in `reader-kobo.prev/` until the next update. A new version that quits or crashes before it has shown its first screen for 30 s, or during which the e-reader restarts, is rolled back on its own: it moves to `reader-kobo.bad/`, the previous version comes back, says « Mise à jour <version> annulée », and that version is no longer offered.
+- To go back by hand, with the e-reader shared over USB: rename `reader-kobo` to `reader-kobo.bad` (remove an older `reader-kobo.bad` first), then `reader-kobo.prev` to `reader-kobo`. So that the bad version is not offered again, write its number (e.g. `2026.12.3`) in `reader-kobo/.update-refused`. Without `reader-kobo.prev`, install the older release as above.
+- `info.log` tells every check, download, switch, validation and rollback (`update:` lines).
 
 ---
 

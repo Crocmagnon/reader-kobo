@@ -115,6 +115,81 @@ WORKDIR=$1
 ORIG_BPP=$2
 USB_RESULT=
 export PLATO_USB_SUPERVISOR=1
+# Updates (docs/superpowers/specs/2026-12-03-kobo-ota-design.md). Every installed version
+# switches to the next one and rolls it back: these names and the format of .update are a
+# contract that can not change.
+PARENT=${WORKDIR%/*}
+NEW=$PARENT/reader-kobo.new
+PREV=$PARENT/reader-kobo.prev
+BAD=$PARENT/reader-kobo.bad
+# Set by the launcher when it rolled an update back; shown by the next Plato only.
+REFUSED=${PLATO_UPDATE_REFUSED:-}
+unset PLATO_UPDATE_REFUSED
+
+log() {
+	echo "plato-supervisor: $(date "+%Y-%m-%d %H:%M:%S") $*" >> "$WORKDIR/info.log"
+}
+
+# "mv a b" moves a into b when b exists. On vfat a rename is not atomic: sync after each.
+move() {
+	[ ! -e "$2" ] && mv "$1" "$2" && sync
+}
+
+update_version() {
+	sed -n "s/^version=//p" "$1" 2>/dev/null | head -n 1
+}
+
+# Plato left the next version ready in reader-kobo.new: switch to it, keeping the current one
+# as reader-kobo.prev. No directory is removed: a power cut loses nothing.
+switch_update() {
+	[ -e "$NEW/.update" ] || return 0
+	VERSION=$(update_version "$NEW/.update")
+	if [ ! -d "$WORKDIR" ] || [ -e "$PREV" ]; then
+		log "update: not switching to $VERSION: needs $WORKDIR and no $PREV"
+		return 0
+	fi
+	# Plato writes them until it quits: copied now rather than by the installation.
+	for f in Settings.toml info.log archive.log; do
+		if [ -e "$WORKDIR/$f" ] && ! cp "$WORKDIR/$f" "$NEW/$f"; then
+			log "update: not switching to $VERSION: cannot copy $f"
+			return 0
+		fi
+	done
+	sync
+	if ! move "$WORKDIR" "$PREV"; then
+		log "update: not switching to $VERSION: cannot move $WORKDIR to $PREV"
+		return 0
+	fi
+	if ! move "$NEW" "$WORKDIR"; then
+		move "$PREV" "$WORKDIR"
+		log "update: not switching to $VERSION: cannot move $NEW to $WORKDIR"
+		return 0
+	fi
+	log "update: switched to $VERSION, previous version kept in $PREV"
+}
+
+# The version on trial quit before validating itself (.update still pending): put the previous
+# one back, keep the failed one as reader-kobo.bad, and refuse its version. True if done.
+rollback_update() {
+	grep -qx "state=pending" "$WORKDIR/.update" 2>/dev/null || return 1
+	VERSION=$(update_version "$WORKDIR/.update")
+	if [ ! -d "$PREV" ] || [ -e "$BAD" ]; then
+		log "update: $VERSION did not start, and $PREV is missing or $BAD exists: keeping it"
+		return 1
+	fi
+	log "update: $VERSION did not start, going back to the previous version"
+	move "$WORKDIR" "$BAD" || return 1
+	if ! move "$PREV" "$WORKDIR"; then
+		# Without reader-kobo, neither Plato nor Nickel would start below.
+		move "$BAD" "$WORKDIR"
+		log "update: cannot move $PREV back, keeping $VERSION"
+		return 1
+	fi
+	echo "$VERSION" > "$WORKDIR/.update-refused"
+	sync
+	REFUSED=$VERSION
+	log "update: back to the previous version, $VERSION refused"
+}
 
 usb_session() {
 	USB_DIR=$(mktemp -d /tmp/plato-usb.XXXXXX) || return 1
@@ -138,14 +213,17 @@ usb_session() {
 while :; do
 	# Clear stale requests before starting. A crash must not cause a loop.
 	rm -f /tmp/plato_restart /tmp/plato_usb_share || break
+	switch_update
 	# A start with no exit line before it means Plato went down with the device; an uptime
 	# shorter than the time since the previous line also means the device restarted.
 	echo "plato-supervisor: $(date "+%Y-%m-%d %H:%M:%S") starting Plato, uptime $(cut -d " " -f 1 /proc/uptime) s" >> "$WORKDIR/info.log"
 	(
 		cd "$WORKDIR" || exit 1
-		PLATO_USB_RESULT="$USB_RESULT" LIBC_FATAL_STDERR_=1 exec ./plato >> info.log 2>&1
+		PLATO_USB_RESULT="$USB_RESULT" PLATO_UPDATE_REFUSED="$REFUSED" LIBC_FATAL_STDERR_=1 \
+			exec ./plato >> info.log 2>&1
 	)
 	PLATO_STATUS=$?
+	REFUSED=
 	# Above 128: killed by signal (status - 128).
 	echo "plato-supervisor: $(date "+%Y-%m-%d %H:%M:%S") Plato exited with status $PLATO_STATUS" >> "$WORKDIR/info.log"
 	USB_RESULT=
@@ -163,6 +241,8 @@ while :; do
 		esac
 		continue
 	fi
+	# Whatever the exit status: a crash, a signal, or a quit before validating.
+	rollback_update && continue
 	[ -e /tmp/plato_restart ] || break
 done
 

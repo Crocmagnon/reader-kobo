@@ -1,0 +1,43 @@
+name: contrib tests
+
+# The launchers' tests: Plato's restart and USB sharing by contrib/plato.sh, and the update's
+# switch and rollback by contrib/plato.sh and contrib/reader-kobo-launch.sh.
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/contrib-tests.yml'
+      - 'contrib/*.sh'
+      - 'contrib/tests/**'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/contrib-tests.yml'
+      - 'contrib/*.sh'
+      - 'contrib/tests/**'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      # The device runs them with BusyBox's ash.
+      - name: Install BusyBox
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends busybox
+      - name: Test with dash
+        run: python3 -m unittest discover -v -s contrib/tests
+      - name: Test with BusyBox ash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ash"
+          for applet in sh grep sed mv cp head date cut rm cat mkdir dirname mktemp; do
+            ln -s "$(command -v busybox)" "$RUNNER_TEMP/ash/$applet"
+          done
+          PATH="$RUNNER_TEMP/ash:$PATH" python3 -m unittest discover -v -s contrib/tests

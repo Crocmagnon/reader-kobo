@@ -97,8 +97,9 @@ pub enum UpdateNotice {
     Checked { offer: Option<Offer>, manual: bool },
     /// A check asked from the menu, or an installation, failed.
     Failed(UpdateError),
-    /// This version is unpacked and checked in `reader-kobo.new/`.
-    Prepared(String),
+    /// This version is unpacked, checked and marked ready in `reader-kobo.new/`: Plato restarts
+    /// for the supervisor to switch to it. No sync runs until then.
+    Installed(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -127,7 +128,7 @@ pub enum StatusLine {
     UpdateDownloading(u64),
     /// Unpacking and checking the update.
     UpdatePreparing,
-    UpdateReady(String),
+    UpdateRestarting,
     UpdateFailed(UpdateError),
 }
 
@@ -149,9 +150,7 @@ impl fmt::Display for StatusLine {
             StatusLine::SaveRefused(e) => write!(f, "Ajout à Readeck refusé : {e}"),
             StatusLine::UpdateDownloading(p) => write!(f, "Téléchargement màj {p} %"),
             StatusLine::UpdatePreparing => write!(f, "Vérification màj…"),
-            // ponytail: phase 3 of docs/plans/2026-12-03-kobo-ota.md stops before the switch;
-            // phase 4 restarts Plato instead of showing this.
-            StatusLine::UpdateReady(v) => write!(f, "Màj {v} prête"),
+            StatusLine::UpdateRestarting => write!(f, "Redémarrage pour la màj…"),
             StatusLine::UpdateFailed(e) => write!(f, "Màj : {e}"),
         }
     }
@@ -195,7 +194,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
         let mut w = Worker {
             state: store.load(),
             hub: hub(),
-            updates: Updates { firmware: firmware(), dirs, last_check: None, asked: None },
+            updates: Updates { firmware: firmware(), dirs, last_check: None, asked: None, restarting: false },
             store,
             positions: Positions {
                 dir: dir.clone(),
@@ -240,6 +239,8 @@ struct Updates<U> {
     last_check: Option<Instant>,
     /// Asked from the menu, for after the next sync.
     asked: Option<UpdateAsk>,
+    /// An update is installed and Plato restarts: no sync may write meanwhile.
+    restarting: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -334,6 +335,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// Applies a command; `Some` if it asks for a sync.
     fn handle(&mut self, cmd: Command) -> Option<Ask> {
+        if self.updates.restarting
+            && matches!(cmd, Command::Sync { .. } | Command::NetUp { .. } | Command::ModeChanged { .. } | Command::Update { .. })
+        {
+            eprintln!("reader-hub: update: restarting, ignoring {cmd:?}");
+            return None;
+        }
         match cmd {
             Command::Sync { manual: false, may_ask_wifi: true } if self.paused => {
                 (self.notify)(Notice::Status(StatusLine::Paused(self.queued())));
@@ -505,16 +512,15 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         eprintln!("reader-hub: update: installing {} ({} bytes)", offer.version(), offer.size());
         match self.prepare_update(offer) {
             Ok(carried) => {
-                // ponytail: phase 3 of docs/plans/2026-12-03-kobo-ota.md leaves the new version
-                // there; phase 4 writes `.update` and restarts Plato.
                 eprintln!(
-                    "reader-hub: update: {} ready in {} after {} s, {carried} user files carried; not switching yet",
+                    "reader-hub: update: {} ready in {} after {} s, {carried} user files carried; restarting",
                     offer.version(),
                     self.updates.dirs.new.display(),
                     start.elapsed().as_secs(),
                 );
-                (self.notify)(Notice::Status(StatusLine::UpdateReady(offer.version().to_string())));
-                (self.notify)(Notice::Update(UpdateNotice::Prepared(offer.version().to_string())));
+                self.updates.restarting = true;
+                (self.notify)(Notice::Status(StatusLine::UpdateRestarting));
+                (self.notify)(Notice::Update(UpdateNotice::Installed(offer.version().to_string())));
             }
             Err(e) => {
                 eprintln!("reader-hub: update: {} failed after {} s: {e:?}", offer.version(), start.elapsed().as_secs());
@@ -561,11 +567,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             let _ = fs::remove_dir_all(&dirs.new);
         })?;
         fs::remove_dir_all(&dirs.update).map_err(local)?;
-        let carried = package::carry_user_files(&dirs.installed, &dirs.new, &manifest).map_err(|e| {
-            let _ = fs::remove_dir_all(&dirs.new);
-            local(e)
-        })?;
-        package::sync();
+        let carried = package::carry_user_files(&dirs.installed, &dirs.new, &manifest)
+            .and_then(|carried| dirs.mark_ready(offer.version(), super::VERSION).map(|()| carried))
+            .map_err(|e| {
+                let _ = fs::remove_dir_all(&dirs.new);
+                local(e)
+            })?;
         Ok(carried)
     }
 
@@ -1197,7 +1204,7 @@ mod tests {
         // The bottom bar cuts the label after about 25 characters.
         assert_eq!(StatusLine::UpdateDownloading(42).to_string(), "Téléchargement màj 42 %");
         assert_eq!(StatusLine::UpdatePreparing.to_string(), "Vérification màj…");
-        assert_eq!(StatusLine::UpdateReady("2026.12.31".into()).to_string(), "Màj 2026.12.31 prête");
+        assert_eq!(StatusLine::UpdateRestarting.to_string(), "Redémarrage pour la màj…");
         assert_eq!(file_name("d1", "0123456789abcdef"), "d1-0123456789ab.epub");
         assert_eq!(file_name("d1", "v1"), "d1-v1.epub");
     }
@@ -2037,7 +2044,7 @@ mod tests {
     }
 
     #[test]
-    fn install_prepares_the_new_directory() {
+    fn install_prepares_the_new_directory_then_stops_syncing() {
         let dir = TempDir::new("update-package");
         package(&dir.join("p.zip"), &good_files(), None);
         let bytes = fs::read(dir.join("p.zip")).unwrap();
@@ -2056,20 +2063,29 @@ mod tests {
             fs::create_dir_all(adds.join(rel).parent().unwrap()).unwrap();
             fs::write(adds.join(rel), text).unwrap();
         }
-        let before = tree(&adds);
+        let mut before = tree(&adds);
         r.send(Command::Update { install: Some(offer("2099.1.1", &bytes)), may_ask_wifi: true });
-        let (notices, _, _, _dir) = r.finish();
-        assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Prepared("2099.1.1".into())));
+        // Plato restarts: until then, no sync writes.
+        r.send(MANUAL);
+        r.send(UPDATE);
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 1);
+        assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Installed("2099.1.1".into())));
         let s = statuses(&notices);
         assert!(s.contains(&StatusLine::UpdateDownloading(0)), "{s:?}");
-        assert_eq!(s.last(), Some(&StatusLine::UpdateReady("2099.1.1".into())));
+        assert_eq!(s.last(), Some(&StatusLine::UpdateRestarting));
         assert_eq!(fs::read_to_string(adds.join("reader-kobo.new/css/reader-user.css")).unwrap(), "mine");
         assert!(adds.join("reader-kobo.new/plato").exists());
-        // Phase 3: nothing switches, nothing else changes, the download is gone.
-        assert!(!adds.join("reader-kobo.new/.update").exists());
+        // For the supervisor, which copies the settings itself.
+        assert_eq!(
+            fs::read_to_string(adds.join("reader-kobo.new/.update")).unwrap(),
+            format!("version=2099.1.1\nfrom={}\nstate=pending\n", super::super::VERSION)
+        );
         assert!(!adds.join("reader-kobo.new/Settings.toml").exists());
+        // The previous update's leftovers and the download are gone; the running version is intact.
         let mut after = tree(&adds);
         after.retain(|(p, _)| !p.starts_with("reader-kobo.new/"));
+        before.retain(|(p, _)| p.starts_with("reader-kobo/"));
         assert_eq!(after, before);
     }
 
