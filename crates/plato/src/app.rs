@@ -953,6 +953,13 @@ pub fn run() -> Result<(), Error> {
                             println!("Gyro rotation: {}", n);
                         }
 
+                        // The image viewer follows the device whatever the rotation lock, without
+                        // rotating the display under it.
+                        if locate_by_id(view.as_ref(), ViewId::ImageViewer).is_some() {
+                            handle_event(view.as_mut(), &Event::Device(DeviceEvent::RotateScreen(n)), &tx, &mut bus, &mut rq, &mut context);
+                            continue;
+                        }
+
                         if let Some(rotation_lock) = context.settings.rotation_lock {
                             let orientation = CURRENT_DEVICE.orientation(n);
                             if rotation_lock == RotationLock::Current ||

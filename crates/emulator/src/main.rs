@@ -647,7 +647,11 @@ fn main() -> Result<(), Error> {
                     }
                 },
                 Event::Device(DeviceEvent::RotateScreen(n)) => {
-                    tx.send(Event::Select(EntryId::Rotate(n))).ok();
+                    if locate_by_id(view.as_ref(), ViewId::ImageViewer).is_some() {
+                        handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
+                    } else {
+                        tx.send(Event::Select(EntryId::Rotate(n))).ok();
+                    }
                 },
                 Event::Select(EntryId::ConnectUsb) => {
                     let notif = Notification::new("USB sharing is available on the Kobo.".to_string(), &tx, &mut rq, &mut context);
