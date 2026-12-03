@@ -2,8 +2,26 @@
 
 set -e
 
+# A gadget left by another share (Nickel's) keeps the settings we don't write.
+log_gadget() {
+	dir=/sys/kernel/config/usb_gadget/g1
+	[ -d "$dir" ] || return 0
+	echo "Existing USB gadget:"
+	for entry in "$dir"/* "$dir"/configs/* "$dir"/configs/*/* "$dir"/functions/* "$dir"/functions/*/* \
+	             "$dir"/functions/*/lun.*/*; do
+		if [ -L "$entry" ]; then
+			echo "  ${entry#"$dir"/} -> $(readlink "$entry")"
+		elif [ -d "$entry" ]; then
+			echo "  ${entry#"$dir"/}/"
+		elif [ -f "$entry" ]; then
+			echo "  ${entry#"$dir"/} = $(cat "$entry" 2>/dev/null)"
+		fi
+	done
+}
+
 # Status 2 means no filesystems were detached and no export was attempted.
 grep -q ' /mnt/onboard ' /proc/mounts || exit 2
+log_gadget || :
 if grep -qE '^g_(file|mass)_storage ' /proc/modules ||
    [ -n "$(cat /sys/kernel/config/usb_gadget/g1/UDC 2>/dev/null)" ]; then
 	echo "A USB storage gadget is already active."
@@ -74,6 +92,8 @@ mtk() {
 
 	mkdir -p "$DIR"/functions/mass_storage.0/lun.0
 	echo "${DISK}0p12" > "$DIR"/functions/mass_storage.0/lun.0/file
+	# A share under Nickel leaves this link behind, with the gadget unbound.
+	rm -f "$DIR"/configs/c.1/mass_storage.0
 	ln -s "$DIR"/functions/mass_storage.0 "$DIR"/configs/c.1
 	echo 11211000.usb > "$DIR"/UDC
 }
