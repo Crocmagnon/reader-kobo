@@ -170,7 +170,7 @@ To select text, tap and hold the first or last word of the selection. Wait for t
 
 ### Images
 
-In EPUB and HTML books, tap and hold an image to show it as large as the screen allows. On devices with a gyroscope, the image turns with the device whatever the rotation lock, so a landscape image fills more of the screen when you turn the device sideways; the book itself keeps its orientation. Tap, swipe or press a page button to go back to the book.
+In EPUB and HTML books, tap and hold an image to show it as large as the screen allows, in the book's orientation. On devices with a gyroscope, the image turns when you turn the device, as the rotation lock allows, so a landscape image fills more of the screen when you turn the device sideways. Tap, swipe or press a page button to go back to the book; if you turned the device, the book then takes its new orientation.
 
 ## Changing settings and defaults
 

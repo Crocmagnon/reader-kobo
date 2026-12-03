@@ -8,7 +8,7 @@ use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, ViewId};
+use crate::view::{View, Event, EntryId, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, ViewId};
 
 /// Maps a vector of the screen as laid out at one display rotation to the same physical
 /// vector on the screen as laid out at another, from the axis swaps and mirrors the
@@ -73,9 +73,10 @@ fn closes(evt: &Event) -> bool {
         | Event::Device(DeviceEvent::Button { code: ButtonCode::Backward | ButtonCode::Forward, status: ButtonStatus::Released, .. }))
 }
 
-/// An image of the book, as large as the screen allows, turned to follow the device's
-/// orientation as the gyroscope reports it. The display keeps its own rotation, so the
-/// book isn't laid out again.
+/// An image of the book, as large as the screen allows, shown in the book's orientation and
+/// turned as the gyroscope reports the device turning, within the rotation lock. The display
+/// keeps its rotation while the image is shown, so the book is laid out again only once, on
+/// closing, if the device was turned.
 pub struct ImageViewer {
     id: Id,
     rect: Rectangle,
@@ -131,6 +132,10 @@ impl View for ImageViewer {
         }
         if closes(evt) {
             hub.send(Event::Close(ViewId::ImageViewer)).ok();
+            // The book takes the orientation the device was turned to while the image was shown.
+            if self.rotation != context.display.rotation {
+                hub.send(Event::Select(EntryId::Rotate(self.rotation))).ok();
+            }
         }
         matches!(evt, Event::Gesture(..) | Event::Device(DeviceEvent::Finger { .. } | DeviceEvent::Button { .. }))
     }
