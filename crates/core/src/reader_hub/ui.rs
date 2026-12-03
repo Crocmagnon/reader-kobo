@@ -369,7 +369,7 @@ pub fn status_text(context: &Context) -> Option<String> {
 /// The version stays in the menu entry: the label is cut after about 21 characters.
 fn status_label(line: &StatusLine, offer: Option<&Offer>) -> String {
     match (line, offer) {
-        (StatusLine::SyncedAt(_), Some(_)) => format!("màj · {line}"),
+        (StatusLine::SyncedAt(t), Some(_)) => format!("màj · Synchro {t}"),
         _ => line.to_string(),
     }
 }
@@ -410,7 +410,9 @@ mod tests {
     fn update_found_leads_a_healthy_status_line_only() {
         let offer = Offer::new("2099.1.1", 1, &"0".repeat(64)).unwrap();
         let synced = status_label(&StatusLine::SyncedAt("21 h 26".into()), Some(&offer));
-        assert_eq!(synced, "màj · Synchronisé à 21 h 26");
+        // "Synchronisé à" would push the minutes past the ellipsis.
+        assert_eq!(synced, "màj · Synchro 21 h 26");
+        assert!(synced.chars().count() <= 25);
         let offline = status_label(&StatusLine::Offline(3), Some(&offer));
         assert_eq!(offline, "Hors ligne · 3 en attente");
     }
