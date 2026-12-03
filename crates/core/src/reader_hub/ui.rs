@@ -5,12 +5,15 @@ use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::domain::ports::StateStore;
 use super::domain::types::Reply;
-use super::worker::{self, Command, Notice, StatusLine};
+use super::domain::update::Offer;
+use super::worker::{self, Command, Notice, StatusLine, UpdateNotice};
 use crate::context::Context;
 use crate::library::Library;
 use crate::metadata::{SimpleStatus, SortMethod};
 use crate::settings::{LibraryMode, LibrarySettings, Settings};
-use crate::view::Event;
+use crate::view::dialog::Dialog;
+use crate::view::notification::Notification;
+use crate::view::{EntryId, Event, Hub, RenderData, RenderQueue, View, ViewId};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -24,6 +27,10 @@ pub struct Session {
     open: worker::Open,
     /// The network use of the sync waiting for Wi-Fi.
     wifi: Lease,
+    /// The update of reader-kobo last found, if worth installing.
+    offer: Option<Offer>,
+    /// The last version an automatic check announced: once per version.
+    announced: Option<String>,
 }
 
 /// With `[reader-hub]`, declares its library, never saved to `Settings.toml`. Called by Plato
@@ -55,7 +62,7 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
     let hub = hub.clone();
     let library_path = rh.library_path.clone();
     let open = worker::Open::default();
-    let tx = worker::spawn(rh, open.clone(), move |n| {
+    let tx = worker::spawn(rh, installed_dir(), open.clone(), move |n| {
         hub.send(Event::ReaderHub(n)).ok();
     });
     context.reader_hub = Some(Session {
@@ -65,8 +72,19 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         manifest,
         open,
         wifi: Lease::default(),
+        offer: None,
+        announced: None,
     });
     library_loaded(context);
+}
+
+/// The directory of the running reader-kobo: Plato's working directory (`plato.sh` runs it from
+/// there), or `READER_KOBO_DIR`, for the emulator.
+fn installed_dir() -> PathBuf {
+    std::env::var_os("READER_KOBO_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default()
 }
 
 /// The session, if the selected library is the reader-hub one.
@@ -108,6 +126,86 @@ pub fn sync_label(context: &Context) -> &'static str {
     match active(context).and_then(|s| s.status.as_ref()) {
         Some(StatusLine::Paused(_)) => "Synchroniser et reprendre",
         _ => "Synchroniser",
+    }
+}
+
+/// The status line menu's update entry.
+pub fn update_label(context: &Context) -> String {
+    match active(context).and_then(|s| s.offer.as_ref()) {
+        Some(o) => format!("Mettre à jour ({})", o.version()),
+        None => "Mises à jour".to_string(),
+    }
+}
+
+/// What to show the reader about an update.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Prompt {
+    Notify(String),
+    /// Asks before installing.
+    Confirm(String),
+}
+
+impl Prompt {
+    pub fn into_view(self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Box<dyn View> {
+        match self {
+            Prompt::Notify(text) => Box::new(Notification::new(text, hub, rq, context)),
+            Prompt::Confirm(text) => {
+                let event = Some(Event::Select(EntryId::ReaderHubInstall));
+                let dialog = Dialog::new(ViewId::UpdateDialog, event, text, context);
+                rq.add(RenderData::new(dialog.id(), *dialog.rect(), crate::framebuffer::UpdateMode::Gui));
+                Box::new(dialog)
+            }
+        }
+    }
+}
+
+fn confirm(offer: &Offer) -> Prompt {
+    let mb = format!("{:.1}", offer.size() as f64 / 1e6).replace('.', ",");
+    Prompt::Confirm(format!("Mettre à jour {} → {} ({mb} Mo) ?", super::VERSION, offer.version()))
+}
+
+/// The update entry was selected: asks to install the update found, or syncs and checks.
+pub fn update_selected(context: &Context) -> Option<Prompt> {
+    let s = active(context)?;
+    if let Some(offer) = &s.offer {
+        return Some(confirm(offer));
+    }
+    snapshot(s, &context.library);
+    let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
+    s.tx.send(Command::Update { install: None, may_ask_wifi }).ok();
+    None
+}
+
+/// The installation was confirmed: syncs, then installs.
+pub fn install(context: &Context) {
+    let Some(s) = active(context) else { return };
+    let Some(offer) = s.offer.clone() else { return };
+    snapshot(s, &context.library);
+    let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
+    s.tx.send(Command::Update { install: Some(offer), may_ask_wifi }).ok();
+}
+
+/// Records an update notice; what to show, wherever the reader is.
+pub fn on_update(context: &mut Context, notice: &UpdateNotice) -> Option<Prompt> {
+    let s = context.reader_hub.as_mut()?;
+    match notice {
+        UpdateNotice::Checked { offer, manual } => {
+            s.offer = offer.clone();
+            match (offer, manual) {
+                (Some(o), true) => Some(confirm(o)),
+                (Some(o), false) if s.announced.as_deref() != Some(o.version()) => {
+                    s.announced = Some(o.version().to_string());
+                    Some(Prompt::Notify(format!("reader-kobo {} est disponible.", o.version())))
+                }
+                (None, true) => Some(Prompt::Notify(format!("reader-kobo est à jour ({}).", super::VERSION))),
+                _ => None,
+            }
+        }
+        UpdateNotice::Failed(e) => Some(Prompt::Notify(format!("Mise à jour impossible : {e}."))),
+        // ponytail: phase 3 of docs/plans/2026-12-03-kobo-ota.md; phase 4 restarts Plato instead.
+        UpdateNotice::Prepared(v) => {
+            Some(Prompt::Notify(format!("Mise à jour {v} téléchargée et vérifiée, pas encore installée.")))
+        }
     }
 }
 
@@ -198,7 +296,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     let Some(s) = context.reader_hub.as_mut() else { return false };
     match notice {
         Notice::Status(line) => s.status = Some(line.clone()),
-        Notice::WantWifi { .. } => {}
+        Notice::WantWifi { .. } | Notice::Update(_) => {}
         Notice::Applied(plan, manifest) => {
             s.manifest = Some(manifest.clone());
             let open = s.open.lock().unwrap().clone();
@@ -220,9 +318,19 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     false
 }
 
-/// The status line, shown instead of the library label when the reader-hub library is selected.
+/// The status line, shown instead of the library label when the reader-hub library is selected,
+/// with the update found, if any.
 pub fn status_text(context: &Context) -> Option<String> {
-    active(context)?.status.as_ref().map(ToString::to_string)
+    let s = active(context)?;
+    let line = s.status.as_ref()?;
+    let updating = matches!(
+        line,
+        StatusLine::UpdateDownloading(_) | StatusLine::UpdatePreparing | StatusLine::UpdateReady(_) | StatusLine::UpdateFailed(_)
+    );
+    Some(match &s.offer {
+        Some(o) if !updating => format!("{line} · màj {}", o.version()),
+        _ => line.to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -242,6 +350,8 @@ mod tests {
             manifest: None,
             open: worker::Open::default(),
             wifi: Lease::default(),
+            offer: None,
+            announced: None,
         };
         let now = Instant::now();
         let (mut wifi, _) = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::On, now);

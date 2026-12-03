@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 const UPDATE_DIR: &str = "reader-kobo.update";
 const NEW_DIR: &str = "reader-kobo.new";
 const MANIFEST: &str = "MANIFEST";
+/// In the installed directory: the version a rollback refused.
+const REFUSED: &str = ".update-refused";
 /// Plato's binary, checked to be an ARM executable before anything switches to it.
 const BINARY: &str = "plato";
 
@@ -29,6 +31,12 @@ impl Dirs {
     pub fn beside(installed: PathBuf) -> Dirs {
         let parent = installed.parent().map(Path::to_path_buf).unwrap_or_default();
         Dirs { update: parent.join(UPDATE_DIR), new: parent.join(NEW_DIR), installed }
+    }
+
+    /// The version a rollback refused, if any.
+    pub fn refused(&self) -> Option<String> {
+        let text = fs::read_to_string(self.installed.join(REFUSED)).ok()?;
+        Some(text.trim().to_string()).filter(|v| !v.is_empty())
     }
 
     pub fn package(&self) -> PathBuf {
