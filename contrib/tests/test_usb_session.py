@@ -26,12 +26,16 @@ class SessionLogTests(unittest.TestCase):
             script = (SCRIPT.read_text()
                       .replace("/tmp/nickel-hardware-status", str(fifo))
                       .replace("/proc/mounts", str(mounts)))
-            session = subprocess.Popen(["sh", "-c", script], cwd=root, stdout=subprocess.PIPE,
-                                       stderr=subprocess.STDOUT, text=True)
-            if enable_status == 0:
-                with open(fifo, "w") as status:
-                    status.write("usb plug add\n" + event + "\n")
-            output, _ = session.communicate(timeout=10)
+            # Opened read-write so that writing never waits for the script to open its end.
+            status = os.open(fifo, os.O_RDWR)
+            try:
+                if enable_status == 0:
+                    os.write(status, ("usb plug add\n" + event + "\n").encode())
+                session = subprocess.Popen(["sh", "-c", script], cwd=root, stdout=subprocess.PIPE,
+                                           stderr=subprocess.STDOUT, text=True)
+                output, _ = session.communicate(timeout=10)
+            finally:
+                os.close(status)
             return session.returncode, output.splitlines()
 
     def test_clean_session(self):

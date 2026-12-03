@@ -28,6 +28,7 @@ class MtkEnableTests(unittest.TestCase):
                 (gadget / "functions" / "mass_storage.0" / "lun.0").mkdir(parents=True)
                 (gadget / "configs" / "c.1" / "strings" / "0x409").mkdir(parents=True)
                 (gadget / "configs" / "c.1" / "mass_storage.0").symlink_to(gadget / "functions" / "mass_storage.0")
+                # Not from the log: an attribute to check that its value is printed.
                 (gadget / "functions" / "mass_storage.0" / "lun.0" / "ro").write_text("1\n")
                 (gadget / "UDC").write_text("")
             script = (SCRIPT.read_text()
@@ -51,7 +52,8 @@ class MtkEnableTests(unittest.TestCase):
 
     def test_unbound_gadget_left_by_nickel(self):
         lines = self.run_enable(leftover=True)
-        self.assertEqual(lines[0], "Existing USB gadget, UDC '':")
+        self.assertEqual(lines[0], "Existing USB gadget:")
+        self.assertIn("  UDC = ", lines)
         self.assertIn("  configs/c.1/mass_storage.0 -> G1/functions/mass_storage.0", lines)
         self.assertIn("  configs/c.1/strings/", lines)
         self.assertIn("  functions/mass_storage.0/", lines)

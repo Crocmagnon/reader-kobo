@@ -4,7 +4,6 @@ log() {
 	echo "usb-session: $(date "+%Y-%m-%d %H:%M:%S") $*"
 }
 
-# Runs a step, then logs its name and exit status.
 step() {
 	name=$1
 	shift
