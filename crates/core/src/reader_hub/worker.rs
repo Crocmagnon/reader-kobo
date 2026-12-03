@@ -151,7 +151,7 @@ impl fmt::Display for StatusLine {
             StatusLine::UpdatePreparing => write!(f, "Vérification màj…"),
             // ponytail: phase 3 of docs/plans/2026-12-03-kobo-ota.md stops before the switch;
             // phase 4 restarts Plato instead of showing this.
-            StatusLine::UpdateReady(v) => write!(f, "Màj {v} téléchargée"),
+            StatusLine::UpdateReady(v) => write!(f, "Màj {v} prête"),
             StatusLine::UpdateFailed(e) => write!(f, "Màj : {e}"),
         }
     }
@@ -1197,7 +1197,7 @@ mod tests {
         // The bottom bar cuts the label after about 25 characters.
         assert_eq!(StatusLine::UpdateDownloading(42).to_string(), "Téléchargement màj 42 %");
         assert_eq!(StatusLine::UpdatePreparing.to_string(), "Vérification màj…");
-        assert_eq!(StatusLine::UpdateReady("2026.12.31".into()).to_string(), "Màj 2026.12.31 téléchargée");
+        assert_eq!(StatusLine::UpdateReady("2026.12.31".into()).to_string(), "Màj 2026.12.31 prête");
         assert_eq!(file_name("d1", "0123456789abcdef"), "d1-0123456789ab.epub");
         assert_eq!(file_name("d1", "v1"), "d1-v1.epub");
     }
