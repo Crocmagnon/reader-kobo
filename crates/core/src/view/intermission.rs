@@ -117,6 +117,20 @@ impl Intermission {
     }
 }
 
+const LIGHT_LOGO: &str = "icons/reader-hub.svg";
+const DARK_LOGO: &str = "icons/reader-hub-dark.svg";
+
+/// The logo is drawn in its true colours, so its variant follows the background the screen
+/// shows: black when power off draws white on black, or when night mode inverts the white.
+/// Each SVG carries its own background, which fills the corners of the rounded square.
+fn logo_path(halt: bool, inverted: bool) -> &'static str {
+    if halt != inverted {
+        DARK_LOGO
+    } else {
+        LIGHT_LOGO
+    }
+}
+
 /// The sleep screen keeps the input from the views beneath, but lets the background updates
 /// through: dropped, they would leave a stale screen at wake-up, which only redraws.
 fn captures(evt: &Event) -> bool {
@@ -160,15 +174,21 @@ impl View for Intermission {
 
                 font.render(fb, scheme[1], &plan, pt!(dx, dy));
 
-                let mut doc = open("icons/dodecahedron.svg").unwrap();
+                let mut doc = open(logo_path(self.halt, fb.inverted())).unwrap();
                 let (width, height) = doc.dims(0).unwrap();
-                let scale = (plan.width as f32 / width.max(height) as f32) / 4.0;
-                let (pixmap, _) = doc.pixmap(Location::Exact(0), scale, 1).unwrap();
+                // A whole number of pixels: a fractional edge would leave a white line around the
+                // dark logo.
+                let side = (plan.width / 4) as f32;
+                let scale = side / width.max(height);
+                let (pixmap, _) = doc.pixmap(Location::Exact(0), scale, CURRENT_DEVICE.color_samples()).unwrap();
                 let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
                 let dy = dy + 2 * x_height;
                 let pt = self.rect.min + pt!(dx, dy);
 
-                fb.draw_blended_pixmap(&pixmap, pt, scheme[1]);
+                fb.draw_pixmap(&pixmap, pt);
+                if fb.inverted() {
+                    fb.invert_region(&(pixmap.rect() + pt));
+                }
             },
             Message::Image(ref path) => {
                 if let Some(mut doc) = open(path) {
@@ -246,5 +266,22 @@ mod tests {
         assert!(!captures(&Event::WifiChanged));
         assert!(!captures(&Event::ReaderHub(Notice::Status(StatusLine::Unreachable))));
         assert!(captures(&Event::Gesture(GestureEvent::Tap(pt!(0, 0)))));
+    }
+
+    #[test]
+    fn the_logo_matches_the_background_seen_on_screen() {
+        assert_eq!(logo_path(false, false), LIGHT_LOGO);
+        assert_eq!(logo_path(true, false), DARK_LOGO);
+        assert_eq!(logo_path(false, true), DARK_LOGO);
+        assert_eq!(logo_path(true, true), LIGHT_LOGO);
+    }
+
+    #[test]
+    fn both_logos_open() {
+        for path in [LIGHT_LOGO, DARK_LOGO] {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(path);
+            let doc = open(&path).expect("logo opens");
+            assert!(doc.dims(0).is_some(), "{}", path.display());
+        }
     }
 }
