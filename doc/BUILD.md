@@ -119,4 +119,5 @@ You can install the importer with:
 ## Host development
 
 - `tools/dev-env.sh`: builds MuPDF as host static libraries, for `cargo test` and the emulator.
+- `cargo test --workspace` runs the Rust tests; the `rust tests` workflow runs them on every pull request and on `main`. The `reader_hub_integration` tests are `#[ignore]`d everywhere: they need reader-hub's local stack (see the file's header to run them).
 - `tools/emu-start.sh`: starts the emulator; `tools/emu` drives it.

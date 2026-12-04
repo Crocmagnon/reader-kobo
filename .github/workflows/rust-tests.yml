@@ -1,0 +1,60 @@
+name: rust tests
+
+# `cargo test --workspace` on the host, against MuPDF built by tools/dev-env.sh.
+# The reader_hub_integration tests are #[ignore]d: they need reader-hub's local stack.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: rust-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  # The toolchain of the Kobo build (reader-kobo-release.yml).
+  RUST_VERSION: 1.99.1
+  CARGO_TERM_COLOR: always
+
+jobs:
+  cargo-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # The libraries MuPDF and plato-core link against, and SDL2 for the emulator.
+      - name: Install the system libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends pkg-config \
+            libfreetype-dev libharfbuzz-dev libdjvulibre-dev libgumbo-dev libjbig2dec0-dev \
+            libopenjp2-7-dev libjpeg-dev libpng-dev zlib1g-dev libbz2-dev libsdl2-dev
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+
+      - name: Cache MuPDF
+        uses: actions/cache@v4
+        with:
+          path: |
+            thirdparty/mupdf/include
+            thirdparty/mupdf/build/host/libmupdf.a
+            thirdparty/mupdf/build/host/libmupdf-third.a
+          key: mupdf-${{ runner.os }}-${{ hashFiles('tools/dev-env.sh', 'thirdparty/download.sh') }}
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build MuPDF and the wrapper
+        run: ./tools/dev-env.sh
+
+      - name: Test
+        run: cargo test --workspace --locked --no-fail-fast
