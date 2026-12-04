@@ -22,8 +22,11 @@ where both sides changed the same lines and a person has to choose.
   reader-kobo's version (section 4), and keep our brightness swipe from skipping the new loading
   timer's reset (section 1). Taking the commits one by one is not practical: they build on each
   other.
-- These commits don't touch our Wi-Fi manager, reader-hub sync, OTA updates, sleep screens or
-  Libra Colour (MediaTek) fixes: none of the files they change overlap with those.
+- No conflict falls in our Wi-Fi manager, reader-hub sync, OTA updates, sleep screens or Libra
+  Colour (MediaTek) fixes, and these commits don't change them. Two files we share with them are
+  merged automatically: the main event loop (where a book opening now flashes the screen,
+  section 1) and the library (which our sync goes through, section 4). How images are drawn
+  changes too (section 5), which the device trial covers.
 - **Keep following thataboy for now** rather than a hard fork: today a merge costs a few hours,
   and thataboy is actively making the reader faster, which we get for free. Revisit when the
   Plato-base rewrite (`docs/roadmap.md`) gets scheduled, or as soon as a merge costs more than a
@@ -63,7 +66,9 @@ Reading guide: *conflict* is what the trial merge of all twelve together showed 
   out chapters ahead, it is done in the background after the page is shown, and cancelled if
   you turn the page meanwhile. New setting `chapter-endpoint-lookahead-files` under `[reader]`
   (default 3; 0 turns the extra work off). A small round "timer" dial now shows over the page
-  before an EPUB load or jump that is predicted to take more than about 150 ms.
+  before an EPUB load or jump that is predicted to take more than about 150 ms. Opening a book
+  now always does a full screen refresh (a black flash), where today only the book reopened at
+  start-up does.
 - **Conflict**: 4 of the 5, all trivial, all from `9450ed0`: an import line where we added the
   image viewer's lookup, a module line where we made the clock public, the tests at the end of the
   settings file, and in the reader view the place where our brightness edge swipe sits next to the
@@ -157,7 +162,7 @@ shows where we are relative to thataboy, and the next merge starts from there), 
 1. the 5 conflicts resolved by keeping both sides (done once in the trial, about 15 minutes);
 2. the two adaptations: the cache version (section 4) and the timer's reset (section 1);
 3. the tests, then a trial on both devices: open a long EPUB twice (the second opening should
-   be faster), turn pages, watch the chapter counter, open the table of contents, use the "Use
+   be faster, with a flash when it opens), turn pages, watch the chapter counter, open the table of contents, use the "Use
    default" entry, the image viewer and the brightness swipes, run a sync, look at covers on the
    Libra Colour (also in dark mode).
 
