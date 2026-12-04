@@ -1644,10 +1644,7 @@ impl View for Home {
                 true
             },
             Event::Select(EntryId::ReaderHubUpdate) => {
-                if let Some(prompt) = reader_hub::update_selected(context) {
-                    let view = prompt.into_view(hub, rq, context);
-                    self.children.push(view);
-                }
+                reader_hub::update_selected(context);
                 true
             },
             Event::ReaderHub(ref notice) => {
