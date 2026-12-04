@@ -1,6 +1,7 @@
 # Plato upstream: what to bring in, and whether to keep following it
 
-Status: done. The twelve commits were merged by #66 (`541282b`), tried on both devices, and
+Status: done. The twelve upstream commits and our cache adaptation were merged by #66
+(`541282b`), tried on both devices, and
 released as `kobo-2026.12.3` on 2026-12-04. Our `main` at the time of the study: `39beb54`.
 
 A few words used below: *upstream* is the project we forked; a *merge* brings all of its new
@@ -123,9 +124,9 @@ Reading guide: *conflict* is what the trial merge of all twelve together showed 
   `tools/kobo-build.sh` installed by hand) all share the version `dev`, so a stale cache can
   survive a rebuild: before trying a local build that changes the layout engine, delete the
   library's `.layout-cache`. PR builds and releases carry their own version. The previous
-  version's entries are not deleted by an update: they stay on disk, unused, until the 256 MiB
-  cap is reached, and the cap removes the oldest entries first, so those go before any current
-  one.
+  version's entries are not deleted by an update: they stay on disk, unused, until their book is
+  removed or the 256 MiB cap is reached, and the cap removes the least recently used entries
+  first, so those go before any current one.
 - **Our sync**: it removes and adds books through Plato's library, which with this commit also
   deletes the removed book's cache entry; a new version of a book has a new file name, so it never
   reuses the old entry. The library scan already skips hidden folders, so `.layout-cache` won't
