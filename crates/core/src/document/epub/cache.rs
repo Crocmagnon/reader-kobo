@@ -90,7 +90,7 @@ impl LayoutKey {
         resources.sort_by(|a, b| a.0.cmp(&b.0));
         Ok(Self {
             format: CACHE_FORMAT,
-            engine_version: env!("CARGO_PKG_VERSION").to_string(),
+            engine_version: crate::reader_hub::VERSION.to_string(),
             word_size: std::mem::size_of::<usize>() as u8,
             book_path: book_path.as_os_str().as_bytes().to_vec(),
             book_stamp,
@@ -344,5 +344,22 @@ fn prune(root: &Path, limit: u64) {
     for (_, size, path) in files {
         if total <= limit { break; }
         if fs::remove_file(path).is_ok() { total -= size; }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn key_carries_the_reader_kobo_version() {
+        // Plato's crate version never changes across reader-kobo releases: layouts saved by an
+        // older OTA version must not be reused.
+        let book = std::env::temp_dir().join(format!("plato-layout-key-{}.epub", std::process::id()));
+        fs::write(&book, b"epub").unwrap();
+        let key = LayoutKey::new(&book, FileStamp::read(&book).unwrap(), (600, 800), 300, 11.0,
+                                 [0; 4], TextAlign::Left, 1.2, 0, 1.0, false, None, None).unwrap();
+        fs::remove_file(&book).unwrap();
+        assert_eq!(key.engine_version, crate::reader_hub::VERSION);
     }
 }
