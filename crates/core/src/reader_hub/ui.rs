@@ -169,16 +169,19 @@ fn confirm(offer: &Offer) -> Prompt {
     Prompt::Confirm(format!("Mettre à jour {} → {} ({mb} Mo) ?", super::VERSION, offer.version()))
 }
 
-/// The update entry was selected: asks to install the update found, or syncs and checks.
-pub fn update_selected(context: &Context) -> Option<Prompt> {
-    let s = active(context)?;
-    if let Some(offer) = &s.offer {
-        return Some(confirm(offer));
+/// The update entry was selected: syncs and checks, then asks to install what reader-hub offers
+/// now. The update found earlier may be outdated: checks run at most once an hour.
+pub fn update_selected(context: &Context) {
+    if let Some(s) = active(context) {
+        s.update_selected(&context.library, context.wifi.may_switch_on(Use::Automatic));
     }
-    snapshot(s, &context.library);
-    let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
-    s.tx.send(Command::Update { install: None, may_ask_wifi }).ok();
-    None
+}
+
+impl Session {
+    fn update_selected(&self, library: &Library, may_ask_wifi: bool) {
+        snapshot(self, library);
+        self.tx.send(Command::Update { install: None, may_ask_wifi }).ok();
+    }
 }
 
 /// The installation was confirmed: syncs, then installs.
@@ -402,6 +405,27 @@ mod tests {
         wifi.observe(Radio::Connected(None), now);
         assert_eq!(s.want_wifi(&mut wifi, true, false, now), None);
         assert_eq!(rx.try_recv(), Ok(Command::NetUp { may_ask_wifi: true }));
+    }
+
+    /// A release published since the last check (2026.12.3 over 2026.12.2) must be found when
+    /// the reader asks to update, not only at the next hourly check.
+    #[test]
+    fn selecting_an_update_found_earlier_checks_again() {
+        let (tx, rx) = mpsc::channel();
+        let s = Session {
+            tx,
+            library_path: PathBuf::new(),
+            status: None,
+            manifest: None,
+            open: worker::Open::default(),
+            wifi: Lease::default(),
+            offer: Offer::new("2026.12.2", 1, &"0".repeat(64)),
+            announced: None,
+        };
+        let dir = crate::reader_hub::test_support::TempDir::new("update-selected");
+        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        s.update_selected(&library, true);
+        assert_eq!(rx.try_recv(), Ok(Command::Update { install: None, may_ask_wifi: true }));
     }
 
     /// The bottom bar shows about 21 characters before its ellipsis: the update must come first,
