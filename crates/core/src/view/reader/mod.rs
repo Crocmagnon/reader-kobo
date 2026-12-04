@@ -1,5 +1,6 @@
 pub mod search_results;
 use self::search_results::{Hit, SearchResults};
+use self::toc_view::TocView;
 mod tool_bar;
 mod scrubber;
 mod bottom_bar;
@@ -7,6 +8,8 @@ mod results_bar;
 mod margin_cropper;
 mod chapter_label;
 mod results_label;
+mod chapter_counter;
+mod toc_view;
 
 use std::thread;
 use std::sync::{Arc, Mutex};
@@ -16,7 +19,9 @@ use std::path::PathBuf;
 use std::io::prelude::*;
 use std::fs::OpenOptions;
 use std::collections::{VecDeque, BTreeMap};
-use std::cell::{RefCell, Ref};
+use std::cell::{Cell, RefCell, Ref};
+#[cfg(feature = "prefetch-profiling")]
+use std::time::Instant;
 use std::mem::drop;
 use fxhash::{FxHashMap, FxHashSet};
 use chrono::Local;
@@ -33,7 +38,7 @@ use crate::view::{SMALL_BAR_HEIGHT, BIG_BAR_HEIGHT, THICKNESS_MEDIUM};
 use crate::unit::{scale_by_dpi, mm_to_px};
 use crate::device::CURRENT_DEVICE;
 use crate::helpers::{AsciiExtension, first_n_words, trim_non_alphanumeric, encode_entities, safe_slice};
-use crate::font::{Fonts, font_from_style, SMALL_STYLE};
+use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
 use crate::font::family_names;
 use self::margin_cropper::{MarginCropper, BUTTON_DIAMETER};
 use super::top_bar::TopBar;
@@ -60,7 +65,7 @@ use crate::helpers::save_toml;
 use crate::frontlight::LightLevels;
 use crate::gesture::GestureEvent;
 use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE};
-use crate::document::{TocEntry, SimpleTocEntry, TocLocation, toc_as_html, annotations_as_html, bookmarks_as_html};
+use crate::document::{TocEntry, SimpleTocEntry, TocLocation, annotations_as_html, bookmarks_as_html};
 use crate::document::html::HtmlDocument;
 use crate::metadata::{Info, FileInfo, ReaderInfo, Annotation, TextAlign, ZoomMode, ScrollMode, PageScheme};
 use crate::metadata::{Margin, CroppingMargins, make_query};
@@ -92,6 +97,7 @@ struct Chapter {
     pub page: usize,
     pub progress: f32,
     pub remain: f32,
+    toc: Option<Vec<TocEntry>>,
 }
 
 impl Default for Chapter {
@@ -101,6 +107,7 @@ impl Default for Chapter {
             page: usize::MAX,
             progress: 0.0,
             remain: 0.0,
+            toc: None,
         }
     }
 }
@@ -141,6 +148,18 @@ pub struct Reader {
     time_format: String,
     dirty_clock: RefCell<bool>,
     font_size: f32,
+    chapter_endpoint_lookahead_files: usize,
+    loading_indicator_shown: Cell<bool>,
+    chapter_count_layout: Option<chapter_counter::Layout>,
+    chapter_counts: BTreeMap<usize, Option<usize>>,
+    chapter_count_generation: Id,
+    chapter_count_page: Option<usize>,
+    chapter_count_worker: Option<chapter_counter::Worker>,
+    prefetch_generation: Id,
+    #[cfg(feature = "prefetch-profiling")]
+    render_queued_at: Cell<Option<(Id, Instant)>>,
+    ignore_document_css: bool,
+    margin_applied: bool,
 }
 
 #[derive(Debug)]
@@ -302,12 +321,19 @@ impl Reader {
 
     pub fn new(rect: Rectangle, mut info: Info, hub: &Hub, context: &mut Context) -> Option<Reader> {
         let id = ID_FEEDER.next();
-        let settings = &context.settings;
+        let settings_snapshot = context.settings.clone();
+        let settings = &settings_snapshot;
         let path = context.library.home.join(&info.file.path);
+        #[cfg(feature = "prefetch-profiling")]
+        let open_started = Instant::now();
+        #[cfg(feature = "prefetch-profiling")]
+        tracing::info!(target: "plato_prefetch", stage = "open-start", reader = id,
+            book = %path.display());
         let font_size = info.reader.as_ref().and_then(|r| r.font_size)
                             .unwrap_or(settings.reader.font_size);
 
-        open(&path).and_then(|mut doc| {
+        let reader = open(&path).and_then(|mut doc| {
+            doc.set_layout_cache_root(&context.library.home);
             let (width, height) = context.display.dims;
 
             doc.layout(width, height, font_size, CURRENT_DEVICE.dpi);
@@ -384,6 +410,9 @@ impl Reader {
                     set_extra_css!(doc, css, settings);
                 }
 
+                if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(r.current_page), &[], 0)) {
+                    super::loading::show(context);
+                }
                 current_page = doc.resolve_location(Location::Exact(r.current_page))
                                   .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
 
@@ -419,6 +448,9 @@ impl Reader {
                 }
 
             } else {
+                if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(0), &[], 0)) {
+                    super::loading::show(context);
+                }
                 current_page = doc.resolve_location(Location::Exact(0))?;
 
                 info.reader = Some(ReaderInfo {
@@ -464,12 +496,28 @@ impl Reader {
                 new_css_tweak: None,
                 managed_css_style: None,
                 theme: None,
+                loading_indicator_shown: Cell::new(false),
+                chapter_count_layout: None,
+                chapter_counts: BTreeMap::new(),
+                chapter_count_generation: 0,
+                chapter_count_page: None,
+                chapter_count_worker: None,
+                prefetch_generation: 0,
+                #[cfg(feature = "prefetch-profiling")]
+                render_queued_at: Cell::new(None),
+                ignore_document_css: settings.reader.ignore_document_css,
+                margin_applied: margin_width != DEFAULT_MARGIN_WIDTH,
                 chapter: RefCell::new(Chapter::default()),
                 time_format: context.settings.time_format.clone(),
+                chapter_endpoint_lookahead_files: context.settings.reader.chapter_endpoint_lookahead_files,
                 dirty_clock: RefCell::new(false),
                 font_size,
             })
-        })
+        });
+        #[cfg(feature = "prefetch-profiling")]
+        tracing::info!(target: "plato_prefetch", stage = "open-ready", reader = id,
+            success = reader.is_some(), open_ms = open_started.elapsed().as_secs_f64() * 1000.0);
+        reader
     }
 
     pub fn from_html(rect: Rectangle, html: &str, link_uri: Option<&str>, hub: &Hub, context: &mut Context) -> Reader {
@@ -542,8 +590,20 @@ impl Reader {
             new_css_tweak: None,
             managed_css_style: None,
             theme: None,
+            loading_indicator_shown: Cell::new(false),
+            chapter_count_layout: None,
+            chapter_counts: BTreeMap::new(),
+            chapter_count_generation: 0,
+            chapter_count_page: None,
+            chapter_count_worker: None,
+            prefetch_generation: 0,
+            #[cfg(feature = "prefetch-profiling")]
+            render_queued_at: Cell::new(None),
+            ignore_document_css: false,
+            margin_applied: true,
             chapter: RefCell::new(Chapter::default()),
             time_format: context.settings.time_format.clone(),
+            chapter_endpoint_lookahead_files: context.settings.reader.chapter_endpoint_lookahead_files,
             dirty_clock: RefCell::new(false),
             font_size,
         }
@@ -558,7 +618,13 @@ impl Reader {
             return;
         }
 
+        #[cfg(feature = "prefetch-profiling")]
+        let lock_started = Instant::now();
         let mut doc = self.doc.lock().unwrap();
+        #[cfg(feature = "prefetch-profiling")]
+        tracing::info!(target: "plato_prefetch", stage = "foreground-lock", operation = "pixmap",
+            reader = self.id, generation = self.prefetch_generation, page = location,
+            wait_ms = lock_started.elapsed().as_secs_f64() * 1000.0);
         let cropping_margin = self.info.reader.as_ref()
                                   .and_then(|r| r.cropping_margins.as_ref()
                                                  .map(|c| c.margin(location)))
@@ -605,7 +671,13 @@ impl Reader {
                 ch.page = self.current_page;
                 #[cfg(feature = "page-profiling")]
                 let lock_profile = crate::tap_profile::stage("chapter document lock");
+                #[cfg(feature = "prefetch-profiling")]
+                let lock_started = Instant::now();
                 let mut doc = self.doc.lock().unwrap();
+                #[cfg(feature = "prefetch-profiling")]
+                tracing::info!(target: "plato_prefetch", stage = "foreground-lock", operation = "chapter",
+                    reader = self.id, generation = self.prefetch_generation, page = self.current_page,
+                    wait_ms = lock_started.elapsed().as_secs_f64() * 1000.0);
                 #[cfg(feature = "page-profiling")]
                 drop(lock_profile);
                 #[cfg(feature = "page-profiling")]
@@ -617,25 +689,139 @@ impl Reader {
                 ch.title = chapter.map(|(c, _, _)| c.title.clone()).unwrap_or_default();
                 ch.progress = chapter.map(|(_, p, _)| p).unwrap_or_default();
                 ch.remain = chapter.map(|(_, _, r)| r).unwrap_or_default();
+                ch.toc = rtoc;
             }
         }
         self.chapter.borrow()
     }
 
-    fn chapter_info(&self) -> (String, f32) {
-        let (title, remain) = {
-            let chapter = self.chapter();
-            (chapter.title.clone(), chapter.remain)
-        };
-        if self.synthetic {
-            // scale remain by font size
-            (title, remain * self.font_size / 6.0)
-        } else {
+    fn chapter_info(&self) -> (String, Option<f32>) {
+        let chapter = self.chapter();
+        let title = chapter.title.clone();
+        if self.info.file.kind == "epub" {
+            // Rendering only reads published counts; it never waits for the worker.
+            let remain = self.chapter_counts.get(&self.current_page).copied().flatten()
+                .map(|turns| turns as f32);
             (title, remain)
+        } else {
+            (title, Some(if self.synthetic { chapter.remain * self.font_size / 6.0 } else { chapter.remain }))
         }
     }
 
-    fn go_to_page(&mut self, location: usize, record: bool, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn prepare_chapter_count(&mut self, hub: &Hub, context: &Context) {
+        if self.info.file.kind != "epub" { return; }
+        let defaults = &context.settings.reader;
+        let reader = self.info.reader.as_ref();
+        let layout = chapter_counter::Layout {
+            path: context.library.home.join(&self.info.file.path),
+            cache_root: context.library.home.clone(),
+            dims: (self.rect.width(), self.rect.height()),
+            dpi: CURRENT_DEVICE.dpi,
+            font_size: reader.and_then(|r| r.font_size).unwrap_or(defaults.font_size),
+            font_family: reader.and_then(|r| r.font_family.clone()).unwrap_or_else(|| defaults.font_family.clone()),
+            font_path: defaults.font_path.clone(),
+            margin_width: reader.and_then(|r| r.margin_width).unwrap_or(defaults.margin_width),
+            margin_applied: self.margin_applied,
+            progress_bar: self.synthetic && self.progress_bar.enabled,
+            line_height: reader.and_then(|r| r.line_height).unwrap_or(defaults.line_height),
+            text_align: reader.and_then(|r| r.text_align).unwrap_or(defaults.text_align),
+            hyphen_penalty: defaults.paragraph_breaker.hyphen_penalty,
+            stretch_tolerance: defaults.paragraph_breaker.stretch_tolerance,
+            ignore_document_css: self.ignore_document_css,
+            // Match set_extra_css!, including its uppercase default placeholders.
+            extra_css: reader.and_then(|r| r.extra_css.as_ref()).map(|css| {
+                css.replace("%FONTSIZE%", &format!("{:.1}pt", defaults.font_size))
+                    .replace("%LINEHEIGHT%", &format!("{:.3}em", defaults.line_height))
+                    .replace("%TEXTALIGN%", &defaults.text_align.to_string().to_lowercase())
+            }).unwrap_or_default(),
+        };
+        if self.chapter_count_layout.as_ref() != Some(&layout) {
+            self.chapter_count_layout = Some(layout);
+            self.chapter_counts.clear();
+            self.chapter_count_page = None;
+            self.chapter_count_generation = ID_FEEDER.next();
+            if let Some(worker) = &self.chapter_count_worker { worker.invalidate(); }
+            *self.chapter.borrow_mut() = Chapter::default();
+        }
+        // Counts available from foreground layouts remain immediate. Zero extra
+        // files guarantees this cannot paginate a continuation or boundary file.
+        let (turns, pending) = {
+            let chapter = self.chapter();
+            let mut doc = self.doc.lock().unwrap();
+            let turns = chapter.toc.as_ref().and_then(|toc| doc.chapter_turns(self.current_page, toc, 0));
+            let pending = if turns.is_none() && self.chapter_endpoint_lookahead_files > 0 {
+                chapter.toc.as_ref().map_or(0, |toc| {
+                    doc.pending_layout_bytes(Location::Exact(self.current_page), toc, self.chapter_endpoint_lookahead_files)
+                })
+            } else { 0 };
+            (turns, pending)
+        };
+        if let Some(turns) = turns {
+            self.chapter_counts.insert(self.current_page, Some(turns));
+        }
+        if self.chapter_count_page != Some(self.current_page) {
+            self.chapter_count_generation = ID_FEEDER.next();
+            self.chapter_count_page = Some(self.current_page);
+            if let Some(worker) = &self.chapter_count_worker { worker.invalidate(); }
+            if pending > 0 && !self.chapter_counts.contains_key(&self.current_page) {
+                // This queued event is handled only after this update's render
+                // queue has been processed and its page submitted to the panel.
+                hub.send(Event::ComputeChapterTurns(self.id, self.chapter_count_generation, self.current_page)).ok();
+            }
+        }
+    }
+
+    fn carry_chapter_count(&mut self, from: usize, to: usize, dir: CycleDir) {
+        if self.info.file.kind != "epub" || from == to || self.chapter_counts.contains_key(&to) {
+            return;
+        }
+        let Some(Some(turns)) = self.chapter_counts.get(&from).copied() else { return };
+        let toc = self.chapter().toc.clone().unwrap_or_default();
+        if toc.is_empty() { return; }
+        let mut doc = self.doc.lock().unwrap();
+        let adjacent = match dir {
+            CycleDir::Next => doc.resolve_location(Location::Next(from)) == Some(to),
+            CycleDir::Previous => doc.resolve_location(Location::Previous(from)) == Some(to),
+        };
+        if !adjacent { return; }
+        let from_chapter = doc.chapter(from, &toc).map(|(chapter, _, _)| chapter.index);
+        let to_chapter = doc.chapter(to, &toc).map(|(chapter, _, _)| chapter.index);
+        if from_chapter.is_some() && from_chapter == to_chapter {
+            let next = match dir {
+                CycleDir::Next => turns.checked_sub(1),
+                CycleDir::Previous => turns.checked_add(1),
+            };
+            if let Some(next) = next { self.chapter_counts.insert(to, Some(next)); }
+        }
+    }
+
+    fn show_loading_for(&self, loc: Location, rq: &mut RenderQueue, context: &mut Context) {
+        if self.loading_indicator_shown.get() { return; }
+        let bytes = {
+            match self.doc.try_lock() {
+                Ok(mut doc) => {
+                    // Only foreground page layout warrants a loading indicator.
+                    doc.pending_layout_bytes(loc, &[], 0)
+                },
+                // An active prefetch can hold the document while paginating. Put
+                // feedback up before waiting for that lock on the UI thread.
+                Err(std::sync::TryLockError::WouldBlock) => super::loading::SLOW_SOURCE_BYTES,
+                Err(std::sync::TryLockError::Poisoned(error)) => panic!("{error}"),
+            }
+        };
+        if super::loading::likely_slow(bytes) {
+            super::loading::show(context);
+            self.loading_indicator_shown.set(true);
+            // Also erase feedback on unsuccessful navigation.
+            rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
+        }
+    }
+
+    fn go_to_page(&mut self, location: usize, record: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        if location != self.current_page {
+            if let Some(worker) = &self.chapter_count_worker { worker.invalidate(); }
+        }
+        self.show_loading_for(Location::Exact(location), rq, context);
         let loc = {
             let mut doc = self.doc.lock().unwrap();
             doc.resolve_location(Location::Exact(location))
@@ -666,8 +852,18 @@ impl Reader {
         }
     }
 
-    fn go_to_chapter(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn go_to_chapter(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         let current_page = self.current_page;
+        let target = {
+            let mut doc = self.doc.lock().unwrap();
+            self.toc().or_else(|| doc.toc()).and_then(|toc|
+                doc.chapter_relative(current_page, dir, &toc).map(|entry| entry.location.clone()))
+        };
+        if let Some(target) = target {
+            // Stop obsolete lookahead before resolving the chapter target.
+            if let Some(worker) = &self.chapter_count_worker { worker.invalidate(); }
+            self.show_loading_for(target, rq, context);
+        }
         let loc = {
             let mut doc = self.doc.lock().unwrap();
             if let Some(toc) = self.toc()
@@ -719,7 +915,7 @@ impl Reader {
         min_loc.and_then(|min| max_loc.map(|max| [min, max]))
     }
 
-    fn go_to_bookmark(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn go_to_bookmark(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         let loc_bkm = self.info.reader.as_ref().and_then(|r| {
             match dir {
                 CycleDir::Next => r.bookmarks.range(self.current_page+1 ..)
@@ -734,7 +930,7 @@ impl Reader {
         }
     }
 
-    fn go_to_annotation(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn go_to_annotation(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         let loc_annot = self.info.reader.as_ref().and_then(|r| {
             match dir {
                 CycleDir::Next => self.text_location_range().and_then(|[_, max]| {
@@ -757,7 +953,7 @@ impl Reader {
         }
     }
 
-    fn go_to_last_page(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn go_to_last_page(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(location) = self.history.pop_back() {
             self.go_to_page(location, false, hub, rq, context);
         }
@@ -869,6 +1065,10 @@ impl Reader {
             return;
         }
 
+        self.show_loading_for(match dir {
+            CycleDir::Next => Location::Next(self.current_page),
+            CycleDir::Previous => Location::Previous(self.current_page),
+        }, rq, context);
         let current_page = self.current_page;
         let page_offset = self.view_port.page_offset;
 
@@ -991,6 +1191,7 @@ impl Reader {
                     s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
                 }
 
+                self.carry_chapter_count(current_page, location, dir);
                 self.current_page = location;
                 let mode = self.get_update_mode(true, context);
                 self.update(Some(mode), hub, rq, context);
@@ -1036,7 +1237,7 @@ impl Reader {
         }
     }
 
-    fn go_to_results_page(&mut self, index: usize, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn go_to_results_page(&mut self, index: usize, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         let mut loc = None;
         if let Some(ref mut s) = self.search {
             if index < s.highlights.len() {
@@ -1055,7 +1256,7 @@ impl Reader {
         }
     }
 
-    fn go_to_results_neighbor(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn go_to_results_neighbor(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         let loc = self.search.as_ref().and_then(|s| {
             match dir {
                 CycleDir::Next => s.highlights.range(self.current_page+1..)
@@ -1087,11 +1288,17 @@ impl Reader {
         let current_page = self.current_page;
         if let Some(index) = locate::<BottomBar>(self) {
             let (title, remain) = self.chapter_info();
+            #[cfg(feature = "prefetch-profiling")]
+            let lock_started = Instant::now();
             let mut doc = self.doc.lock().unwrap();
+            #[cfg(feature = "prefetch-profiling")]
+            tracing::info!(target: "plato_prefetch", stage = "foreground-lock", operation = "bottom-bar",
+                reader = self.id, generation = self.prefetch_generation, page = current_page,
+                wait_ms = lock_started.elapsed().as_secs_f64() * 1000.0);
             let bottom_bar = self.children[index].as_mut().downcast_mut::<BottomBar>().unwrap();
             let neighbors = Neighbors {
-                previous_page: doc.resolve_location(Location::Previous(current_page)),
-                next_page: doc.resolve_location(Location::Next(current_page)),
+                has_previous_page: doc.has_neighbor(Location::Previous(current_page)),
+                has_next_page: doc.has_neighbor(Location::Next(current_page)),
             };
             bottom_bar.update_chapter_label(title, remain, rq);
             bottom_bar.update_page_label(current_page, self.pages_count, rq);
@@ -1241,7 +1448,11 @@ impl Reader {
         }
     }
 
-    fn update(&mut self, update_mode: Option<UpdateMode>, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn update(&mut self, update_mode: Option<UpdateMode>, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        self.prefetch_generation = ID_FEEDER.next();
+        #[cfg(feature = "prefetch-profiling")]
+        let update_started = Instant::now();
+        self.show_loading_for(Location::Exact(self.current_page), rq, context);
         let update_mode = update_mode.unwrap_or_else(|| self.get_update_mode(false, context));
         if update_mode == UpdateMode::Full {
             self.page_turns = 0;
@@ -1328,7 +1539,15 @@ impl Reader {
             },
         }
 
+        #[cfg(feature = "prefetch-profiling")]
+        {
+            self.render_queued_at.set(Some((self.prefetch_generation, Instant::now())));
+            tracing::info!(target: "plato_prefetch", stage = "render-queued", reader = self.id,
+                generation = self.prefetch_generation, page = self.current_page,
+                update_ms = update_started.elapsed().as_secs_f64() * 1000.0);
+        }
         rq.add(RenderData::new(self.id, self.rect, update_mode));
+        hub.send(Event::PersistLayout(self.id, self.prefetch_generation)).ok();
         let first_location = self.chunks.first().map(|c| c.location).unwrap();
         let last_location = self.chunks.last().map(|c| c.location).unwrap();
 
@@ -1343,31 +1562,44 @@ impl Reader {
             self.cache.remove(&extremum);
         }
 
+        self.prepare_chapter_count(hub, context);
         self.update_annotations();
         self.update_noninverted_regions(context.fb.inverted());
 
         if self.view_port.zoom_mode == ZoomMode::FitToPage ||
            self.view_port.zoom_mode == ZoomMode::FitToWidth {
-            let doc2 = self.doc.clone();
-            let hub2 = hub.clone();
-            thread::spawn(move || {
-                let mut doc = doc2.lock().unwrap();
-                #[cfg(feature = "page-profiling")]
-                let _profile = crate::tap_profile::stage("prefetch next location");
-                if let Some(next_location) = doc.resolve_location(Location::Next(last_location)) {
-                    hub2.send(Event::LoadPixmap(next_location)).ok();
-                }
-            });
-            let doc3 = self.doc.clone();
-            let hub3 = hub.clone();
-            thread::spawn(move || {
-                let mut doc = doc3.lock().unwrap();
-                #[cfg(feature = "page-profiling")]
-                let _profile = crate::tap_profile::stage("prefetch previous location");
-                if let Some(previous_location) = doc.resolve_location(Location::Previous(first_location)) {
-                    hub3.send(Event::LoadPixmap(previous_location)).ok();
-                }
-            });
+            #[cfg(not(feature = "legacy-prefetch"))]
+            {
+                // The event loop drains this only after submitting the visible
+                // page's render queue. Speculative work cannot win its mutex first.
+                hub.send(Event::Prefetch(self.id, self.prefetch_generation,
+                                         first_location, last_location)).ok();
+            }
+            #[cfg(feature = "legacy-prefetch")]
+            for (direction, source) in [(CycleDir::Next, last_location),
+                                        (CycleDir::Previous, first_location)] {
+                let doc = self.doc.clone();
+                let hub = hub.clone();
+                let reader = self.id;
+                let generation = self.prefetch_generation;
+                thread::spawn(move || {
+                    let started = Instant::now();
+                    let mut doc = doc.lock().unwrap();
+                    let lock_ms = started.elapsed().as_secs_f64() * 1000.0;
+                    let resolving = Instant::now();
+                    let location = match direction {
+                        CycleDir::Next => doc.resolve_location(Location::Next(source)),
+                        CycleDir::Previous => doc.resolve_location(Location::Previous(source)),
+                    };
+                    drop(doc);
+                    tracing::info!(target: "plato_prefetch", stage = "legacy-resolved", reader,
+                        generation, direction = ?direction, found = location.is_some(),
+                        lock_ms, resolve_ms = resolving.elapsed().as_secs_f64() * 1000.0);
+                    if let Some(location) = location {
+                        hub.send(Event::LoadPixmap(reader, generation, location)).ok();
+                    }
+                });
+            }
         }
     }
 
@@ -1854,8 +2086,8 @@ impl Reader {
             index += 1;
 
             let neighbors = Neighbors {
-                previous_page: doc.resolve_location(Location::Previous(self.current_page)),
-                next_page: doc.resolve_location(Location::Next(self.current_page)),
+                has_previous_page: doc.has_neighbor(Location::Previous(self.current_page)),
+                has_next_page: doc.has_neighbor(Location::Next(self.current_page)),
             };
 
             drop(doc);
@@ -2238,9 +2470,13 @@ impl Reader {
                                      .and_then(|r| r.font_family.clone())
                                      .unwrap_or_else(|| context.settings.reader.font_family.clone());
             families.insert(DEFAULT_FONT_FAMILY.to_string());
-            let entries = families.iter().map(|f| EntryKind::RadioButton(f.clone(),
+            let has_override = self.info.reader.as_ref().and_then(|r| r.font_family.as_ref()).is_some();
+            let mut entries: Vec<EntryKind> = families.iter().map(|f| EntryKind::RadioButton(f.clone(),
                                                                          EntryId::SetFontFamily(f.clone()),
-                                                                         *f == current_family)).collect();
+                                                                         has_override && *f == current_family)).collect();
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::RadioButton(format!("Use default ({})", context.settings.reader.font_family),
+                                                EntryId::UseReaderDefault(ViewId::FontFamilyMenu), !has_override));
             let font_family_menu = Menu::new(rect, ViewId::FontFamilyMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(font_family_menu.id(), *font_family_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(font_family_menu) as Box<dyn View>);
@@ -2264,16 +2500,20 @@ impl Reader {
                                 .unwrap_or(context.settings.reader.font_size);
             let min_font_size = context.settings.reader.font_size / 2.0;
             let max_font_size = 3.0 * context.settings.reader.font_size / 2.0;
-            let entries = (0..=20).filter_map(|v| {
+            let has_override = self.info.reader.as_ref().and_then(|r| r.font_size).is_some();
+            let mut entries: Vec<EntryKind> = (0..=20).filter_map(|v| {
                 let fs = font_size - 1.0 + v as f32 / 10.0;
                 if fs >= min_font_size && fs <= max_font_size {
                     Some(EntryKind::RadioButton(format!("{:.1}", fs),
                                                 EntryId::SetFontSize(v),
-                                                (fs - font_size).abs() < 0.05))
+                                                has_override && (fs - font_size).abs() < 0.05))
                 } else {
                     None
                 }
             }).collect();
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::RadioButton(format!("Use default ({:.1})", context.settings.reader.font_size),
+                                                EntryId::UseReaderDefault(ViewId::FontSizeMenu), !has_override));
             let font_size_menu = Menu::new(rect, ViewId::FontSizeMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(font_size_menu.id(), *font_size_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(font_size_menu) as Box<dyn View>);
@@ -2296,11 +2536,15 @@ impl Reader {
             let text_align = self.info.reader.as_ref().and_then(|r| r.text_align)
                                 .unwrap_or(context.settings.reader.text_align);
             let choices = [TextAlign::Justify, TextAlign::Left, TextAlign::Right, TextAlign::Center];
-            let entries = choices.iter().map(|v| {
+            let has_override = self.info.reader.as_ref().and_then(|r| r.text_align).is_some();
+            let mut entries: Vec<EntryKind> = choices.iter().map(|v| {
                 EntryKind::RadioButton(v.to_string(),
                                        EntryId::SetTextAlign(*v),
-                                       text_align == *v)
+                                       has_override && text_align == *v)
             }).collect();
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::RadioButton(format!("Use default ({})", context.settings.reader.text_align),
+                                                EntryId::UseReaderDefault(ViewId::TextAlignMenu), !has_override));
             let text_align_menu = Menu::new(rect, ViewId::TextAlignMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(text_align_menu.id(), *text_align_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(text_align_menu) as Box<dyn View>);
@@ -2313,7 +2557,11 @@ impl Reader {
             self.children.remove(index);
         } else {
             let weight = self.info.reader.as_ref().and_then(|r| r.font_weight).unwrap_or(context.settings.reader.font_weight);
-            let entries = (-6..=6).map(|v| EntryKind::RadioButton(format!("{:+.1}", v as f32 / 2.0), EntryId::SetFontWeight(v), (weight - v as f32 / 2.0).abs() < 0.01)).collect();
+            let has_override = self.info.reader.as_ref().and_then(|r| r.font_weight).is_some();
+            let mut entries: Vec<EntryKind> = (-6..=6).map(|v| EntryKind::RadioButton(format!("{:+.1}", v as f32 / 2.0), EntryId::SetFontWeight(v), has_override && (weight - v as f32 / 2.0).abs() < 0.01)).collect();
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::RadioButton(format!("Use default ({:+.1})", context.settings.reader.font_weight),
+                                                EntryId::UseReaderDefault(ViewId::FontWeightMenu), !has_override));
             let menu = Menu::new(rect, ViewId::FontWeightMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(menu.id(), *menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(menu));
@@ -2350,12 +2598,16 @@ impl Reader {
             // line heights go from 1.0 - 2.5
             // capped at 25 choices in case user chose a very fine line_height_gradient
             let cnt = ((1.5 / lh_gradient) as i32).min(25);
-            let entries = (0..=cnt).map(|x| {
+            let has_override = self.info.reader.as_ref().and_then(|r| r.line_height).is_some();
+            let mut entries: Vec<EntryKind> = (0..=cnt).map(|x| {
                 let lh = 1.0 + x as f32 * lh_gradient;
                 EntryKind::RadioButton(format!("{:.3}", lh),
                                        EntryId::SetLineHeight(x),
-                                       (lh - line_height).abs() < epsilon)
+                                       has_override && (lh - line_height).abs() < epsilon)
             }).collect();
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::RadioButton(format!("Use default ({:.3})", context.settings.reader.line_height),
+                                                EntryId::UseReaderDefault(ViewId::LineHeightMenu), !has_override));
             let line_height_menu = Menu::new(rect, ViewId::LineHeightMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(line_height_menu.id(), *line_height_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(line_height_menu) as Box<dyn View>);
@@ -2576,11 +2828,16 @@ impl Reader {
                                    .unwrap_or_else(|| if reflowable { context.settings.reader.margin_width } else { 0 });
             let min_margin_width = context.settings.reader.min_margin_width;
             let max_margin_width = context.settings.reader.max_margin_width;
-            let entries = (min_margin_width..=max_margin_width).map(|mw|
+            let has_override = self.info.reader.as_ref().and_then(|r| if reflowable { r.margin_width } else { r.screen_margin_width }).is_some();
+            let mut entries: Vec<EntryKind> = (min_margin_width..=max_margin_width).map(|mw|
                 EntryKind::RadioButton(format!("{}", mw),
                                        EntryId::SetMarginWidth(mw),
-                                       mw == margin_width)
+                                       has_override && mw == margin_width)
             ).collect();
+            let default_width = if reflowable { context.settings.reader.margin_width } else { 0 };
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::RadioButton(format!("Use default ({})", default_width),
+                                                EntryId::UseReaderDefault(ViewId::MarginWidthMenu), !has_override));
             let margin_width_menu = Menu::new(rect, ViewId::MarginWidthMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(margin_width_menu.id(), *margin_width_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(margin_width_menu) as Box<dyn View>);
@@ -2704,6 +2961,10 @@ impl Reader {
             doc.layout(width, height, font_size, CURRENT_DEVICE.dpi);
 
             if !redraw { return; }
+            if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(self.current_page), &[], 0)) {
+                super::loading::show(context);
+                self.loading_indicator_shown.set(true);
+            }
 
             if self.synthetic {
                 let current_page = self.current_page.min(doc.pages_count() - 1);
@@ -2722,6 +2983,47 @@ impl Reader {
         self.update(Some(UpdateMode::Partial), hub, rq, context);
         self.update_tool_bar(rq, context);
         self.update_bottom_bar(rq);
+    }
+
+    fn use_reader_default(&mut self, setting: ViewId, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        if Arc::strong_count(&self.doc) > 1 || self.info.reader.is_none() {
+            return;
+        }
+
+        let defaults = &context.settings.reader;
+        match setting {
+            ViewId::FontFamilyMenu => {
+                let value = defaults.font_family.clone();
+                self.set_font_family(&value, true, hub, rq, context);
+                self.info.reader.as_mut().unwrap().font_family = None;
+            },
+            ViewId::FontSizeMenu => {
+                self.set_font_size(defaults.font_size, true, hub, rq, context);
+                self.info.reader.as_mut().unwrap().font_size = None;
+            },
+            ViewId::FontWeightMenu => {
+                self.set_font_weight(defaults.font_weight, true, hub, rq, context);
+                self.info.reader.as_mut().unwrap().font_weight = None;
+            },
+            ViewId::LineHeightMenu => {
+                self.set_line_height(defaults.line_height, true, hub, rq, context);
+                self.info.reader.as_mut().unwrap().line_height = None;
+            },
+            ViewId::MarginWidthMenu => {
+                let width = if self.reflowable { defaults.margin_width } else { 0 };
+                self.set_margin_width(width, true, hub, rq, context);
+                if self.reflowable {
+                    self.info.reader.as_mut().unwrap().margin_width = None;
+                } else {
+                    self.info.reader.as_mut().unwrap().screen_margin_width = None;
+                }
+            },
+            ViewId::TextAlignMenu => {
+                self.set_text_align(defaults.text_align, true, hub, rq, context);
+                self.info.reader.as_mut().unwrap().text_align = None;
+            },
+            _ => unreachable!("unsupported reader default"),
+        }
     }
 
     fn set_default(&mut self, prop: &ThemeProp, hub: &Hub, context: &mut Context) {
@@ -2895,6 +3197,7 @@ impl Reader {
                 }
             }
             if let Some(v) = theme.ignore_document_css {
+                self.ignore_document_css = v;
                 {
                     let mut doc = self.doc.lock().unwrap();
                     doc.set_ignore_document_css(v);
@@ -3228,6 +3531,7 @@ impl Reader {
         }
 
         if self.reflowable {
+            self.margin_applied = true;
             let mut doc = self.doc.lock().unwrap();
             doc.set_margin_width(width, self.synthetic & self.progress_bar.enabled);
 
@@ -3293,7 +3597,7 @@ impl Reader {
         self.update_tool_bar(rq, context);
     }
 
-    fn set_zoom_mode(&mut self, zoom_mode: ZoomMode, reset_page_offset: bool, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn set_zoom_mode(&mut self, zoom_mode: ZoomMode, reset_page_offset: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if self.view_port.zoom_mode == zoom_mode {
             return;
         }
@@ -3326,7 +3630,7 @@ impl Reader {
         }
     }
 
-    fn set_scroll_mode(&mut self, scroll_mode: ScrollMode, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn set_scroll_mode(&mut self, scroll_mode: ScrollMode, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if self.view_port.scroll_mode == scroll_mode || self.view_port.zoom_mode != ZoomMode::FitToWidth {
             return;
         }
@@ -3335,7 +3639,7 @@ impl Reader {
         self.update(None, hub, rq, context);
     }
 
-    fn crop_margins(&mut self, index: usize, margin: &Margin, hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    fn crop_margins(&mut self, index: usize, margin: &Margin, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if self.view_port.zoom_mode != ZoomMode::FitToPage {
             let Resource { pixmap, frame, .. } = self.cache.get(&index).unwrap();
             let offset = frame.min + self.view_port.page_offset;
@@ -3544,6 +3848,9 @@ impl Reader {
     }
 
     fn quit(&mut self, context: &mut Context) {
+        self.chapter_count_worker = None;
+        self.chapter_count_page = None;
+        self.chapter_count_generation = ID_FEEDER.next();
         if let Some(ref mut s) = self.search {
             s.running.store(false, AtomicOrdering::Relaxed);
         }
@@ -3623,7 +3930,7 @@ impl Reader {
     fn update_clock(&self, fb: &mut dyn Framebuffer, fonts: &mut Fonts) -> i32 {
         let pb = &self.progress_bar;
         let dpi = CURRENT_DEVICE.dpi;
-        let font = font_from_style(fonts, &SMALL_STYLE, dpi);
+        let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
         let margin = scale_by_dpi(pb.horz_margin as f32, dpi) as i32;
         let y_margin = scale_by_dpi(pb.vert_margin as f32, dpi) as i32;
         let x = self.rect.min.x as i32 + margin;
@@ -3648,6 +3955,8 @@ impl Reader {
 
 impl View for Reader {
     fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
+        self.loading_indicator_shown.set(false);
+
         if let Event::Gesture(ref ge) = *evt {
             if only_notifications(&self.children) {
                 if let Some((start, end)) = stroke_ends(ge) {
@@ -4107,8 +4416,9 @@ impl View for Reader {
                             self.go_to_page(index, true, hub, rq, context);
                         }
                     } else {
-                        let mut doc = self.doc.lock().unwrap();
                         let loc = Location::LocalUri(self.current_page, link.text.clone());
+                        self.show_loading_for(loc.clone(), rq, context);
+                        let mut doc = self.doc.lock().unwrap();
                         if let Some(location) = doc.resolve_location(loc) {
                             hub.send(Event::GoTo(location)).ok();
                         } else {
@@ -4346,10 +4656,99 @@ impl View for Reader {
                 self.update(Some(mode), hub, rq, context);
                 true
             },
-            Event::LoadPixmap(location) => {
-                #[cfg(feature = "page-profiling")]
-                let _profile = crate::tap_profile::stage("prefetch LoadPixmap event");
-                self.load_pixmap(location);
+            Event::PersistLayout(reader, generation) => {
+                if reader == self.id && generation == self.prefetch_generation {
+                    if let Ok(mut doc) = self.doc.try_lock() {
+                        doc.flush_layout_cache();
+                    } else {
+                        let doc = self.doc.clone();
+                        thread::spawn(move || {
+                            doc.lock().unwrap().flush_layout_cache();
+                        });
+                    }
+                }
+                true
+            },
+            Event::Prefetch(reader, generation, first, last) => {
+                if reader == self.id && generation == self.prefetch_generation {
+                    #[cfg(feature = "prefetch-profiling")]
+                    tracing::info!(target: "plato_prefetch", stage = "after-submit", reader,
+                        generation, page = self.current_page);
+                    let doc = self.doc.clone();
+                    let hub = hub.clone();
+                    thread::spawn(move || {
+                        #[cfg(feature = "prefetch-profiling")]
+                        let started = Instant::now();
+                        // A foreground request already using the document wins.
+                        let Ok(mut doc) = doc.try_lock() else {
+                            #[cfg(feature = "prefetch-profiling")]
+                            tracing::info!(target: "plato_prefetch", stage = "skipped-busy", reader,
+                                generation);
+                            return;
+                        };
+                        let next = doc.prefetch_neighbor(Location::Next(last));
+                        let previous = doc.prefetch_neighbor(Location::Previous(first));
+                        drop(doc);
+                        #[cfg(feature = "prefetch-profiling")]
+                        tracing::info!(target: "plato_prefetch", stage = "resolved", reader,
+                            generation, next = next.is_some(), previous = previous.is_some(),
+                            resolve_ms = started.elapsed().as_secs_f64() * 1000.0);
+                        if let Some(location) = next {
+                            hub.send(Event::LoadPixmap(reader, generation, location)).ok();
+                        }
+                        if let Some(location) = previous {
+                            hub.send(Event::LoadPixmap(reader, generation, location)).ok();
+                        }
+                    });
+                }
+                true
+            },
+            Event::LoadPixmap(reader, generation, location) => {
+                if reader == self.id && generation == self.prefetch_generation {
+                    #[cfg(feature = "prefetch-profiling")]
+                    let started = Instant::now();
+                    self.load_pixmap(location);
+                    #[cfg(feature = "prefetch-profiling")]
+                    tracing::info!(target: "plato_prefetch", stage = "pixmap-ready", reader,
+                        generation, location, pixmap_ms = started.elapsed().as_secs_f64() * 1000.0);
+                }
+                true
+            },
+            Event::ComputeChapterTurns(reader, generation, page) => {
+                if reader == self.id && generation == self.chapter_count_generation && page == self.current_page {
+                    if let Some(layout) = self.chapter_count_layout.clone() {
+                        let toc = self.chapter().toc.clone().unwrap_or_default();
+                        if !toc.is_empty() && !self.chapter_counts.contains_key(&page) {
+                            let worker = self.chapter_count_worker.get_or_insert_with(|| {
+                                chapter_counter::Worker::new(self.id, hub.clone())
+                            });
+                            worker.request(chapter_counter::Request {
+                                generation, page, layout, toc,
+                                extra_files: self.chapter_endpoint_lookahead_files,
+                            });
+                        }
+                    }
+                }
+                true
+            },
+            Event::ChapterTurnsReady(reader, generation, page, turns) => {
+                if reader == self.id && generation == self.chapter_count_generation && page == self.current_page {
+                    if turns.is_some() || self.chapter_counts.get(&page).copied().flatten().is_none() {
+                        self.chapter_counts.insert(page, turns);
+                    }
+                    // Refresh only the chapter label/footer, without starting
+                    // navigation, prefetch or another counting request.
+                    if let Some(index) = locate::<BottomBar>(self) {
+                        let (title, remain) = self.chapter_info();
+                        let bottom_bar = self.children[index].as_mut().downcast_mut::<BottomBar>().unwrap();
+                        bottom_bar.update_chapter_label(title, remain, rq);
+                    } else if self.has_progress_bar() {
+                        let height = scale_by_dpi(SMALL_BAR_HEIGHT + self.progress_bar.vert_margin as f32,
+                                                  CURRENT_DEVICE.dpi) as i32;
+                        let footer = rect![self.rect.min.x, self.rect.max.y - height, self.rect.max.x, self.rect.max.y];
+                        rq.add(RenderData::new(self.id, footer, UpdateMode::Gui));
+                    }
+                }
                 true
             },
             Event::Submit(ViewId::GoToPageInput, ref text) => {
@@ -4461,6 +4860,7 @@ impl View for Reader {
                 true
             },
             Event::GoToLocation(ref location) => {
+                self.show_loading_for(location.clone(), rq, context);
                 let offset_opt = {
                     let mut doc = self.doc.lock().unwrap();
                     doc.resolve_location(location.clone())
@@ -4701,25 +5101,24 @@ impl View for Reader {
                 false
             },
             Event::Show(ViewId::TableOfContents) => {
-                {
+                if locate_by_id(self, ViewId::TableOfContents).is_none() {
                     self.toggle_bars(Some(false), hub, rq, context);
+                    let toc = self.toc().or_else(|| self.doc.lock().unwrap().toc());
+                    if let Some(toc) = toc.filter(|toc| !toc.is_empty()) {
+                        let current_index = self.doc.lock().unwrap().chapter(self.current_page, &toc)
+                            .map_or(usize::MAX, |(entry, _, _)| entry.index);
+                        let view = TocView::new(self.rect, &toc, current_index);
+                        rq.add(RenderData::new(view.id(), *view.rect(), UpdateMode::Gui));
+                        self.children.push(Box::new(view));
+                    }
                 }
-                let mut doc = self.doc.lock().unwrap();
-                if let Some(toc) = self.toc()
-                                       .or_else(|| doc.toc())
-                                       .filter(|toc| !toc.is_empty()) {
-                    let chap = doc.chapter(self.current_page, &toc)
-                                  .map(|(c, _, _)| c);
-                    let chap_index = chap.map_or(usize::MAX, |chap| chap.index);
-                    let html = toc_as_html(&toc, chap_index);
-                    let link_uri = chap.and_then(|chap| {
-                        match chap.location {
-                            Location::Uri(ref uri) => Some(format!("@{}", uri)),
-                            Location::Exact(offset) => Some(format!("@{}", offset)),
-                            _ => None,
-                        }
-                    });
-                    hub.send(Event::OpenHtml(html, link_uri)).ok();
+                true
+            },
+            Event::Close(ViewId::TableOfContents) => {
+                if let Some(index) = locate_by_id(self, ViewId::TableOfContents) {
+                    let rect = *self.child(index).rect();
+                    self.children.remove(index);
+                    rq.add(RenderData::expose(rect, UpdateMode::Gui));
                 }
                 true
             },
@@ -5181,6 +5580,10 @@ impl View for Reader {
                 self.set_font_family(font_family, true, hub, rq, context);
                 true
             },
+            Event::Select(EntryId::UseReaderDefault(setting)) => {
+                self.use_reader_default(setting, hub, rq, context);
+                true
+            },
             Event::Select(EntryId::SetTextAlign(text_align)) => {
                 self.set_text_align(text_align, true, hub, rq, context);
                 true
@@ -5291,6 +5694,15 @@ impl View for Reader {
         if *self.dirty_clock.borrow() {
             self.update_clock(fb, fonts);
             return;
+        }
+
+        #[cfg(feature = "prefetch-profiling")]
+        let profile_render = self.render_queued_at.take();
+        #[cfg(feature = "prefetch-profiling")]
+        if let Some((generation, queued)) = profile_render {
+            tracing::info!(target: "plato_prefetch", stage = "render-start", reader = self.id,
+                generation, page = self.current_page,
+                queue_ms = queued.elapsed().as_secs_f64() * 1000.0);
         }
 
         fb.draw_rectangle(&rect, WHITE);
@@ -5452,22 +5864,30 @@ impl View for Reader {
                 x += clock_space;
                 bar_width -= clock_space;
             }
-            let font = font_from_style(fonts, &SMALL_STYLE, dpi);
+            let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
             let label_width = font.x_heights.0 as i32 * 7;
             bar_width -= label_width + gap;
             let page_size = x + self.current_page as i32 * bar_width / self.pages_count as i32;
+            let bar_top = y - (font.x_heights.0 as i32 + bar_height) / 2;
             fb.draw_rounded_rectangle_with_border(
-                    &rect![pt!(x, y - bar_height), pt!(x + bar_width, y)],
+                    &rect![pt!(x, bar_top), pt!(x + bar_width, bar_top + bar_height)],
                     &CornerSpec::Uniform(bar_height / 2),
                     &BorderSpec { thickness: 0, color: GRAY10 },
                     &|x, _| if x < page_size { GRAY03 } else { GRAY10 });
             let (_, remain) = self.chapter_info();
-            let plan = font.plan(&format!("{:.1} ➤", remain),
+            let plan = font.plan(&remain.map(|r| format!("{:.*} ➤", if self.info.file.kind == "epub" { 0 } else { 1 }, r)).unwrap_or_default(),
                                           Some(label_width + margin), // allow text to exceed margin
                                           None);
             x += bar_width + gap;
             font.render(fb, BLACK, &plan, pt!(x, y));
             *self.dirty_clock.borrow_mut() = false;
+        }
+
+        #[cfg(feature = "prefetch-profiling")]
+        if let Some((generation, queued)) = profile_render {
+            tracing::info!(target: "plato_prefetch", stage = "render-done", reader = self.id,
+                generation, page = self.current_page,
+                queued_ms = queued.elapsed().as_secs_f64() * 1000.0);
         }
     }
 

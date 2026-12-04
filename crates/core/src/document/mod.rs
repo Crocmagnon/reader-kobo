@@ -85,16 +85,22 @@ pub struct TocEntry {
 
 #[derive(Debug, Clone)]
 pub struct Neighbors {
-    pub previous_page: Option<usize>,
-    pub next_page: Option<usize>,
+    pub has_previous_page: bool,
+    pub has_next_page: bool,
 }
 
 pub trait Document: Send+Sync {
+    /// Only background layout workers set this; ordinary reading stays uncancellable.
+    fn set_layout_cancel_token(&mut self, _token: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) {}
     fn dims(&self, index: usize) -> Option<(f32, f32)>;
     fn pages_count(&self) -> usize;
 
     fn toc(&mut self) -> Option<Vec<TocEntry>>;
     fn chapter<'a>(&mut self, offset: usize, toc: &'a [TocEntry]) -> Option<(&'a TocEntry, f32, f32)>;
+    /// Exact additional turns, allowing at most max_extra_files uncached continuation or boundary layouts.
+    fn chapter_turns(&mut self, _offset: usize, _toc: &[TocEntry], _max_extra_files: usize) -> Option<usize> { None }
+    /// Cheap conservative predictor; may read source metadata, never paginates.
+    fn pending_layout_bytes(&mut self, _loc: Location, _toc: &[TocEntry], _max_extra_files: usize) -> usize { 0 }
     fn chapter_relative<'a>(&mut self, offset: usize, dir: CycleDir, toc: &'a [TocEntry]) -> Option<&'a TocEntry>;
     fn words(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     fn lines(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
@@ -106,6 +112,12 @@ pub trait Document: Send+Sync {
     }
 
     fn pixmap(&mut self, loc: Location, scale: f32, samples: usize) -> Option<(Pixmap, usize)>;
+    fn set_layout_cache_root(&mut self, _root: &Path) {}
+    fn flush_layout_cache(&mut self) {}
+    /// Speculative navigation may decline work that would delay foreground use.
+    fn prefetch_neighbor(&mut self, loc: Location) -> Option<usize> { self.resolve_location(loc) }
+    /// Navigation controls need existence, without forcing adjacent page layout.
+    fn has_neighbor(&mut self, loc: Location) -> bool { self.resolve_location(loc).is_some() }
     fn layout(&mut self, width: u32, height: u32, font_size: f32, dpi: u16);
     fn set_font_family(&mut self, family_name: &str, search_path: &str);
     fn set_font_weight(&mut self, _weight: f32) {}

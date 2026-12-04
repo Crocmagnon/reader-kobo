@@ -180,6 +180,26 @@ Conversely, you can set all the above settings to use default values via the boo
 
 ## Bottom bar
 
+For EPUBs, the chapter count shows additional page turns to the chapter's last
+screen (zero on that screen). It stays blank when an exact count is unavailable.
+`chapter-endpoint-lookahead-files` under `[reader]` in `Settings.toml` limits extra
+pagination: the default is `3`; `0` uses existing page layouts only. The former
+`chapter-page-count-extra-files` name is still accepted. Continuation
+files and a file containing the next chapter's anchor share this allowance. If
+the whole required gap exceeds it, no extra files are paginated. Reflow clears
+page layouts, so the work may be repeated after changing reading settings.
+Counts that need extra files are calculated after the page is displayed, on a
+separate document worker. The count stays blank until ready, then the footer
+updates. The worker reuses its layouts while the book and reading settings stay
+the same; it never locks the document used for page navigation. Work for an
+older page or layout is cancelled, and its results are discarded. Background
+counting does not show the timer.
+
+A centered timer sized to `max(screen width, screen height) / 15` appears before EPUB loading/navigation predicted to take
+roughly 150 ms or longer. The prediction uses uncached HTML size; actual time
+also depends on styles, images, and typography. The dial has a filled face and overlays the page without an outer background and disappears when the
+page is drawn.
+
 Tap and hold the next/previous page icon to go the next/previous chapter.
 
 ## Top bar
