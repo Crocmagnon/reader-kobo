@@ -1,6 +1,7 @@
 # Plato upstream: what to bring in, and whether to keep following it
 
-Status: study, waiting for Gabriel's decisions. Date: 2026-12-04. Our `main` at the time: `39beb54`.
+Status: decided (see the last section); the merge is in progress. Date: 2026-12-04. Our `main`
+at the time of the study: `39beb54`.
 
 A few words used below: *upstream* is the project we forked; a *merge* brings all of its new
 commits in at once, where a *cherry-pick* copies one commit at a time; a *conflict* is a place
@@ -24,8 +25,8 @@ where both sides changed the same lines and a person has to choose.
   other.
 - No conflict falls in our Wi-Fi manager, reader-hub sync, OTA updates, sleep screens or Libra
   Colour (MediaTek) fixes, and these commits don't change them. Two files we share with them are
-  merged automatically: the main event loop (where a book opening now flashes the screen,
-  section 1) and the library (which our sync goes through, section 4). How images are drawn
+  merged automatically: the main event loop (where a book that fails to open now redraws the
+  library with a full refresh, section 1) and the library (which our sync goes through, section 4). How images are drawn
   changes too (section 5), which the device trial covers.
 - **Keep following thataboy for now** rather than a hard fork: today a merge costs a few hours,
   and thataboy is actively making the reader faster, which we get for free. Revisit when the
@@ -44,9 +45,10 @@ baskerville/plato still matters in one place: our release build downloads basker
 published `plato-0.9.45.zip` (checked by its SHA-256) for the prebuilt native libraries. That
 holds whatever we decide below.
 
-How far we diverged, outside our own reader-hub module: 34 of Plato's existing files changed, plus
-12 new files of ours (Wi-Fi manager, image viewer, brightness gestures, emulator control): about
-3,300 lines added and 200 removed, of which about 2,000 are in our new files. The Plato file we
+How far we diverged, outside our own reader-hub module and its tests: 34 of Plato's existing
+files changed, plus 7 new files of ours (Wi-Fi manager, image viewer, brightness gestures,
+emulator control, a keyboard layout test): about 2,800 lines added and 200 removed, of which
+about 1,500 are in our new files. The Plato file we
 change most is the main event loop (`crates/plato/src/app.rs`), then the home view and the
 settings.
 
@@ -66,13 +68,13 @@ Reading guide: *conflict* is what the trial merge of all twelve together showed 
   out chapters ahead, it is done in the background after the page is shown, and cancelled if
   you turn the page meanwhile. New setting `chapter-endpoint-lookahead-files` under `[reader]`
   (default 3; 0 turns the extra work off). A small round "timer" dial now shows over the page
-  before an EPUB load or jump that is predicted to take more than about 150 ms. Opening a book
-  now always does a full screen refresh (a black flash), where today only the book reopened at
-  start-up does.
-- **Conflict**: 4 of the 5, all trivial, all from `9450ed0`: an import line where we added the
+  before an EPUB load or jump that is predicted to take more than about 150 ms. When a book fails to
+  open, the library comes back with a full screen refresh (a black flash), where today only a
+  failure at start-up does.
+- **Conflict**: 4 of the 5, all trivial, from `9450ed0`: an import line where we added the
   image viewer's lookup, a module line where we made the clock public, the tests at the end of the
-  settings file, and in the reader view the place where our brightness edge swipe sits next to the
-  timer's reset.
+  settings file (shared with `cd647e4`, section 5), and in the reader view the place where our
+  brightness edge swipe sits next to the timer's reset.
 - **Adaptation**: our brightness swipe ends the event handling early, so put the timer's reset
   before it; otherwise a swipe skips the reset.
 - **Risk**: medium. The reader view is where our image viewer, brightness gestures and reader-hub
@@ -117,9 +119,10 @@ Reading guide: *conflict* is what the trial merge of all twelve together showed 
   (it stays `0.9.45`; reader-kobo's own version comes from the release build). After an OTA update
   that changes how pages are laid out, books would reopen with the old layout. Tag it with
   reader-kobo's version instead (one line). Consequence, intended: after each OTA update every
-  book is laid out again once, at its first opening. Local and emulator builds all share the
-  version `dev`, so during development a stale cache can survive a rebuild: delete
-  `.layout-cache` when layout code changes.
+  book is laid out again once, at its first opening. Local builds (emulator, and
+  `tools/kobo-build.sh` installed by hand) all share the version `dev`, so a stale cache can
+  survive a rebuild: before trying a local build that changes the layout engine, delete the
+  library's `.layout-cache`. PR builds and releases carry their own version.
 - **Our sync**: it removes and adds books through Plato's library, which with this commit also
   deletes the removed book's cache entry; a new version of a book has a new file name, so it never
   reuses the old entry. The library scan already skips hidden folders, so `.layout-cache` won't
@@ -162,7 +165,7 @@ shows where we are relative to thataboy, and the next merge starts from there), 
 1. the 5 conflicts resolved by keeping both sides (done once in the trial, about 15 minutes);
 2. the two adaptations: the cache version (section 4) and the timer's reset (section 1);
 3. the tests, then a trial on both devices: open a long EPUB twice (the second opening should
-   be faster, with a flash when it opens), turn pages, watch the chapter counter, open the table of contents, use the "Use
+   be faster), turn pages, watch the chapter counter, open the table of contents, use the "Use
    default" entry, the image viewer and the brightness swipes, run a sync, look at covers on the
    Libra Colour (also in dark mode).
 
@@ -212,10 +215,9 @@ one of these happens:
 If thataboy goes quiet, nothing changes: a merge with nothing new costs nothing. Switching later
 costs nothing more than switching now: a hard fork is just "stop merging".
 
-## Decisions for Gabriel
+## Decisions (Gabriel, 2026-12-04)
 
-1. **Keep following thataboy (A, recommended) or hard fork (B)?**
-2. **Merge the twelve upstream commits now**, in one PR with the two adaptations? Recommended:
-   yes, whatever the answer to 1: a hard fork only stops future merges, and these improvements
-   are worth having either way. That PR then waits on your device trial on the Libra H₂O and the
-   Libra Colour (the checklist is in "How to bring them in").
+1. **Option A**: keep following thataboy, with the exit rule above.
+2. **Merge the twelve upstream commits now**, in one PR with the two adaptations. That PR waits
+   on Gabriel's device trial on the Libra H₂O and the Libra Colour (the checklist is in "How to
+   bring them in").

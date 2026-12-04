@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::convert::TryFrom;
 use anyhow::Error;
-use kl_hyphenate::{Standard, Hyphenator, Iter};
+use kl_hyphenate::{Language, Standard, Hyphenator};
+use kl_hyphenate::iter::Segments;
+use fxhash::FxHashMap;
 use paragraph_breaker::{Item as ParagraphItem, Breakpoint, INFINITE_PENALTY};
 use paragraph_breaker::{total_fit, standard_fit};
 use xi_unicode::LineBreakIterator;
@@ -37,6 +40,7 @@ use super::xml::XmlExt;
 const DEFAULT_DPI: u16 = 300;
 const DEFAULT_WIDTH: u32 = 1404;
 const DEFAULT_HEIGHT: u32 = 1872;
+const HYPHENATION_CACHE_LIMIT: usize = 4096;
 
 // Promote explicitly block-styled inline elements into the block layout path.
 // Anonymous wrappers retain mixed inline runs around those blocks.
@@ -53,12 +57,13 @@ pub trait ResourceFetcher {
 
 // TODO: Add min_font_size.
 pub struct Engine {
+    cancel_token: Option<Arc<AtomicBool>>,
     // The fonts used for each CSS font family.
     fonts: Option<Fonts>,
     // The penalty for lines ending with a hyphen.
-    hyphen_penalty: i32,
+    pub(crate) hyphen_penalty: i32,
     // The stretching/shrinking allowed for word spaces.
-    stretch_tolerance: f32,
+    pub(crate) stretch_tolerance: f32,
     // Page margins in pixels.
     pub margin: Edge,
     // Font size in points.
@@ -73,14 +78,27 @@ pub struct Engine {
     pub dims: (u32, u32),
     // Device DPI.
     pub dpi: u16,
+    // Dictionary breaks depend on the word and language, not page geometry.
+    hyphenation_cache: FxHashMap<Language, FxHashMap<String, Vec<usize>>>,
+    hyphenation_cache_len: usize,
 }
 
 impl Engine {
+    pub fn set_cancel_token(&mut self, token: Option<Arc<AtomicBool>>) {
+        self.cancel_token = token;
+    }
+
+    #[inline]
+    fn cancelled(&self) -> bool {
+        self.cancel_token.as_ref().map_or(false, |token| token.load(Ordering::Relaxed))
+    }
+
     pub fn new() -> Engine {
         let margin = Edge::uniform(mm_to_px(DEFAULT_MARGIN_WIDTH as f32, DEFAULT_DPI).round() as i32);
         let line_height = DEFAULT_LINE_HEIGHT;
 
         Engine {
+            cancel_token: None,
             fonts: None,
             hyphen_penalty: HYPHEN_PENALTY,
             stretch_tolerance: STRETCH_TOLERANCE,
@@ -91,7 +109,14 @@ impl Engine {
             line_height,
             dims: (DEFAULT_WIDTH, DEFAULT_HEIGHT),
             dpi: DEFAULT_DPI,
+            hyphenation_cache: FxHashMap::default(),
+            hyphenation_cache_len: 0,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load_test_fonts(&mut self) {
+        self.fonts = Some(default_fonts(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts")).unwrap());
     }
 
     #[inline]
@@ -159,6 +184,9 @@ impl Engine {
     }
 
     pub fn build_display_list(&mut self, node: NodeRef, parent_style: &StyleData, loop_context: &LoopContext, stylesheet: &StyleSheet, root_data: &RootData, resource_fetcher: &mut dyn ResourceFetcher, draw_state: &mut DrawState, display_list: &mut Vec<Page>) -> ChildArtifact {
+        if self.cancelled() {
+            return ChildArtifact { cell_style: None, sibling_style: loop_context.sibling_style.clone(), rects: Vec::new() };
+        }
         // TODO: text-transform, tab-size, text-decoration.
         let mut style = StyleData::default();
         let mut rects: Vec<Option<Rectangle>> = vec![None];
@@ -872,6 +900,7 @@ impl Engine {
     }
 
     fn gather_inline_material_inner(&self, node: NodeRef, stylesheet: &StyleSheet, parent_style: &StyleData, spine_dir: &PathBuf, markers: &mut Vec<usize>, inlines: &mut Vec<InlineMaterial>, float_contents: bool) {
+        if self.cancelled() { return; }
         match node.data() {
             NodeData::Element(ElementData { offset, name, attributes, .. }) => {
                 let mut style = StyleData::default();
@@ -1088,6 +1117,8 @@ impl Engine {
     }
 
     fn make_paragraph_items(&mut self, inlines: &[InlineMaterial], parent_style: &StyleData, line_width: i32, resource_fetcher: &mut dyn ResourceFetcher) -> (Vec<ParagraphItem<ParagraphElement>>, Vec<FloatElement>) {
+        #[cfg(feature = "layout-profiling")]
+        let _span = tracing::trace_span!("paragraph_items").entered();
         let mut items = Vec::new();
         let mut floats = Vec::new();
         let big_stretch = 3 * {
@@ -1106,6 +1137,7 @@ impl Engine {
         }
 
         for (index, mater) in inlines.iter().enumerate() {
+            if self.cancelled() { break; }
             match mater {
                 InlineMaterial::Float(material) => {
                     floats.push(self.layout_float(material, line_width, resource_fetcher));
@@ -1466,8 +1498,12 @@ impl Engine {
     }
 
     fn place_paragraphs(&mut self, inlines: &[InlineMaterial], style: &StyleData, root_data: &RootData, markers: &[usize], resource_fetcher: &mut dyn ResourceFetcher, draw_state: &mut DrawState, rects: &mut Vec<Option<Rectangle>>, display_list: &mut Vec<Page>) {
+        if self.cancelled() { return; }
+        #[cfg(feature = "layout-profiling")]
+        let _span = tracing::trace_span!("place_paragraphs").entered();
         let line_width = style.end_x - style.start_x;
         let (mut items, floats) = self.make_paragraph_items(inlines, style, line_width, resource_fetcher);
+        if self.cancelled() { return; }
         if !floats.is_empty() && !items.iter().any(|item| matches!(item, ParagraphItem::Box { width, .. } if *width > 0)) {
             items.clear();
         }
@@ -2033,12 +2069,32 @@ impl Engine {
         }
     }
 
+    fn hyphenation_breaks(&mut self, dictionary: &Standard, word: &str) -> Vec<usize> {
+        // Very long, unusual words do not consume the bounded cache.
+        if word.len() > 64 { return dictionary.hyphenate(word).breaks; }
+        if let Some(breaks) = self.hyphenation_cache.get(&dictionary.language)
+            .and_then(|words| words.get(word)) {
+            return breaks.clone();
+        }
+        let breaks = dictionary.hyphenate(word).breaks;
+        if self.hyphenation_cache_len >= HYPHENATION_CACHE_LIMIT {
+            self.hyphenation_cache.clear();
+            self.hyphenation_cache_len = 0;
+        }
+        self.hyphenation_cache.entry(dictionary.language).or_default()
+            .insert(word.to_string(), breaks.clone());
+        self.hyphenation_cache_len += 1;
+        breaks
+    }
+
     fn hyphenate_paragraph(&mut self, style: &StyleData, dictionary: &Standard, items: Vec<ParagraphItem<ParagraphElement>>, hyph_indices: &mut Vec<[usize; 2]>) -> Vec<ParagraphItem<ParagraphElement>> {
+        #[cfg(feature = "layout-profiling")]
+        let _span = tracing::trace_span!("hyphenation").entered();
         let mut hyph_items = Vec::with_capacity(items.len());
 
-        for itm in items {
+        'items: for itm in items {
             match itm {
-                ParagraphItem::Box { data: ParagraphElement::Text(ref element), .. } => {
+                ParagraphItem::Box { width, data: ParagraphElement::Text(element) } => {
                     let text = &element.text;
                     let (hyphen_width, stretch) = {
                         let font = self.fonts.as_mut().unwrap()
@@ -2052,7 +2108,7 @@ impl Engine {
                     if index_before > 0 {
                         let subelem = self.box_from_chunk(&text[0..index_before],
                                                           0,
-                                                          element);
+                                                          &element);
                         hyph_items.push(subelem);
                     }
 
@@ -2063,11 +2119,19 @@ impl Engine {
                         let mut index = 0;
                         let chunk = &text[index_before..index_after];
                         let len_before = hyph_items.len();
+                        let breaks = self.hyphenation_breaks(dictionary, chunk);
 
-                        for segment in dictionary.hyphenate(chunk).iter().segments() {
+                        if index_before == 0 && index_after == text.len() && breaks.is_empty() {
+                            // The original plan already has exactly the glyphs and spacing
+                            // that box_from_chunk would reconstruct for this whole word.
+                            hyph_items.push(ParagraphItem::Box { width, data: ParagraphElement::Text(element) });
+                            continue 'items;
+                        }
+
+                        for segment in Segments::new(chunk, breaks.into_iter()) {
                             let subelem = self.box_from_chunk(segment,
                                                               index_before + index,
-                                                              element);
+                                                              &element);
                             hyph_items.push(subelem);
                             index += segment.len();
                             if index < chunk.len() {
@@ -2109,6 +2173,8 @@ impl Engine {
     }
 
     fn cleanup_paragraph(&mut self, items: Vec<ParagraphItem<ParagraphElement>>, hyph_indices: &[[usize; 2]], glue_drifts: &mut Vec<f32>, bps: &mut Vec<Breakpoint>) -> Vec<ParagraphItem<ParagraphElement>> {
+        #[cfg(feature = "layout-profiling")]
+        let _span = tracing::trace_span!("hyphenation_cleanup").entered();
         let mut merged_items = Vec::with_capacity(items.len());
         let mut j = 0;
         let mut k = 0;
@@ -2214,6 +2280,10 @@ impl Engine {
     }
 
     pub fn render_page(&mut self, page: &[DrawCommand], scale_factor: f32, samples: usize, resource_fetcher: &mut dyn ResourceFetcher) -> Option<Pixmap> {
+        #[cfg(feature = "prefetch-profiling")]
+        let started = std::time::Instant::now();
+        #[cfg(feature = "prefetch-profiling")]
+        let mut glyphs = crate::font::GlyphRenderStats::default();
         let width = (self.dims.0 as f32 * scale_factor) as u32;
         let height = (self.dims.1 as f32 * scale_factor) as u32;
         let mut fb = Pixmap::try_new(width, height, samples)?;
@@ -2231,7 +2301,14 @@ impl Engine {
                     let plan = plan.scale(scale_factor);
                     font.set_size(font_size, self.dpi);
                     let weight = self.font_weight * self.dpi as f32 / 300.0 * scale_factor;
-                    font.render_with_weight(&mut fb, *color, &plan, position, weight);
+                    let rendered = font.render_with_weight(&mut fb, *color, &plan, position, weight);
+                    #[cfg(feature = "prefetch-profiling")]
+                    {
+                        glyphs.cached += rendered.cached;
+                        glyphs.rasterized += rendered.rasterized;
+                    }
+                    #[cfg(not(feature = "prefetch-profiling"))]
+                    let _ = rendered;
                 },
                 DrawCommand::Background(BackgroundCommand { position, rect, color, .. }) => {
                     let min = Point::from(scale_factor * Vec2::from(*position));
@@ -2254,6 +2331,12 @@ impl Engine {
             }
         }
 
+        #[cfg(feature = "prefetch-profiling")]
+        tracing::info!(target: "plato_prefetch", stage = "raster-page",
+            render_ms = started.elapsed().as_secs_f64() * 1000.0,
+            glyph_cache = cfg!(not(feature = "uncached-glyphs")),
+            glyph_hits = glyphs.cached, glyph_rasters = glyphs.rasterized,
+            commands = page.len(), offset = page.first().map(DrawCommand::offset).unwrap_or(0));
         Some(fb)
     }
 }

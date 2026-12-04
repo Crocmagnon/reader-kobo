@@ -13,6 +13,7 @@ use std::path::Path;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use fxhash::FxHashMap;
+use serde::{Serialize, Deserialize};
 use bitflags::bitflags;
 use lazy_static::lazy_static;
 use anyhow::{Error, format_err};
@@ -1136,6 +1137,67 @@ pub struct FontLibrary(*mut FtLibrary);
 
 pub struct FontOpener(Rc<FontLibrary>);
 
+#[derive(Default)]
+pub struct GlyphRenderStats {
+    pub cached: usize,
+    pub rasterized: usize,
+}
+
+#[cfg(not(feature = "uncached-glyphs"))]
+const GLYPH_CACHE_BYTES: usize = 512 * 1024;
+#[cfg(not(feature = "uncached-glyphs"))]
+const GLYPH_CACHE_ENTRIES: usize = 1024;
+
+#[cfg(not(feature = "uncached-glyphs"))]
+#[derive(Clone, Copy, Eq, Hash, PartialEq)]
+struct GlyphKey {
+    codepoint: u32,
+    script: Option<HbScript>,
+    strength: FtPos,
+}
+
+#[cfg(not(feature = "uncached-glyphs"))]
+struct GlyphBitmap {
+    left: i32,
+    top: i32,
+    width: usize,
+    rows: usize,
+    pixels: Vec<u8>,
+}
+
+#[cfg(not(feature = "uncached-glyphs"))]
+impl GlyphBitmap {
+    unsafe fn copy(slot: *mut FtGlyphSlot) -> Option<Self> {
+        let bitmap = &(*slot).bitmap;
+        let width = usize::try_from(bitmap.width).ok()?;
+        let rows = usize::try_from(bitmap.rows).ok()?;
+        let len = width.checked_mul(rows)?;
+        if len > GLYPH_CACHE_BYTES || (bitmap.pitch.unsigned_abs() as usize) < width ||
+           (len > 0 && bitmap.buffer.is_null()) {
+            return None;
+        }
+        let mut pixels = Vec::new();
+        pixels.try_reserve_exact(len).ok()?;
+        for y in 0..rows {
+            for x in 0..width {
+                pixels.push(*bitmap.buffer.offset(bitmap.pitch as isize * y as isize + x as isize));
+            }
+        }
+        Some(Self { left: (*slot).bitmap_left, top: (*slot).bitmap_top, width, rows, pixels })
+    }
+
+    fn draw(&self, fb: &mut dyn Framebuffer, color: Color, pos: Point) {
+        let top_left = pos + pt!(self.left, -self.top);
+        for y in 0..self.rows {
+            for x in 0..self.width {
+                let alpha = self.pixels[y * self.width + x] as f32 / 255.0;
+                let pt = top_left + pt!(x as i32, y as i32);
+                fb.set_blended_pixel(pt.x as u32, pt.y as u32, color, alpha);
+            }
+        }
+    }
+}
+
 pub struct Font {
     lib: Rc<FontLibrary>,
     face: *mut FtFace,
@@ -1147,6 +1209,16 @@ pub struct Font {
     // lowercase and uppercase x heights
     pub x_heights: (u32, u32),
     space_codepoint: u32,
+    // Repeated words and punctuation dominate EPUB shaping calls. Keep this
+    // per face and size; long strings and custom OpenType features bypass it.
+    #[cfg(not(feature = "uncached-shaping"))]
+    plan_cache: FxHashMap<String, RenderPlan>,
+    // The face's size and variation are fixed between cache clears. Color and
+    // position are applied when drawing, so they do not belong in the key.
+    #[cfg(not(feature = "uncached-glyphs"))]
+    glyph_cache: FxHashMap<GlyphKey, GlyphBitmap>,
+    #[cfg(not(feature = "uncached-glyphs"))]
+    glyph_cache_bytes: usize,
 }
 
 impl FontOpener {
@@ -1175,7 +1247,13 @@ impl FontOpener {
             let x_heights = (0, 0);
             let space_codepoint = FT_Get_Char_Index(face, ' ' as libc::c_ulong);
             Ok(Font { lib: self.0.clone(), face, font,
-                      size: 0, dpi: 0, ellipsis, x_heights, space_codepoint })
+                      size: 0, dpi: 0, ellipsis, x_heights, space_codepoint,
+                      #[cfg(not(feature = "uncached-shaping"))]
+                      plan_cache: FxHashMap::default(),
+                      #[cfg(not(feature = "uncached-glyphs"))]
+                      glyph_cache: FxHashMap::default(),
+                      #[cfg(not(feature = "uncached-glyphs"))]
+                      glyph_cache_bytes: 0 })
         }
     }
 
@@ -1191,12 +1269,24 @@ impl FontOpener {
             let x_heights = (0, 0);
             let space_codepoint = FT_Get_Char_Index(face, ' ' as libc::c_ulong);
             Ok(Font { lib: self.0.clone(), face, font,
-                      size: 0, dpi: 0, ellipsis, x_heights, space_codepoint })
+                      size: 0, dpi: 0, ellipsis, x_heights, space_codepoint,
+                      #[cfg(not(feature = "uncached-shaping"))]
+                      plan_cache: FxHashMap::default(),
+                      #[cfg(not(feature = "uncached-glyphs"))]
+                      glyph_cache: FxHashMap::default(),
+                      #[cfg(not(feature = "uncached-glyphs"))]
+                      glyph_cache_bytes: 0 })
         }
     }
 }
 
 impl Font {
+    #[cfg(not(feature = "uncached-glyphs"))]
+    fn clear_glyph_cache(&mut self) {
+        self.glyph_cache.clear();
+        self.glyph_cache_bytes = 0;
+    }
+
     pub fn family_name(&self) -> Option<&str> {
         unsafe {
             let ptr = (*self.face).family_name;
@@ -1224,6 +1314,10 @@ impl Font {
 
         self.size = size;
         self.dpi = dpi;
+        #[cfg(not(feature = "uncached-shaping"))]
+        self.plan_cache.clear();
+        #[cfg(not(feature = "uncached-glyphs"))]
+        self.clear_glyph_cache();
 
         unsafe {
             let ret = FT_Set_Char_Size(self.face, size as FtF26Dot6, 0, dpi as libc::c_uint, 0);
@@ -1244,6 +1338,10 @@ impl Font {
     }
 
     pub fn set_variations(&mut self, specs: &[&str]) {
+        #[cfg(not(feature = "uncached-shaping"))]
+        self.plan_cache.clear();
+        #[cfg(not(feature = "uncached-glyphs"))]
+        self.clear_glyph_cache();
         unsafe {
             let mut varia = ptr::null_mut();
             let ret = FT_Get_MM_Var(self.face, &mut varia);
@@ -1340,6 +1438,10 @@ impl Font {
             FT_Done_MM_Var(self.lib.0, varia);
         }
 
+        #[cfg(not(feature = "uncached-shaping"))]
+        if found { self.plan_cache.clear(); }
+        #[cfg(not(feature = "uncached-glyphs"))]
+        if found { self.clear_glyph_cache(); }
         found
     }
 
@@ -1397,10 +1499,21 @@ impl Font {
     }
 
     pub fn plan<S: AsRef<str>>(&mut self, text: S, max_width: Option<i32>, features: Option<&[String]>) -> RenderPlan {
+        #[cfg(feature = "layout-profiling")]
+        let _plan_span = tracing::trace_span!("font_plan").entered();
+        let text = text.as_ref();
+        #[cfg(not(feature = "uncached-shaping"))]
+        let cacheable = max_width.is_none() && features.is_none() && text.len() <= 48;
+        #[cfg(not(feature = "uncached-shaping"))]
+        if cacheable {
+            if let Some(plan) = self.plan_cache.get(text) { return plan.clone(); }
+        }
+        #[cfg(feature = "layout-profiling")]
+        let _shape_span = tracing::trace_span!("font_shape").entered();
         unsafe {
             let buf = hb_buffer_create();
-            hb_buffer_add_utf8(buf, text.as_ref().as_ptr() as *const libc::c_char,
-                               text.as_ref().len() as libc::c_int, 0, -1);
+            hb_buffer_add_utf8(buf, text.as_ptr() as *const libc::c_char,
+                               text.len() as libc::c_int, 0, -1);
 
             // If the direction is RTL, the clusters are given in reverse order.
             hb_buffer_set_direction(buf, HB_DIRECTION_LTR);
@@ -1454,7 +1567,7 @@ impl Font {
                 render_plan.glyphs.push(glyph);
             }
 
-            self.patch(text.as_ref(), &features_vec, &mut render_plan, missing_glyphs, buf);
+            self.patch(text, &features_vec, &mut render_plan, missing_glyphs, buf);
 
             hb_buffer_destroy(buf);
 
@@ -1462,6 +1575,13 @@ impl Font {
                 self.crop_right(&mut render_plan, mw);
             }
 
+            #[cfg(not(feature = "uncached-shaping"))]
+            if cacheable {
+                // Bound the cache even for books with many distinct names or
+                // words. Clearing keeps lookup and memory behavior predictable.
+                if self.plan_cache.len() >= 2048 { self.plan_cache.clear(); }
+                self.plan_cache.insert(text.to_string(), render_plan.clone());
+            }
             render_plan
         }
     }
@@ -1612,13 +1732,28 @@ impl Font {
     }
 
     /// Adjust outline thickness in output pixels without changing shaped advances.
-    pub fn render_with_weight(&mut self, fb: &mut dyn Framebuffer, color: Color, render_plan: &RenderPlan, origin: Point, weight: f32) {
+    pub fn render_with_weight(&mut self, fb: &mut dyn Framebuffer, color: Color, render_plan: &RenderPlan, origin: Point, weight: f32) -> GlyphRenderStats {
         let strength = (weight * 64.0).round() as FtPos;
+        let mut stats = GlyphRenderStats::default();
         unsafe {
             let mut pos = origin;
             let mut fallback_faces = FxHashMap::default();
 
             for (index, glyph) in render_plan.glyphs.iter().enumerate() {
+                #[cfg(not(feature = "uncached-glyphs"))]
+                let key = GlyphKey {
+                    codepoint: glyph.codepoint,
+                    script: render_plan.scripts.get(&index).copied(),
+                    strength,
+                };
+                #[cfg(not(feature = "uncached-glyphs"))]
+                if let Some(bitmap) = self.glyph_cache.get(&key) {
+                    stats.cached += 1;
+                    bitmap.draw(fb, color, pos + glyph.offset);
+                    pos += glyph.advance;
+                    continue;
+                }
+
                 let face = if let Some(script) = render_plan.scripts.get(&index) {
                     *fallback_faces.entry(script).or_insert_with(|| {
                         let font_data = font_data_from_script(*script);
@@ -1632,6 +1767,7 @@ impl Font {
                     self.face
                 };
 
+                stats.rasterized += 1;
                 let flags = if strength == 0 { FT_LOAD_RENDER | FT_LOAD_NO_HINTING } else { FT_LOAD_NO_HINTING };
                 if FT_Load_Glyph(face, glyph.codepoint, flags) != FT_ERR_OK {
                     pos += glyph.advance;
@@ -1663,6 +1799,17 @@ impl Font {
                     }
                 }
 
+                #[cfg(not(feature = "uncached-glyphs"))]
+                if let Some(cached) = GlyphBitmap::copy(glyph_slot) {
+                    let bytes = cached.pixels.len();
+                    if self.glyph_cache.len() >= GLYPH_CACHE_ENTRIES ||
+                       self.glyph_cache_bytes + bytes > GLYPH_CACHE_BYTES {
+                        self.clear_glyph_cache();
+                    }
+                    self.glyph_cache_bytes += bytes;
+                    self.glyph_cache.insert(key, cached);
+                }
+
                 pos += glyph.advance;
             }
 
@@ -1670,6 +1817,7 @@ impl Font {
                 FT_Done_Face(face);
             }
         }
+        stats
     }
 
     pub fn height(&self, c: char) -> u32 {
@@ -1705,7 +1853,7 @@ impl Font {
     }
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Serialize, Deserialize)]
 struct GlyphPlan {
     codepoint: u32,
     cluster: usize,
@@ -1713,7 +1861,7 @@ struct GlyphPlan {
     advance: Point,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RenderPlan {
     pub width: i32,
     scripts: FxHashMap<usize, HbScript>,
@@ -1826,6 +1974,63 @@ impl Drop for Font {
             FT_Done_Face(self.face);
             if !self.font.is_null() {
                 hb_font_destroy(self.font);
+            }
+        }
+    }
+}
+
+#[cfg(all(test, not(feature = "uncached-glyphs")))]
+mod glyph_cache_tests {
+    use super::*;
+    use crate::framebuffer::Pixmap;
+
+    #[test]
+    fn cached_glyphs_match_first_render_and_reset_for_size_and_weight() {
+        let opener = FontOpener::new().unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fonts/LibertinusSerif-Regular.otf");
+        let mut font = opener.open(path).unwrap();
+        for size in [900, 1100] {
+            font.set_size(size, 300);
+            assert!(font.glyph_cache.is_empty());
+            let plan = font.plan("office fi office ffi — 123", None, None);
+            for weight in [0.0, 0.75, -0.5] {
+                let mut first = Pixmap::new(900, 160, 1);
+                let mut second = Pixmap::new(900, 160, 1);
+                let first_stats = font.render_with_weight(&mut first, Color::Gray(0), &plan, pt!(20, 90), weight);
+                let second_stats = font.render_with_weight(&mut second, Color::Gray(0), &plan, pt!(20, 90), weight);
+                assert!(first_stats.rasterized > 0);
+                assert_eq!(second_stats.rasterized, 0);
+                assert!(second_stats.cached > 0);
+                assert_eq!(first.data, second.data);
+            }
+            let fallback = font.plan("سلام 😀", None, None);
+            let mut first = Pixmap::new(900, 160, 1);
+            let mut second = Pixmap::new(900, 160, 1);
+            font.render_with_weight(&mut first, Color::Gray(0), &fallback, pt!(20, 90), 0.0);
+            let stats = font.render_with_weight(&mut second, Color::Gray(0), &fallback, pt!(20, 90), 0.0);
+            assert!(stats.cached > 0);
+            assert_eq!(first.data, second.data);
+        }
+    }
+}
+
+#[cfg(all(test, not(feature = "uncached-shaping")))]
+mod plan_cache_tests {
+    use super::*;
+
+    #[test]
+    fn cached_plans_match_fresh_shaping_and_size_changes() {
+        let opener = FontOpener::new().unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/LibertinusSerif-Regular.otf");
+        let mut font = opener.open(path).unwrap();
+        for size in [900, 1200] {
+            font.set_size(size, 300);
+            for word in ["chapter", "chapter", "résumé", "—", "office"] {
+                let cached = font.plan(word, None, None);
+                font.plan_cache.clear();
+                let fresh = font.plan(word, None, None);
+                assert_eq!(format!("{cached:?}"), format!("{fresh:?}"));
             }
         }
     }

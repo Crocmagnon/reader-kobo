@@ -112,6 +112,7 @@ pub struct LastBook {
 #[serde(default, rename_all = "kebab-case")]
 pub struct Settings {
     pub cover_image_gamma: f32,
+    pub cover_image_cache_size: usize,
     pub resume_reading: bool,
     pub resume_in_book: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -481,6 +482,9 @@ pub struct ReaderSettings {
     pub min_margin_width: i32,
     pub max_margin_width: i32,
     pub line_height: f32,
+    /// Maximum uncached continuation/boundary files to paginate for chapter turns (0 disables).
+    #[serde(alias = "chapter-page-count-extra-files")]
+    pub chapter_endpoint_lookahead_files: usize,
     pub continuous_fit_to_width: bool,
     pub line_height_gradient: f32,
     pub ignore_document_css: bool,
@@ -612,6 +616,7 @@ impl Default for ReaderSettings {
             min_margin_width: DEFAULT_MARGIN_WIDTH.saturating_sub(8),
             max_margin_width: DEFAULT_MARGIN_WIDTH.saturating_add(2),
             line_height: DEFAULT_LINE_HEIGHT,
+            chapter_endpoint_lookahead_files: 3,
             continuous_fit_to_width: true,
             line_height_gradient: 0.1,
             ignore_document_css: false,
@@ -649,6 +654,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             cover_image_gamma: 1.2,
+            cover_image_cache_size: 12,
             resume_reading: true,
             resume_in_book: false,
             last_book: None,
@@ -800,5 +806,42 @@ mod tests {
     fn sample_settings_parse() {
         let s: Settings = toml::from_str(include_str!("../../../../contrib/Settings-sample.toml")).unwrap();
         assert_eq!(s.wifi, WifiMode::OnDemand);
+    }
+}
+
+#[cfg(test)]
+mod cover_cache_tests {
+    use super::Settings;
+
+    #[test]
+    fn cache_size_defaults_and_round_trips() {
+        let defaults: Settings = toml::from_str("").unwrap();
+        assert_eq!(defaults.cover_image_cache_size, 12);
+        for size in [0, 4, 32] {
+            let settings: Settings = toml::from_str(&format!("cover-image-cache-size = {size}")).unwrap();
+            assert_eq!(settings.cover_image_cache_size, size);
+            let saved = toml::to_string(&settings).unwrap();
+            assert_eq!(toml::from_str::<Settings>(&saved).unwrap().cover_image_cache_size, size);
+        }
+    }
+}
+
+#[cfg(test)]
+mod chapter_page_count_tests {
+    use super::ReaderSettings;
+
+    #[test]
+    fn continuation_budget_defaults_and_round_trips() {
+        let defaults: ReaderSettings = toml::from_str("").unwrap();
+        assert_eq!(defaults.chapter_endpoint_lookahead_files, 3);
+        for limit in [0, 1, 4] {
+            let settings: ReaderSettings = toml::from_str(&format!("chapter-endpoint-lookahead-files = {limit}")).unwrap();
+            let saved = toml::to_string(&settings).unwrap();
+            let restored: ReaderSettings = toml::from_str(&saved).unwrap();
+            assert_eq!(restored.chapter_endpoint_lookahead_files, limit);
+            let old: ReaderSettings = toml::from_str(&format!("chapter-page-count-extra-files = {limit}")).unwrap();
+            assert_eq!(old.chapter_endpoint_lookahead_files, limit);
+            assert!(saved.contains("chapter-endpoint-lookahead-files"));
+        }
     }
 }

@@ -33,6 +33,8 @@ auto-power-off = 3.0
 resume-reading = true
 # Gamma in cover view. 1.0 is neutral. Higher values darken midtones.
 cover-image-gamma = 1.2
+# In-memory cover preview cache in MiB (0 disables it; values above 32 use 32).
+cover-image-cache-size = 12
 time-format = "%H:%M"
 date-format = "%A, %B %-d, %Y"
 # Appends the tapped external URLs to this file.
@@ -114,6 +116,10 @@ max-levels = 3
 max-trash-size = 33_554_432
 
 [reader]
+# Maximum additional uncached EPUB continuation/boundary files to paginate for chapter turns.
+# 0 uses existing pagination only. If the entire gap exceeds this budget, the
+# value stays blank and no files are laid out. Reflow makes layouts uncached again.
+chapter-endpoint-lookahead-files = 3
 # How to react when a book is finished.
 # Possible values: "notify", "close".
 finished = "close"

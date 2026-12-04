@@ -15,4 +15,5 @@ Seen while building the Wi-Fi manager (December 2026):
 - Settings and state are shared through one large mutable `Context`, and much of the hardware
   control (Wi-Fi scripts, suspend, frontlight) lives inline in `crates/plato/src/app.rs`'s event loop.
 
-Decide first: whether upstream merges are still worth their cost.
+Decided on 2026-12-04 (`docs/plans/2026-12-04-plato-upstream.md`): keep merging thataboy's fork
+until a merge costs more than a day or this rewrite is scheduled.
