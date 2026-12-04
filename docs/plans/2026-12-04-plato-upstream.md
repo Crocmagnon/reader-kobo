@@ -1,6 +1,7 @@
 # Plato upstream: what to bring in, and whether to keep following it
 
-Status: study, waiting for Gabriel's decisions. Date: 2026-12-04. Our `main` at the time: `39beb54`.
+Status: decided (see the last section); the merge is in progress. Date: 2026-12-04. Our `main`
+at the time of the study: `39beb54`.
 
 A few words used below: *upstream* is the project we forked; a *merge* brings all of its new
 commits in at once, where a *cherry-pick* copies one commit at a time; a *conflict* is a place
@@ -44,9 +45,10 @@ baskerville/plato still matters in one place: our release build downloads basker
 published `plato-0.9.45.zip` (checked by its SHA-256) for the prebuilt native libraries. That
 holds whatever we decide below.
 
-How far we diverged, outside our own reader-hub module: 34 of Plato's existing files changed, plus
-12 new files of ours (Wi-Fi manager, image viewer, brightness gestures, emulator control): about
-3,300 lines added and 200 removed, of which about 2,000 are in our new files. The Plato file we
+How far we diverged, outside our own reader-hub module and its tests: 34 of Plato's existing
+files changed, plus 7 new files of ours (Wi-Fi manager, image viewer, brightness gestures,
+emulator control, a keyboard layout test): about 2,800 lines added and 200 removed, of which
+about 1,500 are in our new files. The Plato file we
 change most is the main event loop (`crates/plato/src/app.rs`), then the home view and the
 settings.
 
@@ -69,10 +71,10 @@ Reading guide: *conflict* is what the trial merge of all twelve together showed 
   before an EPUB load or jump that is predicted to take more than about 150 ms. Opening a book
   now always does a full screen refresh (a black flash), where today only the book reopened at
   start-up does.
-- **Conflict**: 4 of the 5, all trivial, all from `9450ed0`: an import line where we added the
+- **Conflict**: 4 of the 5, all trivial, from `9450ed0`: an import line where we added the
   image viewer's lookup, a module line where we made the clock public, the tests at the end of the
-  settings file, and in the reader view the place where our brightness edge swipe sits next to the
-  timer's reset.
+  settings file (shared with `cd647e4`, section 5), and in the reader view the place where our
+  brightness edge swipe sits next to the timer's reset.
 - **Adaptation**: our brightness swipe ends the event handling early, so put the timer's reset
   before it; otherwise a swipe skips the reset.
 - **Risk**: medium. The reader view is where our image viewer, brightness gestures and reader-hub
@@ -162,9 +164,9 @@ shows where we are relative to thataboy, and the next merge starts from there), 
 1. the 5 conflicts resolved by keeping both sides (done once in the trial, about 15 minutes);
 2. the two adaptations: the cache version (section 4) and the timer's reset (section 1);
 3. the tests, then a trial on both devices: open a long EPUB twice (the second opening should
-   be faster, with a flash when it opens), turn pages, watch the chapter counter, open the table of contents, use the "Use
-   default" entry, the image viewer and the brightness swipes, run a sync, look at covers on the
-   Libra Colour (also in dark mode).
+   be faster, with a flash when it opens), turn pages, watch the chapter counter, open the
+   table of contents, use the "Use default" entry, the image viewer and the brightness swipes,
+   run a sync, look at covers on the Libra Colour (also in dark mode).
 
 What the trial merge did not cover: it was built for the computer, not for the Kobo's processor,
 and only the core tests ran. The PR's build for the Kobo and the device trial cover the rest.
@@ -212,10 +214,9 @@ one of these happens:
 If thataboy goes quiet, nothing changes: a merge with nothing new costs nothing. Switching later
 costs nothing more than switching now: a hard fork is just "stop merging".
 
-## Decisions for Gabriel
+## Decisions (Gabriel, 2026-12-04)
 
-1. **Keep following thataboy (A, recommended) or hard fork (B)?**
-2. **Merge the twelve upstream commits now**, in one PR with the two adaptations? Recommended:
-   yes, whatever the answer to 1: a hard fork only stops future merges, and these improvements
-   are worth having either way. That PR then waits on your device trial on the Libra H₂O and the
-   Libra Colour (the checklist is in "How to bring them in").
+1. **Option A**: keep following thataboy, with the exit rule above.
+2. **Merge the twelve upstream commits now**, in one PR with the two adaptations. That PR waits
+   on Gabriel's device trial on the Libra H₂O and the Libra Colour (the checklist is in "How to
+   bring them in").
