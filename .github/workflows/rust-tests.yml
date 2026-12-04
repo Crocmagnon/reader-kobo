@@ -21,8 +21,9 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
+  cargo-test:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
@@ -32,7 +33,7 @@ jobs:
       - name: Install the system libraries
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends \
+          sudo apt-get install -yq --no-install-recommends pkg-config \
             libfreetype-dev libharfbuzz-dev libdjvulibre-dev libgumbo-dev libjbig2dec0-dev \
             libopenjp2-7-dev libjpeg-dev libpng-dev zlib1g-dev libbz2-dev libsdl2-dev
 
@@ -56,4 +57,4 @@ jobs:
         run: ./tools/dev-env.sh
 
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
