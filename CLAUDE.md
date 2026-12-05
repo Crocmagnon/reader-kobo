@@ -1,1 +1,1 @@
-Cross-repository tracking of the reader-hub ecosystem (deployments, permissions, open threads): [reader-hub `docs/plans/ecosystem.md`](https://github.com/Crocmagnon/reader-hub/blob/main/docs/plans/ecosystem.md).
+Vision and cross-repository tracking of the reader-hub ecosystem (open threads, trade-offs, deployments, permissions); `ecosystem.md` is this project's vision document: [reader-hub `docs/plans/ecosystem.md`](https://github.com/Crocmagnon/reader-hub/blob/main/docs/plans/ecosystem.md).
