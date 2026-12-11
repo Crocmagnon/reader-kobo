@@ -1,5 +1,7 @@
 mod bottom_bar;
 
+use std::borrow::Cow;
+use lazy_static::lazy_static;
 use regex::Regex;
 use crate::device::CURRENT_DEVICE;
 use crate::framebuffer::{Framebuffer, UpdateMode, Pixmap};
@@ -61,6 +63,20 @@ fn language_matches(language: &str, languages: &[String]) -> bool {
     !language.is_empty() && languages.iter().any(|l| primary_language(l) == language)
 }
 
+// HtmlDocument parses XML: an unclosed <br> would swallow what follows it.
+fn close_void_elements(html: &str) -> Cow<'_, str> {
+    lazy_static! {
+        static ref VOID_ELEMENT: Regex = Regex::new(r"(?i)<((?:br|hr)(?:\s[^>]*[^>\s/])?)\s*(/?)>").unwrap();
+    }
+    VOID_ELEMENT.replace_all(html, |caps: &regex::Captures| {
+        if caps[2].is_empty() {
+            format!("<{}/>", &caps[1])
+        } else {
+            caps[0].to_string()
+        }
+    })
+}
+
 fn query_to_content(query: &str, language: &String, fuzzy: bool, target: Option<&String>, context: &mut Context) -> String {
     let mut content = String::new();
     let mut searched = 0;
@@ -91,7 +107,7 @@ fn query_to_content(query: &str, language: &String, fuzzy: bool, target: Option<
                 // regex does not support back reference so this will have to do
                 let detect_html = Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").unwrap();
                 if detect_html.is_match(&body) {
-                    content.push_str(&body);
+                    content.push_str(&close_void_elements(&body));
                 } else {
                     content.push_str(&format!("<pre>{}</pre>", body.replace('<', "&lt;").replace('>', "&gt;")));
                 }
@@ -709,7 +725,38 @@ impl View for Dictionary {
 
 #[cfg(test)]
 mod tests {
-    use super::language_matches;
+    use super::{language_matches, close_void_elements};
+    use crate::document::{Document, Location};
+    use crate::document::html::HtmlDocument;
+
+    const WIKDICT_BODY: &str = "<div>/<font color=\"gray\">dɹæb</font>/<br>\n<div><font class=\"grammar\" color=\"green\">adjective</font></div><ol><li>brownish yellow<ol><li><div>beigeâtre</div></li></ol></li></ol></div>";
+
+    fn rendered_words(html: &str) -> Vec<String> {
+        let mut doc = HtmlDocument::new_from_memory(html);
+        doc.load_test_fonts();
+        let (words, _) = doc.words(Location::Exact(0)).unwrap();
+        words.into_iter().map(|w| w.text).collect()
+    }
+
+    #[test]
+    fn closes_br_and_hr_written_without_a_slash() {
+        assert_eq!(close_void_elements("a<br>b<br >c<BR>d"), "a<br/>b<br/>c<BR/>d");
+        assert_eq!(close_void_elements("<hr class=\"x\">"), "<hr class=\"x\"/>");
+        assert_eq!(close_void_elements("<hr class=\"x\" >"), "<hr class=\"x\"/>");
+    }
+
+    #[test]
+    fn leaves_closed_and_other_elements_alone() {
+        for html in ["<br/>", "<br />", "<hr class=\"x\"/>", "<b>x</b>", "<brx>y</brx>", "<hrule>z</hrule>"] {
+            assert_eq!(close_void_elements(html), html);
+        }
+    }
+
+    #[test]
+    fn closing_the_br_makes_the_definition_render() {
+        let words = rendered_words(&close_void_elements(WIKDICT_BODY));
+        assert!(words.iter().any(|w| w == "beigeâtre"), "{:?}", words);
+    }
 
     fn langs(tags: &[&str]) -> Vec<String> {
         tags.iter().map(|t| t.to_string()).collect()
