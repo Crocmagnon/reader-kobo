@@ -44,25 +44,25 @@ avec le dictionnaire de Plato sur la Libra Colour et la H₂O ; `dictionaries/` 
 ## Handoff
 
 État au 11/12 soir : PR #71 en brouillon, tête `8f0ba31` (+ ce plan). Relecture indépendante
-(chef, `review-kobo71`) : fusionnable sous réserve de la mémoire ; delta `8f0ba31` en
-revérification. Colour : Plato de test (binaire de la branche, version `dev`) + 4 dictionnaires
+(chef, `review-kobo71`) de `8f0ba31` : fusionnable sous réserve de l'essai sur la liseuse, aucun
+défaut nouveau. Essai Colour réussi (Gabriel) : définitions FR/EN et traductions WikDict
+affichées. `info.log` du dernier essai non relu (liseuse débranchée avant). Colour : Plato de test (binaire de la branche, version `dev`) + 4 dictionnaires
 installés ; l'ancien binaire 2026.12.3 est sauvegardé dans `~/.cache/reader-kobo/colour-backup-2026.12.3`.
 Ressource `kobo-readers` tenue par `kobo-dico` : à reprendre au board.
 
 À faire, dans l'ordre :
 
-1. Lire l'issue de l'essai WikDict de Gabriel sur la Colour (point `kobo-dico-essai-wikdict`).
-2. Verdict du relecteur sur `8f0ba31` (via le chef) ; retouches en commits séparés.
-3. Rebaser sur `main`, passer la PR en `ready`. Fusion : par Gabriel, ou par toi seulement s'il
+1. Faire relire ce plan (commit docs) si le chef le demande.
+2. Rebaser sur `main`, passer la PR en `ready`. Fusion : par Gabriel, ou par toi seulement s'il
    te le dit lui-même dans ta session.
-4. Release : tag `kobo-2026.12.4` sur le commit fusionné de `main`, pousser le tag (voir
+3. Release : tag `kobo-2026.12.4` sur le commit fusionné de `main`, pousser le tag (voir
    `doc/BUILD.md`, « Releases ») ; la Colour reviendra de `dev` à une version publiée par l'OTA.
-5. H₂O (512 Mo) : la brancher, avec l'accord de Gabriel dans ta session, lancer
+4. H₂O (512 Mo) : la brancher, avec l'accord de Gabriel dans ta session, lancer
    `tools/install_dictionaries.py` (après l'OTA 2026.12.4, sinon sa 1re recherche gèlerait des
    dizaines de minutes), essai, et lire `info.log`. Pas d'outil pour la mémoire : si Plato est tué
    (OOM) ou redémarre à la 1re recherche, c'est la mémoire. Repli : ne lier que le français, ou
    l'index compact de la carte `liseuses-dictionnaire-prechargement`.
-6. Rendre la ressource `kobo-readers`, proposer la suppression de rien (aucun artefact publié).
+5. Rendre la ressource `kobo-readers`, aucun artefact publié à supprimer.
 
 À ne pas refaire : la recherche des sources ; FreeDict ; la conversion StarDict sur la liseuse.
 
