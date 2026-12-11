@@ -3,7 +3,7 @@
 
 Downloads, into a cache on the computer, the monolingual dictionaries of reader.dict
 (Wiktionnaire, Wiktionary) in the dictd format Plato reads, and WikDict's bilingual
-French-English dictionaries in the StarDict format, which Plato converts at its next start.
+French-English dictionaries in the StarDict format, given a dictd index here.
 They replace those already installed in `.adds/reader-kobo/dictionaries/`, and each
 dictionary is tied to its language in `Settings.toml`, so that a book only loads the
 dictionaries of its language.
@@ -18,6 +18,7 @@ import argparse
 import getpass
 import os
 import shutil
+import struct
 import sys
 import tomllib
 import urllib.request
@@ -37,31 +38,62 @@ class Source:
     # The name Plato shows, and the key of the dictionary in Settings.toml.
     name: str
     url: str
-    # Member of the archive -> file name in the dictionary's directory.
-    members: dict
+    # Path of the dictionary's files in the archive, without their extension.
+    prefix: str
     languages: list
-    # For a StarDict dictionary: Plato names the converted dictionary after its bookname.
     stardict: bool = False
+
+    def required(self):
+        extensions = ("ifo", "idx", "dict") if self.stardict else ("index", "dict.dz")
+        return [f"{self.prefix}.{ext}" for ext in extensions]
 
 
 SOURCES = [
     Source("Wiktionnaire (fr)", "https://www.reader-dict.com/file/fr/dictorg-fr-fr-noetym.zip",
-           {"reader.dict-fr.index": "Wiktionnaire (fr).index",
-            "reader.dict-fr.dict.dz": "Wiktionnaire (fr).dict.dz"},
-           FRENCH),
+           "reader.dict-fr", FRENCH),
     Source("Wiktionary (en)", "https://www.reader-dict.com/file/en/dictorg-en-en-noetym.zip",
-           {"reader.dict-en.index": "Wiktionary (en).index",
-            "reader.dict-en.dict.dz": "Wiktionary (en).dict.dz"},
-           ENGLISH),
+           "reader.dict-en", ENGLISH),
     Source("WikDict fr-en", "https://download.wikdict.com/dictionaries/stardict/wikdict-fr-en.zip",
-           {f"wikdict-fr-en/stardict.{ext}": f"wikdict-fr-en.{ext}"
-            for ext in ("ifo", "idx", "syn", "dict")},
-           FRENCH, stardict=True),
+           "wikdict-fr-en/stardict", FRENCH, stardict=True),
     Source("WikDict en-fr", "https://download.wikdict.com/dictionaries/stardict/wikdict-en-fr.zip",
-           {f"wikdict-en-fr/stardict.{ext}": f"wikdict-en-fr.{ext}"
-            for ext in ("ifo", "idx", "dict")},
-           ENGLISH, stardict=True),
+           "wikdict-en-fr/stardict", ENGLISH, stardict=True),
 ]
+
+DICTD_DIGITS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+
+def dictd_number(n):
+    digits = ""
+    while True:
+        n, digit = divmod(n, 64)
+        digits = DICTD_DIGITS[digit] + digits
+        if n == 0:
+            return digits
+
+
+def stardict_entries(data, with_location):
+    """Yields (word, rest) of a StarDict .idx (rest: offset, size) or .syn (rest: entry number)."""
+    fmt = ">II" if with_location else ">I"
+    width = struct.calcsize(fmt)
+    i = 0
+    while i < len(data):
+        end = data.index(b"\0", i)
+        word = data[i:end].decode()
+        yield word, struct.unpack_from(fmt, data, end + 1)
+        i = end + 1 + width
+
+
+def stardict_to_dictd_index(ifo, idx, syn):
+    """The dictd index of a StarDict dictionary, pointing into its unchanged .dict file.
+
+    Plato sorts the index itself (it lacks dictfmt's marker)."""
+    if "idxoffsetbits=64" in ifo:
+        raise SystemExit("64-bit StarDict offsets are not supported")
+    lines = [(word, *location) for word, location in stardict_entries(idx, True)]
+    for word, (number,) in stardict_entries(syn, False) if syn else ():
+        lines.append((word, *lines[number][1:]))
+    return "".join(f"{' '.join(word.split())}\t{dictd_number(offset)}\t{dictd_number(size)}\n"
+                   for word, offset, size in lines)
 
 
 def download(source, cache, refresh):
@@ -80,7 +112,7 @@ def download(source, cache, refresh):
 
 def check_archive(source, archive):
     with zipfile.ZipFile(archive) as z:
-        missing = set(source.members) - set(z.namelist())
+        missing = set(source.required()) - set(z.namelist())
         if missing:
             raise SystemExit(f"{source.name}: {archive} lacks {', '.join(sorted(missing))}")
         bad = z.testzip()
@@ -88,23 +120,27 @@ def check_archive(source, archive):
             raise SystemExit(f"{source.name}: {archive} is corrupted ({bad})")
 
 
-def set_bookname(ifo, name):
-    lines = ifo.split("\n")
-    return "\n".join(f"bookname={name}" if line.startswith("bookname=") else line
-                     for line in lines)
-
-
 def install(source, archive, dictionaries):
     target = dictionaries / source.name
     staging = dictionaries / f".{source.name}.part"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir()
+    base = staging / source.name
     with zipfile.ZipFile(archive) as z:
-        for member, name in source.members.items():
-            data = z.read(member)
-            if name.endswith(".ifo"):
-                data = set_bookname(data.decode(), source.name).encode()
-            (staging / name).write_bytes(data)
+        if source.stardict:
+            syn = f"{source.prefix}.syn"
+            index = stardict_to_dictd_index(z.read(f"{source.prefix}.ifo").decode(),
+                                            z.read(f"{source.prefix}.idx"),
+                                            z.read(syn) if syn in z.namelist() else None)
+            base.with_name(f"{source.name}.index").write_text(index)
+            with z.open(f"{source.prefix}.dict") as src, \
+                 open(base.with_name(f"{source.name}.dict"), "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        else:
+            for ext in ("index", "dict.dz"):
+                with z.open(f"{source.prefix}.{ext}") as src, \
+                     open(base.with_name(f"{source.name}.{ext}"), "wb") as dst:
+                    shutil.copyfileobj(src, dst)
     shutil.rmtree(target, ignore_errors=True)
     staging.rename(target)
     size = sum(f.stat().st_size for f in target.iterdir()) / 1e6
@@ -169,8 +205,6 @@ def main():
         print(f"No {settings}: set each dictionary's languages in Plato, by tapping and holding "
               "its label in the dictionary's bottom bar.")
 
-    if any(s.stardict for s in SOURCES):
-        print("Plato converts the WikDict dictionaries at its next start, which takes longer.")
     os.sync()
     print("Done: eject the e-reader.")
 
