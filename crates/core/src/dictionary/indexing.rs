@@ -71,13 +71,19 @@ fn normalize(entries: &mut Vec<Entry>, metadata: &Metadata) {
 impl<R: BufRead> IndexReader for Index<R> {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, metadata: &Metadata) -> Vec<Entry> {
         if let Some(br) = self.state.take() {
+            let start = std::time::Instant::now();
             let has_dictfmt = self.entries.iter()
                                   .any(|e| e.headword.contains("dictfmt"));
-            if let Ok(mut index) = parse_index(br, false) {
-                self.entries.append(&mut index.entries);
-                if !has_dictfmt {
-                    normalize(&mut self.entries, metadata)
-                }
+            match parse_index(br, false) {
+                Ok(mut index) => {
+                    self.entries.append(&mut index.entries);
+                    if !has_dictfmt {
+                        normalize(&mut self.entries, metadata)
+                    }
+                    eprintln!("Dictionary index loaded: {} entries in {:.1} s (normalized: {}).",
+                              self.entries.len(), start.elapsed().as_secs_f32(), !has_dictfmt);
+                },
+                Err(e) => eprintln!("Can't load dictionary index: {:#}.", e),
             }
         }
         self.find(headword, fuzzy)
