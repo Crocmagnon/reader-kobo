@@ -94,6 +94,11 @@ impl HtmlDocument {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn load_test_fonts(&mut self) {
+        self.engine.load_test_fonts();
+    }
+
     pub fn update(&mut self, text: &str) {
         self.size = text.len();
         self.content = XmlParser::new(text).parse();

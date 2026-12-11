@@ -46,55 +46,44 @@ pub trait IndexReader {
     fn find(&self, headword: &str, fuzzy: bool) -> Vec<Entry>;
 }
 
-fn normalize(entries: &[Entry], metadata: &Metadata) -> Vec<Entry> {
-    let mut result: Vec<Entry> = Vec::with_capacity(entries.len());
-
-    for entry in entries.iter() {
-        let mut headword = entry.headword.clone();
-
-        if !metadata.all_chars {
-            headword = headword.chars()
-                               .filter(|c| c.is_alphanumeric() || c.is_whitespace())
-                               .collect();
-        }
+fn normalize(entries: &mut Vec<Entry>, metadata: &Metadata) {
+    for entry in entries.iter_mut() {
+        let mut headword = if metadata.all_chars {
+            entry.headword.clone()
+        } else {
+            entry.headword.chars()
+                 .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+                 .collect()
+        };
 
         if !metadata.case_sensitive {
             headword = headword.to_lowercase();
         }
 
-        let mut i = result.len();
-
-        while i > 0 && headword < result[i-1].headword {
-            i -= 1;
+        if headword != entry.headword {
+            entry.original = Some(std::mem::replace(&mut entry.headword, headword));
         }
-
-        let original = if headword != entry.headword {
-            Some(entry.headword.clone())
-        } else {
-            None
-        };
-
-        result.insert(i, Entry {
-            headword,
-            offset: entry.offset,
-            size: entry.size,
-            original,
-        });
     }
 
-    result
+    entries.sort_by(|a, b| a.headword.cmp(&b.headword));
 }
 
 impl<R: BufRead> IndexReader for Index<R> {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, metadata: &Metadata) -> Vec<Entry> {
         if let Some(br) = self.state.take() {
+            let start = std::time::Instant::now();
             let has_dictfmt = self.entries.iter()
                                   .any(|e| e.headword.contains("dictfmt"));
-            if let Ok(mut index) = parse_index(br, false) {
-                self.entries.append(&mut index.entries);
-                if !has_dictfmt {
-                    self.entries = normalize(&self.entries, metadata)
-                }
+            match parse_index(br, false) {
+                Ok(mut index) => {
+                    self.entries.append(&mut index.entries);
+                    if !has_dictfmt {
+                        normalize(&mut self.entries, metadata)
+                    }
+                    eprintln!("Dictionary index loaded: {} entries in {:.1} s (normalized: {}).",
+                              self.entries.len(), start.elapsed().as_secs_f32(), !has_dictfmt);
+                },
+                Err(e) => eprintln!("Can't load dictionary index: {:#}.", e),
             }
         }
         self.find(headword, fuzzy)
@@ -336,5 +325,35 @@ mod tests {
         let r = index.find("Bar", false);
         assert!(!r.is_empty());
         assert_eq!(r.first().unwrap().headword, "Bar");
+    }
+
+    // Indexes not written by dictfmt (reader.dict's, for one) are sorted their own way: their
+    // headwords are normalized and sorted again on the first lookup.
+    #[test]
+    fn test_load_and_find_normalizes_an_index_not_written_by_dictfmt() {
+        let index = "\
+00-database-short\tA\tB
+été\tC\tD
+Maison\tE\tF
+maison\tG\tH
+porte-monnaie\tI\tJ
+portemonnaie\tK\tL
+Zèbre\tM\tN
+";
+        let mut index = parse_index(std::io::Cursor::new(index), true).unwrap();
+        let metadata = Metadata { all_chars: false, case_sensitive: false };
+
+        let r = index.load_and_find("maison", false, &metadata);
+        let found: Vec<_> = r.iter().map(|e| (e.original.as_deref(), e.offset)).collect();
+        assert_eq!(found, vec![(Some("Maison"), decode_number("E").unwrap()),
+                               (None, decode_number("G").unwrap())]);
+
+        let r = index.load_and_find("portemonnaie", false, &metadata);
+        assert_eq!(r.iter().map(|e| e.original.as_deref()).collect::<Vec<_>>(),
+                   vec![Some("porte-monnaie"), None]);
+
+        let headwords: Vec<_> = index.entries.iter().map(|e| e.headword.as_str()).collect();
+        assert_eq!(headwords, vec!["00databaseshort", "maison", "maison", "portemonnaie",
+                                   "portemonnaie", "zèbre", "été"]);
     }
 }
