@@ -1,7 +1,8 @@
 name: contrib tests
 
 # The launchers' tests: Plato's restart and USB sharing by contrib/plato.sh, and the update's
-# switch and rollback by contrib/plato.sh and contrib/reader-kobo-launch.sh.
+# switch and rollback by contrib/plato.sh and contrib/reader-kobo-launch.sh; and the dictionary
+# installer's, tools/install_dictionaries.py, which runs on a computer.
 
 on:
   pull_request:
@@ -9,12 +10,16 @@ on:
       - '.github/workflows/contrib-tests.yml'
       - 'contrib/*.sh'
       - 'contrib/tests/**'
+      - 'tools/install_dictionaries.py'
+      - 'tools/tests/**'
   push:
     branches: [main]
     paths:
       - '.github/workflows/contrib-tests.yml'
       - 'contrib/*.sh'
       - 'contrib/tests/**'
+      - 'tools/install_dictionaries.py'
+      - 'tools/tests/**'
 
 permissions:
   contents: read
@@ -33,6 +38,8 @@ jobs:
           sudo apt-get install -yq --no-install-recommends busybox
       - name: Test with dash
         run: python3 -m unittest discover -v -s contrib/tests
+      - name: Test the dictionary installer
+        run: python3 -m unittest discover -v -s tools/tests
       - name: Test with BusyBox ash
         run: |
           set -euo pipefail
