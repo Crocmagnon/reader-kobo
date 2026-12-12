@@ -1,1 +1,6 @@
 Vision and cross-repository tracking of the reader-hub ecosystem (open threads, standing decisions, deployments, permissions): [reader-hub `docs/plans/ecosystem.md`](https://github.com/Crocmagnon/reader-hub/blob/main/docs/plans/ecosystem.md), the ecosystem's vision document.
+
+## Working in this repository
+
+- This is a fork of `thataboy/plato`. In each clone, run `gh repo set-default Crocmagnon/reader-kobo`, otherwise `gh pr create` targets upstream (a PR thataboy/plato#2 was opened that way by mistake).
+- The Libra Colour and the H₂O can be mounted at the same time, as `KOBOeReader` or `KOBOeReader1`: read `.kobo/version` of the mount point before writing, to know which e-reader it is.
