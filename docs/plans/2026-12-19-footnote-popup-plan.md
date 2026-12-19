@@ -136,7 +136,7 @@ fn footnotes_are_hidden_but_endnotes_stay() {
 
 **Files:**
 - Create: `crates/core/src/view/reader/footnote_popup.rs`
-- ~~Create: `css/footnote.css`~~ : abandonné à la revue finale, la fenêtre garde `css/html.css` du livre (police, taille et graisse du livre).
+- ~~Create: `css/footnote.css`~~ : abandonné à la revue finale. La fenêtre garde la feuille du lecteur par défaut de `HtmlDocument` (`css/html.css`, avec `css/html-user.css`) et reprend la police, la taille et la graisse du livre.
 - Modify: `crates/core/src/view/reader/mod.rs:1-12` (`mod footnote_popup;`)
 - Modify: `crates/core/src/view/mod.rs:488` (variante `ViewId::FootnotePopup`)
 
@@ -147,7 +147,7 @@ fn footnotes_are_hidden_but_endnotes_stay() {
   - `pub fn FootnotePopup::new(reader_rect: Rectangle, html: &str, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup>` : `None` si la note ne donne aucun texte (première page sans mots).
   - Fonctions pures, testées : `fn popup_rect(reader_rect: Rectangle, content_height: i32, margin: i32) -> Rectangle` (bas de l'écran, hauteur = `min(content_height + 2*margin, 40 % de reader_rect)`) ; `fn button_action(page: usize, pages: usize, forward: bool) -> ButtonAction` avec `enum ButtonAction { Page(usize), Close, Nothing }`.
 
-Comportement (Global Constraints) : mise en page par `HtmlDocument::new_from_memory`, `layout(largeur intérieure, hauteur intérieure maximale, context.settings.reader.font_size, dpi)`, `set_viewer_stylesheet("css/html.css")` (initialement `css/footnote.css`, abandonné à la revue finale), pages parcourues à l'ouverture avec `resolve_location(Location::Next(..))` pour connaître N et leurs positions ; hauteur du contenu d'une note d'une page = bas du plus bas des rectangles de `words(Location::Exact(0))`. Rendu : bordure (`THICKNESS_MEDIUM`), fond blanc, pixmap de la page courante, « n/N » en bas à droite si N > 1. Événements, sur le modèle de `QrOverlay` (`reader_hub/qr.rs`) : capture tous les gestes et boutons ; `Tap` hors du rect → `hub.send(Event::Close(ViewId::FootnotePopup))` ; `Swipe` `Dir::North`/`Dir::South` partant du rect → page suivante/précédente ; bouton `Forward`/`Backward` `Released` → `button_action`. Rafraîchissement partiel (`UpdateMode::Gui`) du rect à l'ouverture et à chaque page.
+Comportement (Global Constraints) : mise en page par `HtmlDocument::new_from_memory`, `layout(largeur intérieure, hauteur intérieure maximale, context.settings.reader.font_size, dpi)`, la feuille du lecteur par défaut de `HtmlDocument` (le `set_viewer_stylesheet("css/footnote.css")` prévu a été abandonné à la revue finale), pages parcourues à l'ouverture avec `resolve_location(Location::Next(..))` pour connaître N et leurs positions ; hauteur du contenu d'une note d'une page = bas du plus bas des rectangles de `words(Location::Exact(0))`. Rendu : bordure (`THICKNESS_MEDIUM`), fond blanc, pixmap de la page courante, « n/N » en bas à droite si N > 1. Événements, sur le modèle de `QrOverlay` (`reader_hub/qr.rs`) : capture tous les gestes et boutons ; `Tap` hors du rect → `hub.send(Event::Close(ViewId::FootnotePopup))` ; `Swipe` `Dir::North`/`Dir::South` partant du rect → page suivante/précédente ; bouton `Forward`/`Backward` `Released` → `button_action`. Rafraîchissement partiel (`UpdateMode::Gui`) du rect à l'ouverture et à chaque page.
 
 - [x] **Step 1: tests qui échouent** (dans le fichier)
 
@@ -194,16 +194,16 @@ fn note_without_text_gives_no_popup() { /* new(..., "<html><body><p></p></body><
 
 - [x] Construire avec `tools/kobo-build.sh` et copier `dist/` dans `.adds/reader-kobo/` de la Libra Colour, comme le décrit `README.md` (lire `.kobo/version` du point de montage avant d'écrire ; reader-kobo quitté pendant la copie).
 - [x] *Fiers de hache*, « Le Jour de Crôm » : appel 1 → fenêtre « 1. Lire *Chaos sous la montagne*, roman. », la page ne bouge pas ; toucher hors → fermée ; les quatre notes absentes de la fin du chapitre ; un lien du sommaire saute toujours au chapitre.
-- [x] Boutons physiques, fenêtre ouverte : « suivant » ferme (note d'une page) sans tourner la page du livre.
-- [x] Note longue (autre livre, ou EPUB d'essai fabriqué) : glisser et boutons parcourent les pages, « n/N » affiché.
+- [ ] Boutons physiques, fenêtre ouverte : « suivant » ferme (note d'une page) sans tourner la page du livre.
+- [ ] Note longue (autre livre, ou EPUB d'essai fabriqué) : glisser et boutons parcourent les pages, « n/N » affiché.
 - [ ] PR étiquetée `à tester` avec ces points pour Gabriel.
 
 ### Retouches après le premier essai (2026-12-19)
 
-L'essai de 1c83f54 sur la Libra Colour a relevé des défauts d'affichage et le cas des notes avec image (voir le design, section des retouches).
+L'essai sur la Libra Colour a relevé des défauts d'affichage et le cas des notes avec image (voir le design, section des retouches).
 
-- [x] Point (séparateur du lien retour) en tête de note : bf8d796.
-- [x] Ligne blanche en haut, texte trop bas, bas des g et ç coupé : la fenêtre est cadrée sur les lignes d'encre de la page 0, sans toucher au moteur ; marges gauche et droite du lecteur ; log des mesures : b27a6e0.
-- [x] Lien « Voir l'image » vers la visionneuse plein écran ; « Cette note n'a pas de texte. » quand la note n'a qu'une image : b3b2ef1.
-- [x] Retouches de la relecture : clippy (1f7ea35), marge par défaut calculée à 300 dpi comme le moteur (003d7e6), image `data:` non résolue et absente du log (151558d).
-- [ ] Deuxième essai sur la Libra Colour : haut de la fenêtre, g et ç, marges, « Voir l'image », retour au livre.
+- [x] Point (séparateur du lien retour) en tête de note  : commit « …point en tête de note… » de la PR #85.
+- [x] Ligne blanche en haut, texte trop bas, bas des g et ç coupé : la fenêtre est cadrée sur les lignes d'encre de la page 0, sans toucher au moteur ; marges gauche et droite du lecteur ; log des mesures.
+- [x] Lien « Voir l'image » vers la visionneuse plein écran ; « Cette note n'a pas de texte. » quand la note n'a qu'une image.
+- [x] Retouches de la relecture : avertissement clippy, marge par défaut calculée à 300 dpi comme le moteur, image `data:` non résolue et absente du log.
+- [ ] Deuxième essai sur la Libra Colour : haut de la fenêtre, g et ç, marges, « Voir l'image », retour au livre, boutons physiques et note longue (Task 5).
