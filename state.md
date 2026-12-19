@@ -26,12 +26,13 @@ Build et essai :
 - [x] Lien « Voir l'image » : b3b2ef1 (2026-12-19). Type `FootnoteContent` (`Note` existait déjà), `new` prend `&FootnoteContent` et `&NoteStyle`. Pas de test automatique de `FootnotePopup::new` (il faut un `Context`).
 - [x] Relecture Opus de bf8d796^..b3b2ef1 (2026-12-19) : « fusionnable après retouches » (clippy +1 ; marges décalées hors 300 dpi avec la marge par défaut). Tests et reproducteur vérifiés par le relecteur.
 - [x] Retouches de la relecture : 1f7ea35 (clippy), 003d7e6 (marge, `book_margin_px`), 151558d (log `data:`), a9f253d (imports). Tests verts, clippy 281 selon l'implémenteur.
-- [ ] Re-relecture de b3b2ef1..a9f253d par le même relecteur : en cours.
+- [x] Re-relecture de b3b2ef1..a9f253d : « fusionnable » sur a9f253d (2026-12-19).
+- [x] Rebase sur `origin/main` (2026-12-19), tête 095e26b, code identique (range-diff). Vérification du rebase et tests par le relecteur : en cours.
 - [ ] Build de b3b2ef1 (tête b92cda7) copié sur la Libra Colour le 2026-12-19 ; essai par Gabriel en attente : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
 - [ ] Mettre à jour le plan (cases, retouches), PR #85 prête (`gh pr ready`), merge selon CLAUDE.md. Issue `à tester` pour ce qui n'aura pas été essayé.
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : retour de Gabriel sur l'essai (build de b3b2ef1) ; verdict de la re-relecture sur a9f253d (agent a12c0d9ebb51d3c3d).
+**Next step** : retour de Gabriel sur l'essai ; verdict du relecteur sur 095e26b. Ensuite : plan à jour, `gh pr ready`, merge selon CLAUDE.md avec `--match-head-commit`.
 
 **Decisions** :
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
@@ -66,9 +67,8 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Re-relecteur Opus (agent a12c0d9ebb51d3c3d) sur a9f253d, lancé le 2026-12-19. « Fusionnable » : après l'essai OK, rebaser sur `origin/main`, re-tester, mettre à jour le plan, `gh pr ready`, merge. S'il n'est plus listé sans verdict : nouveau relecteur Opus, SHA b3b2ef1 déjà relu et son rapport (défauts 1 à 3).
+- Relecteur Opus (agent a12c0d9ebb51d3c3d) : vérifie le rebase 095e26b (range-diff contre a9f253d, tests). « Fusionnable » + essai OK : plan à jour, `gh pr ready`, merge. S'il n'est plus listé sans verdict : relancer un relecteur Opus pour cette seule vérification.
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
-  - `main` a bougé (fusions Renovate) : rebaser `feat/footnote-popup` sur `origin/main` avant le merge, une fois l'implémenteur fini.
 
 ## Pour l'utilisateur, non lu
 
