@@ -95,3 +95,7 @@ th {
 th, td {
 	padding: 0.67em;
 }
+
+[epub|type~="footnote"], [epub|type~="footnotes"], [role="doc-footnote"] {
+	display: none !important;
+}

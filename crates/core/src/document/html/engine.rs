@@ -2503,6 +2503,20 @@ mod tests {
     }
 
     #[test]
+    fn footnotes_are_hidden_but_endnotes_stay() {
+        let css = concat!(include_str!("../../../../../css/epub.css"), ".ntb { display: block }");
+        let (_, pages) = layout(r#"<html><body><p>Texte</p>
+            <section epub:type="footnotes"><h2>Notes</h2>
+            <aside class="ntb" epub:type="footnote" id="n1"><p>Pied</p></aside></section>
+            <aside role="doc-footnote"><p>Role</p></aside>
+            <aside epub:type="endnote"><p>Fin</p></aside>
+            <div epub:type="note"><p>Encadré</p></div></body></html>"#, css, 800, 0);
+        let words: Vec<_> = texts(&pages).iter().map(|t| t.text.as_str()).collect();
+        assert!(words.contains(&"Texte") && words.contains(&"Fin") && words.contains(&"Encadré"));
+        assert!(!words.contains(&"Pied") && !words.contains(&"Role") && !words.contains(&"Notes"));
+    }
+
+    #[test]
     fn paragraph_in_a_zero_width_block_does_not_panic() {
         // A block with no width has no room for text; laying it out must not panic.
         let (_, pages) = layout("<div><p>Text</p></div>", "div {margin-left:150px; margin-right:150px;}", 200, 0);
