@@ -2525,6 +2525,41 @@ mod tests {
         assert!(!words.contains(&"Pied") && !words.contains(&"Isolée") && !words.contains(&"Role") && !words.contains(&"Notes"));
     }
 
+    fn note_call_markup() -> &'static str {
+        r#"<html><body><p>mot <a epub:type="noteref" href="n.xhtml#1">1</a> mot <sup>2</sup> <sup><a epub:type="noteref" href="n.xhtml#3">3</a></sup> <a role="doc-noteref" href="n.xhtml#4">4</a></p></body></html>"#
+    }
+
+    fn note_call_sizes_and_baselines(css: &str, markup: &str) -> std::collections::HashMap<String, (u32, i32)> {
+        let (_, pages) = layout(markup, css, 800, 0);
+        texts(&pages).iter().map(|t| (t.text.clone(), (t.font_size, t.position.y))).collect()
+    }
+
+    fn reader_css() -> String {
+        [include_str!("../../../../../css/html.css"), include_str!("../../../../../css/epub.css")].concat()
+    }
+
+    #[test]
+    fn note_calls_are_raised_and_smaller_like_a_sup_and_not_twice() {
+        let m = note_call_sizes_and_baselines(&reader_css(), note_call_markup());
+        let (word_size, word_y) = m["mot"];
+        for call in ["1", "4"] {
+            let (size, y) = m[call];
+            assert!(size < word_size, "{call}: {m:?}");
+            assert!(y < word_y, "{call}: {m:?}");
+        }
+        assert_eq!(m["1"], m["2"], "{m:?}");
+        assert_eq!(m["3"], m["2"], "{m:?}");
+    }
+
+    #[test]
+    fn a_books_own_superscript_rule_on_the_call_does_not_raise_it_twice() {
+        let plain = note_call_sizes_and_baselines(&reader_css(), note_call_markup());
+        let book_css = format!("{}.apnb {{ font-size: 0.83em; vertical-align: super }}", reader_css());
+        let markup = note_call_markup().replace(r#"<a epub:type="noteref" href="n.xhtml#1">"#, r#"<a class="apnb" epub:type="noteref" href="n.xhtml#1">"#);
+        let styled = note_call_sizes_and_baselines(&book_css, &markup);
+        assert_eq!(styled["1"], plain["1"], "{styled:?} {plain:?}");
+    }
+
     #[test]
     fn paragraph_in_a_zero_width_block_does_not_panic() {
         // A block with no width has no room for text; laying it out must not panic.
