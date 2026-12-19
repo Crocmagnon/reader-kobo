@@ -26,6 +26,9 @@ ifconfig "$INTERFACE" down
 
 sleep 0.2
 
+# wifi-enable.sh may have started one between the first killall and the end of wpa_supplicant.
+killall -q udhcpc
+
 [ "$POWER_TOGGLE" != wmt ] && rmmod "$WIFI_MODULE"
 [ "$WIFI_MODULE" = moal ] && rmmod mlan
 
