@@ -35,7 +35,9 @@ case "$POWER_TOGGLE" in
 			for MODULE in wmt_chrdev_wifi wmt_cdev_bt "$WIFI_MODULE"; do
 				grep -q "^${MODULE}\b" /proc/modules || insmod "${MODULE_PATH}/${MODULE}.ko"
 			done
-			env -u LD_LIBRARY_PATH /usr/bin/wmt_launcher -p /lib/firmware > /dev/null 2>&1 &
+			# It outlives Plato: started from Plato's directory, it would keep /mnt/onboard busy
+			# and block USB sharing.
+			(cd / && exec env -u LD_LIBRARY_PATH /usr/bin/wmt_launcher -p /lib/firmware < /dev/null > /dev/null 2>&1) &
 		fi
 		REM_TRIES=50
 		while [ ! -e /proc/driver/wmt_dbg ] && [ "$REM_TRIES" -gt 0 ]; do
