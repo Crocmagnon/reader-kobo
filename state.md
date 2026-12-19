@@ -18,10 +18,10 @@
 - [x] Correctif `2f63942` : `wmt_launcher` lancé depuis `/`, stdin/stdout sur `/dev/null`. Posé sur la Colour (version du dépôt, sans trace).
 - [x] Essai (2026-12-19) : à froid, synchro OK en 6 s, partage USB depuis Plato OK.
 - [ ] Essai retour dans Nickel avec le Wi-Fi (`wmt_launcher` déjà lancé par nous) et essai de la suite (`d188ab6`).
-- [ ] PR #82 https://github.com/Crocmagnon/reader-kobo/pull/82 ouverte ; relecture Opus lancée sur `99f72ca` ; fusion selon CLAUDE.md après relecture et essai Nickel.
+- [ ] PR #82 https://github.com/Crocmagnon/reader-kobo/pull/82 ouverte ; relecture Opus : « fusionnable » sur `99f72ca` ; ajout de la ligne info.log de l'initialisation (`e1d9144`, posé sur la Colour), re-relecture demandée au même relecteur ; fusion selon CLAUDE.md après relecture et essai Nickel.
 - [ ] Nettoyage de la liseuse (voir plus bas).
 
-**Next step** : verdict du relecteur (corriger, renvoyer le nouveau SHA au même relecteur par SendMessage) ; essai retour dans Nickel par Gabriel.
+**Next step** : verdict de re-relecture sur `e1d9144` ; essai retour dans Nickel par Gabriel (et vérifier dans `info.log` la ligne « setting the MediaTek chip up »). Puis fusion, nettoyage liseuse. Soupçons non bloquants du relecteur laissés : course résiduelle du 2e `killall udhcpc` (wpa_supplicant lent à quitter) ; `udhcpc` et la boucle d'attente lancés depuis le dossier de Plato (préexistant #81, le partage USB passe par wifi-disable). H₂O non essayée.
 
 ## État de la liseuse (Colour)
 
@@ -40,7 +40,7 @@ Later : un disable puis enable très rapide pendant l'attente de l'association p
 
 ## En cours
 
-- Relecteur Opus de #82 (sous-agent, skill `relecture`) sur `99f72ca`. Résultat : corriger ce qui est dans le périmètre, puis fusion si « fusionnable » et essai Nickel OK. S'il a disparu sans rapport : relancer avec le même brief.
+- Relecteur Opus de #82 (sous-agent, skill `relecture`), re-relecture de `e1d9144` (range-diff depuis `99f72ca`). Résultat : corriger ce qui est dans le périmètre, puis fusion si « fusionnable » et essai Nickel OK. S'il a disparu sans rapport : relancer avec le même brief.
 
 ## Pour l'utilisateur, non lu
 
