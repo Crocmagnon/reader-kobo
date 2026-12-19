@@ -2,7 +2,7 @@
 
 - Issue #79 : https://github.com/Crocmagnon/reader-kobo/issues/79 (fermée)
 - PR #81 fusionnée : https://github.com/Crocmagnon/reader-kobo/pull/81
-- Branche de suite : `fix/wifi-dhcp-wait-followup`, poussée, pas encore de PR. Clone principal, pas de worktree.
+- Branche de suite : `fix/wifi-dhcp-wait-followup`, PR #82 fusionnée.
 
 ## Étapes
 
@@ -17,11 +17,11 @@
 - [x] Essai à froid (2026-12-19, version tracée) : connexion OK, 4 cycles. `wmt_loader` renvoie 255 mais charge les modules ; `wmt_dbg` présent tout de suite ; association → bail en ~2 s. Mais partage USB depuis Plato en échec (« could not start usb sharing », `umount /mnt/onboard: busy`) : `wmt_launcher` hérite du dossier courant de Plato (`/mnt/onboard/.adds/reader-kobo`) et survit à `wifi-disable.sh` (la boucle `dmesg` de la trace aussi, 60 s).
 - [x] Correctif `2f63942` : `wmt_launcher` lancé depuis `/`, stdin/stdout sur `/dev/null`. Posé sur la Colour (version du dépôt, sans trace).
 - [x] Essai (2026-12-19) : à froid, synchro OK en 6 s, partage USB depuis Plato OK.
-- [ ] Essai retour dans Nickel avec le Wi-Fi (`wmt_launcher` déjà lancé par nous) et essai de la suite (`d188ab6`).
-- [ ] PR #82 https://github.com/Crocmagnon/reader-kobo/pull/82 ouverte ; relecture Opus : « fusionnable » sur `99f72ca` ; ajout de la ligne info.log de l'initialisation (`e1d9144`, posé sur la Colour), re-relecture « fusionnable » sur `e1d9144` (le `$?` après `$(date)` dans la même ligne est correct sous ash, pas sous bash normal : laissé, le script tourne sous `/bin/sh` BusyBox) ; fusion selon CLAUDE.md après relecture et essai Nickel.
+- [x] Essai retour dans Nickel (2026-12-19) : Wi-Fi OK dans Nickel puis Plato ; `info.log` montre « setting the MediaTek chip up, wmt_loader exit 255 » au démarrage à froid, synchro en 6 s, partage USB OK.
+- [x] PR #82 fusionnée (2026-12-19) : https://github.com/Crocmagnon/reader-kobo/pull/82 ouverte ; relecture Opus : « fusionnable » sur `99f72ca` ; ajout de la ligne info.log de l'initialisation (`e1d9144`, posé sur la Colour), re-relecture « fusionnable » sur `e1d9144` (le `$?` après `$(date)` dans la même ligne est correct sous ash, pas sous bash normal : laissé, le script tourne sous `/bin/sh` BusyBox) .
 - [ ] Nettoyage de la liseuse (voir plus bas).
 
-**Next step** : essai retour dans Nickel par Gabriel (et vérifier dans `info.log` la ligne « setting the MediaTek chip up »). Puis fusion, nettoyage liseuse. Soupçons non bloquants du relecteur laissés : course résiduelle du 2e `killall udhcpc` (wpa_supplicant lent à quitter) ; `udhcpc` et la boucle d'attente lancés depuis le dossier de Plato (préexistant #81, le partage USB passe par wifi-disable). H₂O non essayée.
+**Next step** : nettoyage de la liseuse (voir plus bas), après accord de Gabriel ; H₂O non essayée (essai à proposer : Wi-Fi on/off depuis Plato). Soupçons non bloquants laissés : course résiduelle du 2e `killall udhcpc` ; `udhcpc` lancé depuis le dossier de Plato (préexistant #81).
 
 ## État de la liseuse (Colour)
 
@@ -40,9 +40,8 @@ Later : un disable puis enable très rapide pendant l'attente de l'association p
 
 ## En cours
 
-Rien en arrière-plan. Fusion de #82 (`--match-head-commit e1d9144`, ou tête courante si seuls des commits `state.md` ont suivi) dès que l'essai Nickel est OK.
+Rien en arrière-plan.
 
 ## Pour l'utilisateur, non lu
 
-- Demandé : essai retour dans Nickel (quitter Reader hub après une synchro, allumer le Wi-Fi dans Nickel, vérifier qu'il se connecte), sur la liseuse éjectée.
-- PR #82 : relecture « fusionnable » sur `e1d9144` ; reste l'essai Nickel avant fusion.
+- Question : nettoyer la liseuse maintenant (retirer `.adds/nm/diag-shell`, `.adds/nm/diag-wifi`, `.adds/diag-wifi.sh`, `.adds/diag-wifi-*.txt`, remettre `wifi-disable.sh` du dépôt ; `Settings.toml` gardé tel quel) ?
