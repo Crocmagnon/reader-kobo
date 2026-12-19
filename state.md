@@ -25,12 +25,13 @@ Build et essai :
 - [x] Ligne blanche, jambages, marges gauche et droite, log de mise en page : b27a6e0 (2026-12-19), pas encore relu.
 - [x] Lien « Voir l'image » : b3b2ef1 (2026-12-19). Type `FootnoteContent` (`Note` existait déjà), `new` prend `&FootnoteContent` et `&NoteStyle`. Pas de test automatique de `FootnotePopup::new` (il faut un `Context`).
 - [x] Relecture Opus de bf8d796^..b3b2ef1 (2026-12-19) : « fusionnable après retouches » (clippy +1 ; marges décalées hors 300 dpi avec la marge par défaut). Tests et reproducteur vérifiés par le relecteur.
-- [ ] Retouches de la relecture (clippy, marge hors 300 dpi, log des images `data:`) : implémenteur en cours, puis nouveau SHA au relecteur (agent a12c0d9ebb51d3c3d) par `SendMessage`.
+- [x] Retouches de la relecture : 1f7ea35 (clippy), 003d7e6 (marge, `book_margin_px`), 151558d (log `data:`), a9f253d (imports). Tests verts, clippy 281 selon l'implémenteur.
+- [ ] Re-relecture de b3b2ef1..a9f253d par le même relecteur : en cours.
 - [ ] Build de b3b2ef1 (tête b92cda7) copié sur la Libra Colour le 2026-12-19 ; essai par Gabriel en attente : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
 - [ ] Mettre à jour le plan (cases, retouches), PR #85 prête (`gh pr ready`), merge selon CLAUDE.md. Issue `à tester` pour ce qui n'aura pas été essayé.
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : retour de Gabriel sur l'essai ; rapport de l'implémenteur des retouches (agent ae3ebe1a849324e82) ; puis `SendMessage` du nouveau SHA au relecteur a12c0d9ebb51d3c3d (range-diff).
+**Next step** : retour de Gabriel sur l'essai (build de b3b2ef1) ; verdict de la re-relecture sur a9f253d (agent a12c0d9ebb51d3c3d).
 
 **Decisions** :
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
@@ -66,7 +67,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 ## En cours
 
 - Tâche annexe Renovate (2026-12-19) : Gabriel a coché « Create all awaiting schedule PRs » (sdl2 0.38.1, zstd 0.13.6, `Cargo.lock` seul) et m'a confié la suite : PR n°120 et n°121 créées, `Cargo.lock` seul vérifié ; CI suivie en tâche de fond (b2otq9byh) ; verte → fusionner en squash. Disparue sans résultat → relancer `gh pr checks --watch`.
-- Implémenteur Sonnet des retouches (agent ae3ebe1a849324e82), dans le clone principal : 3 commits (clippy, marge, log `data:`). DONE : `SendMessage` au relecteur a12c0d9ebb51d3c3d avec le nouveau SHA ; s'il n'est plus listé, nouveau relecteur Opus avec b3b2ef1 et son rapport. Absent sans rapport : regarder les commits après b92cda7, relancer pour ce qui manque.
+- Re-relecteur Opus (agent a12c0d9ebb51d3c3d) sur a9f253d, lancé le 2026-12-19. « Fusionnable » : après l'essai OK, rebaser sur `origin/main`, re-tester, mettre à jour le plan, `gh pr ready`, merge. S'il n'est plus listé sans verdict : nouveau relecteur Opus, SHA b3b2ef1 déjà relu et son rapport (défauts 1 à 3).
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
   - `main` a bougé (fusions Renovate) : rebaser `feat/footnote-popup` sur `origin/main` avant le merge, une fois l'implémenteur fini.
 
