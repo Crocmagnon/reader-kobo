@@ -86,4 +86,4 @@ The settings are read from `Settings.toml`: edit it when reader-kobo is not runn
 ## Documentation
 
 - [User manual](doc/MANUAL.md), [navigation](doc/NAVIGATION.md), [library](doc/LIBRARY.md), [themes](doc/THEMES.md), [CSS tweaks](doc/CSS_TWEAKS.md), [hooks](doc/HOOKS.md), [article fetcher](doc/ARTICLE_FETCHER.md).
-- Development: [build guide](doc/BUILD.md); profiling of [EPUB layout](doc/EPUB_LAYOUT_PROFILING.md), [prefetch](doc/PREFETCH_PROFILING.md) and [glyph rasterization](doc/RASTER_PROFILING.md); the [EPUB layout cache](doc/LAYOUT_CACHE.md).
+- Development: [build guide](doc/BUILD.md); profiling of [EPUB layout](doc/EPUB_LAYOUT_PROFILING.md), [prefetch](doc/PREFETCH_PROFILING.md), [glyph rasterization](doc/RASTER_PROFILING.md) and [tap-to-display timing](doc/PAGE_PROFILING.md); the [EPUB layout cache](doc/LAYOUT_CACHE.md); the [Kindle Voyage port](doc/KINDLE_VOYAGE_PORT.md) and [line spacing](doc/SPACING.md) notes.
