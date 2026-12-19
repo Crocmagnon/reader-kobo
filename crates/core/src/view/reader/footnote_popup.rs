@@ -8,7 +8,7 @@ use crate::document::html::HtmlDocument;
 use crate::document::{Document, Location};
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
-use crate::geom::{BorderSpec, Dir, Rectangle};
+use crate::geom::{BorderSpec, Dir, Edge, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
 use crate::unit::scale_by_dpi;
@@ -47,6 +47,12 @@ fn popup_rect(reader_rect: Rectangle, content_height: i32, margin: i32) -> Recta
     rect![reader_rect.min.x, reader_rect.max.y - height, reader_rect.max.x, reader_rect.max.y]
 }
 
+/// The height to fit the window to: the text's on a one-page note, else all there is, since a
+/// later page may reach lower than the first.
+fn fitted_height(pages: usize, first_page_height: i32, max_height: i32) -> i32 {
+    if pages > 1 { max_height } else { first_page_height }
+}
+
 /// The bottom of the lowest word of the first page, or `None` if that page has no word.
 fn first_page_content_height(doc: &mut HtmlDocument) -> Option<i32> {
     let (words, _) = doc.words(Location::Exact(0))?;
@@ -73,10 +79,14 @@ impl FootnotePopup {
         let margin = border + scale_by_dpi(PADDING, dpi) as i32;
         let max_height = (reader_rect.height() as f32 * MAX_HEIGHT_RATIO) as i32;
 
+        // The « n/N » indicator sits in a band under the text.
+        let band = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi).line_height();
+
         let mut doc = HtmlDocument::new_from_memory(html);
         doc.set_viewer_stylesheet(VIEWER_STYLESHEET);
+        doc.set_margin(&Edge::uniform(0));
         doc.layout((reader_rect.width() as i32 - 2 * margin).max(1) as u32,
-                   (max_height - 2 * margin).max(1) as u32,
+                   (max_height - 2 * margin - band).max(1) as u32,
                    context.settings.reader.font_size, dpi);
         let content_height = first_page_content_height(&mut doc)?;
 
@@ -85,7 +95,7 @@ impl FootnotePopup {
             pages.push(next);
         }
 
-        let rect = popup_rect(reader_rect, content_height, margin);
+        let rect = popup_rect(reader_rect, fitted_height(pages.len(), content_height, max_height), margin);
         let (pixmap, _) = doc.pixmap(Location::Exact(pages[0]), 1.0, CURRENT_DEVICE.color_samples())?;
         let id = ID_FEEDER.next();
         rq.add(RenderData::new(id, rect, UpdateMode::Gui));
@@ -146,7 +156,7 @@ impl View for FootnotePopup {
             let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
             let plan = font.plan(&format!("{}/{}", self.page + 1, self.pages.len()), None, None);
             let x = self.rect.max.x - border as i32 - plan.width - self.margin / 2;
-            let y = self.rect.max.y - border as i32 - font.descender().abs() - self.margin / 4;
+            let y = self.rect.max.y - self.margin - font.descender().abs();
             font.render(fb, TEXT_NORMAL[1], &plan, pt!(x, y));
         }
     }
@@ -198,6 +208,12 @@ mod tests {
         assert_eq!(button_action(1, 2, true), ButtonAction::Close);
         assert_eq!(button_action(0, 2, false), ButtonAction::Nothing);
         assert_eq!(button_action(1, 2, false), ButtonAction::Page(0));
+    }
+
+    #[test]
+    fn a_multi_page_note_takes_the_full_height() {
+        assert_eq!(fitted_height(1, 100, 560), 100);
+        assert_eq!(fitted_height(2, 100, 560), 560);
     }
 
     fn laid_out(html: &str) -> HtmlDocument {
