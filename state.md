@@ -29,11 +29,11 @@ Build et essai :
 - [x] Re-relecture de b3b2ef1..a9f253d : « fusionnable » sur a9f253d (2026-12-19).
 - [x] Rebase sur `origin/main` (2026-12-19), tête 095e26b, code identique (range-diff). Relecteur : « fusionnable » sur 095e26b, tests verts.
 - [ ] Build de b3b2ef1 (tête b92cda7) copié sur la Libra Colour le 2026-12-19 ; essai par Gabriel en attente : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
-- [x] Plan à jour : d6190dd puis 91c5171 après relecture (SHA retirés, feuille du lecteur, boutons et note longue reportés au deuxième essai). Re-relecture de 91c5171 en cours.
+- [x] Plan à jour : d6190dd puis 91c5171 après relecture (SHA retirés, feuille du lecteur, boutons et note longue reportés au deuxième essai). Relecteur : « fusionnable » sur 91c5171 (2026-12-19). Détail facultatif laissé : la case « point » du plan cite un titre approximatif.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : retour de Gabriel sur l'essai (y compris boutons physiques et note longue) ; verdict du relecteur sur 91c5171. Puis `gh pr ready`, merge.
+**Next step** : retour de Gabriel sur l'essai. OK → `gh pr ready 85`, puis `gh pr merge 85 --repo Crocmagnon/reader-kobo --squash --match-head-commit <tête>` (91c5171 est relu ; les commits suivants ne doivent changer que `state.md`), cocher le deuxième essai dans le plan n'est plus possible après coup : le noter dans l'issue `à tester` du H₂O.
 
 **Decisions** :
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
@@ -68,7 +68,6 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Relecteur Opus (agent a12c0d9ebb51d3c3d) : relit 91c5171 (plan seul, au-dessus de 095e26b déjà « fusionnable »). « Fusionnable » + essai OK : `gh pr ready`, merge. S'il n'est plus listé sans verdict : relancer un relecteur Opus pour ce seul commit.
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
 
 ## Pour l'utilisateur, non lu
