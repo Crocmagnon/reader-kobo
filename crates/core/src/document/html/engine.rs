@@ -39,6 +39,14 @@ use super::xml::XmlExt;
 
 const DEFAULT_DPI: u16 = 300;
 const DEFAULT_WIDTH: u32 = 1404;
+
+/// The horizontal margin, in pixels, of a book laid out with `margin_width` mm on a `dpi` screen.
+/// The reader only sets the margin when it differs from the default; the engine otherwise keeps
+/// the one it computed at `DEFAULT_DPI`.
+pub fn book_margin_px(margin_width: i32, dpi: u16) -> i32 {
+    let dpi = if margin_width == DEFAULT_MARGIN_WIDTH { DEFAULT_DPI } else { dpi };
+    mm_to_px(margin_width as f32, dpi).round() as i32
+}
 const DEFAULT_HEIGHT: u32 = 1872;
 const HYPHENATION_CACHE_LIMIT: usize = 4096;
 
@@ -94,7 +102,7 @@ impl Engine {
     }
 
     pub fn new() -> Engine {
-        let margin = Edge::uniform(mm_to_px(DEFAULT_MARGIN_WIDTH as f32, DEFAULT_DPI).round() as i32);
+        let margin = Edge::uniform(book_margin_px(DEFAULT_MARGIN_WIDTH, DEFAULT_DPI));
         let line_height = DEFAULT_LINE_HEIGHT;
 
         Engine {

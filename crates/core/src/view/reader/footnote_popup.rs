@@ -11,7 +11,8 @@ use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::{BorderSpec, Dir, Edge, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
-use crate::settings::DEFAULT_FONT_FAMILY;
+use crate::document::html::engine::book_margin_px;
+use crate::settings::{DEFAULT_FONT_FAMILY, DEFAULT_MARGIN_WIDTH};
 use crate::unit::{mm_to_px, scale_by_dpi};
 use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER, THICKNESS_MEDIUM};
 
@@ -110,7 +111,7 @@ fn laid_out_note(html: &str, style: &NoteStyle, dims: (u32, u32), window_margin:
         doc.set_font_family(style.font_family, &context.settings.reader.font_path);
     }
     doc.set_font_weight(style.font_weight);
-    let inset = text_inset(mm_to_px(style.margin_width as f32, dpi).round() as i32, window_margin);
+    let inset = text_inset(book_margin_px(style.margin_width, dpi), window_margin);
     doc.set_margin(&Edge { top: 0, right: inset, bottom: 0, left: inset });
     doc.layout(dims.0, dims.1, style.font_size, dpi);
     doc
@@ -351,6 +352,12 @@ mod tests {
         assert!(!label.includes(pt!(20, 1050)));
         assert!(!label.includes(pt!(200, 1150)));
         assert!(window.includes(pt!(label.min.x, label.max.y - 1)));
+    }
+
+    #[test]
+    fn default_margin_is_the_one_the_engine_computes_at_300_dpi() {
+        assert_eq!(book_margin_px(DEFAULT_MARGIN_WIDTH, 265), book_margin_px(DEFAULT_MARGIN_WIDTH, 300));
+        assert_eq!(book_margin_px(10, 265), mm_to_px(10.0, 265).round() as i32);
     }
 
     #[test]
