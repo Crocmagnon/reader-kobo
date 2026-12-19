@@ -40,7 +40,7 @@ Build et essai :
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : verdict du relecteur a12c0d9ebb51d3c3d sur a8ebbed. « Fusionnable » : `gh pr ready 85`, merge `--match-head-commit`, issue `à tester` pour le H₂O (marges hors 300 dpi) et les appels à `<sup>`/`<span>` intérieur (non essayés).
+**Next step** : liseuse débranchée ; quand Gabriel la rebranche, build de a8ebbed et copie de `dist/` plus du livre de test régénéré dans `books/` (accord de copie donné avant tout /clear : le redemander après), essai des appels 7 à 10 ; verdict du relecteur a12c0d9ebb51d3c3d sur a8ebbed. Les deux OK : `gh pr ready 85`, merge, issue `à tester` pour le H₂O seulement.
 
 **Decisions** :
 - « Voir l'image » (Gabriel, 2026-12-19, après l'essai) : un paragraphe-lien ajouté à la fin du HTML de la note, mis en page avec la note (police, marges, aspect d'un lien), à la fin de la dernière page d'une note longue ; la bande ne garde que « n/N ».
@@ -51,7 +51,7 @@ Build et essai :
   Correctif retenu : cadrer la fenêtre sur les lignes d'encre de la pixmap de la page 0. Le moteur n'est pas modifié, sinon le début de chaque chapitre de tous les livres bougerait.
 - Notes avec image (Gabriel, 2026-12-19, « le plus facile ») : un lien « Voir l'image » dans la bande du bas ouvre la première image dans la visionneuse plein écran. Sans texte, la fenêtre affiche « Cette note n'a pas de texte. ». L'image en petit dans la fenêtre est écartée : il faudrait que `HtmlDocument` accède à l'archive et borner la taille de l'image (étude Opus). C'est inclus dans cette PR pour ne pas livrer de note inaccessible. Écrit dans le design.
 - Marges gauche et droite de la fenêtre : celles du lecteur, texte aligné avec celui du livre (Gabriel).
-- Livre de test demandé par Gabriel, copié dans `/mnt/onboard/books/test-notes-84.epub`. Le générateur est dans le scratchpad, qu'un reboot peut vider : `~/.cache/claude-tmp/claude-1000/s/068662263314/scratchpad/make_epub.py`.
+- Livre de test demandé par Gabriel, copié dans `/mnt/onboard/books/test-notes-84.epub`. Le générateur est dans le scratchpad, qu'un reboot peut vider : `/home/gaugendre/.cache/claude-tmp/claude-1000/s/452060176403/scratchpad/make_epub.py` (version avec les appels 7 à 10 : `<sup>` ou `<span>` dans l'appel, appel dans un `<sup>`, `role` seul), sortie `test-notes-84.epub` à côté, pas encore copiée.
   À sa demande, le `Settings.toml` de la Libra Colour a reçu une bibliothèque « Local » (`/mnt/onboard/books`, filesystem) en position 0, et `selected-library` est passé à 1 pour que reader-hub reste choisi au démarrage. Sauvegarde : `.adds/reader-kobo/Settings.toml.avant-test-notes`.
 - Bande « n/N » réservée même pour une note d'une page : accepté par Gabriel.
 - Fenêtre en bas de l'écran, défilement par pages ; les boutons physiques agissent sur la fenêtre ; « suivant » sur la dernière page ferme (design approuvé).
@@ -81,4 +81,4 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## Pour l'utilisateur, non lu
 
-- Essai validé ; merge dès le verdict du relecteur.
+- Livre de test enrichi (appels 7 à 10), prêt : à copier avec un nouveau build quand la liseuse est rebranchée.
