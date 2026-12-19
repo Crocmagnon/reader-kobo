@@ -23,5 +23,5 @@ Rien.
 ## Pour l'utilisateur, non lu
 
 - Notes de bas de page en fenêtre (#84) : PR #85 fusionnée le 2026-12-19 (dc2e503), après relecture Opus et essais sur la Libra Colour. Issue `à tester` #122 pour l'alignement des marges sur le H₂O.
-- Ménage fait le 2026-12-19 : artifacts du design et du plan supprimés, branche `feat/footnote-popup` supprimée (la distante l'était déjà). Reste, accordé par Gabriel avant tout /clear (le redemander en une ligne après) : sur la Libra Colour, débranchée au moment du ménage, retirer la bibliothèque « Local » du `Settings.toml` (sauvegarde : `.adds/reader-kobo/Settings.toml.avant-test-notes` ; `selected-library` était passé à 1, à remettre à 0) et le livre `books/test-notes-84.epub`. Lire `.kobo/version` avant d'écrire.
+- Ménage des notes en fenêtre terminé le 2026-12-19 : artifacts, branche, et sur la Libra Colour `Settings.toml` restauré depuis sa sauvegarde (bibliothèque « Local » retirée, `selected-library = 0`, sauvegarde effacée) et livre de test supprimé.
 - Plus tard, notés pendant les notes en fenêtre (dans le design et le plan) : saut d'environ 10 px du texte entre la page 0 et les suivantes d'une note longue ; marge de 8 mm choisie explicitement dans le menu (décalage sur le H₂O) ; fond non blanc en CSS dans une note ; plusieurs images ou `<svg>` dans une note.
