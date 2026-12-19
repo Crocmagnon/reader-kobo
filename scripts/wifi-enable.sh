@@ -26,10 +26,26 @@ PRE_UP_SCRIPT=$SCRIPTS_DIR/wifi-pre-up.sh
 
 case "$POWER_TOGGLE" in
 	wmt)
-		# Nickel loads these at boot and wifi-disable.sh keeps them loaded.
-		for MODULE in wmt_drv wmt_chrdev_wifi wmt_cdev_bt "$WIFI_MODULE"; do
-			grep -q "^${MODULE}\b" /proc/modules || insmod "${MODULE_PATH}/${MODULE}.ko"
+		# Started with Wi-Fi off, Nickel has not set the chip up. Done as Nickel does it:
+		# wmt_loader detects the chip, then wmt_launcher loads its firmware. Powering the chip
+		# before that crashes the kernel. wifi-disable.sh keeps all of it loaded and running.
+		grep -q "^wmt_drv\b" /proc/modules || insmod "${MODULE_PATH}/wmt_drv.ko"
+		if ! pidof wmt_launcher > /dev/null; then
+			env -u LD_LIBRARY_PATH timeout 10 /usr/bin/wmt_loader > /dev/null 2>&1
+			for MODULE in wmt_chrdev_wifi wmt_cdev_bt "$WIFI_MODULE"; do
+				grep -q "^${MODULE}\b" /proc/modules || insmod "${MODULE_PATH}/${MODULE}.ko"
+			done
+			env -u LD_LIBRARY_PATH /usr/bin/wmt_launcher -p /lib/firmware > /dev/null 2>&1 &
+		fi
+		REM_TRIES=50
+		while [ ! -e /proc/driver/wmt_dbg ] && [ "$REM_TRIES" -gt 0 ]; do
+			REM_TRIES=$((REM_TRIES-1))
+			sleep 0.2
 		done
+		if [ ! -e /proc/driver/wmt_dbg ]; then
+			echo "wifi: $(date "+%Y-%m-%d %H:%M:%S") MediaTek chip not ready, left off" >&2
+			exit 1
+		fi
 		echo 0xDB9DB9 > /proc/driver/wmt_dbg
 		echo 7 9 0 > /proc/driver/wmt_dbg
 		sleep 1
