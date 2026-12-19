@@ -29,7 +29,7 @@ Build et essai :
 - [ ] Mettre à jour le plan (cases, retouches), PR #85 prête (`gh pr ready`), merge selon CLAUDE.md. Issue `à tester` pour ce qui n'aura pas été essayé.
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : attendre le verdict du relecteur (agent a12c0d9ebb51d3c3d), corriger ce qui est dans le périmètre, puis build et essai.
+**Next step** : attendre le verdict du relecteur (agent a12c0d9ebb51d3c3d), corriger ce qui est dans le périmètre, puis build et copie sur la Libra Colour (branchée en `KOBOeReader`, vérifié, Gabriel a donné son accord pour la copie le 2026-12-19 avant tout /clear : le redemander en une ligne après un /clear).
 
 **Decisions** :
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
@@ -65,7 +65,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Tâche annexe, PR Renovate (2026-12-19) : 11 mises à jour de `Cargo.lock` et 5 PR d'actions (n°109 à 113) fusionnées ; 15 refusées. CI de `main` sur aed298f suivie en tâche de fond (bs1tj0ium) ; échec → le dire à Gabriel. N°87 « Pin dependencies » : Renovate doit la rebaser ou la fermer ; si elle reste avec un contenu non vide, la fusionner. download-artifact v8 n'est exercé qu'au prochain tag `kobo-*`.
+- Tâche annexe Renovate (2026-12-19) : Gabriel a coché « Create all awaiting schedule PRs » (sdl2 0.38.1, zstd 0.13.6, `Cargo.lock` seul) et m'a confié la suite : attente des PR en tâche de fond (bsaqpt2un), puis vérifier le diff (`Cargo.lock` seul), attendre la CI verte, fusionner en squash. Disparue sans résultat → relancer l'attente.
 - Relecteur Opus (agent a12c0d9ebb51d3c3d), lancé le 2026-12-19 sur b3b2ef1, périmètre bf8d796^..b3b2ef1. Verdict « fusionnable » : build et essai. Retouches : les faire faire par un implémenteur Sonnet en commits séparés, puis renvoyer le nouveau SHA au même relecteur par `SendMessage`. Absent de `ListAgents` sans verdict : relancer un relecteur Opus avec le même brief (skill `relecture`, design, décisions ci-dessus).
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
   - `main` a bougé (fusions Renovate) : rebaser `feat/footnote-popup` sur `origin/main` avant le merge, une fois l'implémenteur fini.
