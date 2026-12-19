@@ -91,8 +91,19 @@ ifconfig "$INTERFACE" up
 pidof wpa_supplicant > /dev/null || env -u LD_LIBRARY_PATH \
 	wpa_supplicant -D "$WPA_SUPPLICANT_DRIVER" -s -i "$INTERFACE" -c /etc/wpa_supplicant/wpa_supplicant.conf -C /var/run/wpa_supplicant -B
 
-env -u LD_LIBRARY_PATH \
-	udhcpc -S -i "$INTERFACE" -s /etc/udhcpc.d/default.script -t15 -T10 -A3 -b -q > /dev/null &
+# A discover sent before the association is lost, and udhcpc waits -T10 before the next one.
+# Gives up when wpa_supplicant ends (wifi-disable.sh); after 30 s, tries anyway.
+(
+	REM_TRIES=150
+	while [ "$REM_TRIES" -gt 0 ]; do
+		pidof wpa_supplicant > /dev/null || exit
+		wpa_cli -i "$INTERFACE" status 2> /dev/null | grep -q "^wpa_state=COMPLETED" && break
+		REM_TRIES=$((REM_TRIES-1))
+		sleep 0.2
+	done
+	env -u LD_LIBRARY_PATH \
+		udhcpc -S -i "$INTERFACE" -s /etc/udhcpc.d/default.script -t15 -T10 -A3 -b -q > /dev/null
+) &
 
 POST_UP_SCRIPT=$SCRIPTS_DIR/wifi-post-up.sh
 [ -e "$POST_UP_SCRIPT" ] && $POST_UP_SCRIPT
