@@ -12,8 +12,8 @@ use crate::geom::{BorderSpec, Dir, Edge, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
 use crate::document::html::engine::book_margin_px;
-use crate::settings::{DEFAULT_FONT_FAMILY, DEFAULT_MARGIN_WIDTH};
-use crate::unit::{mm_to_px, scale_by_dpi};
+use crate::settings::DEFAULT_FONT_FAMILY;
+use crate::unit::scale_by_dpi;
 use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER, THICKNESS_MEDIUM};
 
 /// Space between the border and the text, in pixels at 300 dpi.
@@ -278,6 +278,8 @@ impl View for FootnotePopup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::settings::DEFAULT_MARGIN_WIDTH;
+    use crate::unit::mm_to_px;
     use std::path::Path;
 
     #[test]
