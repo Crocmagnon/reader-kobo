@@ -8,9 +8,9 @@ comparison build. Both variants preserve the existing EPUB layout cache.
 Run `tools/raster-profile/build-kobo.sh` to create
 `target/raster-profile/cached` and `target/raster-profile/uncached`.
 The builds include `prefetch-profiling`, which logs `raster-page` entries in
-`.adds/plato/info.log`. Normal release builds omit the timing code.
+`.adds/reader-kobo/info.log`. Normal release builds omit the timing code.
 
-For a device comparison, back up `.adds/plato/plato` before installing a
+For a device comparison, back up `.adds/reader-kobo/plato` before installing a
 variant. Use the same book, font settings, and page range for each build.
 Turn through at least ten consecutive text pages, avoiding chapter boundaries,
 and save `info.log` after each run. Match `raster-page offset` values, and

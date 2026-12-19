@@ -253,7 +253,7 @@ You can go back to the previous view by tapping the top-left *back arrow*.
 
 Dictionaries will be searched recursively in the `dictionaries` directory. The supported format is *dictd*: `.dict.dz` (or `.dict`) and `.index`. The dictionary definitions can be styled by creating a stylesheet at `css/dictionary-user.css`. The definitions that aren't formatted with XML are wrapped inside a *pre* tag. The font size and margin width can be changed in the `[dictionary]` section of `Settings.toml`.
 
-On a Kobo, `tools/install_dictionaries.py`, run on a computer while the e-reader is shared over USB, installs free French and English dictionaries, all under CC BY-SA 4.0: [reader.dict](https://www.reader-dict.com)'s *Wiktionnaire (fr)* and *Wiktionary (en)* (definitions, etymology-free, with inflected forms; about 70 MB each) and [WikDict](https://www.wikdict.com)'s *WikDict fr-en* and *WikDict en-fr* (translations, in the *StarDict* format; the script gives them a *dictd* index). It downloads them into `~/.cache/reader-kobo/dictionaries`, replaces those already installed, and ties each one to its language in `Settings.toml`. The dictionaries are not part of the package: an over-the-air update keeps them, and installing them again (`--refresh` to download their new versions) needs the e-reader connected. The first definition looked up in a large dictionary loads its index, which takes a few seconds and stays in memory until Plato restarts.
+On a Kobo, `tools/install_dictionaries.py`, run on a computer while the e-reader is shared over USB, installs free French and English dictionaries, all under CC BY-SA 4.0: [reader.dict](https://www.reader-dict.com)'s *Wiktionnaire (fr)* and *Wiktionary (en)* (definitions, etymology-free, with inflected forms; about 70 MB each) and [WikDict](https://www.wikdict.com)'s *WikDict fr-en* and *WikDict en-fr* (translations, in the *StarDict* format; the script gives them a *dictd* index). It downloads them into `~/.cache/reader-kobo/dictionaries`, replaces those already installed, and ties each one to its language in `Settings.toml`. The dictionaries are not part of the package: an over-the-air update keeps them, and installing them again (`--refresh` to download their new versions) needs the e-reader connected. The first definition looked up in a large dictionary loads its index, which takes a few seconds and stays in memory until reader-kobo restarts.
 
 You can select the search target by tapping the label in the bottom bar. You can set the input languages of a dictionary by tapping and holding the target's label. You can then provide a comma-separated list of IETF language tags (e.g.: *en, en-US, en-GB*). The book's language is compared by its primary language, ignoring case: *fr-FR*, *fra* and *French* all match *fr*.
 
@@ -269,7 +269,7 @@ You can back and forth in history by tapping on the buttons to the left and righ
 
 You can adjust the margin and font size by tapping on the buttons in the bottom bar.
 
-Here is an example of `ivy` code showing its conciseness. The code below appears in one of the Plato screenshots. It defines a binary operator `lab` that takes two inputs `a` and `b` and displays an `a` by `b` grid of Unicode characters.
+Here is an example of `ivy` code showing its conciseness. The code below appears in one of the screenshots of upstream Plato. It defines a binary operator `lab` that takes two inputs `a` and `b` and displays an `a` by `b` grid of Unicode characters.
 
 ```j
 op a lab b = char 9584 + ? a b rho 2

@@ -1,4 +1,4 @@
-# EPUB layout profiling in Plato
+# EPUB layout profiling
 
 The normal Kobo build (`./build.sh`) has no layout timing code. The optional
 `layout-profiling` feature compiles `tracing` spans and a collector into the
@@ -12,13 +12,13 @@ tools/epub-layout-profile/build-kobo.sh
 ```
 
 This produces `target/epub-layout-profile/plato-cached` and
-`target/epub-layout-profile/plato-uncached`. Each is a complete Plato app. To
-test one version, back up the Kobo's `.adds/plato/plato` file, then copy the
-chosen binary over it. Start Plato normally from its launcher. No terminal or
+`target/epub-layout-profile/plato-uncached`. Each is a complete reader-kobo app. To
+test one version, back up the Kobo's `.adds/reader-kobo/plato` file, then copy the
+chosen binary over it. Start reader-kobo normally from its launcher. No terminal or
 JSON manifest is needed on the Kobo.
 
 Open the same typical EPUB and chapter in each version. Each completed spine
-layout writes a `LAYOUT_PROFILE` line to `.adds/plato/info.log`, including the
+layout writes a `LAYOUT_PROFILE` line to `.adds/reader-kobo/info.log`, including the
 spine path, `variant`, total `spine_ms`, nested `engine_ms`, `plan_ms`,
 `shape_ms`, and call counts. The launcher appends to this log, so keep a copy
 after each version before installing the next. Compare matching spine paths;

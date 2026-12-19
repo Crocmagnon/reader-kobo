@@ -3,11 +3,11 @@
 Start by cloning the repository:
 
 ```sh
-git clone https://github.com/baskerville/plato.git
-cd plato
+git clone https://github.com/Crocmagnon/reader-kobo.git
+cd reader-kobo
 ```
 
-## Plato
+## reader-kobo
 
 #### Preliminary
 
@@ -113,7 +113,7 @@ You can install the importer with:
 - Dry run: run the workflow by hand with a version; it builds `main` and leaves a draft release, to delete by hand before tagging that version.
 - A pull request touching the build scripts or the workflow builds the package without releasing it (artifact `release`).
 - Releases are never edited: a bad release is replaced by the next version.
-- `READER_KOBO_TEST_CRASH=1 tools/kobo-build.sh` builds a Plato that exits before its first screen, to try the rollback of an update on a device. The release workflow refuses to build with it.
+- `READER_KOBO_TEST_CRASH=1 tools/kobo-build.sh` builds a reader-kobo that exits before its first screen, to try the rollback of an update on a device. The release workflow refuses to build with it.
 - `python3 -m unittest discover -s contrib/tests` runs the tests of `contrib/plato.sh` and `contrib/reader-kobo-launch.sh` (restart, USB sharing, update switch and rollback); the `contrib tests` workflow runs them on pull requests.
 - `python3 -m unittest discover -s tools/tests` runs the tests of `tools/install_dictionaries.py` (the dictionary installer); the same workflow runs them on pull requests.
 
