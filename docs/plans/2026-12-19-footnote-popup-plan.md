@@ -46,7 +46,7 @@
   - `pub fn is_note(node: NodeRef) -> bool` dans `epub/mod.rs` : la règle de reconnaissance (Global Constraints), appliquée au nœud et à ses ancêtres.
   - Méthode du trait : `fn note_html(&mut self, offset: usize, uri: &str) -> Option<String> { None }` ; `offset` est une position dans le livre (la page courante), `uri` le texte du lien tel que `links()` le donne.
 
-- [ ] **Step 1: écrire les tests qui échouent** (module `tests` de `epub/mod.rs`, avec un helper `notes_document(files: &[(&str, &str)]) -> EpubDocument` bâti comme `source_document`, qui fixe `doc.spine` sur les fichiers donnés)
+- [x] **Step 1: écrire les tests qui échouent** (module `tests` de `epub/mod.rs`, avec un helper `notes_document(files: &[(&str, &str)]) -> EpubDocument` bâti comme `source_document`, qui fixe `doc.spine` sur les fichiers donnés)
 
 ```rust
 #[test]
@@ -80,21 +80,21 @@ fn ordinary_internal_link_is_not_a_note() { /* cible <h2 id="c2"> → None */ }
 fn missing_target_is_none() { /* id absent, fichier absent → None */ }
 ```
 
-- [ ] **Step 2: lancer les tests, ils échouent**
+- [x] **Step 2: lancer les tests, ils échouent**
 
 Run: `cargo test -p plato-core note_ 2>&1 | tail -20` (et les autres noms ci-dessus)
 Expected: échec de compilation, `note_html` n'existe pas.
 
-- [ ] **Step 3: implémenter**
+- [x] **Step 3: implémenter**
 
 `to_xml` dans `dom.rs`, `is_note` et `note_html` dans `epub/mod.rs`. Résolution de l'URI comme `pending_layout_bytes` le fait pour `Location::LocalUri` (`epub/mod.rs:1053-1058`) : fichier de `offset` via `vertebra_coordinates`, fragment seul → ce fichier, sinon chemin relatif au dossier du fichier, normalisé, puis `percent_decode_str`. Lire le fichier dans `self.archive`, `XmlParser::new(&text).parse()`, `find_by_id(fragment)`, vérifier `is_note`, sérialiser l'élément trouvé avec `to_xml` en omettant les liens de retour, envelopper dans `<html><body>…</body></html>`. Un `eprintln!` pour chaque `None` dû à une cible introuvable ou non note (URI, raison).
 
-- [ ] **Step 4: lancer les tests, ils passent**
+- [x] **Step 4: lancer les tests, ils passent**
 
 Run: `cargo test -p plato-core 2>&1 | tail -5`
 Expected: tous verts.
 
-- [ ] **Step 5: commit** — `git commit -m "EPUB : extraire le HTML d'une note visée par un lien (#84)"`
+- [x] **Step 5: commit** — `git commit -m "EPUB : extraire le HTML d'une note visée par un lien (#84)"`
 
 ### Task 2: masquer les notes de bas de page dans le flux
 
@@ -106,7 +106,7 @@ Expected: tous verts.
 - Consumes: rien.
 - Produces: rien (règle CSS).
 
-- [ ] **Step 1: écrire le test qui échoue**
+- [x] **Step 1: écrire le test qui échoue**
 
 ```rust
 #[test]
@@ -124,19 +124,19 @@ fn footnotes_are_hidden_but_endnotes_stay() {
 }
 ```
 
-- [ ] **Step 2: lancer, il échoue** — `cargo test -p plato-core footnotes_are_hidden` → FAIL (« Pied » présent).
+- [x] **Step 2: lancer, il échoue** — `cargo test -p plato-core footnotes_are_hidden` → FAIL (« Pied » présent).
 
-- [ ] **Step 3: ajouter à `css/epub.css`** des règles `display: none !important` pour `[epub|type~="footnote"]`, `[epub|type~="footnotes"]`, `[role="doc-footnote"]` (le parseur traduit `epub|type` en `epub:type`, `css.rs:262-268`). Si le helper `layout` du test ne passe pas la feuille comme feuille du lecteur, ajuster le test, pas la règle.
+- [x] **Step 3: ajouter à `css/epub.css`** des règles `display: none !important` pour `[epub|type~="footnote"]`, `[epub|type~="footnotes"]`, `[role="doc-footnote"]` (le parseur traduit `epub|type` en `epub:type`, `css.rs:262-268`). Si le helper `layout` du test ne passe pas la feuille comme feuille du lecteur, ajuster le test, pas la règle.
 
-- [ ] **Step 4: lancer, il passe** — `cargo test -p plato-core 2>&1 | tail -5` → tous verts.
+- [x] **Step 4: lancer, il passe** — `cargo test -p plato-core 2>&1 | tail -5` → tous verts.
 
-- [ ] **Step 5: commit** — `git commit -m "EPUB : masquer les notes de bas de page dans le flux (#84)"`
+- [x] **Step 5: commit** — `git commit -m "EPUB : masquer les notes de bas de page dans le flux (#84)"`
 
 ### Task 3: la vue `FootnotePopup`
 
 **Files:**
 - Create: `crates/core/src/view/reader/footnote_popup.rs`
-- Create: `css/footnote.css` (sobre : marges nulles du `body`, rien d'autre de nécessaire)
+- ~~Create: `css/footnote.css`~~ : abandonné à la revue finale, la fenêtre garde `css/html.css` du livre (police, taille et graisse du livre).
 - Modify: `crates/core/src/view/reader/mod.rs:1-12` (`mod footnote_popup;`)
 - Modify: `crates/core/src/view/mod.rs:488` (variante `ViewId::FootnotePopup`)
 
@@ -147,9 +147,9 @@ fn footnotes_are_hidden_but_endnotes_stay() {
   - `pub fn FootnotePopup::new(reader_rect: Rectangle, html: &str, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup>` : `None` si la note ne donne aucun texte (première page sans mots).
   - Fonctions pures, testées : `fn popup_rect(reader_rect: Rectangle, content_height: i32, margin: i32) -> Rectangle` (bas de l'écran, hauteur = `min(content_height + 2*margin, 40 % de reader_rect)`) ; `fn button_action(page: usize, pages: usize, forward: bool) -> ButtonAction` avec `enum ButtonAction { Page(usize), Close, Nothing }`.
 
-Comportement (Global Constraints) : mise en page par `HtmlDocument::new_from_memory`, `layout(largeur intérieure, hauteur intérieure maximale, context.settings.reader.font_size, dpi)`, `set_viewer_stylesheet("css/footnote.css")`, pages parcourues à l'ouverture avec `resolve_location(Location::Next(..))` pour connaître N et leurs positions ; hauteur du contenu d'une note d'une page = bas du plus bas des rectangles de `words(Location::Exact(0))`. Rendu : bordure (`THICKNESS_MEDIUM`), fond blanc, pixmap de la page courante, « n/N » en bas à droite si N > 1. Événements, sur le modèle de `QrOverlay` (`reader_hub/qr.rs`) : capture tous les gestes et boutons ; `Tap` hors du rect → `hub.send(Event::Close(ViewId::FootnotePopup))` ; `Swipe` `Dir::North`/`Dir::South` partant du rect → page suivante/précédente ; bouton `Forward`/`Backward` `Released` → `button_action`. Rafraîchissement partiel (`UpdateMode::Gui`) du rect à l'ouverture et à chaque page.
+Comportement (Global Constraints) : mise en page par `HtmlDocument::new_from_memory`, `layout(largeur intérieure, hauteur intérieure maximale, context.settings.reader.font_size, dpi)`, `set_viewer_stylesheet("css/html.css")` (initialement `css/footnote.css`, abandonné à la revue finale), pages parcourues à l'ouverture avec `resolve_location(Location::Next(..))` pour connaître N et leurs positions ; hauteur du contenu d'une note d'une page = bas du plus bas des rectangles de `words(Location::Exact(0))`. Rendu : bordure (`THICKNESS_MEDIUM`), fond blanc, pixmap de la page courante, « n/N » en bas à droite si N > 1. Événements, sur le modèle de `QrOverlay` (`reader_hub/qr.rs`) : capture tous les gestes et boutons ; `Tap` hors du rect → `hub.send(Event::Close(ViewId::FootnotePopup))` ; `Swipe` `Dir::North`/`Dir::South` partant du rect → page suivante/précédente ; bouton `Forward`/`Backward` `Released` → `button_action`. Rafraîchissement partiel (`UpdateMode::Gui`) du rect à l'ouverture et à chaque page.
 
-- [ ] **Step 1: tests qui échouent** (dans le fichier)
+- [x] **Step 1: tests qui échouent** (dans le fichier)
 
 ```rust
 #[test]
@@ -173,10 +173,10 @@ fn forward_on_last_page_closes_and_backward_on_first_does_nothing() {
 fn note_without_text_gives_no_popup() { /* new(..., "<html><body><p></p></body></html>", …) == None, avec Context de test si le dépôt en a un ; sinon tester la fonction qui compte les mots de la première page */ }
 ```
 
-- [ ] **Step 2: lancer, ils échouent** — `cargo test -p plato-core footnote_popup` → échec de compilation.
-- [ ] **Step 3: implémenter** la vue.
-- [ ] **Step 4: lancer, ils passent** — `cargo test -p plato-core 2>&1 | tail -5` → tous verts.
-- [ ] **Step 5: commit** — `git commit -m "Vue de fenêtre de note (#84)"`
+- [x] **Step 2: lancer, ils échouent** — `cargo test -p plato-core footnote_popup` → échec de compilation.
+- [x] **Step 3: implémenter** la vue.
+- [x] **Step 4: lancer, ils passent** — `cargo test -p plato-core 2>&1 | tail -5` → tous verts.
+- [x] **Step 5: commit** — `git commit -m "Vue de fenêtre de note (#84)"`
 
 ### Task 4: ouvrir la fenêtre au toucher d'un appel
 
@@ -186,14 +186,24 @@ fn note_without_text_gives_no_popup() { /* new(..., "<html><body><p></p></body><
 **Interfaces:**
 - Consumes: `Document::note_html(offset, uri)` (tâche 1), `FootnotePopup::new(...)` (tâche 3).
 
-- [ ] **Step 1: brancher** : dans la branche `else` qui construit `Location::LocalUri(self.current_page, link.text.clone())`, avant `show_loading_for`, appeler `doc.note_html(self.current_page, &link.text)` (verrou relâché avant de créer la vue) ; si `Some(html)` et que `FootnotePopup::new(self.rect, &html, rq, context)` rend `Some`, pousser la vue dans `self.children`, logguer « note ouverte » (URI, octets, pages), `return true`. Sinon, code actuel inchangé. Les liens `http(s)` ne passent pas par `note_html` (le test d'URI externe vient avant ou `note_html` rend `None` pour eux sans log).
-- [ ] **Step 2: vérifier la compilation et les tests** — `cargo test --workspace --locked 2>&1 | tail -5` → tous verts ; `cargo clippy -p plato-core 2>&1 | grep -c warning` pas plus qu'avant la branche.
-- [ ] **Step 3: commit** — `git commit -m "Lecteur : une note s'ouvre en fenêtre au toucher de son appel (#84)"`
+- [x] **Step 1: brancher** : dans la branche `else` qui construit `Location::LocalUri(self.current_page, link.text.clone())`, avant `show_loading_for`, appeler `doc.note_html(self.current_page, &link.text)` (verrou relâché avant de créer la vue) ; si `Some(html)` et que `FootnotePopup::new(self.rect, &html, rq, context)` rend `Some`, pousser la vue dans `self.children`, logguer « note ouverte » (URI, octets, pages), `return true`. Sinon, code actuel inchangé. Les liens `http(s)` ne passent pas par `note_html` (le test d'URI externe vient avant ou `note_html` rend `None` pour eux sans log).
+- [x] **Step 2: vérifier la compilation et les tests** — `cargo test --workspace --locked 2>&1 | tail -5` → tous verts ; `cargo clippy -p plato-core 2>&1 | grep -c warning` pas plus qu'avant la branche.
+- [x] **Step 3: commit** — `git commit -m "Lecteur : une note s'ouvre en fenêtre au toucher de son appel (#84)"`
 
 ### Task 5: essai sur la liseuse
 
-- [ ] Construire avec `tools/kobo-build.sh` et copier `dist/` dans `.adds/reader-kobo/` de la Libra Colour, comme le décrit `README.md` (lire `.kobo/version` du point de montage avant d'écrire ; reader-kobo quitté pendant la copie).
-- [ ] *Fiers de hache*, « Le Jour de Crôm » : appel 1 → fenêtre « 1. Lire *Chaos sous la montagne*, roman. », la page ne bouge pas ; toucher hors → fermée ; les quatre notes absentes de la fin du chapitre ; un lien du sommaire saute toujours au chapitre.
-- [ ] Boutons physiques, fenêtre ouverte : « suivant » ferme (note d'une page) sans tourner la page du livre.
-- [ ] Note longue (autre livre, ou EPUB d'essai fabriqué) : glisser et boutons parcourent les pages, « n/N » affiché.
+- [x] Construire avec `tools/kobo-build.sh` et copier `dist/` dans `.adds/reader-kobo/` de la Libra Colour, comme le décrit `README.md` (lire `.kobo/version` du point de montage avant d'écrire ; reader-kobo quitté pendant la copie).
+- [x] *Fiers de hache*, « Le Jour de Crôm » : appel 1 → fenêtre « 1. Lire *Chaos sous la montagne*, roman. », la page ne bouge pas ; toucher hors → fermée ; les quatre notes absentes de la fin du chapitre ; un lien du sommaire saute toujours au chapitre.
+- [x] Boutons physiques, fenêtre ouverte : « suivant » ferme (note d'une page) sans tourner la page du livre.
+- [x] Note longue (autre livre, ou EPUB d'essai fabriqué) : glisser et boutons parcourent les pages, « n/N » affiché.
 - [ ] PR étiquetée `à tester` avec ces points pour Gabriel.
+
+### Retouches après le premier essai (2026-12-19)
+
+L'essai de 1c83f54 sur la Libra Colour a relevé des défauts d'affichage et le cas des notes avec image (voir le design, section des retouches).
+
+- [x] Point (séparateur du lien retour) en tête de note : bf8d796.
+- [x] Ligne blanche en haut, texte trop bas, bas des g et ç coupé : la fenêtre est cadrée sur les lignes d'encre de la page 0, sans toucher au moteur ; marges gauche et droite du lecteur ; log des mesures : b27a6e0.
+- [x] Lien « Voir l'image » vers la visionneuse plein écran ; « Cette note n'a pas de texte. » quand la note n'a qu'une image : b3b2ef1.
+- [x] Retouches de la relecture : clippy (1f7ea35), marge par défaut calculée à 300 dpi comme le moteur (003d7e6), image `data:` non résolue et absente du log (151558d).
+- [ ] Deuxième essai sur la Libra Colour : haut de la fenêtre, g et ç, marges, « Voir l'image », retour au livre.
