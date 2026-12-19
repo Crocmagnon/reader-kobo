@@ -12,7 +12,7 @@ use crate::geom::{BorderSpec, Dir, Edge, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
 use crate::settings::DEFAULT_FONT_FAMILY;
-use crate::unit::scale_by_dpi;
+use crate::unit::{mm_to_px, scale_by_dpi};
 use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER, THICKNESS_MEDIUM};
 
 /// Space between the border and the text, in pixels at 300 dpi.
@@ -59,6 +59,30 @@ fn first_page_content_height(doc: &mut HtmlDocument) -> Option<i32> {
     words.iter().map(|w| w.rect.max.y).reduce(f32::max).map(|y| y.ceil() as i32)
 }
 
+/// The first and one-past-last rows of `pixmap` that hold ink (a sample below 255).
+fn ink_rows(pixmap: &Pixmap) -> Option<(i32, i32)> {
+    let stride = pixmap.width as usize * pixmap.samples;
+    let inked = |y: &usize| pixmap.data[y * stride..(y + 1) * stride].iter().any(|&v| v < 255);
+    let top = (0..pixmap.height as usize).find(inked)?;
+    let bottom = (0..pixmap.height as usize).rev().find(inked)?;
+    Some((top as i32, bottom as i32 + 1))
+}
+
+/// The rows of page 0 to show, from the first to one past the last that holds ink, with the
+/// pixmap they come from. The engine adds the top margin of the first paragraph above the text,
+/// and `words_bottom` ignores ink that goes below the font's descender.
+fn shown_rows(doc: &mut HtmlDocument, words_bottom: i32) -> Option<(Pixmap, i32, i32)> {
+    let (pixmap, _) = doc.pixmap(Location::Exact(0), 1.0, CURRENT_DEVICE.color_samples())?;
+    let (top, bottom) = ink_rows(&pixmap).unwrap_or((0, words_bottom));
+    Some((pixmap, top, bottom))
+}
+
+/// The horizontal margin to give the engine so that the note's text lines up with the book's,
+/// whose margin is `reader_margin` pixels, inside a window that already insets it by `margin`.
+fn text_inset(reader_margin: i32, margin: i32) -> i32 {
+    (reader_margin - margin).max(0)
+}
+
 fn note_document(html: &str) -> HtmlDocument {
     let mut doc = HtmlDocument::new_from_memory(html);
     doc.set_margin(&Edge::uniform(0));
@@ -75,12 +99,14 @@ pub struct FootnotePopup {
     page: usize,
     margin: i32,
     pixmap: Pixmap,
+    /// First row of `pixmap` to show on page 0.
+    top: i32,
 }
 
 impl FootnotePopup {
     /// `None` if the note has no text to show (an image alone, nothing at all). The text takes
-    /// the reader's effective font size, family and weight.
-    pub fn new(reader_rect: Rectangle, html: &str, font_size: f32, font_family: &str, font_weight: f32, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup> {
+    /// the reader's effective font size, family and weight, and its margin width (in mm).
+    pub fn new(reader_rect: Rectangle, html: &str, font_size: f32, font_family: &str, font_weight: f32, margin_width: i32, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup> {
         let dpi = CURRENT_DEVICE.dpi;
         let border = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
         let margin = border + scale_by_dpi(PADDING, dpi) as i32;
@@ -94,10 +120,14 @@ impl FootnotePopup {
             doc.set_font_family(font_family, &context.settings.reader.font_path);
         }
         doc.set_font_weight(font_weight);
+        let inset = text_inset(mm_to_px(margin_width as f32, dpi).round() as i32, margin);
+        doc.set_margin(&Edge { top: 0, right: inset, bottom: 0, left: inset });
         doc.layout((reader_rect.width() as i32 - 2 * margin).max(1) as u32,
                    (max_height - 2 * margin - band).max(1) as u32,
                    font_size, dpi);
-        let content_height = first_page_content_height(&mut doc)?;
+        let words_bottom = first_page_content_height(&mut doc)?;
+        let (pixmap, ink_top, ink_bottom) = shown_rows(&mut doc, words_bottom)?;
+        let content_height = ink_bottom - ink_top;
 
         let mut pages = vec![doc.resolve_location(Location::Exact(0))?];
         while let Some(next) = doc.resolve_location(Location::Next(*pages.last()?)) {
@@ -105,10 +135,13 @@ impl FootnotePopup {
         }
 
         let rect = popup_rect(reader_rect, fitted_height(pages.len(), content_height, max_height), margin);
-        let (pixmap, _) = doc.pixmap(Location::Exact(pages[0]), 1.0, CURRENT_DEVICE.color_samples())?;
+        eprintln!("Note : {} {} pt poids {}, mots ..{}, encre {}..{}, rognage {}..{}, pixmap {}x{}, fenêtre {:?}, hauteur utile {}, {} pages.",
+                  font_family, font_size, font_weight, words_bottom, ink_top, ink_bottom,
+                  ink_top, ink_top + rect.height() as i32 - 2 * margin, pixmap.width, pixmap.height,
+                  rect, rect.height() as i32 - 2 * margin, pages.len());
         let id = ID_FEEDER.next();
         rq.add(RenderData::new(id, rect, UpdateMode::Gui));
-        Some(FootnotePopup { id, rect, children: Vec::new(), doc, pages, page: 0, margin, pixmap })
+        Some(FootnotePopup { id, rect, children: Vec::new(), doc, pages, page: 0, margin, pixmap, top: ink_top })
     }
 
     pub fn pages(&self) -> usize {
@@ -158,7 +191,8 @@ impl View for FootnotePopup {
 
         let origin = self.rect.min + pt!(self.margin, self.margin);
         let inner_height = (self.rect.height() as i32 - 2 * self.margin).max(0);
-        let frame = rect![0, 0, self.pixmap.width as i32, (self.pixmap.height as i32).min(inner_height)];
+        let top = if self.page == 0 { self.top } else { 0 };
+        let frame = rect![0, top, self.pixmap.width as i32, (self.pixmap.height as i32).min(top + inner_height)];
         fb.draw_framed_pixmap(&self.pixmap, &frame, origin);
 
         if self.pages.len() > 1 {
@@ -247,5 +281,26 @@ mod tests {
         assert_eq!(first_page_content_height(&mut empty), None);
         let mut text = laid_out("<html><body><p>Une note.</p></body></html>");
         assert!(first_page_content_height(&mut text).unwrap() > 0);
+    }
+
+    #[test]
+    fn window_shows_all_the_ink_and_no_blank_line_above() {
+        let mut doc = note_document(r#"<html><body><aside epub:type="footnote"><p>Lire <i>Chaos sous la montagne</i>, roman, gigue ça.</p></aside></body></html>"#);
+        doc.set_viewer_stylesheet(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../css/html.css"));
+        doc.load_test_fonts();
+        doc.set_font_weight(3.0);
+        doc.layout(1236, 604, 11.0, 300);
+        let (pixmap, _) = doc.pixmap(Location::Exact(0), 1.0, 1).unwrap();
+        let (ink_top, ink_bottom) = ink_rows(&pixmap).unwrap();
+        let words_bottom = first_page_content_height(&mut doc).unwrap();
+        let (_, top, bottom) = shown_rows(&mut doc, words_bottom).unwrap();
+        assert!(ink_top - top <= 12, "blank band above the text: {} rows", ink_top - top);
+        assert!(ink_bottom <= bottom, "ink cut at the bottom: {} rows", ink_bottom - bottom);
+    }
+
+    #[test]
+    fn text_lines_up_with_the_book_unless_the_window_insets_it_more() {
+        assert_eq!(text_inset(60, 20), 40);
+        assert_eq!(text_inset(10, 20), 0);
     }
 }

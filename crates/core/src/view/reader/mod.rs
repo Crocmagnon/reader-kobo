@@ -4425,7 +4425,9 @@ impl View for Reader {
                                                     .unwrap_or(&context.settings.reader.font_family).to_string();
                             let font_weight = reader.and_then(|r| r.font_weight)
                                                     .unwrap_or(context.settings.reader.font_weight);
-                            if let Some(popup) = FootnotePopup::new(self.rect, &html, self.font_size, &font_family, font_weight, rq, context) {
+                            let margin_width = reader.and_then(|r| r.margin_width)
+                                                     .unwrap_or(context.settings.reader.margin_width);
+                            if let Some(popup) = FootnotePopup::new(self.rect, &html, self.font_size, &font_family, font_weight, margin_width, rq, context) {
                                 eprintln!("Note ouverte : {} ({} octets de HTML, {} pages).",
                                           link.text, html.len(), popup.pages());
                                 self.children.push(Box::new(popup) as Box<dyn View>);
