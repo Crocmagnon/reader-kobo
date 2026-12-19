@@ -15,7 +15,7 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 - [x] Tâche 3 — vue `FootnotePopup` : 04a7243..9572a9a ; 2 importants corrigés au tour 1/5 (hauteur pleine si plusieurs pages, marges du moteur à zéro, bande pour « n/N »), re-relecture approuvée (2026-12-19) ; `new`, rendu et événements non testés hors liseuse
 - [x] Tâche 4 — ouvrir la fenêtre au toucher d'un appel : c5a608d..6d637bd, relecture Opus approuvée (2026-12-19)
 - [ ] Revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY, liste des mineurs) : lancée sur 6d637bd
-- [ ] Tâche 5 — essai sur la Libra Colour (build de 6d637bd copié le 2026-12-19 à 14:53 dans `.adds/reader-kobo/`, essai de Gabriel en cours ; à refaire si la revue finale change le code), PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
+- [ ] Tâche 5 — essai sur la Libra Colour (build de 6d637bd copié le 2026-12-19 à 14:53 dans `.adds/reader-kobo/`, essai de Gabriel le 2026-12-19 : OK sur les notes d'une page du chapitre II de *Fiers de hache* ; note de plusieurs pages et rotation non essayées ; à refaire si la revue finale change le code), PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
 **Next step** : recueillir le résultat de l'essai de Gabriel et le verdict de la revue finale ; corrections éventuelles en une seule vague (un implémenteur Sonnet, liste complète), une re-relecture ciblée, nouvel essai si le comportement change ; puis PR #85 sortie de brouillon, étiquette `à tester` si besoin, merge selon CLAUDE.md.
 
@@ -38,4 +38,3 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 ## Pour l'utilisateur, non lu
 
 - Fin du travail : proposer la suppression des artifacts du design et du plan après le merge.
-- Essai demandé sur la Libra Colour (build 6d637bd) : voir la liste envoyée le 2026-12-19 vers 14:55 ; attendre son retour.
