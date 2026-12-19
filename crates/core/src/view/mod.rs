@@ -369,6 +369,8 @@ pub enum Event {
     Key(KeyKind),
     Open(Box<Info>),
     OpenHtml(String, Option<String>),
+    /// Show the image at this archive path of the reader's document in the image viewer.
+    OpenNoteImage(String),
     Prefetch(Id, Id, usize, usize),
     PersistLayout(Id, Id),
     LoadPixmap(Id, Id, usize),

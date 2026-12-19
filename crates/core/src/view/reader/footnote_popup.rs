@@ -5,7 +5,7 @@ use crate::color::{BLACK, TEXT_NORMAL, WHITE};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
 use crate::document::html::HtmlDocument;
-use crate::document::{Document, Location};
+use crate::document::{Document, FootnoteContent, Location};
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::{BorderSpec, Dir, Edge, Rectangle};
@@ -37,6 +37,24 @@ fn button_action(page: usize, pages: usize, forward: bool) -> ButtonAction {
     } else {
         ButtonAction::Nothing
     }
+}
+
+const NO_TEXT_HTML: &str = "<html><body><p>Cette note n'a pas de texte.</p></body></html>";
+const IMAGE_LABEL: &str = "Voir l'image";
+
+/// What the window takes from the reader to lay the text out like the book's.
+pub struct NoteStyle<'a> {
+    pub font_size: f32,
+    pub font_family: &'a str,
+    pub font_weight: f32,
+    /// In millimetres.
+    pub margin_width: i32,
+}
+
+/// The tappable area of the « Voir l'image » label, at the left of the band under the text.
+fn label_rect(window: Rectangle, border: i32, margin: i32, band: i32, text_width: i32) -> Rectangle {
+    let x = window.min.x + border + margin / 2;
+    rect![x, window.max.y - margin - band, x + text_width, window.max.y - border]
 }
 
 /// The window's rectangle: at the bottom of `reader_rect`, tall enough for `content_height`
@@ -83,6 +101,21 @@ fn text_inset(reader_margin: i32, margin: i32) -> i32 {
     (reader_margin - margin).max(0)
 }
 
+/// `html` laid out in `dims` with the reader's font and a text inset that lines it up with the
+/// book's, in a window whose border and padding take `window_margin`.
+fn laid_out_note(html: &str, style: &NoteStyle, dims: (u32, u32), window_margin: i32, context: &Context) -> HtmlDocument {
+    let dpi = CURRENT_DEVICE.dpi;
+    let mut doc = note_document(html);
+    if style.font_family != DEFAULT_FONT_FAMILY {
+        doc.set_font_family(style.font_family, &context.settings.reader.font_path);
+    }
+    doc.set_font_weight(style.font_weight);
+    let inset = text_inset(mm_to_px(style.margin_width as f32, dpi).round() as i32, window_margin);
+    doc.set_margin(&Edge { top: 0, right: inset, bottom: 0, left: inset });
+    doc.layout(dims.0, dims.1, style.font_size, dpi);
+    doc
+}
+
 fn note_document(html: &str) -> HtmlDocument {
     let mut doc = HtmlDocument::new_from_memory(html);
     doc.set_margin(&Edge::uniform(0));
@@ -101,33 +134,33 @@ pub struct FootnotePopup {
     pixmap: Pixmap,
     /// First row of `pixmap` to show on page 0.
     top: i32,
+    /// The archive path of the note's image and the area that opens it.
+    image: Option<(String, Rectangle)>,
 }
 
 impl FootnotePopup {
-    /// `None` if the note has no text to show (an image alone, nothing at all). The text takes
-    /// the reader's effective font size, family and weight, and its margin width (in mm).
-    pub fn new(reader_rect: Rectangle, html: &str, font_size: f32, font_family: &str, font_weight: f32, margin_width: i32, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup> {
+    /// `None` if the note has neither text nor image. A note with an image and no text shows a
+    /// sentence saying so, and every note with an image gets a « Voir l'image » label.
+    pub fn new(reader_rect: Rectangle, note: &FootnoteContent, style: &NoteStyle, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup> {
         let dpi = CURRENT_DEVICE.dpi;
         let border = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
         let margin = border + scale_by_dpi(PADDING, dpi) as i32;
         let max_height = (reader_rect.height() as f32 * MAX_HEIGHT_RATIO) as i32;
 
-        // The « n/N » indicator sits in a band under the text.
+        // The « n/N » indicator and the image label sit in a band under the text.
         let band = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi).line_height();
 
-        let mut doc = note_document(html);
-        if font_family != DEFAULT_FONT_FAMILY {
-            doc.set_font_family(font_family, &context.settings.reader.font_path);
+        let width = (reader_rect.width() as i32 - 2 * margin).max(1) as u32;
+        let height = (max_height - 2 * margin - band).max(1) as u32;
+        let mut doc = laid_out_note(&note.html, style, (width, height), margin, context);
+        let mut words_bottom = first_page_content_height(&mut doc);
+        if words_bottom.is_none() && note.image.is_some() {
+            doc = laid_out_note(NO_TEXT_HTML, style, (width, height), margin, context);
+            words_bottom = first_page_content_height(&mut doc);
         }
-        doc.set_font_weight(font_weight);
-        let inset = text_inset(mm_to_px(margin_width as f32, dpi).round() as i32, margin);
-        doc.set_margin(&Edge { top: 0, right: inset, bottom: 0, left: inset });
-        doc.layout((reader_rect.width() as i32 - 2 * margin).max(1) as u32,
-                   (max_height - 2 * margin - band).max(1) as u32,
-                   font_size, dpi);
-        let words_bottom = first_page_content_height(&mut doc)?;
+        let words_bottom = words_bottom?;
         let (pixmap, ink_top, ink_bottom) = shown_rows(&mut doc, words_bottom)?;
-        let content_height = ink_bottom - ink_top;
+        let content_height = ink_bottom - ink_top + if note.image.is_some() { band } else { 0 };
 
         let mut pages = vec![doc.resolve_location(Location::Exact(0))?];
         while let Some(next) = doc.resolve_location(Location::Next(*pages.last()?)) {
@@ -136,12 +169,17 @@ impl FootnotePopup {
 
         let rect = popup_rect(reader_rect, fitted_height(pages.len(), content_height, max_height), margin);
         eprintln!("Note : {} {} pt poids {}, mots ..{}, encre {}..{}, rognage {}..{}, pixmap {}x{}, fenêtre {:?}, hauteur utile {}, {} pages.",
-                  font_family, font_size, font_weight, words_bottom, ink_top, ink_bottom,
+                  style.font_family, style.font_size, style.font_weight, words_bottom, ink_top, ink_bottom,
                   ink_top, ink_top + rect.height() as i32 - 2 * margin, pixmap.width, pixmap.height,
                   rect, rect.height() as i32 - 2 * margin, pages.len());
+        let image = note.image.clone().map(|path| {
+            let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi);
+            let label = label_rect(rect, border, margin, band, font.plan(IMAGE_LABEL, None, None).width);
+            (path, label)
+        });
         let id = ID_FEEDER.next();
         rq.add(RenderData::new(id, rect, UpdateMode::Gui));
-        Some(FootnotePopup { id, rect, children: Vec::new(), doc, pages, page: 0, margin, pixmap, top: ink_top })
+        Some(FootnotePopup { id, rect, children: Vec::new(), doc, pages, page: 0, margin, pixmap, top: ink_top, image })
     }
 
     pub fn pages(&self) -> usize {
@@ -158,10 +196,12 @@ impl FootnotePopup {
 }
 
 impl View for FootnotePopup {
-    fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(&mut self, evt: &Event, hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
         match *evt {
             Event::Gesture(GestureEvent::Tap(pt)) => {
-                if !self.rect.includes(pt) {
+                if let Some((path, _)) = self.image.as_ref().filter(|(_, label)| label.includes(pt)) {
+                    bus.push_back(Event::OpenNoteImage(path.clone()));
+                } else if !self.rect.includes(pt) {
                     hub.send(Event::Close(ViewId::FootnotePopup)).ok();
                 }
             },
@@ -195,12 +235,17 @@ impl View for FootnotePopup {
         let frame = rect![0, top, self.pixmap.width as i32, (self.pixmap.height as i32).min(top + inner_height)];
         fb.draw_framed_pixmap(&self.pixmap, &frame, origin);
 
+        let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
+        let y = self.rect.max.y - self.margin - font.descender().abs();
         if self.pages.len() > 1 {
-            let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
             let plan = font.plan(&format!("{}/{}", self.page + 1, self.pages.len()), None, None);
             let x = self.rect.max.x - border as i32 - plan.width - self.margin / 2;
-            let y = self.rect.max.y - self.margin - font.descender().abs();
             font.render(fb, TEXT_NORMAL[1], &plan, pt!(x, y));
+        }
+        if let Some((_, label)) = &self.image {
+            let plan = font.plan(IMAGE_LABEL, None, None);
+            font.render(fb, TEXT_NORMAL[1], &plan, pt!(label.min.x, y));
+            fb.draw_rectangle(&rect![label.min.x, y + 2, label.max.x, y + 2 + border as i32], BLACK);
         }
     }
 
@@ -296,6 +341,16 @@ mod tests {
         let (_, top, bottom) = shown_rows(&mut doc, words_bottom).unwrap();
         assert!(ink_top - top <= 12, "blank band above the text: {} rows", ink_top - top);
         assert!(ink_bottom <= bottom, "ink cut at the bottom: {} rows", ink_bottom - bottom);
+    }
+
+    #[test]
+    fn only_the_label_in_the_band_opens_the_image() {
+        let window = rect![0, 1000, 1000, 1200];
+        let label = label_rect(window, 3, 15, 40, 120);
+        assert!(label.includes(pt!(20, 1150)));
+        assert!(!label.includes(pt!(20, 1050)));
+        assert!(!label.includes(pt!(200, 1150)));
+        assert!(window.includes(pt!(label.min.x, label.max.y - 1)));
     }
 
     #[test]

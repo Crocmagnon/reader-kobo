@@ -83,6 +83,13 @@ pub struct TocEntry {
     pub children: Vec<TocEntry>,
 }
 
+/// A footnote to show in a window: its HTML, and the archive path of its first image, if it has one.
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct FootnoteContent {
+    pub html: String,
+    pub image: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Neighbors {
     pub has_previous_page: bool,
@@ -106,7 +113,9 @@ pub trait Document: Send+Sync {
     fn lines(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     fn links(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     /// The HTML of the note that `uri`, a link found on the page at `offset`, points to, if it is one.
-    fn note_html(&mut self, _offset: usize, _uri: &str) -> Option<String> { None }
+    fn note_html(&mut self, _offset: usize, _uri: &str) -> Option<FootnoteContent> { None }
+    /// The bytes of the file at `path` in the document's archive.
+    fn fetch_image(&mut self, _path: &str) -> Option<Vec<u8>> { None }
     fn images(&mut self, loc: Location) -> Option<(Vec<Boundary>, usize)>;
     /// The path and bytes of the image drawn under `point`, in the coordinates of the page at `loc`.
     fn image_at(&mut self, _loc: Location, _point: Point) -> Option<(String, Vec<u8>)> {

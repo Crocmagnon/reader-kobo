@@ -1,7 +1,7 @@
 pub mod search_results;
 use self::search_results::{Hit, SearchResults};
 use self::toc_view::TocView;
-use self::footnote_popup::FootnotePopup;
+use self::footnote_popup::{FootnotePopup, NoteStyle};
 mod tool_bar;
 mod scrubber;
 mod bottom_bar;
@@ -1385,11 +1385,22 @@ impl Reader {
         let Some((path, data)) = found else {
             return false;
         };
+        self.show_image(path, data, rq, context);
+        true
+    }
+
+    fn show_image(&mut self, path: String, data: Vec<u8>, rq: &mut RenderQueue, context: &Context) {
         match ImageViewer::new(self.rect, path.clone(), data, context.display.rotation, rq) {
             Some(viewer) => self.children.push(Box::new(viewer) as Box<dyn View>),
             None => eprintln!("Can't show image {}.", path),
         }
-        true
+    }
+
+    fn close_footnote_popup(&mut self, rq: &mut RenderQueue) {
+        if let Some(index) = locate_by_id(self, ViewId::FootnotePopup) {
+            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            self.children.remove(index);
+        }
     }
 
     #[inline]
@@ -4419,7 +4430,7 @@ impl View for Reader {
                         }
                     } else {
                         let note = self.doc.lock().unwrap().note_html(self.current_page, &link.text);
-                        if let Some(html) = note {
+                        if let Some(note) = note {
                             let reader = self.info.reader.as_ref();
                             let font_family = reader.and_then(|r| r.font_family.as_deref())
                                                     .unwrap_or(&context.settings.reader.font_family).to_string();
@@ -4427,9 +4438,10 @@ impl View for Reader {
                                                     .unwrap_or(context.settings.reader.font_weight);
                             let margin_width = reader.and_then(|r| r.margin_width)
                                                      .unwrap_or(context.settings.reader.margin_width);
-                            if let Some(popup) = FootnotePopup::new(self.rect, &html, self.font_size, &font_family, font_weight, margin_width, rq, context) {
-                                eprintln!("Note ouverte : {} ({} octets de HTML, {} pages).",
-                                          link.text, html.len(), popup.pages());
+                            let style = NoteStyle { font_size: self.font_size, font_family: &font_family, font_weight, margin_width };
+                            if let Some(popup) = FootnotePopup::new(self.rect, &note, &style, rq, context) {
+                                eprintln!("Note ouverte : {} ({} octets de HTML, image {:?}, {} pages).",
+                                          link.text, note.html.len(), note.image, popup.pages());
                                 self.children.push(Box::new(popup) as Box<dyn View>);
                                 return true;
                             }
@@ -5110,9 +5122,14 @@ impl View for Reader {
                 false
             },
             Event::Close(ViewId::FootnotePopup) => {
-                if let Some(index) = locate_by_id(self, ViewId::FootnotePopup) {
-                    rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
-                    self.children.remove(index);
+                self.close_footnote_popup(rq);
+                true
+            },
+            Event::OpenNoteImage(ref path) => {
+                let data = self.doc.lock().unwrap().fetch_image(path);
+                self.close_footnote_popup(rq);
+                if let Some(data) = data {
+                    self.show_image(path.clone(), data, rq, context);
                 }
                 true
             },

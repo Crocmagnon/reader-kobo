@@ -10,7 +10,7 @@ use anyhow::{Error, format_err};
 use regex::Regex;
 use crate::framebuffer::Pixmap;
 use crate::helpers::{Normalize, decode_entities, safe_slice};
-use crate::document::{Document, Location, TextLocation, TocEntry, BoundedText, chapter_from_uri};
+use crate::document::{Document, FootnoteContent, Location, TextLocation, TocEntry, BoundedText, chapter_from_uri};
 use crate::unit::pt_to_px;
 use crate::geom::{Rectangle, Boundary, Edge, CycleDir, Point};
 use super::pdf::PdfOpener;
@@ -413,7 +413,7 @@ impl EpubDocument {
         })
     }
 
-    fn note_target(&mut self, offset: usize, uri: &str) -> Result<String, &'static str> {
+    fn note_target(&mut self, offset: usize, uri: &str) -> Result<FootnoteContent, &'static str> {
         let (index, _) = self.vertebra_coordinates(offset).ok_or("offset hors du livre")?;
         let (name, fragment) = uri.split_once('#').ok_or("pas de fragment")?;
         let decode = |s: &str| percent_decode_str(s).decode_utf8_lossy().into_owned();
@@ -431,7 +431,20 @@ impl EpubDocument {
         let target = tree.root().find_by_id(&decode(fragment)).ok_or("identifiant introuvable")?;
         let note = note_element(target).ok_or("la cible n'est pas une note")?;
         let html = note.to_xml(&is_backlink, &strip_backlink_separator);
-        Ok(format!("<html><body>{html}</body></html>"))
+        let image = note.descendants()
+            .find(|n| matches!(n.tag_name(), Some("img" | "image")))
+            .and_then(|n| n.attribute(if n.tag_name() == Some("img") { "src" } else { "xlink:href" }))
+            .and_then(|src| {
+                let dir = Path::new(&path).parent().unwrap_or_else(|| Path::new(""));
+                let image = decode(&dir.join(decode_entities(src).as_ref()).normalize().to_string_lossy());
+                if self.archive.by_name(&image).is_ok() {
+                    Some(image)
+                } else {
+                    eprintln!("Note {uri} : image {image} introuvable dans l'archive.");
+                    None
+                }
+            });
+        Ok(FootnoteContent { html: format!("<html><body>{html}</body></html>"), image })
     }
 
     fn resolve_link(&mut self, uri: &str) -> Option<usize> {
@@ -1286,12 +1299,16 @@ impl Document for EpubDocument {
         None
     }
 
-    fn note_html(&mut self, offset: usize, uri: &str) -> Option<String> {
+    fn fetch_image(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.archive.fetch(path).map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e)).ok()
+    }
+
+    fn note_html(&mut self, offset: usize, uri: &str) -> Option<FootnoteContent> {
         if has_scheme(uri) {
             return None;
         }
         match self.note_target(offset, uri) {
-            Ok(html) => Some(html),
+            Ok(content) => Some(content),
             Err(reason) => {
                 eprintln!("Note {uri} : {reason}");
                 None
@@ -1836,8 +1853,54 @@ mod chapter_turn_tests {
     const CALLER: &str = r#"<html><body><p>Call<a epub:type="noteref" href="b.xhtml#n1">1</a>.</p></body></html>"#;
 
     fn note_html_of(files: &[(&str, &str)], uri: &str) -> Option<String> {
+        note_of(files, uri).map(|note| note.html)
+    }
+
+    fn note_of(files: &[(&str, &str)], uri: &str) -> Option<FootnoteContent> {
         let mut doc = notes_document(files);
         doc.note_html(0, uri)
+    }
+
+    const NOTE_IN_B: &str = r#"<html><body><aside epub:type="footnote" id="n1"><p>Texte<img src="pics/a%20b.png"/></p></aside></body></html>"#;
+
+    #[test]
+    fn note_with_text_and_image_gives_the_image_path_from_the_notes_directory() {
+        let note = note_of(&[
+            ("text/a.xhtml", CALLER),
+            ("notes/b.xhtml", NOTE_IN_B),
+            ("notes/pics/a b.png", "png"),
+        ], "../notes/b.xhtml#n1").unwrap();
+        assert_eq!(note.image.as_deref(), Some("notes/pics/a b.png"));
+        assert!(note.html.contains("Texte"));
+    }
+
+    #[test]
+    fn note_made_of_an_svg_image_alone_gives_its_path() {
+        let note = note_of(&[
+            ("text/a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><svg><image xlink:href="../img/c.jpg"/></svg></aside></body></html>"#),
+            ("img/c.jpg", "jpg"),
+        ], "#n1").unwrap();
+        assert_eq!(note.image.as_deref(), Some("img/c.jpg"));
+    }
+
+    #[test]
+    fn note_image_missing_from_the_archive_is_dropped() {
+        let note = note_of(&[("text/a.xhtml", CALLER), ("notes/b.xhtml", NOTE_IN_B)], "../notes/b.xhtml#n1").unwrap();
+        assert_eq!(note.image, None);
+        assert!(note.html.contains("Texte"));
+    }
+
+    #[test]
+    fn note_without_image_has_none() {
+        let note = note_of(&[("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p>Texte</p></aside></body></html>"#)], "#n1").unwrap();
+        assert_eq!(note.image, None);
+    }
+
+    #[test]
+    fn fetch_image_reads_the_archive() {
+        let mut doc = notes_document(&[("img/c.jpg", "jpg")]);
+        assert_eq!(doc.fetch_image("img/c.jpg"), Some(b"jpg".to_vec()));
+        assert_eq!(doc.fetch_image("img/none.jpg"), None);
     }
 
     #[test]
@@ -1847,7 +1910,7 @@ mod chapter_turn_tests {
             ("text/b.xhtml", r#"<html><body><p>More.</p><aside epub:type="footnote" id="n1"><p><a role="doc-backlink" href="a.xhtml">1</a>. Lire <i>Chaos</i> &amp; <b>roman</b>.</p></aside></body></html>"#),
         ]);
         let offset = doc.offset(0);
-        let html = doc.note_html(offset, "b.xhtml#n1").unwrap();
+        let html = doc.note_html(offset, "b.xhtml#n1").unwrap().html;
         assert!(html.starts_with("<html><body>") && html.ends_with("</body></html>"));
         assert!(html.contains("Lire <i>Chaos</i> &amp; <b>roman</b>."));
         assert!(!html.contains("doc-backlink"));
