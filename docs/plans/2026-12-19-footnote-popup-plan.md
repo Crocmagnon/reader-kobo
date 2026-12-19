@@ -194,16 +194,22 @@ fn note_without_text_gives_no_popup() { /* new(..., "<html><body><p></p></body><
 
 - [x] Construire avec `tools/kobo-build.sh` et copier `dist/` dans `.adds/reader-kobo/` de la Libra Colour, comme le décrit `README.md` (lire `.kobo/version` du point de montage avant d'écrire ; reader-kobo quitté pendant la copie).
 - [x] *Fiers de hache*, « Le Jour de Crôm » : appel 1 → fenêtre « 1. Lire *Chaos sous la montagne*, roman. », la page ne bouge pas ; toucher hors → fermée ; les quatre notes absentes de la fin du chapitre ; un lien du sommaire saute toujours au chapitre.
-- [ ] Boutons physiques, fenêtre ouverte : « suivant » ferme (note d'une page) sans tourner la page du livre.
-- [ ] Note longue (autre livre, ou EPUB d'essai fabriqué) : glisser et boutons parcourent les pages, « n/N » affiché.
-- [ ] PR étiquetée `à tester` avec ces points pour Gabriel.
+- [x] Boutons physiques, fenêtre ouverte : « suivant » ferme (note d'une page) sans tourner la page du livre.
+- [x] Note longue (autre livre, ou EPUB d'essai fabriqué) : glisser et boutons parcourent les pages, « n/N » affiché.
+- [x] Essais faits par Gabriel sur la Libra Colour ; une issue `à tester` garde ce qui n'a pas pu l'être (H₂O).
 
 ### Retouches après le premier essai (2026-12-19)
 
 L'essai sur la Libra Colour a relevé des défauts d'affichage et le cas des notes avec image (voir le design, section des retouches).
 
-- [x] Point (séparateur du lien retour) en tête de note  : commit « …point en tête de note… » de la PR #85.
+- [x] Point (séparateur du lien retour) en tête de note.
 - [x] Ligne blanche en haut, texte trop bas, bas des g et ç coupé : la fenêtre est cadrée sur les lignes d'encre de la page 0, sans toucher au moteur ; marges gauche et droite du lecteur ; log des mesures.
 - [x] Lien « Voir l'image » vers la visionneuse plein écran ; « Cette note n'a pas de texte. » quand la note n'a qu'une image.
 - [x] Retouches de la relecture : avertissement clippy, marge par défaut calculée à 300 dpi comme le moteur, image `data:` non résolue et absente du log.
-- [ ] Deuxième essai sur la Libra Colour : haut de la fenêtre, g et ç, marges, « Voir l'image », retour au livre, boutons physiques et note longue (Task 5).
+- [x] Deuxième essai sur la Libra Colour : haut de la fenêtre, g et ç, marges, retour au livre, boutons physiques et note longue (Task 5).
+
+### Retouches après le deuxième essai (2026-12-19)
+
+- [x] « Voir l'image » dessiné avec la police de l'interface, hors des marges : il devient un paragraphe-lien ajouté à la fin de la note, mis en page avec elle.
+- [x] Appels de note rendus au niveau du texte (la Libra Colour ignore la feuille du livre) : `css/epub.css` met en exposant les appels `noteref` et `doc-noteref`, ainsi qu'un `<sup>` ou un `<span>` à l'intérieur, sans double réduction dans un `<sup>`.
+- [x] Troisième essai sur la Libra Colour, avec le livre de test enrichi (appels 7 à 10) : lien et appels OK.
