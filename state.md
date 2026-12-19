@@ -12,12 +12,12 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 
 - [x] Tâche 1 — extraire le HTML d'une note depuis l'EPUB : eb32db3..cba0c37, revue Opus approuvée (2026-12-19)
 - [x] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..70d1560 ; 1 constat important corrigé au tour 1/5 (70d1560), re-relecture approuvée (2026-12-19) ; mineur : affirmation « dernier `!important` gagne, `style.rs` » dans le « Plus tard » non vérifiée, à passer à la revue finale
-- [ ] Tâche 3 — vue `FootnotePopup` : BASE 04a7243, implémenteur Sonnet lancé (voir En cours)
+- [ ] Tâche 3 — vue `FootnotePopup` : 04a7243..c5b4dab (DONE_WITH_CONCERNS : pas de RED séparé ; `new`, rendu et événements non testables sans Context, à essayer sur la liseuse ; marge = bordure + 12 px à 300 dpi) ; relecture Opus en cours
 - [ ] Tâche 4 — ouvrir la fenêtre au toucher d'un appel
 - [ ] Revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY ; lui passer la liste des mineurs)
 - [ ] Tâche 5 — essai sur la Libra Colour, PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : attendre le rapport de l'implémenteur de la tâche 3, puis `review-package` 04a7243..HEAD et relecteur de tâche (Opus, gabarit `task-reviewer-prompt.md`).
+**Next step** : lire le verdict de la relecture de la tâche 3 ; approuvé → tâche 4 (`task-brief` 4, BASE = HEAD d'alors) ; sinon boucle de correction (`references/fix-loop.md`) en reprenant l'implémenteur de la tâche 3 (agent a9104a8b9d5752ad2, commits séparés).
 
 **Decisions** :
 - Note en fenêtre en bas de l'écran, défilement par pages ; note en bas de la page même abandonnée (Gabriel, 2026-12-19).
@@ -32,7 +32,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Implémenteur Sonnet de la tâche 3 (agent a9104a8b9d5752ad2, lancé dans la session 1f981b9c…), BASE 04a7243, rapport attendu dans `.superpowers/sdd/2026-12-19-footnote-popup-plan/task-3-report.md`. Au retour : DONE → relecture de tâche ; autre statut → `references/handling-reports.md`. Disparu sans rapport (absent de `ListAgents`, pas de commit après 04a7243) → relancer avec `task-3-brief.md` et les rulings ci-dessus.
+- Relecteur Opus de la tâche 3 (agent a5f147d559697ab79), paquet `review-04a7243..c5b4dab.diff`, brief `task-3-brief.md`, rapport `task-3-report.md`. Disparu sans verdict (absent de `ListAgents`, rien dans sa transcription) → relancer avec `task-reviewer-prompt.md` sur ces trois fichiers, en lui disant de lire le skill `relecture`.
 
 ## Pour l'utilisateur, non lu
 
