@@ -1,6 +1,6 @@
 # Notes de bas de page en fenêtre — design
 
-Date : 2026-12-19 · Issue : https://github.com/Crocmagnon/reader-kobo/issues/84
+Date : 2026-12-19 · Statut : approuvé par Gabriel le 2026-12-19 · Issue : https://github.com/Crocmagnon/reader-kobo/issues/84
 
 ## Intention
 
@@ -98,4 +98,5 @@ Le défilement continu au pixel a été écarté d'emblée (e-ink).
 - Reprendre la feuille de style du livre dans la fenêtre.
 - Formats autres qu'EPUB (le HTML seul a le même moteur).
 - Un fichier du spine fait seulement de notes de bas de page devient une page blanche (`build_display_list` garde une page avec un `Marker`) ; le cas d'origine n'est pas concerné (`chap2-2.xhtml` contient aussi du texte). Sauter ces fichiers touche les tournes de page : à faire si un livre réel le montre.
+- Une note de bas de page qu'aucun appel ne vise disparaît du texte. Ne masquer que les notes appelées demanderait de recenser les appels de tout le livre avant la mise en page (appel et note souvent dans deux fichiers) : à faire si un livre réel le montre.
 - Surlignages, annotations ou signets posés autrefois dans une note de bas de page deviennent invisibles (rien n'est effacé du stockage) ; une position de lecture sauvegardée dans une note se résout vers la page voisine. Accepté (mon choix, signalé à Gabriel).
