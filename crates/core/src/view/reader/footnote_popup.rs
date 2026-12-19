@@ -5,10 +5,10 @@ use crate::color::{BLACK, TEXT_NORMAL, WHITE};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
 use crate::document::html::HtmlDocument;
-use crate::document::{Document, FootnoteContent, Location};
+use crate::document::{BoundedText, Document, FootnoteContent, Location};
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
-use crate::geom::{BorderSpec, Dir, Edge, Rectangle};
+use crate::geom::{BorderSpec, Dir, Edge, Point, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
 use crate::document::html::engine::book_margin_px;
@@ -41,7 +41,29 @@ fn button_action(page: usize, pages: usize, forward: bool) -> ButtonAction {
 }
 
 const NO_TEXT_HTML: &str = "<html><body><p>Cette note n'a pas de texte.</p></body></html>";
-const IMAGE_LABEL: &str = "Voir l'image";
+/// The href of the « Voir l'image » link added to the note's text; nothing in a book produces it.
+const IMAGE_LINK_HREF: &str = "plato-note-image:open";
+const IMAGE_LINK_LABEL: &str = "Voir l'image";
+
+/// `html` with a last paragraph holding the « Voir l'image » link.
+fn with_image_link(html: &str) -> String {
+    let paragraph = format!(r#"<p><a href="{IMAGE_LINK_HREF}">{IMAGE_LINK_LABEL}</a></p>"#);
+    match html.rfind("</body>") {
+        Some(end) => format!("{}{}{}", &html[..end], paragraph, &html[end..]),
+        None => format!("{html}{paragraph}"),
+    }
+}
+
+/// The point of the laid-out page that `pt` on the screen shows, for a window at `window` whose
+/// text starts `margin` inside it and whose first `top` rows of the page are cut off.
+fn page_point(pt: Point, window: Rectangle, margin: i32, top: i32) -> Point {
+    pt - window.min - pt!(margin, margin) + pt!(0, top)
+}
+
+/// Whether `pt`, a point of the page, falls on the « Voir l'image » link among `links`.
+fn on_image_link(links: &[BoundedText], pt: Point) -> bool {
+    links.iter().any(|l| l.text == IMAGE_LINK_HREF && l.rect.to_rect().includes(pt))
+}
 
 /// What the window takes from the reader to lay the text out like the book's.
 pub struct NoteStyle<'a> {
@@ -50,12 +72,6 @@ pub struct NoteStyle<'a> {
     pub font_weight: f32,
     /// In millimetres.
     pub margin_width: i32,
-}
-
-/// The tappable area of the « Voir l'image » label, at the left of the band under the text.
-fn label_rect(window: Rectangle, border: i32, margin: i32, band: i32, text_width: i32) -> Rectangle {
-    let x = window.min.x + border + margin / 2;
-    rect![x, window.max.y - margin - band, x + text_width, window.max.y - border]
 }
 
 /// The window's rectangle: at the bottom of `reader_rect`, tall enough for `content_height`
@@ -135,33 +151,35 @@ pub struct FootnotePopup {
     pixmap: Pixmap,
     /// First row of `pixmap` to show on page 0.
     top: i32,
-    /// The archive path of the note's image and the area that opens it.
-    image: Option<(String, Rectangle)>,
+    /// The archive path of the note's image, opened by the link at the end of the text.
+    image: Option<String>,
 }
 
 impl FootnotePopup {
     /// `None` if the note has neither text nor image. A note with an image and no text shows a
-    /// sentence saying so, and every note with an image gets a « Voir l'image » label.
+    /// sentence saying so, and every note with an image ends with a « Voir l'image » link.
     pub fn new(reader_rect: Rectangle, note: &FootnoteContent, style: &NoteStyle, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup> {
         let dpi = CURRENT_DEVICE.dpi;
         let border = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
         let margin = border + scale_by_dpi(PADDING, dpi) as i32;
         let max_height = (reader_rect.height() as f32 * MAX_HEIGHT_RATIO) as i32;
 
-        // The « n/N » indicator and the image label sit in a band under the text.
+        // The « n/N » indicator sits in a band under the text.
         let band = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi).line_height();
 
         let width = (reader_rect.width() as i32 - 2 * margin).max(1) as u32;
         let height = (max_height - 2 * margin - band).max(1) as u32;
         let mut doc = laid_out_note(&note.html, style, (width, height), margin, context);
-        let mut words_bottom = first_page_content_height(&mut doc);
-        if words_bottom.is_none() && note.image.is_some() {
-            doc = laid_out_note(NO_TEXT_HTML, style, (width, height), margin, context);
-            words_bottom = first_page_content_height(&mut doc);
+        let has_text = first_page_content_height(&mut doc).is_some();
+        if note.image.is_some() {
+            let html = if has_text { note.html.as_str() } else { NO_TEXT_HTML };
+            doc = laid_out_note(&with_image_link(html), style, (width, height), margin, context);
+        } else if !has_text {
+            return None;
         }
-        let words_bottom = words_bottom?;
+        let words_bottom = first_page_content_height(&mut doc)?;
         let (pixmap, ink_top, ink_bottom) = shown_rows(&mut doc, words_bottom)?;
-        let content_height = ink_bottom - ink_top + if note.image.is_some() { band } else { 0 };
+        let content_height = ink_bottom - ink_top;
 
         let mut pages = vec![doc.resolve_location(Location::Exact(0))?];
         while let Some(next) = doc.resolve_location(Location::Next(*pages.last()?)) {
@@ -173,18 +191,20 @@ impl FootnotePopup {
                   style.font_family, style.font_size, style.font_weight, words_bottom, ink_top, ink_bottom,
                   ink_top, ink_top + rect.height() as i32 - 2 * margin, pixmap.width, pixmap.height,
                   rect, rect.height() as i32 - 2 * margin, pages.len());
-        let image = note.image.clone().map(|path| {
-            let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi);
-            let label = label_rect(rect, border, margin, band, font.plan(IMAGE_LABEL, None, None).width);
-            (path, label)
-        });
         let id = ID_FEEDER.next();
         rq.add(RenderData::new(id, rect, UpdateMode::Gui));
-        Some(FootnotePopup { id, rect, children: Vec::new(), doc, pages, page: 0, margin, pixmap, top: ink_top, image })
+        Some(FootnotePopup { id, rect, children: Vec::new(), doc, pages, page: 0, margin, pixmap, top: ink_top, image: note.image.clone() })
     }
 
     pub fn pages(&self) -> usize {
         self.pages.len()
+    }
+
+    fn on_image_link(&mut self, pt: Point) -> bool {
+        let top = if self.page == 0 { self.top } else { 0 };
+        let pt = page_point(pt, self.rect, self.margin, top);
+        self.doc.links(Location::Exact(self.pages[self.page]))
+                .is_some_and(|(links, _)| on_image_link(&links, pt))
     }
 
     fn go_to(&mut self, page: usize, rq: &mut RenderQueue) {
@@ -200,8 +220,8 @@ impl View for FootnotePopup {
     fn handle_event(&mut self, evt: &Event, hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
         match *evt {
             Event::Gesture(GestureEvent::Tap(pt)) => {
-                if let Some((path, _)) = self.image.as_ref().filter(|(_, label)| label.includes(pt)) {
-                    bus.push_back(Event::OpenNoteImage(path.clone()));
+                if let Some(path) = self.image.clone().filter(|_| self.on_image_link(pt)) {
+                    bus.push_back(Event::OpenNoteImage(path));
                 } else if !self.rect.includes(pt) {
                     hub.send(Event::Close(ViewId::FootnotePopup)).ok();
                 }
@@ -242,11 +262,6 @@ impl View for FootnotePopup {
             let plan = font.plan(&format!("{}/{}", self.page + 1, self.pages.len()), None, None);
             let x = self.rect.max.x - border as i32 - plan.width - self.margin / 2;
             font.render(fb, TEXT_NORMAL[1], &plan, pt!(x, y));
-        }
-        if let Some((_, label)) = &self.image {
-            let plan = font.plan(IMAGE_LABEL, None, None);
-            font.render(fb, TEXT_NORMAL[1], &plan, pt!(label.min.x, y));
-            fb.draw_rectangle(&rect![label.min.x, y + 2, label.max.x, y + 2 + border as i32], BLACK);
         }
     }
 
@@ -347,13 +362,31 @@ mod tests {
     }
 
     #[test]
-    fn only_the_label_in_the_band_opens_the_image() {
-        let window = rect![0, 1000, 1000, 1200];
-        let label = label_rect(window, 3, 15, 40, 120);
-        assert!(label.includes(pt!(20, 1150)));
-        assert!(!label.includes(pt!(20, 1050)));
-        assert!(!label.includes(pt!(200, 1150)));
-        assert!(window.includes(pt!(label.min.x, label.max.y - 1)));
+    fn the_link_is_the_last_paragraph_of_the_note() {
+        let full = with_image_link("<html><body><p>Une note.</p></body></html>");
+        assert!(full.contains("<p>Une note.</p><p><a href=\"plato-note-image:open\">Voir l'image</a></p></body>"), "{full}");
+        let fragment = with_image_link("<p>Une note.</p>");
+        assert!(fragment.ends_with("<p><a href=\"plato-note-image:open\">Voir l'image</a></p>"), "{fragment}");
+    }
+
+    #[test]
+    fn the_laid_out_link_is_found_and_only_it_opens_the_image() {
+        let mut doc = laid_out(&with_image_link("<html><body><p>Une note.</p></body></html>"));
+        let (links, _) = doc.links(Location::Exact(0)).unwrap();
+        let link = links.iter().find(|l| l.text == IMAGE_LINK_HREF).expect("no image link");
+        let inside = link.rect.to_rect().center();
+        assert!(on_image_link(&links, inside));
+        assert!(!on_image_link(&links, pt!(inside.x, inside.y + 300)));
+        let (words, _) = doc.words(Location::Exact(0)).unwrap();
+        assert!(words.iter().any(|w| w.text == "Une"));
+        assert!(!on_image_link(&links, words[0].rect.to_rect().center()));
+    }
+
+    #[test]
+    fn a_tap_on_the_screen_maps_to_the_page_inside_the_window_margin_and_crop() {
+        let window = rect![0, 1000, 1000, 1400];
+        assert_eq!(page_point(pt!(50, 1100), window, 20, 0), pt!(30, 80));
+        assert_eq!(page_point(pt!(50, 1100), window, 20, 15), pt!(30, 95));
     }
 
     #[test]
