@@ -11,10 +11,11 @@ Issue : https://github.com/Crocmagnon/reader-kobo/issues/118. Branche `fix/rotat
 - [x] Retouche `5383b14` (ancre remise à `None` dans 10 chemins de relayout ; 347/347, build OK) + ADR `2357053` — 2026-12-19 ( pas de reproducteur automatisé : il demanderait `Reader` complet, diagnostic déjà prouvé par la sonde de la relecture).
 - [x] Re-relecture Opus de `9fb8366..2357053` : fusionnable (2026-12-19).
 - [x] PR https://github.com/Crocmagnon/reader-kobo/pull/123, label `à tester` (2026-12-19).
-- [ ] Build, copie sur la Libra Colour (lire `.kobo/version` du point de montage avant d'écrire), essai par Gabriel : plusieurs allers-retours paysage-portrait, la page doit rester la même.
+- [x] Build Kobo (`dist ok: 219 files`) et copie de `dist/` dans `.adds/reader-kobo/` de la Libra Colour (N428), 2026-12-19, head `2357053` + state.
+- [ ] Essai par Gabriel : plusieurs allers-retours paysage-portrait, la page doit rester la même ; changer la police en paysage puis revenir en portrait, pas de texte sauté.
 - [ ] Merge selon `CLAUDE.md`.
 
-**Next step** : à la fin du build, vérifier `dist/`, puis copier `dist/` dans `.adds/reader-kobo/` de la Libra Colour (montée en `/run/media/gaugendre/KOBOeReader`, `.kobo/version` N428 = Libra Colour ; reader-kobo quitté pendant la copie, cf. README), puis demander l'essai à Gabriel. Après son essai réussi : merge selon `CLAUDE.md` (la relecture vaut pour `2357053` ; les commits suivants ne touchent que `state.md`).
+**Next step** : attendre le retour d'essai de Gabriel. S'il est bon : merge selon `CLAUDE.md` (`gh pr merge 123 --repo Crocmagnon/reader-kobo --squash --match-head-commit <head>`, relecture valable pour `2357053`, vérifier que `git diff --no-renames --name-only 2357053 <head>` ne liste que `state.md`), puis retirer le label `à tester`.
 
 **Decisions** :
 - Correctif minimal : une ancre de position gardée en mémoire dans `Reader` (`relayout_anchor`), invalidée dès que l'utilisateur navigue (la page courante ne correspond plus à celle obtenue). ADR : `docs/decisions/2026-12-19-ancre-de-position-a-la-rotation.md`.
@@ -27,9 +28,10 @@ Issue : https://github.com/Crocmagnon/reader-kobo/issues/118. Branche `fix/rotat
 
 ## En cours
 
-- Build Kobo (`tools/kobo-build.sh` sous `systemd-run` 4G) en arrière-plan, log dans le scratchpad de session (`kobo-build.log`). À la fin : vérifier, copier sur la Libra Colour. Si perdu : relancer `tools/kobo-build.sh` dans le dépôt sur la branche.
+Rien.
 
 ## Pour l'utilisateur, non lu
 
 - Rotation (#118) : cause trouvée. Après une rotation, la liseuse se replace sur le début de la page qui contient l'ancien début de page, donc légèrement en arrière. La rotation suivante repart de cette position, et le recul s'accumule. Correctif en cours : garder une ancre fixe tant qu'on ne tourne pas de page. (Vu par Gabriel, avec la limite probable au début du chapitre.)
 - Relecture : un défaut rare (ancre réutilisée après un changement de police) corrigé, re-relecture fusionnable. PR #123 ouverte.
+- Version copiée sur la Libra Colour : à éjecter puis essayer (voir l'étape d'essai ci-dessus et la PR #123).
