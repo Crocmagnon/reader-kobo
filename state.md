@@ -32,6 +32,7 @@ Build et essai :
 - [x] Plan à jour : d6190dd puis 91c5171 après relecture (SHA retirés, feuille du lecteur, boutons et note longue reportés au deuxième essai). Relecteur : « fusionnable » sur 91c5171 (2026-12-19). Détail facultatif laissé : la case « point » du plan cite un titre approximatif.
 - [x] Deuxième essai sur la Libra Colour (2026-12-19) : marges, g et ç, note longue, boutons physiques, ouverture de l'image et retour : OK. « Voir l'image » jugé très laid (police de l'interface, hors des marges).
 - [ ] « Voir l'image » dans le texte de la note (choix de Gabriel) : implémenteur en cours, puis relecture, build, essai.
+- [ ] Appels de note en exposant (demande de Gabriel après l'essai : rendus au niveau du texte) : règle dans `css/epub.css` pour `noteref`, sans double montée dans un `<sup>`. Même implémenteur, deuxième tâche.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
@@ -71,9 +72,9 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Implémenteur Sonnet (agent a6eed06c0b18662cc), lancé le 2026-12-19 au-dessus de 91c5171 : lien « Voir l'image » dans le texte, design mis à jour. DONE : relecture par a12c0d9ebb51d3c3d (`SendMessage`, nouveau SHA). Absent sans rapport : regarder les commits après 91c5171 et relancer avec la décision ci-dessus.
+- Implémenteur Sonnet (agent a6eed06c0b18662cc), lancé le 2026-12-19 au-dessus de 91c5171 : lien « Voir l'image » dans le texte, design mis à jour ; puis appels de note en exposant (message envoyé). DONE : relecture par a12c0d9ebb51d3c3d (`SendMessage`, nouveau SHA). Absent sans rapport : regarder les commits après 91c5171 et relancer avec la décision ci-dessus.
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
 
 ## Pour l'utilisateur, non lu
 
-- Lien « Voir l'image » en cours de refonte dans le texte ; un nouvel essai, de ce seul lien, suivra.
+- Lien « Voir l'image » en cours de refonte dans le texte, appels de note mis en exposant ; un nouvel essai de ces deux points suivra.
