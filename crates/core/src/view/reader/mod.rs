@@ -4424,14 +4424,9 @@ impl View for Reader {
                         } else {
                             if link.text.starts_with("https:") || link.text.starts_with("http:") {
                                 if context.reader_hub.is_some() {
-                                    let entries = vec![
-                                        EntryKind::Command("Afficher le QR code".to_string(), EntryId::ShowQrCode(link.text.clone())),
-                                        EntryKind::Command("Ajouter à Readeck".to_string(), EntryId::SaveToReadeck(link.text.clone())),
-                                    ];
-                                    let radius = scale_by_dpi(24.0, CURRENT_DEVICE.dpi) as i32;
-                                    let menu = Menu::new(Rectangle::from_disk(center, radius), ViewId::LinkMenu, MenuKind::Contextual, entries, context);
-                                    rq.add(RenderData::new(menu.id(), *menu.rect(), UpdateMode::Gui));
-                                    self.children.push(Box::new(menu) as Box<dyn View>);
+                                    if let Some(qr) = QrOverlay::new(self.rect, link.text.clone(), rq) {
+                                        self.children.push(Box::new(qr) as Box<dyn View>);
+                                    }
                                 } else if let Some(path) = context.settings.external_urls_queue.as_ref() {
                                     if let Ok(mut file) = OpenOptions::new().create(true)
                                                                             .append(true)
@@ -5293,12 +5288,6 @@ impl View for Reader {
                     self.update_annotations();
                 }
 
-                true
-            },
-            Event::Select(EntryId::ShowQrCode(ref url)) => {
-                if let Some(qr) = QrOverlay::new(self.rect, url.clone(), rq) {
-                    self.children.push(Box::new(qr) as Box<dyn View>);
-                }
                 true
             },
             Event::Select(EntryId::SaveToReadeck(ref url)) => {

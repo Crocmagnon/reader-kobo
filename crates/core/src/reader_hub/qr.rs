@@ -1,9 +1,13 @@
-//! « Afficher le QR code »: a full-screen overlay with a link's QR code, the URL under it.
+//! A tapped web link: a full-screen overlay with its QR code, the URL under it and an
+//! « Ajouter à Readeck » button.
 
 use crate::color::{BLACK, TEXT_NORMAL, WHITE};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
+use crate::unit::scale_by_dpi;
+use crate::view::button::Button;
+use crate::view::{EntryId, BIG_BAR_HEIGHT};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
@@ -36,7 +40,15 @@ fn closes(evt: &Event) -> bool {
         | Event::Device(DeviceEvent::Button { code: ButtonCode::Backward | ButtonCode::Forward, status: ButtonStatus::Released, .. }))
 }
 
-/// Covers the screen; a tap anywhere closes it.
+/// The button at the bottom centre of `rect`, half its width, `height` tall, `height` above the
+/// bottom edge.
+fn button_rect(rect: Rectangle, height: i32) -> Rectangle {
+    let width = rect.width() as i32 / 2;
+    let x0 = rect.min.x + width / 2;
+    rect![x0, rect.max.y - 2 * height, x0 + width, rect.max.y - height]
+}
+
+/// Covers the screen; a tap on the button saves the link to Readeck, a tap anywhere closes it.
 pub struct QrOverlay {
     id: Id,
     rect: Rectangle,
@@ -51,13 +63,21 @@ impl QrOverlay {
     pub fn new(rect: Rectangle, url: String, rq: &mut RenderQueue) -> Option<QrOverlay> {
         let (side, modules) = matrix(&url)?;
         let id = ID_FEEDER.next();
+        let height = scale_by_dpi(BIG_BAR_HEIGHT, CURRENT_DEVICE.dpi) as i32 / 2;
+        let save = Button::new(button_rect(rect, height), Event::Select(EntryId::SaveToReadeck(url.clone())),
+                               "Ajouter à Readeck".to_string());
         rq.add(RenderData::new(id, rect, UpdateMode::Full));
-        Some(QrOverlay { id, rect, children: Vec::new(), url, side, modules })
+        Some(QrOverlay { id, rect, children: vec![Box::new(save) as Box<dyn View>], url, side, modules })
     }
 }
 
 impl View for QrOverlay {
     fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+        // The button's tap reaches the overlay as its event, which the reader handles.
+        if let Event::Select(EntryId::SaveToReadeck(_)) = evt {
+            hub.send(Event::Close(ViewId::QrCode)).ok();
+            return false;
+        }
         if closes(evt) {
             hub.send(Event::Close(ViewId::QrCode)).ok();
         }
@@ -76,13 +96,14 @@ impl View for QrOverlay {
             fb.draw_rectangle(&rect![x0 + x * m, y0 + y * m, x0 + (x + 1) * m, y0 + (y + 1) * m], BLACK);
         }
 
-        // The URL under it, cut into as many lines as fit.
+        // The URL under it, cut into as many lines as fit above the button.
         let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
         let line_height = font.line_height();
         let max_width = width - 2 * QUIET * m;
         let mut plan = font.plan(&self.url, None, None);
         let mut y = self.rect.min.y + width + line_height;
-        while y <= self.rect.max.y {
+        let bottom = self.children[0].rect().min.y - line_height / 2;
+        while y <= bottom {
             let rest = if plan.width > max_width {
                 let (i, w) = font.cut_point(&plan, max_width);
                 Some(plan.split_off(i.max(1), w))
@@ -135,6 +156,11 @@ mod tests {
         assert!(!closes(&button(ButtonCode::Forward, ButtonStatus::Pressed)));
         assert!(!closes(&button(ButtonCode::Raw(325), ButtonStatus::Pressed)));
         assert!(!closes(&button(ButtonCode::Raw(325), ButtonStatus::Released)));
+    }
+
+    #[test]
+    fn button_sits_centred_one_height_above_the_bottom() {
+        assert_eq!(button_rect(rect![0, 0, 1264, 1680], 80), rect![316, 1520, 948, 1600]);
     }
 
     #[test]
