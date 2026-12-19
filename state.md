@@ -32,11 +32,11 @@ Build et essai :
 - [x] Plan à jour : d6190dd puis 91c5171 après relecture (SHA retirés, feuille du lecteur, boutons et note longue reportés au deuxième essai). Relecteur : « fusionnable » sur 91c5171 (2026-12-19). Détail facultatif laissé : la case « point » du plan cite un titre approximatif.
 - [x] Deuxième essai sur la Libra Colour (2026-12-19) : marges, g et ç, note longue, boutons physiques, ouverture de l'image et retour : OK. « Voir l'image » jugé très laid (police de l'interface, hors des marges).
 - [ ] « Voir l'image » dans le texte de la note (choix de Gabriel) : implémenteur en cours, puis relecture, build, essai.
-- [ ] Appels de note en exposant (demande de Gabriel après l'essai : rendus au niveau du texte) : règle dans `css/epub.css` pour `noteref`, sans double montée dans un `<sup>`. Même implémenteur, deuxième tâche.
+- [ ] Appels de note en exposant (demande de Gabriel après l'essai : rendus au niveau du texte) : règle dans `css/epub.css` pour `noteref`, sans double montée dans un `<sup>`. Même implémenteur, deuxième tâche. Fait : la feuille de *Fiers de hache* demande déjà `vertical-align: 70%; font-size: 60%` sur `.apnb`, sans effet sur la liseuse ; l'implémenteur cherche pourquoi et doit faire remonter avant de toucher au moteur. Copie du livre (lecture seule) dans le scratchpad `/home/gaugendre/.cache/claude-tmp/claude-1000/s/452060176403/scratchpad/fiers/`.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : rapport de l'implémenteur du lien dans le texte (agent a6eed06c0b18662cc) ; puis `SendMessage` du nouveau SHA au relecteur a12c0d9ebb51d3c3d (range-diff depuis 91c5171), build, copie, essai de « Voir l'image » seulement.
+**Next step** : rapport de l'implémenteur du lien dans le texte et des appels en exposant (agent a6eed06c0b18662cc) ; puis `SendMessage` du nouveau SHA au relecteur a12c0d9ebb51d3c3d (range-diff depuis 91c5171), build, copie (Libra Colour branchée, accord de Gabriel pour la copie donné avant tout /clear : le redemander en une ligne après un /clear), essai de « Voir l'image » et des appels.
 
 **Decisions** :
 - « Voir l'image » (Gabriel, 2026-12-19, après l'essai) : un paragraphe-lien ajouté à la fin du HTML de la note, mis en page avec la note (police, marges, aspect d'un lien), à la fin de la dernière page d'une note longue ; la bande ne garde que « n/N ».
