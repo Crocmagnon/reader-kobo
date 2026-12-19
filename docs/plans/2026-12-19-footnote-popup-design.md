@@ -65,7 +65,7 @@ Le défilement continu au pixel a été écarté d'emblée (e-ink).
 **La fenêtre.** Une vue enfant du lecteur, sur le modèle de `QrOverlay` pour l'empilement et la fermeture :
 
 - en bas de l'écran, sur toute la largeur moins une marge, au plus 40 % de la hauteur environ, bordée, fond blanc ;
-- le texte est mis en page par un `HtmlDocument` à la taille de la zone intérieure, avec la police et la taille du lecteur, la feuille de style du livre n'est pas reprise (feuille dédiée `css/footnote.css`, sobre) ;
+- le texte est mis en page par un `HtmlDocument` à la taille de la zone intérieure, avec la police et la taille du lecteur, la feuille de style du livre n'est pas reprise (seule la feuille `css/html.css` du lecteur s'applique : italique, gras, exposant) ;
 - une note qui tient en une page donne une fenêtre ajustée à sa hauteur, pas une fenêtre vide aux trois quarts ;
 - plusieurs pages : glisser vers le haut montre la suite, vers le bas la page précédente ; un indicateur « 1/2 » en bas à droite ;
 - les boutons physiques de page (Libra Colour) agissent sur la fenêtre tant qu'elle est affichée, au lieu de tourner la page du livre (Gabriel) : « suivant » montre la page suivante de la note, « précédent » la page précédente ; sur la dernière page, « suivant » ferme la fenêtre, sur la première, « précédent » ne fait rien (proposition, pour enchaîner lecture de la note et retour au texte d'un seul geste) ;

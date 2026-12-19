@@ -4420,7 +4420,12 @@ impl View for Reader {
                     } else {
                         let note = self.doc.lock().unwrap().note_html(self.current_page, &link.text);
                         if let Some(html) = note {
-                            if let Some(popup) = FootnotePopup::new(self.rect, &html, rq, context) {
+                            let reader = self.info.reader.as_ref();
+                            let font_family = reader.and_then(|r| r.font_family.as_deref())
+                                                    .unwrap_or(&context.settings.reader.font_family).to_string();
+                            let font_weight = reader.and_then(|r| r.font_weight)
+                                                    .unwrap_or(context.settings.reader.font_weight);
+                            if let Some(popup) = FootnotePopup::new(self.rect, &html, self.font_size, &font_family, font_weight, rq, context) {
                                 eprintln!("Note ouverte : {} ({} octets de HTML, {} pages).",
                                           link.text, html.len(), popup.pages());
                                 self.children.push(Box::new(popup) as Box<dyn View>);
@@ -5941,7 +5946,9 @@ impl View for Reader {
     }
 
     fn might_rotate(&self) -> bool {
-        self.search.is_none() && locate::<ThemeDialog>(self).is_none()
+        self.search.is_none()
+            && locate::<ThemeDialog>(self).is_none()
+            && locate_by_id(self, ViewId::FootnotePopup).is_none()
     }
 
     fn is_background(&self) -> bool {

@@ -948,11 +948,6 @@ fn note_element(node: NodeRef) -> Option<NodeRef> {
     })
 }
 
-/// Whether `node`, or one of its ancestors, is marked as a note.
-pub fn is_note(node: NodeRef) -> bool {
-    note_element(node).is_some()
-}
-
 fn is_backlink(node: NodeRef) -> bool {
     node.attribute("role") == Some("doc-backlink") || has_word(node, "epub:type", &["referrer"])
 }

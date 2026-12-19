@@ -11,10 +11,10 @@ use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::{BorderSpec, Dir, Edge, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
+use crate::settings::DEFAULT_FONT_FAMILY;
 use crate::unit::scale_by_dpi;
 use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER, THICKNESS_MEDIUM};
 
-const VIEWER_STYLESHEET: &str = "css/footnote.css";
 /// Space between the border and the text, in pixels at 300 dpi.
 const PADDING: f32 = 12.0;
 /// The window never grows past this share of the reader's height.
@@ -59,6 +59,12 @@ fn first_page_content_height(doc: &mut HtmlDocument) -> Option<i32> {
     words.iter().map(|w| w.rect.max.y).reduce(f32::max).map(|y| y.ceil() as i32)
 }
 
+fn note_document(html: &str) -> HtmlDocument {
+    let mut doc = HtmlDocument::new_from_memory(html);
+    doc.set_margin(&Edge::uniform(0));
+    doc
+}
+
 pub struct FootnotePopup {
     id: Id,
     rect: Rectangle,
@@ -72,8 +78,9 @@ pub struct FootnotePopup {
 }
 
 impl FootnotePopup {
-    /// `None` if the note has no text to show (an image alone, nothing at all).
-    pub fn new(reader_rect: Rectangle, html: &str, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup> {
+    /// `None` if the note has no text to show (an image alone, nothing at all). The text takes
+    /// the reader's effective font size, family and weight.
+    pub fn new(reader_rect: Rectangle, html: &str, font_size: f32, font_family: &str, font_weight: f32, rq: &mut RenderQueue, context: &mut Context) -> Option<FootnotePopup> {
         let dpi = CURRENT_DEVICE.dpi;
         let border = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
         let margin = border + scale_by_dpi(PADDING, dpi) as i32;
@@ -82,12 +89,14 @@ impl FootnotePopup {
         // The « n/N » indicator sits in a band under the text.
         let band = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi).line_height();
 
-        let mut doc = HtmlDocument::new_from_memory(html);
-        doc.set_viewer_stylesheet(VIEWER_STYLESHEET);
-        doc.set_margin(&Edge::uniform(0));
+        let mut doc = note_document(html);
+        if font_family != DEFAULT_FONT_FAMILY {
+            doc.set_font_family(font_family, &context.settings.reader.font_path);
+        }
+        doc.set_font_weight(font_weight);
         doc.layout((reader_rect.width() as i32 - 2 * margin).max(1) as u32,
                    (max_height - 2 * margin - band).max(1) as u32,
-                   context.settings.reader.font_size, dpi);
+                   font_size, dpi);
         let content_height = first_page_content_height(&mut doc)?;
 
         let mut pages = vec![doc.resolve_location(Location::Exact(0))?];
@@ -189,6 +198,7 @@ impl View for FootnotePopup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::Path;
 
     #[test]
     fn short_note_fits_its_content() {
@@ -214,6 +224,14 @@ mod tests {
     fn a_multi_page_note_takes_the_full_height() {
         assert_eq!(fitted_height(1, 100, 560), 100);
         assert_eq!(fitted_height(2, 100, 560), 560);
+    }
+
+    #[test]
+    fn note_keeps_the_styles_of_html_css() {
+        let doc = note_document("<p>a <i>b</i></p>");
+        let sheet = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(doc.viewer_stylesheet());
+        let css = std::fs::read_to_string(sheet).unwrap();
+        assert!(css.contains("font-style: italic"), "{css}");
     }
 
     fn laid_out(html: &str) -> HtmlDocument {
