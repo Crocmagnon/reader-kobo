@@ -24,12 +24,13 @@ Build et essai :
 - [x] Point en tête de note : bf8d796 (hook `text` de `to_xml`, `strip_backlink_separator`, 3 tests).
 - [x] Ligne blanche, jambages, marges gauche et droite, log de mise en page : b27a6e0 (2026-12-19), pas encore relu.
 - [x] Lien « Voir l'image » : b3b2ef1 (2026-12-19). Type `FootnoteContent` (`Note` existait déjà), `new` prend `&FootnoteContent` et `&NoteStyle`. Pas de test automatique de `FootnotePopup::new` (il faut un `Context`).
-- [ ] Relecture Opus indépendante de bf8d796^..b3b2ef1 (point, affichage, image) : en cours (voir En cours).
-- [ ] Nouveau build, copie sur la liseuse, nouvel essai par Gabriel : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
+- [x] Relecture Opus de bf8d796^..b3b2ef1 (2026-12-19) : « fusionnable après retouches » (clippy +1 ; marges décalées hors 300 dpi avec la marge par défaut). Tests et reproducteur vérifiés par le relecteur.
+- [ ] Retouches de la relecture (clippy, marge hors 300 dpi, log des images `data:`) : implémenteur en cours, puis nouveau SHA au relecteur (agent a12c0d9ebb51d3c3d) par `SendMessage`.
+- [ ] Build de b3b2ef1 (tête b92cda7) copié sur la Libra Colour le 2026-12-19 ; essai par Gabriel en attente : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
 - [ ] Mettre à jour le plan (cases, retouches), PR #85 prête (`gh pr ready`), merge selon CLAUDE.md. Issue `à tester` pour ce qui n'aura pas été essayé.
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : attendre le verdict du relecteur (agent a12c0d9ebb51d3c3d), corriger ce qui est dans le périmètre, puis build et copie sur la Libra Colour (branchée en `KOBOeReader`, vérifié, Gabriel a donné son accord pour la copie le 2026-12-19 avant tout /clear : le redemander en une ligne après un /clear).
+**Next step** : retour de Gabriel sur l'essai ; rapport de l'implémenteur des retouches (agent ae3ebe1a849324e82) ; puis `SendMessage` du nouveau SHA au relecteur a12c0d9ebb51d3c3d (range-diff).
 
 **Decisions** :
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
@@ -49,7 +50,6 @@ Build et essai :
   - `note_html` rend `None` sans log pour les liens externes ;
   - la fenêtre affiche l'ancêtre-note entier quand l'id est porté par un enfant ;
   - log « note sans texte », puis saut, quand `new` rend `None`.
-- Mineurs restants, pour la relecture : le test « html.css » de 1c83f54 ne couvre que `note_document`.
 - Plus tard :
   - doublon du helper de test `notes_document` ;
   - résolution d'URI copiée trois fois ;
@@ -65,11 +65,11 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Tâche annexe Renovate (2026-12-19) : Gabriel a coché « Create all awaiting schedule PRs » (sdl2 0.38.1, zstd 0.13.6, `Cargo.lock` seul) et m'a confié la suite : attente des PR en tâche de fond (bsaqpt2un), puis vérifier le diff (`Cargo.lock` seul), attendre la CI verte, fusionner en squash. Disparue sans résultat → relancer l'attente.
-- Relecteur Opus (agent a12c0d9ebb51d3c3d), lancé le 2026-12-19 sur b3b2ef1, périmètre bf8d796^..b3b2ef1. Verdict « fusionnable » : build et essai. Retouches : les faire faire par un implémenteur Sonnet en commits séparés, puis renvoyer le nouveau SHA au même relecteur par `SendMessage`. Absent de `ListAgents` sans verdict : relancer un relecteur Opus avec le même brief (skill `relecture`, design, décisions ci-dessus).
+- Tâche annexe Renovate (2026-12-19) : Gabriel a coché « Create all awaiting schedule PRs » (sdl2 0.38.1, zstd 0.13.6, `Cargo.lock` seul) et m'a confié la suite : PR n°120 et n°121 créées, `Cargo.lock` seul vérifié ; CI suivie en tâche de fond (b2otq9byh) ; verte → fusionner en squash. Disparue sans résultat → relancer `gh pr checks --watch`.
+- Implémenteur Sonnet des retouches (agent ae3ebe1a849324e82), dans le clone principal : 3 commits (clippy, marge, log `data:`). DONE : `SendMessage` au relecteur a12c0d9ebb51d3c3d avec le nouveau SHA ; s'il n'est plus listé, nouveau relecteur Opus avec b3b2ef1 et son rapport. Absent sans rapport : regarder les commits après b92cda7, relancer pour ce qui manque.
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
   - `main` a bougé (fusions Renovate) : rebaser `feat/footnote-popup` sur `origin/main` avant le merge, une fois l'implémenteur fini.
 
 ## Pour l'utilisateur, non lu
 
-- Correctifs commités (b27a6e0, b3b2ef1), tous les tests passent ; relecture indépendante en cours.
+- Build copié sur la Libra Colour : à éjecter, quitter reader-kobo, relancer depuis NickelMenu, puis essayer : haut de la fenêtre, g et ç, marges, note longue (saut d'environ 10 px au changement de page, connu), « Voir l'image » sur la note 4 du livre de test, image seule, retour au livre.
