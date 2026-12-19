@@ -22,8 +22,8 @@ Build et essai :
 - [x] Revue finale de la branche sur 6d637bd. Corrections en 1c83f54 : `html.css` gardée, police, taille et graisse du livre, rotation bloquée fenêtre ouverte, `is_note` retiré. Re-relecture Opus « fusionnable » sur 1c83f54.
 - [x] Essai sur la Libra Colour de 1c83f54 avec le livre de test (2026-12-19) : le reste marche. À corriger : ligne blanche en haut, texte trop bas avec le bas des g et ç coupé, point en tête de note, marges gauche et droite du livre. Notes avec image : lien « Voir l'image ».
 - [x] Point en tête de note : bf8d796 (hook `text` de `to_xml`, `strip_backlink_separator`, 3 tests).
-- [ ] Ligne blanche, jambages, marges gauche et droite, log de mise en page : implémenteur en cours (voir En cours).
-- [ ] Lien « Voir l'image » : même implémenteur, partie 2.
+- [x] Ligne blanche, jambages, marges gauche et droite, log de mise en page : b27a6e0 (2026-12-19), pas encore relu.
+- [ ] Lien « Voir l'image » : même implémenteur, partie 2, en cours (modifications non commitées dans le clone principal : ne pas y toucher).
 - [ ] Relecture Opus indépendante de bf8d796^..HEAD (point, affichage, image), skill `relecture`, SHA. Lui passer les mineurs restants listés sous Décisions.
 - [ ] Nouveau build, copie sur la liseuse, nouvel essai par Gabriel : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
 - [ ] Mettre à jour le plan (cases, retouches), PR #85 prête (`gh pr ready`), merge selon CLAUDE.md. Issue `à tester` pour ce qui n'aura pas été essayé.
@@ -65,7 +65,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Tâche annexe, PR Renovate (2026-12-19) : 11 mises à jour de `Cargo.lock` et checkout v7 (n°111) fusionnées ; 15 PR refusées (6 en échec de CI, 6 qui changent `Cargo.toml` alors que le fork reste aligné sur l'amont, 3 remplacées par une majeure). Tests Rust sur `main` (ae717f8) suivis en tâche de fond (bskrzgr0k) ; s'ils échouent, le dire à Gabriel. Bloquées faute du scope `workflow` dans le jeton `gh` : n°109, 110, 112, 113 (Gabriel les fusionne, ou lance `gh auth refresh -s workflow`) ; n°87 devient vide ensuite.
+- Tâche annexe, PR Renovate (2026-12-19) : 11 mises à jour de `Cargo.lock` et 5 PR d'actions (n°109 à 113) fusionnées ; 15 refusées. CI de `main` sur aed298f suivie en tâche de fond (bs1tj0ium) ; échec → le dire à Gabriel. N°87 « Pin dependencies » : Renovate doit la rebaser ou la fermer ; si elle reste avec un contenu non vide, la fusionner. download-artifact v8 n'est exercé qu'au prochain tag `kobo-*`.
 - Implémenteur Sonnet (agent af4542a4b2ca3f179), à partir de 526075d.
   - Partie 1 : rognage sur les lignes d'encre (`ink_rows`, `shown_rows`), avec le test reproducteur donné par le diagnostic ; marges gauche et droite du lecteur ; log de mise en page. Commit « Fenêtre de note : sans ligne blanche, jambages entiers, marges du lecteur (#84) ».
   - Partie 2 : lien « Voir l'image », avec un `Note { html, image }` renvoyé par `note_html`, un événement pour que le lecteur ouvre `ImageViewer`, et la réutilisation d'`open_image_at`. Commit « Fenêtre de note : lien « Voir l'image » (#84) ».
@@ -76,7 +76,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## Pour l'utilisateur, non lu
 
-- Le diagnostic a trouvé, en exécutant du code, la cause des défauts d'affichage :
+- (Répété à la reprise du 2026-12-19, puis vu par Gabriel ; à retirer au prochain passage.) Le diagnostic a trouvé, en exécutant du code, la cause des défauts d'affichage :
   - la marge haute du premier paragraphe (51 px) restait en haut de la fenêtre et comptait dans sa hauteur, d'où la ligne blanche et le texte trop bas ;
   - la fenêtre coupait l'image du texte au bas théorique de la police, et l'encre épaissie par la graisse dépasse de 1 à 2 pixels.
   La correction cadre la fenêtre sur l'encre réelle, sans toucher au moteur. Un implémenteur la code avec un test qui reproduit les deux défauts, puis les marges gauche et droite, un log des mesures de la fenêtre et le lien « Voir l'image ». Ensuite viendront une relecture, un build et un essai.
