@@ -968,7 +968,7 @@ fn is_backlink(node: NodeRef) -> bool {
 fn strip_backlink_separator(node: NodeRef, text: &str) -> String {
     let follows_backlink = node.previous_siblings()
         .find(|n| !matches!(n.data(), NodeData::Whitespace(..)))
-        .map_or(false, is_backlink);
+        .is_some_and(is_backlink);
     if follows_backlink {
         text.trim_start_matches(|c: char| c.is_whitespace() || ".):]–—-".contains(c)).to_string()
     } else {
