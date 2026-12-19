@@ -1,34 +1,47 @@
-# Wi-Fi plus lent à se connecter que dans Nickel (issue #79)
+# Wi-Fi Kobo : connexion lente (issue #79, fait) puis plantage à froid de la Libra Colour (en cours)
 
-https://github.com/Crocmagnon/reader-kobo/issues/79
+- Issue #79 : https://github.com/Crocmagnon/reader-kobo/issues/79 (fermée)
+- PR #81 fusionnée : https://github.com/Crocmagnon/reader-kobo/pull/81
+- Branche de suite : `fix/wifi-dhcp-wait-followup`, poussée, pas encore de PR. Clone principal, pas de worktree.
 
-- [x] Lecture du code (2026-12-19) : `scripts/wifi-enable.sh`, `crates/plato/src/app.rs` (`run_wifi_script`, `read_radio`), `crates/core/src/wifi_events.rs`.
-- [x] Mesurer sur la liseuse où part le temps (2026-12-19, horodatages dans `wifi-enable.sh` édité par USB).
-- [x] Corriger, mesurer à nouveau (2026-12-19, d2abf05) : Colour 5,6 à 6,0 s au lieu de 14,2 à 14,8 s ; PR https://github.com/Crocmagnon/reader-kobo/pull/81.
-- [x] Revue indépendante (Opus, fusionnable sur d2abf05) ; PR #81 fusionnée le 2026-12-19 (0540ecf), issue #79 fermée.
-- [ ] Suite (branche `fix/wifi-dhcp-wait-followup`) : remarques du relecteur, second `killall -q udhcpc` dans `wifi-disable.sh` (course enable/disable) et ligne `wifi: … associated, starting DHCP` / `not associated, starting DHCP anyway` dans `info.log` ; le `sleep 1` MediaTek reste (plantages sans lui). À essayer sur la liseuse, puis PR, relecture, fusion.
+## Étapes
 
-**Next step** : cause trouvée par le shell : `libnickel.so.1` lance `/usr/bin/wmt_loader > /dev/null &` puis `/usr/bin/wmt_launcher -p /lib/firmware > /dev/null &`. `wmt_loader` ouvre `/dev/wmtdetect`, détecte la puce (chip id) et `insmod` les autres modules depuis `/drivers/mt8113t-ntx/mt66xx/`. Correctif non committé dans `scripts/wifi-enable.sh` (branche `fix/wifi-dhcp-wait-followup`) : `wmt_drv`, puis si `wmt_launcher` ne tourne pas : `wmt_loader` (timeout 10), modules manquants, `wmt_launcher &` ; attendre `/proc/driver/wmt_dbg` (10 s) sinon `exit 1` avec une ligne de journal. Version tracée pour la liseuse : `/home/gaugendre/.cache/claude-tmp/claude-1000/s/824408248924/scratchpad/wifi-enable.traced.sh`. Gabriel rebranche → la copier dans `.adds/reader-kobo/scripts/wifi-enable.sh`, puis lui : Wi-Fi coupé dans Nickel, arrêt complet, Reader hub, rebrancher ; lire `wifi-trace.log` / `wifi-dmesg.log`. Si OK : essayer aussi le retour dans Nickel avec le Wi-Fi, puis commit, PR (suite #81 + ce correctif), relecture. Nettoyage final : `.adds/nm/diag-shell`, `.adds/nm/diag-wifi`, `.adds/diag-wifi*`, `reader-kobo/wifi-*.log`, script du dépôt.
+- [x] Lecture du code (2026-12-19).
+- [x] Mesure sur la Colour (2026-12-19) : 1er DISCOVER à +2,5 s, association `COMPLETED` à +3,6 s, 2e DISCOVER 10 s après (`-T10`), bail à +14,2 s. Nickel : ~6 s.
+- [x] Correctif `udhcpc` lancé à `wpa_state=COMPLETED` : Colour 5,6 à 6,0 s (d2abf05). Revue Opus « fusionnable » ; PR #81 fusionnée (0540ecf), #79 fermée. Pas dans une release (dernière : 2026.12.4 du 11/12).
+- [x] Suite, commit `d188ab6` (remarques du relecteur) : second `killall -q udhcpc` dans `wifi-disable.sh` ; ligne `wifi: … associated, starting DHCP` / `not associated, starting DHCP anyway` dans `info.log`. Non essayé sur liseuse.
+- [x] Essai sans le `sleep 1` MediaTek : abandonné (1re connexion OK en 4,9 s, puis plantages, qui venaient sans doute en fait du chemin à froid ci-dessous) ; le `sleep 1` reste, comme Nickel et KOReader.
+- [x] Plantage à froid localisé (trace synchronisée) : Wi-Fi coupé dans Nickel au démarrage → modules MediaTek non chargés ; notre script les `insmod`, `/proc/driver/wmt_dbg` n'existe pas, `echo 1 > /dev/wmtWifi` fait planter le noyau (redémarrage, `info.log` perd ses dernières écritures). Préexistant, pas dû à #81. Lancer seulement `wmt_launcher` ne suffit pas (2/2 plantages).
+- [x] Cause trouvée par shell (2026-12-19) : `libnickel.so.1` contient `/usr/bin/wmt_loader > /dev/null &` puis `/usr/bin/wmt_launcher -p /lib/firmware > /dev/null &`. `wmt_loader` ouvre `/dev/wmtdetect`, détecte la puce (chip id) et `insmod` les autres modules depuis `/drivers/mt8113t-ntx/mt66xx/`. `/usr/bin/timeout` existe.
+- [x] Correctif commité `a7b4104` (non essayé) dans `scripts/wifi-enable.sh`, branche wmt : `insmod wmt_drv` si absent ; si `wmt_launcher` ne tourne pas : `timeout 10 wmt_loader`, modules manquants, `wmt_launcher -p /lib/firmware &` ; attente de `/proc/driver/wmt_dbg` (50 × 0,2 s), sinon ligne `wifi: … MediaTek chip not ready, left off` et `exit 1` (garde-fou anti-plantage).
+- [ ] Essai à froid sur la Colour avec la version tracée.
+- [ ] Essai retour dans Nickel avec le Wi-Fi (`wmt_launcher` déjà lancé par nous) et essai de la suite (`d188ab6`).
+- [ ] PR (suite #81 + correctif à froid), relecture Opus (skill `relecture`), fusion selon CLAUDE.md.
+- [ ] Nettoyage de la liseuse (voir plus bas).
 
-**Plantage à froid (Libra Colour), état** : Wi-Fi coupé dans Nickel au démarrage → modules MediaTek non chargés, `wmt_launcher` absent, `/proc/driver/wmt_dbg` n'existe pas (« nonexistent directory » dans info.log), et `echo 1 > /dev/wmtWifi` fait planter le noyau. Lancer `wmt_launcher -p /lib/firmware` nous-mêmes ne suffit pas : aucun thread `mtk_stp_*`/`mtk_wmtd` en 7 s, aucun message noyau, plantage identique (2 essais sur 2 ; l'essai « réussi » avait le Wi-Fi de Nickel resté allumé, donc pas de `SwitchOn`). Nickel fait quelque chose de plus (peut-être `wmt_loader` ou une détection de puce avant le launcher), invisible sans shell. Préexistant, pas dû à #81.
+**Next step** : quand Gabriel rebranche la Colour (`/run/media/gaugendre/KOBOeReader`, `.kobo/version` finit par `390`) : copier `.git/wifi-enable.traced.sh` (version tracée de `a7b4104` : trace synchronisée dans `.adds/reader-kobo/wifi-trace.log`, `dmesg` toutes les 0,5 s dans `wifi-dmesg.log`) vers `.adds/reader-kobo/scripts/wifi-enable.sh`, supprimer les anciens `wifi-trace.log`/`wifi-dmesg.log`, `sync`. Puis lui : éjecter, Wi-Fi coupé dans Nickel, arrêt complet, rallumer, lancer Reader hub, dire s'il se connecte / erreur / plantage, rebrancher. Lire la trace.
 
-**Essai sans `sleep 1` (2026-12-19)** : 1re connexion OK et plus rapide (route à +4,9 s ; `7 9 1` prend 1,25 s à lui seul) ; ensuite la liseuse plante et redémarre au lancement de reader-kobo, quand le Wi-Fi s'allume (constat de Gabriel). `info.log` s'arrête à 13:33:40, sans « starting Plato » : écritures perdues au plantage. Conclusion : le `sleep 1` est nécessaire (non prouvé par le journal, seul changement fait).
+## État de la liseuse (Colour)
 
-**Diagnostic prouvé (3/3, 2026-12-19)** : 1er DISCOVER à +2,5 s, association `COMPLETED` à +3,6 s, 2e DISCOVER 10 s après le 1er (`-T10`), bail à +14,2 s. Perte ~8,5 s. Nickel : ~6 s. Correctif : `udhcpc` lancé quand `wpa_state=COMPLETED` (sous-shell en arrière-plan, quitte si wpa_supplicant s'arrête, 30 s max puis lance quand même).
+- `.adds/reader-kobo/scripts/wifi-enable.sh` = celui de `origin/main` (correctif #81, sans trace).
+- `Settings.toml` : `wifi = "on-demand"` (copie d'avant mes essais : `.git/Settings.toml.colour.bak`).
+- Temporaire, à retirer à la fin : `.adds/nm/diag-shell` (entrées « Shell diag (on/off) », « Adresse IP » ; shell root `tcpsvd` port 2023 sans authentification, actif jusqu'au prochain redémarrage), `.adds/nm/diag-wifi` + `.adds/diag-wifi.sh` (entrée « Diag Wi-Fi »), `.adds/diag-wifi-*.txt`, `.adds/reader-kobo/wifi-trace.log`, `wifi-dmesg.log`. À la fin, remettre les `wifi-enable.sh` / `wifi-disable.sh` du dépôt.
+- IP de la Colour : 192.168.0.123 ; shell : `printf '<cmds>\nexit\n' | timeout 30 ncat 192.168.0.123 2023` (lecture seule promise à Gabriel : ne rien modifier par le shell).
 
-Later : un disable puis enable très rapide pendant l'attente peut laisser deux `udhcpc` (l'ancienne attente voit le nouveau wpa_supplicant) ; bénin, le disable suivant les tue.
+Later : un disable puis enable très rapide pendant l'attente de l'association peut laisser deux `udhcpc` ; bénin, le disable suivant les tue.
 
-**Decisions** : enquête par shell root sur le réseau local (B) plutôt que le garde-fou (A), choix de Gabriel le 2026-12-19.
+**Decisions** :
+- Enquête par shell root sur le réseau local plutôt qu'un simple garde-fou : choix de Gabriel le 2026-12-19, donné avant le `/clear` ; le redemander en une ligne avant de relancer le shell.
+- Le `sleep 1` du chemin MediaTek reste.
 
-**Blocked** : aucun.
+**Blocked** : attente que Gabriel rebranche la Colour.
 
 ## En cours
 
-
+Rien en arrière-plan.
 
 ## Pour l'utilisateur, non lu
 
-- Demandé : rebrancher la Colour pour l'essai du correctif (`wmt_loader` + `wmt_launcher`, garde-fou `wmt_dbg`). En attendant : laisser le Wi-Fi allumé dans Nickel.
-- #79 corrigé (PR #81 fusionnée) ; le plantage à froid est un autre bug, préexistant.
-
-- PR #81 fusionnée (connexion Colour 5,6 à 6,0 s au lieu de ~14 s) ; H₂O non essayée. Suite préparée : second `killall` et ligne de journal (remarques du relecteur).
+- Demandé : rebrancher la Colour en USB pour y mettre la version tracée du correctif à froid, puis : Wi-Fi coupé dans Nickel, arrêt complet, Reader hub, rebrancher. En attendant : laisser le Wi-Fi allumé dans Nickel (sinon reader-kobo fait planter la liseuse).
+- Cause du plantage trouvée : Nickel lance `wmt_loader` (détection de la puce) puis `wmt_launcher` avant d'allumer la puce MediaTek ; notre script ne le faisait pas. Bug préexistant, pas dû à #81.
+- #79 corrigé (PR #81 fusionnée, connexion Colour 5,6 à 6,0 s au lieu de ~14 s) ; H₂O non essayée.
