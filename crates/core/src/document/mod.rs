@@ -34,6 +34,15 @@ use crate::device::CURRENT_DEVICE;
 
 pub const BYTES_PER_PAGE: f64 = 2048.0;
 
+/// Position to show after a relayout of a reflowable document, given the
+/// offset `current` of the page now displayed.
+pub fn relayout_position(doc: &mut dyn Document, current: usize,
+                         anchor: Option<(usize, usize)>) -> (usize, Option<(usize, usize)>) {
+    let target = current.min(doc.pages_count().saturating_sub(1));
+    let new = doc.resolve_location(Location::Exact(target)).unwrap_or(current);
+    (new, None)
+}
+
 #[derive(Debug, Clone)]
 pub enum Location {
     Exact(usize),

@@ -2128,3 +2128,32 @@ mod chapter_turn_tests {
     }
 
 }
+
+#[cfg(test)]
+mod relayout_position_tests {
+    use super::*;
+    use crate::document::relayout_position;
+
+    #[test]
+    fn alternating_orientation_returns_to_the_same_offset() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contrib/unicode_test.epub");
+        let mut doc = EpubDocument::new(path).unwrap();
+        doc.engine.load_test_fonts();
+        doc.layout(600, 800, 11.0, 300);
+        let mut current = doc.resolve_location(Location::Exact(0)).unwrap();
+        for _ in 0..8 {
+            current = doc.resolve_location(Location::Next(current)).unwrap();
+        }
+        let start = current;
+        let mut anchor = None;
+        let mut portrait_offsets = vec![start];
+        for _ in 0..5 {
+            doc.layout(800, 600, 11.0, 300);
+            (current, anchor) = relayout_position(&mut doc, current, anchor);
+            doc.layout(600, 800, 11.0, 300);
+            (current, anchor) = relayout_position(&mut doc, current, anchor);
+            portrait_offsets.push(current);
+        }
+        assert_eq!(portrait_offsets, vec![start; 6]);
+    }
+}
