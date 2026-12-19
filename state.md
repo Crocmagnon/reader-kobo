@@ -1,14 +1,14 @@
 # Issue #76 — fichiers du dépôt à l'image de reader-kobo, plus de Plato
 
-Branche `docs/reader-kobo-identity` (clone principal), PR pas encore ouverte.
+Branche `docs/reader-kobo-identity` (clone principal), PR #78 (brouillon) https://github.com/Crocmagnon/reader-kobo/pull/78.
 
 - [x] 2026-12-19 Description et topics du dépôt GitHub mis à jour (`gh repo edit`)
-- [ ] README réécrit en reader-kobo (partie Plato retirée, « Inherited from Plato » court)
-- [ ] `doc/` trié : notes internes d'amont supprimées, docs utilisateur adaptées
-- [ ] `renovate.json` (Cargo, GitHub Actions)
+- [x] 2026-12-19 (04b0497) README réécrit en reader-kobo (partie Plato retirée, « Inherited from Plato » court)
+- [x] 2026-12-19 (04b0497) `doc/` trié : notes internes d'amont supprimées, docs utilisateur adaptées
+- [x] 2026-12-19 (04b0497) `renovate.json` (Cargo, GitHub Actions)
 - [ ] Relecture indépendante, PR, fusion (docs seules : pas de test sur liseuse)
 
-**Next step** : attendre le sous-agent Sonnet (README, doc/, renovate), relire son diff, lancer la relecture indépendante (Opus, skill `relecture`), ouvrir la PR « Closes #76 ».
+**Next step** : attendre la relecture Opus de la PR #78 sur 04b0497, corriger, puis `gh pr ready` et fusionner (docs seules).
 
 **Decisions** (Gabriel, 2026-12-19) : README réécrit ; doc/ trié ; GitHub : description, topics, Renovate (pas de squash seul, pas de modèles PR/issue) ; pas de renommage de Plato dans le code, les scripts ou l'interface.
 
@@ -16,7 +16,7 @@ Branche `docs/reader-kobo-identity` (clone principal), PR pas encore ouverte.
 
 ## En cours
 
-- Sous-agent Sonnet d'implémentation (README, doc/, renovate) sur la branche, commits locaux sans push. Résultat : relire le diff, puis relecture. S'il a disparu sans rapport : relancer avec le même périmètre (voir Decisions).
+- Relecteur Opus indépendant sur PR #78, head 04b0497. Résultat : corriger ce qui est dans le périmètre, re-relire si besoin, fusionner. S'il a disparu sans rapport : relancer (skill `relecture`, brief : objectif de l'issue #76 et périmètre des Decisions).
 
 ## Pour l'utilisateur, non lu
 

@@ -68,7 +68,7 @@ From then on, reader-kobo updates itself through reader-hub: after a sync finds 
 
 ## Configuration
 
-The settings are read from `Settings.toml`: edit it when reader-kobo is not running or the e-reader is shared over USB. `Settings-sample.toml` lists them all.
+The settings are read from `Settings.toml`: edit it when reader-kobo is not running or the e-reader is shared over USB. `Settings-sample.toml` lists the common ones; the `[reader-hub]` section is described in Installation above.
 
 - `plato.sh` has a few settings that `config.sh` overrides (start from `config-sample.sh`), such as disabling hyphenation or the conversion of *StarDict* dictionaries at startup.
 - The style sheets `css/{epub,html,dictionary,toc}.css` can be overridden by `css/{epub,html,dictionary,toc}-user.css`.
