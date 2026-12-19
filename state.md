@@ -19,11 +19,11 @@
 - [ ] PR (suite #81 + correctif à froid), relecture Opus (skill `relecture`), fusion selon CLAUDE.md.
 - [ ] Nettoyage de la liseuse (voir plus bas).
 
-**Next step** : quand Gabriel rebranche la Colour (`/run/media/gaugendre/KOBOeReader`, `.kobo/version` finit par `390`) : copier `.git/wifi-enable.traced.sh` (version tracée de `a7b4104` : trace synchronisée dans `.adds/reader-kobo/wifi-trace.log`, `dmesg` toutes les 0,5 s dans `wifi-dmesg.log`) vers `.adds/reader-kobo/scripts/wifi-enable.sh`, supprimer les anciens `wifi-trace.log`/`wifi-dmesg.log`, `sync`. Puis lui : éjecter, Wi-Fi coupé dans Nickel, arrêt complet, rallumer, lancer Reader hub, dire s'il se connecte / erreur / plantage, rebrancher. Lire la trace.
+**Next step** : Gabriel fait l'essai à froid (éjecter, Wi-Fi coupé dans Nickel, arrêt complet, rallumer, Reader hub) puis rebranche ; lire `.adds/reader-kobo/wifi-trace.log`, `wifi-dmesg.log`, `info.log`.
 
 ## État de la liseuse (Colour)
 
-- `.adds/reader-kobo/scripts/wifi-enable.sh` = celui de `origin/main` (correctif #81, sans trace).
+- `.adds/reader-kobo/scripts/wifi-enable.sh` = version tracée de `a7b4104` (`.git/wifi-enable.traced.sh`), copiée le 2026-12-19 ; anciennes traces supprimées.
 - `Settings.toml` : `wifi = "on-demand"` (copie d'avant mes essais : `.git/Settings.toml.colour.bak`).
 - Temporaire, à retirer à la fin : `.adds/nm/diag-shell` (entrées « Shell diag (on/off) », « Adresse IP » ; shell root `tcpsvd` port 2023 sans authentification, actif jusqu'au prochain redémarrage), `.adds/nm/diag-wifi` + `.adds/diag-wifi.sh` (entrée « Diag Wi-Fi »), `.adds/diag-wifi-*.txt`, `.adds/reader-kobo/wifi-trace.log`, `wifi-dmesg.log`. À la fin, remettre les `wifi-enable.sh` / `wifi-disable.sh` du dépôt.
 - IP de la Colour : 192.168.0.123 ; shell : `printf '<cmds>\nexit\n' | timeout 30 ncat 192.168.0.123 2023` (lecture seule promise à Gabriel : ne rien modifier par le shell).
@@ -34,7 +34,7 @@ Later : un disable puis enable très rapide pendant l'attente de l'association p
 - Enquête par shell root sur le réseau local plutôt qu'un simple garde-fou : choix de Gabriel le 2026-12-19, donné avant le `/clear` ; le redemander en une ligne avant de relancer le shell.
 - Le `sleep 1` du chemin MediaTek reste.
 
-**Blocked** : attente que Gabriel rebranche la Colour.
+**Blocked** : attente du résultat de l'essai à froid.
 
 ## En cours
 
@@ -42,6 +42,6 @@ Rien en arrière-plan.
 
 ## Pour l'utilisateur, non lu
 
-- Demandé : rebrancher la Colour en USB pour y mettre la version tracée du correctif à froid, puis : Wi-Fi coupé dans Nickel, arrêt complet, Reader hub, rebrancher. En attendant : laisser le Wi-Fi allumé dans Nickel (sinon reader-kobo fait planter la liseuse).
+- Demandé : essai à froid (version tracée posée) : éjecter, Wi-Fi coupé dans Nickel, arrêt complet, rallumer, Reader hub, dire le résultat, rebrancher.
 - Cause du plantage trouvée : Nickel lance `wmt_loader` (détection de la puce) puis `wmt_launcher` avant d'allumer la puce MediaTek ; notre script ne le faisait pas. Bug préexistant, pas dû à #81.
 - #79 corrigé (PR #81 fusionnée, connexion Colour 5,6 à 6,0 s au lieu de ~14 s) ; H₂O non essayée.
