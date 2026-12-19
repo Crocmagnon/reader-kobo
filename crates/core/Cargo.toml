@@ -58,6 +58,6 @@ percent-encoding = "2.3.2"
 chrono = { version = "0.4.42", features = ["serde", "clock"], default-features = false }
 
 reqwest = { version = "0.12.5", features = ["rustls-tls", "json", "blocking"], default-features = false }
-sys-locale = "0.2.0"
+sys-locale = "0.3.0"
 uuid = { version = "1", features = ["v4", "serde"] }
 qrcode = { version = "=0.15.0", default-features = false }
