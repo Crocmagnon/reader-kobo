@@ -34,12 +34,13 @@ Build et essai :
 - [x] « Voir l'image » dans le texte de la note : c993e77 (2026-12-19).
 - [x] Build de f2f7b43 copié sur la Libra Colour (2026-12-19). Essai de Gabriel en attente.
 - [x] Relecture de 91c5171..f2f7b43 : « fusionnable après retouches ». Le lien est sans défaut ; les appels avec un `<sup>` intérieur (`<a noteref><sup>5</sup></a>`) sont réduits deux fois (69 %), et ceux avec un `<span>` intérieur réduits sans être montés.
-- [ ] Retouche des appels à `<sup>` ou `<span>` intérieur : implémenteur a6eed06c0b18662cc en cours, puis nouveau SHA au relecteur a12c0d9ebb51d3c3d.
+- [x] Retouche des appels à `<sup>` ou `<span>` intérieur : a8ebbed (2026-12-19).
+- [ ] Re-relecture de f2f7b43..a8ebbed par a12c0d9ebb51d3c3d : en cours.
 - [ ] Appels de note en exposant (demande de Gabriel après l'essai : rendus au niveau du texte) : règle dans `css/epub.css` pour `noteref`, sans double montée dans un `<sup>`. Règle commitée en 0a5c9ec, pas encore relue (un `<a>` dans un `<sup>` n'était pas monté : `vertical-align` non hérité en ligne). Même implémenteur, deuxième tâche. Fait : la feuille de *Fiers de hache* demande déjà `vertical-align: 70%; font-size: 60%` sur `.apnb`, sans effet sur la liseuse ; cause : `ignore-document-css = true` dans le `Settings.toml` de la Libra Colour, la feuille du livre n'est pas chargée (`epub/mod.rs:594`). La règle de `css/epub.css` est le bon correctif ; recherche arrêtée. Copie du livre (lecture seule) dans le scratchpad `/home/gaugendre/.cache/claude-tmp/claude-1000/s/452060176403/scratchpad/fiers/`.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : essai de Gabriel sur f2f7b43 ; rapport de l'implémenteur (agent a6eed06c0b18662cc) sur la retouche des appels ; puis `SendMessage` du SHA au relecteur a12c0d9ebb51d3c3d. Pas besoin de reflasher pour cette retouche : *Fiers de hache* et le livre de test ne sont pas concernés.
+**Next step** : essai de Gabriel sur f2f7b43 (le build sur la liseuse suffit) ; verdict du relecteur a12c0d9ebb51d3c3d sur a8ebbed. Les deux OK : `gh pr ready 85`, merge `--match-head-commit`, issue `à tester` pour le H₂O.
 
 **Decisions** :
 - « Voir l'image » (Gabriel, 2026-12-19, après l'essai) : un paragraphe-lien ajouté à la fin du HTML de la note, mis en page avec la note (police, marges, aspect d'un lien), à la fin de la dernière page d'une note longue ; la bande ne garde que « n/N ».
@@ -75,8 +76,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Implémenteur Sonnet (agent a6eed06c0b18662cc) : retouche des appels avec `<sup>` ou `<span>` intérieur. DONE : nouveau SHA au relecteur. Plus listé sans rapport : regarder les commits après f2f7b43 et relancer.
-- Relecteur Opus (agent a12c0d9ebb51d3c3d), a relu f2f7b43. Retouches : implémenteur Sonnet en commits séparés, puis nouveau SHA au même relecteur. Plus listé sans verdict : nouveau relecteur Opus, 91c5171 déjà relu.
+- Relecteur Opus (agent a12c0d9ebb51d3c3d) : relit a8ebbed (périmètre f2f7b43..a8ebbed). Retouches : implémenteur a6eed06c0b18662cc par `SendMessage`. Plus listé sans verdict : nouveau relecteur Opus, f2f7b43 relu et son rapport. Retouches : implémenteur Sonnet en commits séparés, puis nouveau SHA au même relecteur. Plus listé sans verdict : nouveau relecteur Opus, 91c5171 déjà relu.
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
 
 ## Pour l'utilisateur, non lu
