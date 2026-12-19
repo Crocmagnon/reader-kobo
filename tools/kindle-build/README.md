@@ -67,9 +67,8 @@ Wall charging leaves Plato open. A new USB host connection prompts once
 for confirmation, and a cable already attached at launch stays quiet.
 Use **USB Connect** to request USB storage with an ejected cable attached.
 The launcher releases stock storage handling after the reader closes its
-files. Power-button sleep/wake and USB prompt/handoff have device validation
-recorded in `doc/KINDLE_VOYAGE_PORT.md`. Idle/cover sleep, overnight drain,
-and USB at full battery remain unverified. Brightness uses Kindle's
+files. Power-button sleep/wake and USB prompt/handoff were validated on a device.
+Idle/cover sleep, overnight drain, and USB at full battery remain unverified. Brightness uses Kindle's
 stock level plus a physical off setting.
 
 ## Wi-Fi and manual rotation
