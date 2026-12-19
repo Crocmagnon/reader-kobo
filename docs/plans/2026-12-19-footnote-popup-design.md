@@ -65,11 +65,13 @@ Le défilement continu au pixel a été écarté d'emblée (e-ink).
 **La fenêtre.** Une vue enfant du lecteur, sur le modèle de `QrOverlay` pour l'empilement et la fermeture :
 
 - en bas de l'écran, sur toute la largeur moins une marge, au plus 40 % de la hauteur environ, bordée, fond blanc ;
-- le texte est mis en page par un `HtmlDocument` à la taille de la zone intérieure, avec la police et la taille du lecteur, la feuille de style du livre n'est pas reprise (seule la feuille `css/html.css` du lecteur s'applique : italique, gras, exposant) ;
+- le texte est mis en page par un `HtmlDocument` à la taille de la zone intérieure, avec la police et la taille du lecteur, la feuille de style du livre n'est pas reprise (les feuilles `css/html.css` et `css/html-user.css` du lecteur s'appliquent : italique, gras, exposant) ;
 - une note qui tient en une page donne une fenêtre ajustée à sa hauteur, pas une fenêtre vide aux trois quarts ;
 - plusieurs pages : glisser vers le haut montre la suite, vers le bas la page précédente ; un indicateur « 1/2 » en bas à droite ;
 - les boutons physiques de page (Libra Colour) agissent sur la fenêtre tant qu'elle est affichée, au lieu de tourner la page du livre (Gabriel) : « suivant » montre la page suivante de la note, « précédent » la page précédente ; sur la dernière page, « suivant » ferme la fenêtre, sur la première, « précédent » ne fait rien (proposition, pour enchaîner lecture de la note et retour au texte d'un seul geste) ;
 - toucher hors de la fenêtre la ferme ; toucher dedans ne fait rien (pas de liens dans la note pour cette version) ;
+- la marge haute du premier paragraphe n'ajoute pas de ligne blanche, et les jambages du bas (g, ç) ne sont pas coupés ; les marges gauche et droite sont celles du lecteur (essai du 2026-12-19, Gabriel) ;
+- une note qui contient une image (seule ou avec du texte) montre un lien « Voir l'image » dans la bande du bas, à côté de l'indicateur de pages ; le toucher ouvre la première image de la note dans la visionneuse plein écran du lecteur (celle de l'appui long sur une image du texte). Sans texte, la fenêtre affiche « Cette note n'a pas de texte. » au-dessus du lien. Image introuvable dans l'archive : pas de lien, comportement d'une note sans texte (saut, log). Choix de Gabriel entre l'image en petit dans la fenêtre et ce lien, au plus facile : le lien ne touche ni le moteur ni `HtmlDocument`, et tient quelle que soit la taille de l'image (étude du 2026-12-19) ;
 - rafraîchissement partiel de la zone de la fenêtre à l'ouverture et à chaque page, complet du lecteur à la fermeture.
 
 **Masquer les notes dans le flux.** Seules les notes de bas de page sont masquées (`display: none` dans la mise en page EPUB) : les éléments dont `epub:type` contient `footnote` ou `footnotes` (le conteneur, pour que son éventuel titre ne reste pas seul) ou dont `role` vaut `doc-footnote`. Les notes de fin (`endnote`, `rearnote`, `doc-endnote`, et leurs conteneurs) restent affichées : elles forment souvent un chapitre « Notes » de la table des matières que certains lecteurs parcourent ; la fenêtre s'ouvre quand même sur leurs appels. Les encadrés `epub:type="note"` restent affichés : rien ne les appelle forcément, les masquer les rendrait inaccessibles. La règle de masquage est donc plus étroite que celle de reconnaissance (mon choix).
@@ -94,7 +96,9 @@ Le défilement continu au pixel a été écarté d'emblée (e-ink).
 
 - Liens actifs dans la fenêtre (note qui renvoie à une autre note).
 - Livres sans balisage sémantique (appel en `<sup>` vers un paragraphe ordinaire).
-- Images dans une note.
+- Plusieurs images dans une note : seule la première est proposée (« Voir les images (n) » si un livre le demande).
+- Image en petit dans la fenêtre (demande de donner à `HtmlDocument` un accès à l'archive et de borner la taille de la vignette).
+- `<svg>` en ligne dans une note : pas de lien.
 - Reprendre la feuille de style du livre dans la fenêtre.
 - Formats autres qu'EPUB (le HTML seul a le même moteur).
 - Un fichier du spine fait seulement de notes de bas de page devient une page blanche (`build_display_list` garde une page avec un `Marker`) ; le cas d'origine n'est pas concerné (`chap2-2.xhtml` contient aussi du texte). Sauter ces fichiers touche les tournes de page : à faire si un livre réel le montre.
