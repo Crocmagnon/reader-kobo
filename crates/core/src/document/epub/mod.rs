@@ -435,8 +435,13 @@ impl EpubDocument {
             .find(|n| matches!(n.tag_name(), Some("img" | "image")))
             .and_then(|n| n.attribute(if n.tag_name() == Some("img") { "src" } else { "xlink:href" }))
             .and_then(|src| {
+                let src = decode_entities(src);
+                if is_data_uri(&src) {
+                    eprintln!("{}", unsupported_image_log(uri));
+                    return None;
+                }
                 let dir = Path::new(&path).parent().unwrap_or_else(|| Path::new(""));
-                let image = decode(&dir.join(decode_entities(src).as_ref()).normalize().to_string_lossy());
+                let image = decode(&dir.join(src.as_ref()).normalize().to_string_lossy());
                 if self.archive.by_name(&image).is_ok() {
                     Some(image)
                 } else {
@@ -952,6 +957,16 @@ fn has_scheme(uri: &str) -> bool {
         .and_then(|head| head.split_once(':'))
         .map_or(false, |(scheme, _)| !scheme.is_empty() && scheme.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+}
+
+fn is_data_uri(src: &str) -> bool {
+    src.trim_start().get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
+}
+
+/// The log line for a note image given as a `data:` URI, which is never resolved in the archive.
+/// It leaves the URI out: it holds the whole image.
+fn unsupported_image_log(uri: &str) -> String {
+    format!("Note {uri} : image data: non prise en charge.")
 }
 
 fn note_element(node: NodeRef) -> Option<NodeRef> {
@@ -1888,6 +1903,16 @@ mod chapter_turn_tests {
         let note = note_of(&[("text/a.xhtml", CALLER), ("notes/b.xhtml", NOTE_IN_B)], "../notes/b.xhtml#n1").unwrap();
         assert_eq!(note.image, None);
         assert!(note.html.contains("Texte"));
+    }
+
+    #[test]
+    fn note_image_given_as_a_data_uri_is_dropped_and_not_logged() {
+        let files = [("text/a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p>x</p><img src="data:image/png;base64,AAAA"/></aside></body></html>"#)];
+        assert_eq!(note_of(&files, "a.xhtml#n1").unwrap().image, None);
+        assert!(is_data_uri("data:image/png;base64,AAAA") && is_data_uri(" DATA:image/png,x"));
+        assert!(!is_data_uri("data/a.png"));
+        let log = unsupported_image_log("a.xhtml#n1");
+        assert!(log.contains("data:") && log.contains("a.xhtml#n1") && !log.contains("base64"), "{log}");
     }
 
     #[test]
