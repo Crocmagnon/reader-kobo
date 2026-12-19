@@ -8,5 +8,12 @@
   "enabledManagers": [
     "cargo",
     "github-actions"
+  ],
+  "packageRules": [
+    {
+      "description": "Cargo.toml stays identical to thataboy/plato's so upstream merges stay easy: crates move only within their range, in Cargo.lock.",
+      "matchManagers": ["cargo"],
+      "rangeStrategy": "in-range-only"
+    }
   ]
 }
