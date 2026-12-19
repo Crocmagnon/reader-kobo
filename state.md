@@ -11,13 +11,13 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 ## Étapes
 
 - [x] Tâche 1 — extraire le HTML d'une note depuis l'EPUB : eb32db3..cba0c37, revue Opus approuvée (2026-12-19)
-- [ ] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..7885448 ; 1 constat important corrigé au tour 1/5 (70d1560) ; re-relecture ciblée terminée, verdict à lire (voir En cours)
-- [ ] Tâche 3 — vue `FootnotePopup`
+- [x] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..70d1560 ; 1 constat important corrigé au tour 1/5 (70d1560), re-relecture approuvée (2026-12-19) ; mineur : affirmation « dernier `!important` gagne, `style.rs` » dans le « Plus tard » non vérifiée, à passer à la revue finale
+- [ ] Tâche 3 — vue `FootnotePopup` : BASE 04a7243, implémenteur Sonnet lancé (voir En cours)
 - [ ] Tâche 4 — ouvrir la fenêtre au toucher d'un appel
 - [ ] Revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY ; lui passer la liste des mineurs)
 - [ ] Tâche 5 — essai sur la Libra Colour, PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : lire le verdict de la re-relecture de la tâche 2 ; approuvé → tâche 3 (`task-brief` 3, BASE = HEAD d'alors, implémenteur Sonnet avec les rulings ci-dessous) ; sinon tour 2 en reprenant l'implémenteur de la tâche 2.
+**Next step** : attendre le rapport de l'implémenteur de la tâche 3, puis `review-package` 04a7243..HEAD et relecteur de tâche (Opus, gabarit `task-reviewer-prompt.md`).
 
 **Decisions** :
 - Note en fenêtre en bas de l'écran, défilement par pages ; note en bas de la page même abandonnée (Gabriel, 2026-12-19).
@@ -32,10 +32,8 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Re-relecteur Sonnet de la tâche 2 (7885448..70d1560) : terminé juste avant le `/clear`, verdict pas encore lu. Le récupérer avec `ListAgents` puis `SendMessage` (« donne ton verdict »), ou dans sa transcription `~/.claude/projects/-home-gaugendre-Projects-github-com-Crocmagnon-reader-kobo/1f981b9c-ca3b-4dad-8a67-04b37c2f227a/subagents/agent-a8994ea4986a3c99e.jsonl`. Approuvé → tâche 3 ; sinon tour 2 avec l'implémenteur de la tâche 2 (agent aafaf20beff4c5416, commits séparés). Introuvable → relancer la re-relecture avec `re-review-prompt.md` et le paquet `review-7885448..70d1560.diff`.
+- Implémenteur Sonnet de la tâche 3 (agent a9104a8b9d5752ad2, lancé dans la session 1f981b9c…), BASE 04a7243, rapport attendu dans `.superpowers/sdd/2026-12-19-footnote-popup-plan/task-3-report.md`. Au retour : DONE → relecture de tâche ; autre statut → `references/handling-reports.md`. Disparu sans rapport (absent de `ListAgents`, pas de commit après 04a7243) → relancer avec `task-3-brief.md` et les rulings ci-dessus.
 
 ## Pour l'utilisateur, non lu
 
-- Tâches 1 et 2 faites (extraction de la note, masquage dans le texte) ; le test de la tâche 2 a été corrigé (il échoue bien sans `!important`), sa re-relecture vient de finir ; ensuite la tâche 3 (la fenêtre).
-- Ajouté au « Plus tard » du design : un livre qui force l'affichage avec `!important` ferait réapparaître la note.
 - Fin du travail : proposer la suppression des artifacts du design et du plan après le merge.
