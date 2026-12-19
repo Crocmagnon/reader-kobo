@@ -2526,7 +2526,7 @@ mod tests {
     }
 
     fn note_call_markup() -> &'static str {
-        r#"<html><body><p>mot <a epub:type="noteref" href="n.xhtml#1">1</a> mot <sup>2</sup> <sup><a epub:type="noteref" href="n.xhtml#3">3</a></sup> <a role="doc-noteref" href="n.xhtml#4">4</a></p></body></html>"#
+        r#"<html><body><p>mot <a epub:type="noteref" href="n.xhtml#1">1</a> mot <sup>2</sup> <sup><a epub:type="noteref" href="n.xhtml#3">3</a></sup> <a role="doc-noteref" href="n.xhtml#4">4</a> <a epub:type="noteref" href="n.xhtml#5"><sup>5</sup></a> <a epub:type="noteref" href="n.xhtml#6"><span>6</span></a></p></body></html>"#
     }
 
     fn note_call_sizes_and_baselines(css: &str, markup: &str) -> std::collections::HashMap<String, (u32, i32)> {
@@ -2549,6 +2549,8 @@ mod tests {
         }
         assert_eq!(m["1"], m["2"], "{m:?}");
         assert_eq!(m["3"], m["2"], "{m:?}");
+        assert_eq!(m["5"], m["2"], "{m:?}");
+        assert_eq!(m["6"], m["2"], "{m:?}");
     }
 
     #[test]

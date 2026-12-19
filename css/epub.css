@@ -108,3 +108,8 @@ th, td {
 sup [epub|type~="noteref"], sup [role="doc-noteref"] {
 	font-size: 1em;
 }
+
+[epub|type~="noteref"] *, [role="doc-noteref"] * {
+	font-size: 1em;
+	vertical-align: super;
+}
