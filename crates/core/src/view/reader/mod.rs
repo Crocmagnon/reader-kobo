@@ -10,6 +10,7 @@ mod chapter_label;
 mod results_label;
 mod chapter_counter;
 mod toc_view;
+mod footnote_popup;
 
 use std::thread;
 use std::sync::{Arc, Mutex};

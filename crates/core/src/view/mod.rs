@@ -521,6 +521,7 @@ pub enum ViewId {
     MarginCropperMenu,
     SearchMenu,
     QrCode,
+    FootnotePopup,
     ImageViewer,
     SketchMenu,
     RenameDocument,
