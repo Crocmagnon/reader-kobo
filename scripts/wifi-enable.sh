@@ -32,6 +32,7 @@ case "$POWER_TOGGLE" in
 		grep -q "^wmt_drv\b" /proc/modules || insmod "${MODULE_PATH}/wmt_drv.ko"
 		if ! pidof wmt_launcher > /dev/null; then
 			env -u LD_LIBRARY_PATH timeout 10 /usr/bin/wmt_loader > /dev/null 2>&1
+			echo "wifi: $(date "+%Y-%m-%d %H:%M:%S") setting the MediaTek chip up, wmt_loader exit $?" >&2
 			for MODULE in wmt_chrdev_wifi wmt_cdev_bt "$WIFI_MODULE"; do
 				grep -q "^${MODULE}\b" /proc/modules || insmod "${MODULE_PATH}/${MODULE}.ko"
 			done
