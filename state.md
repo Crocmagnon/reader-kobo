@@ -17,7 +17,7 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 - [x] Revue finale de toute la branche sur 6d637bd (2026-12-19) : 3 importants + `is_note` corrigés en 1c83f54 (html.css gardée, police/taille/graisse du livre, rotation bloquée fenêtre ouverte), re-relecture Opus « fusionnable » sur 1c83f54. Mineurs restants : possible ligne vide en haut de la fenêtre (marge de `p` dans html.css, à voir à l'essai) ; test du constat 1 ne couvre que `note_document` ; spec l. 68 « seule html.css » oublie `html-user.css` ; plan cite encore `css/footnote.css`. Plus tard : doublon `notes_document`, résolution d'URI copiée 3 fois, `#12` intercepté par la regex DjVu, tests dans `chapter_turn_tests`, ordre des attributs, appui long
 - [ ] Tâche 5 — essai sur la Libra Colour (build de 1c83f54 essayé le 2026-12-19 : le reste marche ; à corriger : ligne blanche en haut, texte trop bas avec bas des g/ç coupés, point en tête de note, marges gauche et droite du livre à appliquer ; avant, build de 6d637bd copié à 14:53 dans `.adds/reader-kobo/`, essai de Gabriel le 2026-12-19 : OK sur les notes d'une page du chapitre II de *Fiers de hache* ; note de plusieurs pages et rotation non essayées ; à refaire si la revue finale change le code), PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : diagnostic Opus de la ligne blanche et des lettres coupées → un implémenteur Sonnet corrige ces deux points et les marges gauche/droite (avec test reproducteur) ; correction du point (Sonnet, en cours) ; puis option B ; ensuite relecture indépendante de l'ensemble 1c83f54..HEAD, nouveau build, nouvel essai.
+**Next step** : diagnostic Opus de la ligne blanche et des lettres coupées → un implémenteur Sonnet corrige ces deux points et les marges gauche/droite (avec test reproducteur) ; correction du point faite en bf8d796 (hook `text` ajouté à `to_xml`, `strip_backlink_separator`, 3 tests, RED montré sur le premier seulement) ; puis option B ; ensuite relecture indépendante de l'ensemble 1c83f54..HEAD, nouveau build, nouvel essai.
 
 **Decisions** :
 - Après l'essai de 1c83f54 (Gabriel, 2026-12-19) : corriger la ligne blanche en haut, le texte trop bas et les descendantes coupées, le point qui suivait le lien de retour ; appliquer les marges gauche et droite du lecteur à la fenêtre. Note faite d'une image seule : option B, un lien « Voir l'image » qui ouvre la visionneuse plein écran (forme exacte en question ci-dessous). Je l'inclus dans cette PR pour ne pas livrer de note inaccessible.
@@ -36,7 +36,6 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 ## En cours
 
 - Diagnostic Opus (agent a0c00b7782e659aa4), en lecture seule : ligne blanche en haut de la fenêtre et texte trop bas avec descendantes coupées. Il rend la cause, le correctif et un test reproducteur à coller. Disparu sans rapport → le relancer avec la même question.
-- Implémenteur Sonnet (agent a77cc1c00f080548c) : point en tête de note après le lien de retour (`epub/mod.rs`), test reproducteur d'abord, rapport `dot-fix-report.md`. Disparu sans rapport ni commit → le relancer.
 
 ## Pour l'utilisateur, non lu
 
