@@ -14,10 +14,10 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 - [x] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..70d1560 ; 1 constat important corrigé au tour 1/5 (70d1560), re-relecture approuvée (2026-12-19) ; mineur : affirmation « dernier `!important` gagne, `style.rs` » dans le « Plus tard » non vérifiée, à passer à la revue finale
 - [x] Tâche 3 — vue `FootnotePopup` : 04a7243..9572a9a ; 2 importants corrigés au tour 1/5 (hauteur pleine si plusieurs pages, marges du moteur à zéro, bande pour « n/N »), re-relecture approuvée (2026-12-19) ; `new`, rendu et événements non testés hors liseuse
 - [x] Tâche 4 — ouvrir la fenêtre au toucher d'un appel : c5a608d..6d637bd, relecture Opus approuvée (2026-12-19)
-- [ ] Revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY, liste des mineurs) : lancée sur 6d637bd
+- [ ] Revue finale de toute la branche sur 6d637bd (2026-12-19) : « fusionnable après retouches » — 1) italique/gras/exposant perdus (`footnote.css` remplace `html.css`), 2) police, taille du livre et graisse du lecteur non reprises, 3) rotation gyroscope fenêtre ouverte → écriture hors tampon, 4) `is_note` inutilisé ; vague de corrections (Sonnet) en cours, puis une re-relecture ciblée ; affirmation `!important` du « Plus tard » vérifiée exacte ; reste « plus tard » : doublon `notes_document`, résolution d'URI copiée 3 fois (URI encodée : le saut de repli ne la résout pas, préexistant), fragment numérique `#12` intercepté par la regex DjVu (préexistant), tests dans `chapter_turn_tests`, ordre des attributs, appui long
 - [ ] Tâche 5 — essai sur la Libra Colour (build de 6d637bd copié le 2026-12-19 à 14:53 dans `.adds/reader-kobo/`, essai de Gabriel le 2026-12-19 : OK sur les notes d'une page du chapitre II de *Fiers de hache* ; note de plusieurs pages et rotation non essayées ; à refaire si la revue finale change le code), PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : recueillir le résultat de l'essai de Gabriel et le verdict de la revue finale ; corrections éventuelles en une seule vague (un implémenteur Sonnet, liste complète), une re-relecture ciblée, nouvel essai si le comportement change ; puis PR #85 sortie de brouillon, étiquette `à tester` si besoin, merge selon CLAUDE.md.
+**Next step** : au retour du correcteur, `review-package` 6d637bd..HEAD et re-relecture ciblée (Sonnet, `re-review-prompt.md`, les quatre constats, skill `relecture`, SHA) ; puis nouveau build, copie sur la liseuse (lire `.kobo/version`), nouvel essai par Gabriel (italique dans la note de *Chaos sous la montagne*, police du livre) ; puis PR #85 prête, merge selon CLAUDE.md, issue `à tester` pour ce qui n'a pas été essayé.
 
 **Decisions** :
 - Bande « n/N » réservée même pour une note d'une page (une note juste à la limite passe à deux pages) : accepté par Gabriel (2026-12-19).
@@ -33,8 +33,10 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Revue finale Opus de toute la branche (agent a9aa81f6092f7688c), paquet `review-fabfba5..6d637bd.diff`. Disparue sans verdict → relancer avec le même paquet, la liste des mineurs ci-dessus, le skill `relecture`.
+- Correcteur Sonnet de la revue finale (agent ab7bbc2bf0f66277a), base 6d637bd (+ commits `state.md`), rapport `.superpowers/sdd/2026-12-19-footnote-popup-plan/final-fix-report.md`. Disparu sans rapport ni commit → relancer avec les quatre constats (rapport de la revue finale : transcription de l'agent a9aa81f6092f7688c dans la session 1f981b9c…).
 
 ## Pour l'utilisateur, non lu
 
 - Fin du travail : proposer la suppression des artifacts du design et du plan après le merge.
+- Question : faut-il que je fabrique un EPUB de test avec une note de plusieurs pages, pour essayer « n/N », le glissement et les boutons ? Sinon ces points vont dans l'issue `à tester` après le merge.
+- Question : une note faite d'une image seule (ou sans texte) devient inaccessible, puisqu'elle est masquée dans le flux et que la fenêtre refuse de s'ouvrir sans texte. Le saut tombe alors sur une page où on ne la voit pas. Avant la PR, l'image se voyait. Le cas est rare, et les images dans les notes sont déjà dans « Plus tard ». Recommandation : l'accepter et l'écrire dans « Plus tard ». Autre option : ne masquer une note que si elle a du texte, ce qui demande plus de travail.
