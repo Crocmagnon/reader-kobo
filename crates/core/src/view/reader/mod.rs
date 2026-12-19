@@ -2589,6 +2589,7 @@ impl Reader {
         let weight = (weight.clamp(-3.0, 3.0) * 2.0).round() / 2.0;
         if let Some(ref mut r) = self.info.reader { r.font_weight = Some(weight); }
         self.doc.lock().unwrap().set_font_weight(weight);
+        self.relayout_anchor = None;
         self.cache.clear();
         if redraw {
             self.update(Some(UpdateMode::Partial), hub, rq, context);
@@ -2976,6 +2977,7 @@ impl Reader {
             let mut doc = self.doc.lock().unwrap();
 
             doc.layout(width, height, font_size, CURRENT_DEVICE.dpi);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
             if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(self.current_page), &[], 0)) {
@@ -3218,6 +3220,7 @@ impl Reader {
                 {
                     let mut doc = self.doc.lock().unwrap();
                     doc.set_ignore_document_css(v);
+                    self.relayout_anchor = None;
                 }
                 dirty = true;
             }
@@ -3334,6 +3337,7 @@ impl Reader {
             }
             r.extra_css = Some(css.to_string());
             set_extra_css!(doc, css, &context.settings);
+            self.relayout_anchor = None;
             dirty = true;
             hub.send(Event::Notify(format!("{} applied to {}",
                                            name,
@@ -3419,6 +3423,7 @@ impl Reader {
                 let mut doc = self.doc.lock().unwrap();
                 set_extra_css!(doc, css, &context.settings);
             }
+            self.relayout_anchor = None;
             hub.send(Event::Notify("Last tweak removed".to_string())).ok();
             self.cache.clear();
             self.text.clear();
@@ -3437,6 +3442,7 @@ impl Reader {
         {
             let mut doc = self.doc.lock().unwrap();
             doc.set_text_align(text_align);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
 
@@ -3476,6 +3482,7 @@ impl Reader {
             };
 
             doc.set_font_family(font_family, font_path);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
 
@@ -3509,6 +3516,7 @@ impl Reader {
         {
             let mut doc = self.doc.lock().unwrap();
             doc.set_line_height(line_height);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
 
@@ -3551,6 +3559,7 @@ impl Reader {
             self.margin_applied = true;
             let mut doc = self.doc.lock().unwrap();
             doc.set_margin_width(width, self.synthetic & self.progress_bar.enabled);
+            self.relayout_anchor = None;
 
             if self.synthetic {
                 let current_page = self.current_page.min(doc.pages_count() - 1);
@@ -5489,6 +5498,7 @@ impl View for Reader {
                     let mut doc = self.doc.lock().unwrap();
                     doc.set_extra_css("");
                 }
+                self.relayout_anchor = None;
                 if let Some(ref mut r) = self.info.reader {
                     r.extra_css = None;
                 }
