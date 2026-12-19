@@ -2508,12 +2508,13 @@ mod tests {
         let (_, pages) = layout(r#"<html><body><p>Texte</p>
             <section epub:type="footnotes"><h2>Notes</h2>
             <aside class="ntb" epub:type="footnote" id="n1"><p>Pied</p></aside></section>
+            <aside class="ntb" epub:type="footnote"><p>Isolée</p></aside>
             <aside role="doc-footnote"><p>Role</p></aside>
             <aside epub:type="endnote"><p>Fin</p></aside>
             <div epub:type="note"><p>Encadré</p></div></body></html>"#, css, 800, 0);
         let words: Vec<_> = texts(&pages).iter().map(|t| t.text.as_str()).collect();
         assert!(words.contains(&"Texte") && words.contains(&"Fin") && words.contains(&"Encadré"));
-        assert!(!words.contains(&"Pied") && !words.contains(&"Role") && !words.contains(&"Notes"));
+        assert!(!words.contains(&"Pied") && !words.contains(&"Isolée") && !words.contains(&"Role") && !words.contains(&"Notes"));
     }
 
     #[test]
