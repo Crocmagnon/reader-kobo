@@ -8,7 +8,7 @@ https://github.com/Crocmagnon/reader-kobo/issues/79
 - [x] Revue indépendante (Opus, fusionnable sur d2abf05) ; PR #81 fusionnée le 2026-12-19 (0540ecf), issue #79 fermée.
 - [ ] Suite (branche `fix/wifi-dhcp-wait-followup`) : remarques du relecteur, second `killall -q udhcpc` dans `wifi-disable.sh` (course enable/disable) et ligne `wifi: … associated, starting DHCP` / `not associated, starting DHCP anyway` dans `info.log` ; le `sleep 1` MediaTek reste (plantages sans lui). À essayer sur la liseuse, puis PR, relecture, fusion.
 
-**Next step** : `Settings.toml` de la Colour passé à `wifi = "off"` (était `"on-demand"`, copie : `/home/gaugendre/.cache/claude-tmp/claude-1000/s/824408248924/scratchpad/Settings.toml.bak`) ; Gabriel lance reader-kobo. S'il démarre : le plantage vient de l'allumage du Wi-Fi (puce MediaTek bloquée depuis l'essai sans sleep ? essayer un arrêt complet). S'il plante : chercher ailleurs. Remettre `wifi = "on-demand"` à la fin. `info.log` n'a rien après 13:33:40 (écritures perdues au plantage).
+**Next step** : la Colour plante (redémarre) dès que reader-kobo allume le Wi-Fi avec le `wifi-enable.sh` de main, même après arrêt complet ; Wi-Fi off dans reader-kobo : pas de plantage ; Nickel : Wi-Fi OK. La version exacte de main n'a jamais tourné avant l'essai sans sleep (seule la version chronométrée a tourné, 3 fois OK). `info.log` perd tout au plantage. Le script de la liseuse est main + trace synchronisée (`.adds/reader-kobo/wifi-trace.log`, `wifi-dmesg.log`) ; `Settings.toml` remis à `wifi = "on-demand"`. À la rebranche : lire ces deux fichiers, trouver la dernière étape avant le plantage. Si le correctif #81 est en cause : revert sur main d'urgence (la version publiée ne l'a pas encore : vérifier les releases).
 
 **Essai sans `sleep 1` (2026-12-19)** : 1re connexion OK et plus rapide (route à +4,9 s ; `7 9 1` prend 1,25 s à lui seul) ; ensuite la liseuse plante et redémarre au lancement de reader-kobo, quand le Wi-Fi s'allume (constat de Gabriel). `info.log` s'arrête à 13:33:40, sans « starting Plato » : écritures perdues au plantage. Conclusion : le `sleep 1` est nécessaire (non prouvé par le journal, seul changement fait).
 
@@ -26,6 +26,6 @@ Later : un disable puis enable très rapide pendant l'attente peut laisser deux 
 
 ## Pour l'utilisateur, non lu
 
-- Demandé : lancer reader-kobo avec le Wi-Fi « Off » dans `Settings.toml` et dire s'il plante. Retrait du `sleep 1` abandonné.
+- Demandé : lancer reader-kobo (Wi-Fi « on-demand »), laisser planter, rebrancher. Retrait du `sleep 1` abandonné.
 
 - PR #81 fusionnée (connexion Colour 5,6 à 6,0 s au lieu de ~14 s) ; H₂O non essayée. Suite préparée : second `killall` et ligne de journal (remarques du relecteur).
