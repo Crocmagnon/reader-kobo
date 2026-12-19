@@ -12,12 +12,12 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 
 - [x] Tâche 1 — extraire le HTML d'une note depuis l'EPUB : eb32db3..cba0c37, revue Opus approuvée (2026-12-19)
 - [x] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..70d1560 ; 1 constat important corrigé au tour 1/5 (70d1560), re-relecture approuvée (2026-12-19) ; mineur : affirmation « dernier `!important` gagne, `style.rs` » dans le « Plus tard » non vérifiée, à passer à la revue finale
-- [ ] Tâche 3 — vue `FootnotePopup` : 04a7243..c5b4dab (DONE_WITH_CONCERNS : pas de RED séparé ; `new`, rendu et événements non testables sans Context, à essayer sur la liseuse ; marge = bordure + 12 px à 300 dpi) ; relecture Opus : 2 importants (hauteur ajustée au texte même pour une note de plusieurs pages ; marges de 8 mm du moteur HTML non neutralisées, puis place de « n/N »), tour de correction 1/5 en cours
+- [ ] Tâche 3 — vue `FootnotePopup` : 04a7243..c5b4dab (DONE_WITH_CONCERNS : pas de RED séparé ; `new`, rendu et événements non testables sans Context, à essayer sur la liseuse ; marge = bordure + 12 px à 300 dpi) ; relecture Opus : 2 importants (hauteur ajustée au texte même pour une note de plusieurs pages ; marges de 8 mm du moteur HTML non neutralisées, puis place de « n/N »), tour 1/5 corrigé en 9572a9a (hauteur pleine si plusieurs pages, marges du moteur à zéro, bande d'une ligne pour « n/N » — une note d'une page perd donc une ligne de capacité), re-relecture Sonnet en cours
 - [ ] Tâche 4 — ouvrir la fenêtre au toucher d'un appel
 - [ ] Revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY ; lui passer la liste des mineurs)
 - [ ] Tâche 5 — essai sur la Libra Colour, PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : au retour de l'implémenteur (tour 1/5), vérifier que son rapport de correction contient tests, commande et sortie, puis `review-package` c5b4dab..HEAD et re-relecture ciblée (Sonnet, `re-review-prompt.md`, avec les deux importants) ; approuvé → tâche 4.
+**Next step** : lire le verdict de la re-relecture du tour 1 de la tâche 3 ; approuvé → tâche 4 (`task-brief` 4, BASE = HEAD d'alors, implémenteur Sonnet ; lui dire : `FootnotePopup::new(reader_rect, html, rq, context) -> Option<_>`, `pages()`, `ViewId::FootnotePopup`, fermeture via `Event::Close(ViewId::FootnotePopup)`) ; sinon tour 2 en reprenant l'implémenteur (agent a9104a8b9d5752ad2).
 
 **Decisions** :
 - Note en fenêtre en bas de l'écran, défilement par pages ; note en bas de la page même abandonnée (Gabriel, 2026-12-19).
@@ -32,7 +32,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Implémenteur de la tâche 3 repris pour le tour de correction 1/5 (agent a9104a8b9d5752ad2). Disparu sans rapport → relancer un implémenteur Sonnet frais avec `task-3-brief.md`, `task-3-report.md` et les deux importants (dans le rapport du relecteur, transcription de l'agent a5f147d559697ab79).
+- Re-relecteur Sonnet du tour 1 de la tâche 3 (agent abb6b466e4c54ab5f), paquet `review-c5b4dab..9572a9a.diff`. Disparu sans verdict → relancer avec `re-review-prompt.md`, ce paquet, `task-3-brief.md`, `task-3-report.md` et les deux importants.
 
 ## Pour l'utilisateur, non lu
 
