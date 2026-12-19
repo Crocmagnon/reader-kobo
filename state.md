@@ -12,19 +12,19 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 
 - [x] Tâche 1 — extraire le HTML d'une note depuis l'EPUB : eb32db3..cba0c37, revue Opus approuvée (2026-12-19)
 - [x] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..70d1560 ; 1 constat important corrigé au tour 1/5 (70d1560), re-relecture approuvée (2026-12-19) ; mineur : affirmation « dernier `!important` gagne, `style.rs` » dans le « Plus tard » non vérifiée, à passer à la revue finale
-- [ ] Tâche 3 — vue `FootnotePopup` : 04a7243..c5b4dab (DONE_WITH_CONCERNS : pas de RED séparé ; `new`, rendu et événements non testables sans Context, à essayer sur la liseuse ; marge = bordure + 12 px à 300 dpi) ; relecture Opus en cours
+- [ ] Tâche 3 — vue `FootnotePopup` : 04a7243..c5b4dab (DONE_WITH_CONCERNS : pas de RED séparé ; `new`, rendu et événements non testables sans Context, à essayer sur la liseuse ; marge = bordure + 12 px à 300 dpi) ; relecture Opus : 2 importants (hauteur ajustée au texte même pour une note de plusieurs pages ; marges de 8 mm du moteur HTML non neutralisées, puis place de « n/N »), tour de correction 1/5 en cours
 - [ ] Tâche 4 — ouvrir la fenêtre au toucher d'un appel
 - [ ] Revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY ; lui passer la liste des mineurs)
 - [ ] Tâche 5 — essai sur la Libra Colour, PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : lire le verdict de la relecture de la tâche 3 ; approuvé → tâche 4 (`task-brief` 4, BASE = HEAD d'alors) ; sinon boucle de correction (`references/fix-loop.md`) en reprenant l'implémenteur de la tâche 3 (agent a9104a8b9d5752ad2, commits séparés).
+**Next step** : au retour de l'implémenteur (tour 1/5), vérifier que son rapport de correction contient tests, commande et sortie, puis `review-package` c5b4dab..HEAD et re-relecture ciblée (Sonnet, `re-review-prompt.md`, avec les deux importants) ; approuvé → tâche 4.
 
 **Decisions** :
 - Note en fenêtre en bas de l'écran, défilement par pages ; note en bas de la page même abandonnée (Gabriel, 2026-12-19).
 - Boutons physiques agissent sur la fenêtre quand elle est ouverte (Gabriel) ; « suivant » sur la dernière page ferme (ma proposition, dans le design approuvé).
 - Masquage limité aux notes de bas de page ; notes de fin et encadrés `note` affichés ; note jamais appelée qui disparaît : Plus tard (design approuvé).
 - Rulings d'exécution : une seule PR brouillon (#85) pour toute la branche ; `note_html` rend `None` sans log pour les liens externes ; la fenêtre affiche l'ancêtre-note entier quand l'id est sur un enfant ; tâche 3 expose `pages()` pour le log de la tâche 4 ; le test « note sans texte » de la tâche 3 porte sur la fonction qui compte les mots de la première page ; le constat sur le test de la tâche 2 (imposé par le plan) est corrigé car le Review Focus du spec prime.
-- Mineurs reportés à la revue finale : helper de test `notes_document` dupliqué avec `source_document` (epub/mod.rs) ; tests de la tâche 1 dans le module `chapter_turn_tests` ; ordre des attributs non déterministe dans `to_xml` (FxHashMap) ; `is_note` sans test direct ; `display: block !important` côté livre bat la règle (ajouté au « Plus tard » du design) ; feuilles utilisateur peuvent réafficher les notes (voulu).
+- Mineurs reportés à la revue finale : tâche 3 — appui long sur un bouton tourne la page de la note au relâchement ; graisse de police du lecteur non reprise ; pas de log quand `new` rend `None` ; helper de test `notes_document` dupliqué avec `source_document` (epub/mod.rs) ; tests de la tâche 1 dans le module `chapter_turn_tests` ; ordre des attributs non déterministe dans `to_xml` (FxHashMap) ; `is_note` sans test direct ; `display: block !important` côté livre bat la règle (ajouté au « Plus tard » du design) ; feuilles utilisateur peuvent réafficher les notes (voulu).
 
 **Blocked** : —
 
@@ -32,7 +32,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Relecteur Opus de la tâche 3 (agent a5f147d559697ab79), paquet `review-04a7243..c5b4dab.diff`, brief `task-3-brief.md`, rapport `task-3-report.md`. Disparu sans verdict (absent de `ListAgents`, rien dans sa transcription) → relancer avec `task-reviewer-prompt.md` sur ces trois fichiers, en lui disant de lire le skill `relecture`.
+- Implémenteur de la tâche 3 repris pour le tour de correction 1/5 (agent a9104a8b9d5752ad2). Disparu sans rapport → relancer un implémenteur Sonnet frais avec `task-3-brief.md`, `task-3-report.md` et les deux importants (dans le rapport du relecteur, transcription de l'agent a5f147d559697ab79).
 
 ## Pour l'utilisateur, non lu
 
