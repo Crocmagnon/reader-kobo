@@ -3,11 +3,11 @@
 Start by cloning the repository:
 
 ```sh
-git clone https://github.com/baskerville/plato.git
-cd plato
+git clone https://github.com/Crocmagnon/reader-kobo.git
+cd reader-kobo
 ```
 
-## Plato
+## reader-kobo
 
 #### Preliminary
 

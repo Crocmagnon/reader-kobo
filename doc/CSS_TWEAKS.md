@@ -165,7 +165,7 @@ css = "font-family:"Open Sans"; margin: 3em 0 2em 0; text-align:right; font-weig
 
 * Applying the same style more than once to the same element will move the corresponding CSS rule to the end, allowing it to override other rules.
 
-* When the text you select is inside a wrapper element (e.g., `<span>`) which in turn is inside a block element (e.g., `<div>`), Plato cannot determine which to apply styles to -- the `<div>`, the `<span>`, or some combination thereof. It will therefore ask you to decide. If you're not sure what to do, choose the most comprehensive CSS selector, i.e., the last one on the list.
+* When the text you select is inside a wrapper element (e.g., `<span>`) which in turn is inside a block element (e.g., `<div>`), reader-kobo cannot determine which to apply styles to -- the `<div>`, the `<span>`, or some combination thereof. It will therefore ask you to decide. If you're not sure what to do, choose the most comprehensive CSS selector, i.e., the last one on the list.
 
 * Use `Undo last` or `Undo all` option under the `CSS tweaks` menu when not getting the results you expected.
 

@@ -2,13 +2,13 @@
 
 `prefetch-profiling` compiles low-volume `tracing` events into the main Kobo
 binary. The normal release build leaves them out. The Kobo launcher appends
-`PREFETCH_PROFILE` lines to `.adds/plato/info.log` while Plato runs normally.
+`PREFETCH_PROFILE` lines to `.adds/reader-kobo/info.log` while reader-kobo runs normally.
 
 Build the two instrumented variants with
 `tools/prefetch-profile/build-kobo.sh`. They are
 `target/prefetch-profile/deferred` (the new behavior) and
 `target/prefetch-profile/legacy` (the old pre-render workers, enabled only by
-the `legacy-prefetch` profiling feature). Back up the device's `.adds/plato/plato`
+the `legacy-prefetch` profiling feature). Back up the device's `.adds/reader-kobo/plato`
 before installing either one. Open the same EPUB and turn through the same file
 boundaries in each version; keep a copy of `info.log` between runs.
 
