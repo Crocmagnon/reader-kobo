@@ -118,6 +118,11 @@ impl View for QrOverlay {
         }
     }
 
+    // A view with children draws itself only if it is a background.
+    fn is_background(&self) -> bool {
+        true
+    }
+
     fn view_id(&self) -> Option<ViewId> {
         Some(ViewId::QrCode)
     }
