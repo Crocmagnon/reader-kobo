@@ -20,6 +20,7 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 **Next step** : au retour du correcteur, `review-package` 6d637bd..HEAD et re-relecture ciblée (Sonnet, `re-review-prompt.md`, les quatre constats, skill `relecture`, SHA) ; puis nouveau build, copie sur la liseuse (lire `.kobo/version`), nouvel essai par Gabriel (italique dans la note de *Chaos sous la montagne*, police du livre) ; puis PR #85 prête, merge selon CLAUDE.md, issue `à tester` pour ce qui n'a pas été essayé.
 
 **Decisions** :
+- EPUB de test demandé par Gabriel (2026-12-19) : généré par `~/.cache/claude-tmp/claude-1000/s/068662263314/scratchpad/make_epub.py` (scratchpad, perdu au reboot), notes courte/longue/même fichier/image seule/fin + lien non-note ; emplacement sur la liseuse en cours de vérification (agent Explore a5c64bd5276e403ba), à copier une fois le build corrigé prêt.
 - Bande « n/N » réservée même pour une note d'une page (une note juste à la limite passe à deux pages) : accepté par Gabriel (2026-12-19).
 - Note en fenêtre en bas de l'écran, défilement par pages ; note en bas de la page même abandonnée (Gabriel, 2026-12-19).
 - Boutons physiques agissent sur la fenêtre quand elle est ouverte (Gabriel) ; « suivant » sur la dernière page ferme (ma proposition, dans le design approuvé).
@@ -38,5 +39,4 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 ## Pour l'utilisateur, non lu
 
 - Fin du travail : proposer la suppression des artifacts du design et du plan après le merge.
-- Question : faut-il que je fabrique un EPUB de test avec une note de plusieurs pages, pour essayer « n/N », le glissement et les boutons ? Sinon ces points vont dans l'issue `à tester` après le merge.
 - Question : une note faite d'une image seule (ou sans texte) devient inaccessible, puisqu'elle est masquée dans le flux et que la fenêtre refuse de s'ouvrir sans texte. Le saut tombe alors sur une page où on ne la voit pas. Avant la PR, l'image se voyait. Le cas est rare, et les images dans les notes sont déjà dans « Plus tard ». Recommandation : l'accepter et l'écrire dans « Plus tard ». Autre option : ne masquer une note que si elle a du texte, ce qui demande plus de travail.
