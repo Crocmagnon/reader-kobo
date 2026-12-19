@@ -14,16 +14,18 @@
 - [x] Plantage à froid localisé (trace synchronisée) : Wi-Fi coupé dans Nickel au démarrage → modules MediaTek non chargés ; notre script les `insmod`, `/proc/driver/wmt_dbg` n'existe pas, `echo 1 > /dev/wmtWifi` fait planter le noyau (redémarrage, `info.log` perd ses dernières écritures). Préexistant, pas dû à #81. Lancer seulement `wmt_launcher` ne suffit pas (2/2 plantages).
 - [x] Cause trouvée par shell (2026-12-19) : `libnickel.so.1` contient `/usr/bin/wmt_loader > /dev/null &` puis `/usr/bin/wmt_launcher -p /lib/firmware > /dev/null &`. `wmt_loader` ouvre `/dev/wmtdetect`, détecte la puce (chip id) et `insmod` les autres modules depuis `/drivers/mt8113t-ntx/mt66xx/`. `/usr/bin/timeout` existe.
 - [x] Correctif commité `a7b4104` (non essayé) dans `scripts/wifi-enable.sh`, branche wmt : `insmod wmt_drv` si absent ; si `wmt_launcher` ne tourne pas : `timeout 10 wmt_loader`, modules manquants, `wmt_launcher -p /lib/firmware &` ; attente de `/proc/driver/wmt_dbg` (50 × 0,2 s), sinon ligne `wifi: … MediaTek chip not ready, left off` et `exit 1` (garde-fou anti-plantage).
-- [ ] Essai à froid sur la Colour avec la version tracée.
+- [x] Essai à froid (2026-12-19, version tracée) : connexion OK, 4 cycles. `wmt_loader` renvoie 255 mais charge les modules ; `wmt_dbg` présent tout de suite ; association → bail en ~2 s. Mais partage USB depuis Plato en échec (« could not start usb sharing », `umount /mnt/onboard: busy`) : `wmt_launcher` hérite du dossier courant de Plato (`/mnt/onboard/.adds/reader-kobo`) et survit à `wifi-disable.sh` (la boucle `dmesg` de la trace aussi, 60 s).
+- [x] Correctif `2f63942` : `wmt_launcher` lancé depuis `/`, stdin/stdout sur `/dev/null`. Posé sur la Colour (version du dépôt, sans trace).
+- [ ] Essai : Wi-Fi coupé dans Nickel, arrêt complet, Reader hub (synchro), puis partage USB depuis Plato.
 - [ ] Essai retour dans Nickel avec le Wi-Fi (`wmt_launcher` déjà lancé par nous) et essai de la suite (`d188ab6`).
 - [ ] PR (suite #81 + correctif à froid), relecture Opus (skill `relecture`), fusion selon CLAUDE.md.
 - [ ] Nettoyage de la liseuse (voir plus bas).
 
-**Next step** : Gabriel fait l'essai à froid (éjecter, Wi-Fi coupé dans Nickel, arrêt complet, rallumer, Reader hub) puis rebranche ; lire `.adds/reader-kobo/wifi-trace.log`, `wifi-dmesg.log`, `info.log`.
+**Next step** : résultat de l'essai USB depuis Plato après démarrage à froid. Si l'échec persiste : chercher qui tient `/mnt/onboard` (`fuser -m`/`ls -l /proc/*/cwd`), shell à redemander.
 
 ## État de la liseuse (Colour)
 
-- `.adds/reader-kobo/scripts/wifi-enable.sh` = version tracée de `a7b4104` (`.git/wifi-enable.traced.sh`), copiée le 2026-12-19 ; anciennes traces supprimées.
+- `.adds/reader-kobo/scripts/wifi-enable.sh` = celui de `2f63942` (sans trace) ; traces supprimées.
 - `Settings.toml` : `wifi = "on-demand"` (copie d'avant mes essais : `.git/Settings.toml.colour.bak`).
 - Temporaire, à retirer à la fin : `.adds/nm/diag-shell` (entrées « Shell diag (on/off) », « Adresse IP » ; shell root `tcpsvd` port 2023 sans authentification, actif jusqu'au prochain redémarrage), `.adds/nm/diag-wifi` + `.adds/diag-wifi.sh` (entrée « Diag Wi-Fi »), `.adds/diag-wifi-*.txt`, `.adds/reader-kobo/wifi-trace.log`, `wifi-dmesg.log`. À la fin, remettre les `wifi-enable.sh` / `wifi-disable.sh` du dépôt.
 - IP de la Colour : 192.168.0.123 ; shell : `printf '<cmds>\nexit\n' | timeout 30 ncat 192.168.0.123 2023` (lecture seule promise à Gabriel : ne rien modifier par le shell).
@@ -34,7 +36,7 @@ Later : un disable puis enable très rapide pendant l'attente de l'association p
 - Enquête par shell root sur le réseau local plutôt qu'un simple garde-fou : choix de Gabriel le 2026-12-19, donné avant le `/clear` ; le redemander en une ligne avant de relancer le shell.
 - Le `sleep 1` du chemin MediaTek reste.
 
-**Blocked** : attente du résultat de l'essai à froid.
+**Blocked** : attente de l'essai USB.
 
 ## En cours
 
@@ -42,6 +44,4 @@ Rien en arrière-plan.
 
 ## Pour l'utilisateur, non lu
 
-- Demandé : essai à froid (version tracée posée) : éjecter, Wi-Fi coupé dans Nickel, arrêt complet, rallumer, Reader hub, dire le résultat, rebrancher.
-- Cause du plantage trouvée : Nickel lance `wmt_loader` (détection de la puce) puis `wmt_launcher` avant d'allumer la puce MediaTek ; notre script ne le faisait pas. Bug préexistant, pas dû à #81.
-- #79 corrigé (PR #81 fusionnée, connexion Colour 5,6 à 6,0 s au lieu de ~14 s) ; H₂O non essayée.
+- Demandé : Wi-Fi coupé dans Nickel, arrêt complet, Reader hub (laisser synchroniser), puis partage USB depuis Plato ; dire si ça marche.
