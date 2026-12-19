@@ -30,12 +30,15 @@ Build et essai :
 - [x] Rebase sur `origin/main` (2026-12-19), tête 095e26b, code identique (range-diff). Relecteur : « fusionnable » sur 095e26b, tests verts.
 - [ ] Build de b3b2ef1 (tête b92cda7) copié sur la Libra Colour le 2026-12-19 ; essai par Gabriel en attente : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
 - [x] Plan à jour : d6190dd puis 91c5171 après relecture (SHA retirés, feuille du lecteur, boutons et note longue reportés au deuxième essai). Relecteur : « fusionnable » sur 91c5171 (2026-12-19). Détail facultatif laissé : la case « point » du plan cite un titre approximatif.
+- [x] Deuxième essai sur la Libra Colour (2026-12-19) : marges, g et ç, note longue, boutons physiques, ouverture de l'image et retour : OK. « Voir l'image » jugé très laid (police de l'interface, hors des marges).
+- [ ] « Voir l'image » dans le texte de la note (choix de Gabriel) : implémenteur en cours, puis relecture, build, essai.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : retour de Gabriel sur l'essai. OK → `gh pr ready 85`, puis `gh pr merge 85 --repo Crocmagnon/reader-kobo --squash --match-head-commit <tête>` (91c5171 est relu ; les commits suivants ne doivent changer que `state.md`), cocher le deuxième essai dans le plan n'est plus possible après coup : le noter dans l'issue `à tester` du H₂O.
+**Next step** : rapport de l'implémenteur du lien dans le texte (agent a6eed06c0b18662cc) ; puis `SendMessage` du nouveau SHA au relecteur a12c0d9ebb51d3c3d (range-diff depuis 91c5171), build, copie, essai de « Voir l'image » seulement.
 
 **Decisions** :
+- « Voir l'image » (Gabriel, 2026-12-19, après l'essai) : un paragraphe-lien ajouté à la fin du HTML de la note, mis en page avec la note (police, marges, aspect d'un lien), à la fin de la dernière page d'une note longue ; la bande ne garde que « n/N ».
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
   - la marge haute de `p` (`css/html.css:33`) n'est pas rognée en début de page (`engine.rs:1530`, 51 px) ;
   - le rognage s'arrête au descender métrique et coupe l'encre épaissie par la graisse ;
@@ -68,8 +71,9 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
+- Implémenteur Sonnet (agent a6eed06c0b18662cc), lancé le 2026-12-19 au-dessus de 91c5171 : lien « Voir l'image » dans le texte, design mis à jour. DONE : relecture par a12c0d9ebb51d3c3d (`SendMessage`, nouveau SHA). Absent sans rapport : regarder les commits après 91c5171 et relancer avec la décision ci-dessus.
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
 
 ## Pour l'utilisateur, non lu
 
-- Build copié sur la Libra Colour : à éjecter, quitter reader-kobo, relancer depuis NickelMenu. À essayer : haut de la fenêtre, g et ç, marges, note longue (pages, « n/N », saut d'environ 10 px connu), boutons physiques (« suivant » ferme une note d'une page), « Voir l'image » sur la note 4 du livre de test, retour au livre.
+- Lien « Voir l'image » en cours de refonte dans le texte ; un nouvel essai, de ce seul lien, suivra.
