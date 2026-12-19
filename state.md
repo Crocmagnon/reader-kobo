@@ -8,7 +8,7 @@ https://github.com/Crocmagnon/reader-kobo/issues/79
 - [x] Revue indépendante (Opus, fusionnable sur d2abf05) ; PR #81 fusionnée le 2026-12-19 (0540ecf), issue #79 fermée.
 - [ ] Suite (branche `fix/wifi-dhcp-wait-followup`) : remarques du relecteur, second `killall -q udhcpc` dans `wifi-disable.sh` (course enable/disable) et ligne `wifi: … associated, starting DHCP` / `not associated, starting DHCP anyway` dans `info.log` ; le `sleep 1` MediaTek reste (plantages sans lui). À essayer sur la liseuse, puis PR, relecture, fusion.
 
-**Next step** : le plantage continue avec le `wifi-enable.sh` de main remis (avec `sleep 1`). Gabriel essaie un arrêt complet (puce MediaTek peut-être bloquée depuis l'essai sans sleep ; un redémarrage ne la réinitialise peut-être pas). Sinon, à la rebranche : lire `info.log` après 13:33:40, et (s'il est d'accord) mettre `wifi = "off"` dans `Settings.toml` de la liseuse pour savoir si le plantage vient de l'allumage du Wi-Fi.
+**Next step** : `Settings.toml` de la Colour passé à `wifi = "off"` (était `"on-demand"`, copie : `/home/gaugendre/.cache/claude-tmp/claude-1000/s/824408248924/scratchpad/Settings.toml.bak`) ; Gabriel lance reader-kobo. S'il démarre : le plantage vient de l'allumage du Wi-Fi (puce MediaTek bloquée depuis l'essai sans sleep ? essayer un arrêt complet). S'il plante : chercher ailleurs. Remettre `wifi = "on-demand"` à la fin. `info.log` n'a rien après 13:33:40 (écritures perdues au plantage).
 
 **Essai sans `sleep 1` (2026-12-19)** : 1re connexion OK et plus rapide (route à +4,9 s ; `7 9 1` prend 1,25 s à lui seul) ; ensuite la liseuse plante et redémarre au lancement de reader-kobo, quand le Wi-Fi s'allume (constat de Gabriel). `info.log` s'arrête à 13:33:40, sans « starting Plato » : écritures perdues au plantage. Conclusion : le `sleep 1` est nécessaire (non prouvé par le journal, seul changement fait).
 
@@ -26,6 +26,6 @@ Later : un disable puis enable très rapide pendant l'attente peut laisser deux 
 
 ## Pour l'utilisateur, non lu
 
-- Demandé : arrêt complet de la Colour puis relance ; sinon rebrancher (lecture d'`info.log`, Wi-Fi « Off » dans `Settings.toml` pour isoler). Retrait du `sleep 1` abandonné.
+- Demandé : lancer reader-kobo avec le Wi-Fi « Off » dans `Settings.toml` et dire s'il plante. Retrait du `sleep 1` abandonné.
 
 - PR #81 fusionnée (connexion Colour 5,6 à 6,0 s au lieu de ~14 s) ; H₂O non essayée. Suite préparée : second `killall` et ligne de journal (remarques du relecteur).
