@@ -32,7 +32,7 @@ Build et essai :
 - [x] Plan à jour : d6190dd puis 91c5171 après relecture (SHA retirés, feuille du lecteur, boutons et note longue reportés au deuxième essai). Relecteur : « fusionnable » sur 91c5171 (2026-12-19). Détail facultatif laissé : la case « point » du plan cite un titre approximatif.
 - [x] Deuxième essai sur la Libra Colour (2026-12-19) : marges, g et ç, note longue, boutons physiques, ouverture de l'image et retour : OK. « Voir l'image » jugé très laid (police de l'interface, hors des marges).
 - [x] « Voir l'image » dans le texte de la note : c993e77 (2026-12-19).
-- [x] Build de f2f7b43 copié sur la Libra Colour (2026-12-19). Essai de Gabriel en attente.
+- [x] Build de f2f7b43 copié sur la Libra Colour ; essai de Gabriel OK (2026-12-19) : lien « Voir l'image » dans le texte et appels en exposant.
 - [x] Relecture de 91c5171..f2f7b43 : « fusionnable après retouches ». Le lien est sans défaut ; les appels avec un `<sup>` intérieur (`<a noteref><sup>5</sup></a>`) sont réduits deux fois (69 %), et ceux avec un `<span>` intérieur réduits sans être montés.
 - [x] Retouche des appels à `<sup>` ou `<span>` intérieur : a8ebbed (2026-12-19).
 - [ ] Re-relecture de f2f7b43..a8ebbed par a12c0d9ebb51d3c3d : en cours.
@@ -40,7 +40,7 @@ Build et essai :
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : essai de Gabriel sur f2f7b43 (le build sur la liseuse suffit) ; verdict du relecteur a12c0d9ebb51d3c3d sur a8ebbed. Les deux OK : `gh pr ready 85`, merge `--match-head-commit`, issue `à tester` pour le H₂O.
+**Next step** : verdict du relecteur a12c0d9ebb51d3c3d sur a8ebbed. « Fusionnable » : `gh pr ready 85`, merge `--match-head-commit`, issue `à tester` pour le H₂O (marges hors 300 dpi) et les appels à `<sup>`/`<span>` intérieur (non essayés).
 
 **Decisions** :
 - « Voir l'image » (Gabriel, 2026-12-19, après l'essai) : un paragraphe-lien ajouté à la fin du HTML de la note, mis en page avec la note (police, marges, aspect d'un lien), à la fin de la dernière page d'une note longue ; la bande ne garde que « n/N ».
@@ -81,4 +81,4 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## Pour l'utilisateur, non lu
 
-- Build copié sur la Libra Colour : éjecter, quitter reader-kobo, relancer. À essayer : « Voir l'image » en dernier paragraphe de la note (police, marges, toucher), note sans texte avec image, appels de note en exposant dans *Fiers de hache* et le livre de test.
+- Essai validé ; merge dès le verdict du relecteur.
