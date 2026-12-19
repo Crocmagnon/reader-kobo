@@ -14,10 +14,10 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 - [x] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..70d1560 ; 1 constat important corrigé au tour 1/5 (70d1560), re-relecture approuvée (2026-12-19) ; mineur : affirmation « dernier `!important` gagne, `style.rs` » dans le « Plus tard » non vérifiée, à passer à la revue finale
 - [x] Tâche 3 — vue `FootnotePopup` : 04a7243..9572a9a ; 2 importants corrigés au tour 1/5 (hauteur pleine si plusieurs pages, marges du moteur à zéro, bande pour « n/N »), re-relecture approuvée (2026-12-19) ; `new`, rendu et événements non testés hors liseuse
 - [x] Tâche 4 — ouvrir la fenêtre au toucher d'un appel : c5a608d..6d637bd, relecture Opus approuvée (2026-12-19)
-- [ ] Revue finale de toute la branche sur 6d637bd (2026-12-19) : « fusionnable après retouches » — 1) italique/gras/exposant perdus (`footnote.css` remplace `html.css`), 2) police, taille du livre et graisse du lecteur non reprises, 3) rotation gyroscope fenêtre ouverte → écriture hors tampon, 4) `is_note` inutilisé ; vague de corrections (Sonnet) en cours, puis une re-relecture ciblée ; affirmation `!important` du « Plus tard » vérifiée exacte ; reste « plus tard » : doublon `notes_document`, résolution d'URI copiée 3 fois (URI encodée : le saut de repli ne la résout pas, préexistant), fragment numérique `#12` intercepté par la regex DjVu (préexistant), tests dans `chapter_turn_tests`, ordre des attributs, appui long
+- [x] Revue finale de toute la branche sur 6d637bd (2026-12-19) : 3 importants + `is_note` corrigés en 1c83f54 (html.css gardée, police/taille/graisse du livre, rotation bloquée fenêtre ouverte), re-relecture Opus « fusionnable » sur 1c83f54. Mineurs restants : possible ligne vide en haut de la fenêtre (marge de `p` dans html.css, à voir à l'essai) ; test du constat 1 ne couvre que `note_document` ; spec l. 68 « seule html.css » oublie `html-user.css` ; plan cite encore `css/footnote.css`. Plus tard : doublon `notes_document`, résolution d'URI copiée 3 fois, `#12` intercepté par la regex DjVu, tests dans `chapter_turn_tests`, ordre des attributs, appui long
 - [ ] Tâche 5 — essai sur la Libra Colour (build de 1c83f54 copié le 2026-12-19, essai à faire ; avant, build de 6d637bd copié à 14:53 dans `.adds/reader-kobo/`, essai de Gabriel le 2026-12-19 : OK sur les notes d'une page du chapitre II de *Fiers de hache* ; note de plusieurs pages et rotation non essayées ; à refaire si la revue finale change le code), PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : verdict de la re-relecture Opus de la vague de corrections (6d637bd..1c83f54) ; retour de l'essai de Gabriel sur 1c83f54 (livre de test + italique de *Fiers de hache*) ; décision de Gabriel sur la note faite d'une image seule ; puis PR #85 prête, merge selon CLAUDE.md, issue `à tester` pour ce qui n'a pas été essayé.
+**Next step** : retour de l'essai de Gabriel sur 1c83f54 (livre de test dans la bibliothèque « Local », italique de *Fiers de hache*, espace en haut de la fenêtre) et sa décision sur la note faite d'une image seule ; puis PR #85 prête, merge selon CLAUDE.md, issue `à tester` pour ce qui n'a pas été essayé, proposer de défaire la bibliothèque « Local ».
 
 **Decisions** :
 - EPUB de test demandé par Gabriel (2026-12-19), généré par `~/.cache/claude-tmp/claude-1000/s/068662263314/scratchpad/make_epub.py` (perdu au reboot) et copié dans `/mnt/onboard/books/test-notes-84.epub`. À sa demande, le `Settings.toml` de la Libra Colour a reçu une bibliothèque « Local » (`/mnt/onboard/books`, filesystem) en position 0, et `selected-library` est passé à 1 pour que reader-hub reste sélectionné. Sauvegarde : `Settings.toml.avant-test-notes`. Après l'essai, proposer de revenir en arrière (restaurer la sauvegarde, effacer `books/`).
@@ -34,7 +34,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Re-relecteur Opus de la vague de corrections de la revue finale (agent a527b7deb282007b4), paquet `review-6d637bd..1c83f54.diff`, rapport du correcteur `final-fix-report.md`. Disparu sans verdict → relancer avec le même paquet et les quatre constats.
+- Rien.
 
 ## Pour l'utilisateur, non lu
 
