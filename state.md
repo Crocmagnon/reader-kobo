@@ -23,13 +23,13 @@ Build et essai :
 - [x] Essai sur la Libra Colour de 1c83f54 avec le livre de test (2026-12-19) : le reste marche. À corriger : ligne blanche en haut, texte trop bas avec le bas des g et ç coupé, point en tête de note, marges gauche et droite du livre. Notes avec image : lien « Voir l'image ».
 - [x] Point en tête de note : bf8d796 (hook `text` de `to_xml`, `strip_backlink_separator`, 3 tests).
 - [x] Ligne blanche, jambages, marges gauche et droite, log de mise en page : b27a6e0 (2026-12-19), pas encore relu.
-- [ ] Lien « Voir l'image » : même implémenteur, partie 2, en cours (modifications non commitées dans le clone principal : ne pas y toucher).
-- [ ] Relecture Opus indépendante de bf8d796^..HEAD (point, affichage, image), skill `relecture`, SHA. Lui passer les mineurs restants listés sous Décisions.
+- [x] Lien « Voir l'image » : b3b2ef1 (2026-12-19). Type `FootnoteContent` (`Note` existait déjà), `new` prend `&FootnoteContent` et `&NoteStyle`. Pas de test automatique de `FootnotePopup::new` (il faut un `Context`).
+- [ ] Relecture Opus indépendante de bf8d796^..b3b2ef1 (point, affichage, image) : en cours (voir En cours).
 - [ ] Nouveau build, copie sur la liseuse, nouvel essai par Gabriel : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
 - [ ] Mettre à jour le plan (cases, retouches), PR #85 prête (`gh pr ready`), merge selon CLAUDE.md. Issue `à tester` pour ce qui n'aura pas été essayé.
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : attendre le rapport de l'implémenteur (agent af4542a4b2ca3f179). Ensuite, `review-package` bf8d796^..HEAD et relecteur Opus.
+**Next step** : attendre le verdict du relecteur (agent a12c0d9ebb51d3c3d), corriger ce qui est dans le périmètre, puis build et essai.
 
 **Decisions** :
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
@@ -66,17 +66,11 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 ## En cours
 
 - Tâche annexe, PR Renovate (2026-12-19) : 11 mises à jour de `Cargo.lock` et 5 PR d'actions (n°109 à 113) fusionnées ; 15 refusées. CI de `main` sur aed298f suivie en tâche de fond (bs1tj0ium) ; échec → le dire à Gabriel. N°87 « Pin dependencies » : Renovate doit la rebaser ou la fermer ; si elle reste avec un contenu non vide, la fusionner. download-artifact v8 n'est exercé qu'au prochain tag `kobo-*`.
-- Implémenteur Sonnet (agent af4542a4b2ca3f179), à partir de 526075d.
-  - Partie 1 : rognage sur les lignes d'encre (`ink_rows`, `shown_rows`), avec le test reproducteur donné par le diagnostic ; marges gauche et droite du lecteur ; log de mise en page. Commit « Fenêtre de note : sans ligne blanche, jambages entiers, marges du lecteur (#84) ».
-  - Partie 2 : lien « Voir l'image », avec un `Note { html, image }` renvoyé par `note_html`, un événement pour que le lecteur ouvre `ImageViewer`, et la réutilisation d'`open_image_at`. Commit « Fenêtre de note : lien « Voir l'image » (#84) ».
-  - Rapport : `.superpowers/sdd/2026-12-19-footnote-popup-plan/after-test-report.md`.
-  - Au retour, DONE : relecture. Autre statut : traiter ce qu'il demande.
-  - Absent de `ListAgents` sans rapport : regarder les commits faits après 526075d et relancer un implémenteur Sonnet pour ce qui manque, avec le même brief (le design en est la source).
+- Relecteur Opus (agent a12c0d9ebb51d3c3d), lancé le 2026-12-19 sur b3b2ef1, périmètre bf8d796^..b3b2ef1. Verdict « fusionnable » : build et essai. Retouches : les faire faire par un implémenteur Sonnet en commits séparés, puis renvoyer le nouveau SHA au même relecteur par `SendMessage`. Absent de `ListAgents` sans verdict : relancer un relecteur Opus avec le même brief (skill `relecture`, design, décisions ci-dessus).
+  - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
+  - Tests Rust sur `main` après Renovate (tâche bskrzgr0k de l'ancienne conversation) : résultat perdu au /clear ; relancer `cargo test --workspace --locked` après le rebase.
   - `main` a bougé (fusions Renovate) : rebaser `feat/footnote-popup` sur `origin/main` avant le merge, une fois l'implémenteur fini.
 
 ## Pour l'utilisateur, non lu
 
-- (Répété à la reprise du 2026-12-19, puis vu par Gabriel ; à retirer au prochain passage.) Le diagnostic a trouvé, en exécutant du code, la cause des défauts d'affichage :
-  - la marge haute du premier paragraphe (51 px) restait en haut de la fenêtre et comptait dans sa hauteur, d'où la ligne blanche et le texte trop bas ;
-  - la fenêtre coupait l'image du texte au bas théorique de la police, et l'encre épaissie par la graisse dépasse de 1 à 2 pixels.
-  La correction cadre la fenêtre sur l'encre réelle, sans toucher au moteur. Un implémenteur la code avec un test qui reproduit les deux défauts, puis les marges gauche et droite, un log des mesures de la fenêtre et le lien « Voir l'image ». Ensuite viendront une relecture, un build et un essai.
+- Correctifs commités (b27a6e0, b3b2ef1), tous les tests passent ; relecture indépendante en cours.
