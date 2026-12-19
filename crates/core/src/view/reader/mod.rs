@@ -1,6 +1,7 @@
 pub mod search_results;
 use self::search_results::{Hit, SearchResults};
 use self::toc_view::TocView;
+use self::footnote_popup::FootnotePopup;
 mod tool_bar;
 mod scrubber;
 mod bottom_bar;
@@ -4417,6 +4418,16 @@ impl View for Reader {
                             self.go_to_page(index, true, hub, rq, context);
                         }
                     } else {
+                        let note = self.doc.lock().unwrap().note_html(self.current_page, &link.text);
+                        if let Some(html) = note {
+                            if let Some(popup) = FootnotePopup::new(self.rect, &html, rq, context) {
+                                eprintln!("Note ouverte : {} ({} octets de HTML, {} pages).",
+                                          link.text, html.len(), popup.pages());
+                                self.children.push(Box::new(popup) as Box<dyn View>);
+                                return true;
+                            }
+                            eprintln!("Note {} : aucun texte à afficher, saut vers la cible.", link.text);
+                        }
                         let loc = Location::LocalUri(self.current_page, link.text.clone());
                         self.show_loading_for(loc.clone(), rq, context);
                         let mut doc = self.doc.lock().unwrap();
@@ -5090,6 +5101,13 @@ impl View for Reader {
                 }
                 self.target_annotation = None;
                 false
+            },
+            Event::Close(ViewId::FootnotePopup) => {
+                if let Some(index) = locate_by_id(self, ViewId::FootnotePopup) {
+                    rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+                    self.children.remove(index);
+                }
+                true
             },
             Event::Close(ViewId::NamePage) => {
                 self.toggle_keyboard(false, None, hub, rq, context);
