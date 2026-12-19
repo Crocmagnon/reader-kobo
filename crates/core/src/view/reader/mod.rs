@@ -1,6 +1,7 @@
 pub mod search_results;
 use self::search_results::{Hit, SearchResults};
 use self::toc_view::TocView;
+use self::footnote_popup::{FootnotePopup, NoteStyle};
 mod tool_bar;
 mod scrubber;
 mod bottom_bar;
@@ -10,6 +11,7 @@ mod chapter_label;
 mod results_label;
 mod chapter_counter;
 mod toc_view;
+mod footnote_popup;
 
 use std::thread;
 use std::sync::{Arc, Mutex};
@@ -1383,11 +1385,22 @@ impl Reader {
         let Some((path, data)) = found else {
             return false;
         };
+        self.show_image(path, data, rq, context);
+        true
+    }
+
+    fn show_image(&mut self, path: String, data: Vec<u8>, rq: &mut RenderQueue, context: &Context) {
         match ImageViewer::new(self.rect, path.clone(), data, context.display.rotation, rq) {
             Some(viewer) => self.children.push(Box::new(viewer) as Box<dyn View>),
             None => eprintln!("Can't show image {}.", path),
         }
-        true
+    }
+
+    fn close_footnote_popup(&mut self, rq: &mut RenderQueue) {
+        if let Some(index) = locate_by_id(self, ViewId::FootnotePopup) {
+            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            self.children.remove(index);
+        }
     }
 
     #[inline]
@@ -4416,6 +4429,24 @@ impl View for Reader {
                             self.go_to_page(index, true, hub, rq, context);
                         }
                     } else {
+                        let note = self.doc.lock().unwrap().note_html(self.current_page, &link.text);
+                        if let Some(note) = note {
+                            let reader = self.info.reader.as_ref();
+                            let font_family = reader.and_then(|r| r.font_family.as_deref())
+                                                    .unwrap_or(&context.settings.reader.font_family).to_string();
+                            let font_weight = reader.and_then(|r| r.font_weight)
+                                                    .unwrap_or(context.settings.reader.font_weight);
+                            let margin_width = reader.and_then(|r| r.margin_width)
+                                                     .unwrap_or(context.settings.reader.margin_width);
+                            let style = NoteStyle { font_size: self.font_size, font_family: &font_family, font_weight, margin_width };
+                            if let Some(popup) = FootnotePopup::new(self.rect, &note, &style, rq, context) {
+                                eprintln!("Note ouverte : {} ({} octets de HTML, image {:?}, {} pages).",
+                                          link.text, note.html.len(), note.image, popup.pages());
+                                self.children.push(Box::new(popup) as Box<dyn View>);
+                                return true;
+                            }
+                            eprintln!("Note {} : aucun texte à afficher, saut vers la cible.", link.text);
+                        }
                         let loc = Location::LocalUri(self.current_page, link.text.clone());
                         self.show_loading_for(loc.clone(), rq, context);
                         let mut doc = self.doc.lock().unwrap();
@@ -5089,6 +5120,18 @@ impl View for Reader {
                 }
                 self.target_annotation = None;
                 false
+            },
+            Event::Close(ViewId::FootnotePopup) => {
+                self.close_footnote_popup(rq);
+                true
+            },
+            Event::OpenNoteImage(ref path) => {
+                let data = self.doc.lock().unwrap().fetch_image(path);
+                self.close_footnote_popup(rq);
+                if let Some(data) = data {
+                    self.show_image(path.clone(), data, rq, context);
+                }
+                true
             },
             Event::Close(ViewId::NamePage) => {
                 self.toggle_keyboard(false, None, hub, rq, context);
@@ -5922,7 +5965,9 @@ impl View for Reader {
     }
 
     fn might_rotate(&self) -> bool {
-        self.search.is_none() && locate::<ThemeDialog>(self).is_none()
+        self.search.is_none()
+            && locate::<ThemeDialog>(self).is_none()
+            && locate_by_id(self, ViewId::FootnotePopup).is_none()
     }
 
     fn is_background(&self) -> bool {

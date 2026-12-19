@@ -95,3 +95,21 @@ th {
 th, td {
 	padding: 0.67em;
 }
+
+[epub|type~="footnote"], [epub|type~="footnotes"], [role="doc-footnote"] {
+	display: none !important;
+}
+
+[epub|type~="noteref"], [role="doc-noteref"] {
+	font-size: 0.83em;
+	vertical-align: super;
+}
+
+sup [epub|type~="noteref"], sup [role="doc-noteref"] {
+	font-size: 1em;
+}
+
+[epub|type~="noteref"] *, [role="doc-noteref"] * {
+	font-size: 1em;
+	vertical-align: super;
+}

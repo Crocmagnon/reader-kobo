@@ -99,6 +99,11 @@ impl HtmlDocument {
         self.engine.load_test_fonts();
     }
 
+    #[cfg(test)]
+    pub(crate) fn viewer_stylesheet(&self) -> &Path {
+        &self.viewer_stylesheet
+    }
+
     pub fn update(&mut self, text: &str) {
         self.size = text.len();
         self.content = XmlParser::new(text).parse();

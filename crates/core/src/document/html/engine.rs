@@ -39,6 +39,14 @@ use super::xml::XmlExt;
 
 const DEFAULT_DPI: u16 = 300;
 const DEFAULT_WIDTH: u32 = 1404;
+
+/// The horizontal margin, in pixels, of a book laid out with `margin_width` mm on a `dpi` screen.
+/// The reader only sets the margin when it differs from the default; the engine otherwise keeps
+/// the one it computed at `DEFAULT_DPI`.
+pub fn book_margin_px(margin_width: i32, dpi: u16) -> i32 {
+    let dpi = if margin_width == DEFAULT_MARGIN_WIDTH { DEFAULT_DPI } else { dpi };
+    mm_to_px(margin_width as f32, dpi).round() as i32
+}
 const DEFAULT_HEIGHT: u32 = 1872;
 const HYPHENATION_CACHE_LIMIT: usize = 4096;
 
@@ -94,7 +102,7 @@ impl Engine {
     }
 
     pub fn new() -> Engine {
-        let margin = Edge::uniform(mm_to_px(DEFAULT_MARGIN_WIDTH as f32, DEFAULT_DPI).round() as i32);
+        let margin = Edge::uniform(book_margin_px(DEFAULT_MARGIN_WIDTH, DEFAULT_DPI));
         let line_height = DEFAULT_LINE_HEIGHT;
 
         Engine {
@@ -2500,6 +2508,58 @@ mod tests {
         pages.iter().flatten().filter_map(|command| match command {
             DrawCommand::Text(text) => Some(text), _ => None,
         }).collect()
+    }
+
+    #[test]
+    fn footnotes_are_hidden_but_endnotes_stay() {
+        let css = concat!(include_str!("../../../../../css/epub.css"), ".ntb { display: block }");
+        let (_, pages) = layout(r#"<html><body><p>Texte</p>
+            <section epub:type="footnotes"><h2>Notes</h2>
+            <aside class="ntb" epub:type="footnote" id="n1"><p>Pied</p></aside></section>
+            <aside class="ntb" epub:type="footnote"><p>Isolée</p></aside>
+            <aside role="doc-footnote"><p>Role</p></aside>
+            <aside epub:type="endnote"><p>Fin</p></aside>
+            <div epub:type="note"><p>Encadré</p></div></body></html>"#, css, 800, 0);
+        let words: Vec<_> = texts(&pages).iter().map(|t| t.text.as_str()).collect();
+        assert!(words.contains(&"Texte") && words.contains(&"Fin") && words.contains(&"Encadré"));
+        assert!(!words.contains(&"Pied") && !words.contains(&"Isolée") && !words.contains(&"Role") && !words.contains(&"Notes"));
+    }
+
+    fn note_call_markup() -> &'static str {
+        r#"<html><body><p>mot <a epub:type="noteref" href="n.xhtml#1">1</a> mot <sup>2</sup> <sup><a epub:type="noteref" href="n.xhtml#3">3</a></sup> <a role="doc-noteref" href="n.xhtml#4">4</a> <a epub:type="noteref" href="n.xhtml#5"><sup>5</sup></a> <a epub:type="noteref" href="n.xhtml#6"><span>6</span></a></p></body></html>"#
+    }
+
+    fn note_call_sizes_and_baselines(css: &str, markup: &str) -> std::collections::HashMap<String, (u32, i32)> {
+        let (_, pages) = layout(markup, css, 800, 0);
+        texts(&pages).iter().map(|t| (t.text.clone(), (t.font_size, t.position.y))).collect()
+    }
+
+    fn reader_css() -> String {
+        [include_str!("../../../../../css/html.css"), include_str!("../../../../../css/epub.css")].concat()
+    }
+
+    #[test]
+    fn note_calls_are_raised_and_smaller_like_a_sup_and_not_twice() {
+        let m = note_call_sizes_and_baselines(&reader_css(), note_call_markup());
+        let (word_size, word_y) = m["mot"];
+        for call in ["1", "4"] {
+            let (size, y) = m[call];
+            assert!(size < word_size, "{call}: {m:?}");
+            assert!(y < word_y, "{call}: {m:?}");
+        }
+        assert_eq!(m["1"], m["2"], "{m:?}");
+        assert_eq!(m["3"], m["2"], "{m:?}");
+        assert_eq!(m["5"], m["2"], "{m:?}");
+        assert_eq!(m["6"], m["2"], "{m:?}");
+    }
+
+    #[test]
+    fn a_books_own_superscript_rule_on_the_call_does_not_raise_it_twice() {
+        let plain = note_call_sizes_and_baselines(&reader_css(), note_call_markup());
+        let book_css = format!("{}.apnb {{ font-size: 0.83em; vertical-align: super }}", reader_css());
+        let markup = note_call_markup().replace(r#"<a epub:type="noteref" href="n.xhtml#1">"#, r#"<a class="apnb" epub:type="noteref" href="n.xhtml#1">"#);
+        let styled = note_call_sizes_and_baselines(&book_css, &markup);
+        assert_eq!(styled["1"], plain["1"], "{styled:?} {plain:?}");
     }
 
     #[test]
