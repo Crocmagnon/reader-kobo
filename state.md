@@ -66,7 +66,6 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Tâche annexe Renovate (2026-12-19) : Gabriel a coché « Create all awaiting schedule PRs » (sdl2 0.38.1, zstd 0.13.6, `Cargo.lock` seul) et m'a confié la suite : PR n°120 et n°121 créées, `Cargo.lock` seul vérifié ; CI suivie en tâche de fond (b2otq9byh) ; verte → fusionner en squash. Disparue sans résultat → relancer `gh pr checks --watch`.
 - Re-relecteur Opus (agent a12c0d9ebb51d3c3d) sur a9f253d, lancé le 2026-12-19. « Fusionnable » : après l'essai OK, rebaser sur `origin/main`, re-tester, mettre à jour le plan, `gh pr ready`, merge. S'il n'est plus listé sans verdict : nouveau relecteur Opus, SHA b3b2ef1 déjà relu et son rapport (défauts 1 à 3).
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
   - `main` a bougé (fusions Renovate) : rebaser `feat/footnote-popup` sur `origin/main` avant le merge, une fois l'implémenteur fini.
