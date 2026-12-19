@@ -26,10 +26,29 @@ PRE_UP_SCRIPT=$SCRIPTS_DIR/wifi-pre-up.sh
 
 case "$POWER_TOGGLE" in
 	wmt)
-		# Nickel loads these at boot and wifi-disable.sh keeps them loaded.
-		for MODULE in wmt_drv wmt_chrdev_wifi wmt_cdev_bt "$WIFI_MODULE"; do
-			grep -q "^${MODULE}\b" /proc/modules || insmod "${MODULE_PATH}/${MODULE}.ko"
+		# Started with Wi-Fi off, Nickel has not set the chip up. Done as Nickel does it:
+		# wmt_loader detects the chip, then wmt_launcher loads its firmware. Powering the chip
+		# before that crashes the kernel. wifi-disable.sh keeps all of it loaded and running.
+		grep -q "^wmt_drv\b" /proc/modules || insmod "${MODULE_PATH}/wmt_drv.ko"
+		if ! pidof wmt_launcher > /dev/null; then
+			env -u LD_LIBRARY_PATH timeout 10 /usr/bin/wmt_loader > /dev/null 2>&1
+			echo "wifi: $(date "+%Y-%m-%d %H:%M:%S") setting the MediaTek chip up, wmt_loader exit $?" >&2
+			for MODULE in wmt_chrdev_wifi wmt_cdev_bt "$WIFI_MODULE"; do
+				grep -q "^${MODULE}\b" /proc/modules || insmod "${MODULE_PATH}/${MODULE}.ko"
+			done
+			# It outlives Plato: started from Plato's directory, it would keep /mnt/onboard busy
+			# and block USB sharing.
+			(cd / && exec env -u LD_LIBRARY_PATH /usr/bin/wmt_launcher -p /lib/firmware < /dev/null > /dev/null 2>&1) &
+		fi
+		REM_TRIES=50
+		while [ ! -e /proc/driver/wmt_dbg ] && [ "$REM_TRIES" -gt 0 ]; do
+			REM_TRIES=$((REM_TRIES-1))
+			sleep 0.2
 		done
+		if [ ! -e /proc/driver/wmt_dbg ]; then
+			echo "wifi: $(date "+%Y-%m-%d %H:%M:%S") MediaTek chip not ready, left off" >&2
+			exit 1
+		fi
 		echo 0xDB9DB9 > /proc/driver/wmt_dbg
 		echo 7 9 0 > /proc/driver/wmt_dbg
 		sleep 1
@@ -92,15 +111,17 @@ pidof wpa_supplicant > /dev/null || env -u LD_LIBRARY_PATH \
 	wpa_supplicant -D "$WPA_SUPPLICANT_DRIVER" -s -i "$INTERFACE" -c /etc/wpa_supplicant/wpa_supplicant.conf -C /var/run/wpa_supplicant -B
 
 # A discover sent before the association is lost, and udhcpc waits -T10 before the next one.
-# Gives up when wpa_supplicant ends (wifi-disable.sh); after 30 s, tries anyway.
+# Gives up when wpa_supplicant ends (wifi-disable.sh); after about 30 s, tries anyway.
 (
+	STATE="not associated, starting DHCP anyway"
 	REM_TRIES=150
 	while [ "$REM_TRIES" -gt 0 ]; do
 		pidof wpa_supplicant > /dev/null || exit
-		wpa_cli -i "$INTERFACE" status 2> /dev/null | grep -q "^wpa_state=COMPLETED" && break
+		wpa_cli -i "$INTERFACE" status 2> /dev/null | grep -q "^wpa_state=COMPLETED" && STATE="associated, starting DHCP" && break
 		REM_TRIES=$((REM_TRIES-1))
 		sleep 0.2
 	done
+	echo "wifi: $(date "+%Y-%m-%d %H:%M:%S") $STATE" >&2
 	env -u LD_LIBRARY_PATH \
 		udhcpc -S -i "$INTERFACE" -s /etc/udhcpc.d/default.script -t15 -T10 -A3 -b -q > /dev/null
 ) &
