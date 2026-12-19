@@ -1,18 +1,17 @@
-# Rotation : le livre recule en passant du paysage au portrait
+# Rotation : le livre recule en passant du paysage au portrait — terminé
 
-Issue : https://github.com/Crocmagnon/reader-kobo/issues/118 (« alternating between landscape and portrait goes back in the book instead of staying on the same page »). Pas encore commencée.
+Issue #118, PR https://github.com/Crocmagnon/reader-kobo/pull/123 (squash dans `main`, 2026-12-19). ADR : `docs/decisions/2026-12-19-ancre-de-position-a-la-rotation.md`.
 
 ## Étapes
 
-- [ ] Branche depuis `main` à jour (`git fetch`, puis `git switch -c fix/rotation-position` avec `git branch --show-current` dans le même appel).
-- [ ] Diagnostic par un sous-agent Opus (skill `superpowers:systematic-debugging`) : où la position de lecture est recalculée à la rotation (`might_rotate`, relayout du document, `Location` gardée), et pourquoi elle recule à chaque aller-retour.
-- [ ] Test reproducteur qui échoue pour la bonne raison, puis correctif (implémenteur Sonnet), puis relecture Opus indépendante (skill `relecture`).
-- [ ] Build, copie sur la Libra Colour (lire `.kobo/version` du point de montage avant d'écrire), essai par Gabriel : plusieurs allers-retours paysage-portrait, la page doit rester la même.
-- [ ] Merge selon `CLAUDE.md`.
+- [x] Diagnostic, test reproducteur `ac322d5`, correctif `9fb8366`, retouche après relecture `5383b14` + `2357053` (2026-12-19).
+- [x] Relecture Opus (un défaut corrigé) et re-relecture sur `2357053` : fusionnable.
+- [x] Essai sur la Libra Colour par Gabriel : OK (2026-12-19).
+- [x] Merge de la PR #123.
 
-**Next step** : créer la branche, puis lancer le diagnostic.
+**Next step** : aucun sur ce sujet.
 
-**Decisions** : —
+**Decisions** : voir l'ADR.
 
 **Blocked** : —
 
@@ -22,6 +21,4 @@ Rien.
 
 ## Pour l'utilisateur, non lu
 
-- Notes de bas de page en fenêtre (#84) : PR #85 fusionnée le 2026-12-19 (dc2e503), après relecture Opus et essais sur la Libra Colour. Issue `à tester` #122 pour l'alignement des marges sur le H₂O.
-- Ménage des notes en fenêtre terminé le 2026-12-19 : artifacts, branche, et sur la Libra Colour `Settings.toml` restauré depuis sa sauvegarde (bibliothèque « Local » retirée, `selected-library = 0`, sauvegarde effacée) et livre de test supprimé.
-- Plus tard, notés pendant les notes en fenêtre (dans le design et le plan) : saut d'environ 10 px du texte entre la page 0 et les suivantes d'une note longue ; marge de 8 mm choisie explicitement dans le menu (décalage sur le H₂O) ; fond non blanc en CSS dans une note ; plusieurs images ou `<svg>` dans une note.
+- Plus tard (hors périmètre, noté dans l'ADR) : les changements de police, marges, alignement, etc. reculent aussi d'une fraction de page à chaque bascule, même motif que la rotation.

@@ -66,7 +66,7 @@ use crate::settings::{Theme, CssStyle, SETTINGS_PATH};
 use crate::helpers::save_toml;
 use crate::frontlight::LightLevels;
 use crate::gesture::GestureEvent;
-use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE};
+use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE, relayout_position};
 use crate::document::{TocEntry, SimpleTocEntry, TocLocation, annotations_as_html, bookmarks_as_html};
 use crate::document::html::HtmlDocument;
 use crate::metadata::{Info, FileInfo, ReaderInfo, Annotation, TextAlign, ZoomMode, ScrollMode, PageScheme};
@@ -134,6 +134,8 @@ pub struct Reader {
     state: State,
     info: Info,
     current_page: usize,
+    // (offset kept across rotations, page it resolved to), see `relayout_position`.
+    relayout_anchor: Option<(usize, usize)>,
     pages_count: usize,
     view_port: ViewPort,
     contrast: Contrast,
@@ -486,6 +488,7 @@ impl Reader {
                 state: State::Idle,
                 info,
                 current_page,
+                relayout_anchor: None,
                 pages_count,
                 view_port,
                 synthetic,
@@ -580,6 +583,7 @@ impl Reader {
             state: State::Idle,
             info,
             current_page,
+            relayout_anchor: None,
             pages_count,
             view_port: ViewPort::default(),
             synthetic: true,
@@ -2585,6 +2589,7 @@ impl Reader {
         let weight = (weight.clamp(-3.0, 3.0) * 2.0).round() / 2.0;
         if let Some(ref mut r) = self.info.reader { r.font_weight = Some(weight); }
         self.doc.lock().unwrap().set_font_weight(weight);
+        self.relayout_anchor = None;
         self.cache.clear();
         if redraw {
             self.update(Some(UpdateMode::Partial), hub, rq, context);
@@ -2972,6 +2977,7 @@ impl Reader {
             let mut doc = self.doc.lock().unwrap();
 
             doc.layout(width, height, font_size, CURRENT_DEVICE.dpi);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
             if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(self.current_page), &[], 0)) {
@@ -3214,6 +3220,7 @@ impl Reader {
                 {
                     let mut doc = self.doc.lock().unwrap();
                     doc.set_ignore_document_css(v);
+                    self.relayout_anchor = None;
                 }
                 dirty = true;
             }
@@ -3330,6 +3337,7 @@ impl Reader {
             }
             r.extra_css = Some(css.to_string());
             set_extra_css!(doc, css, &context.settings);
+            self.relayout_anchor = None;
             dirty = true;
             hub.send(Event::Notify(format!("{} applied to {}",
                                            name,
@@ -3415,6 +3423,7 @@ impl Reader {
                 let mut doc = self.doc.lock().unwrap();
                 set_extra_css!(doc, css, &context.settings);
             }
+            self.relayout_anchor = None;
             hub.send(Event::Notify("Last tweak removed".to_string())).ok();
             self.cache.clear();
             self.text.clear();
@@ -3433,6 +3442,7 @@ impl Reader {
         {
             let mut doc = self.doc.lock().unwrap();
             doc.set_text_align(text_align);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
 
@@ -3472,6 +3482,7 @@ impl Reader {
             };
 
             doc.set_font_family(font_family, font_path);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
 
@@ -3505,6 +3516,7 @@ impl Reader {
         {
             let mut doc = self.doc.lock().unwrap();
             doc.set_line_height(line_height);
+            self.relayout_anchor = None;
 
             if !redraw { return; }
 
@@ -3547,6 +3559,7 @@ impl Reader {
             self.margin_applied = true;
             let mut doc = self.doc.lock().unwrap();
             doc.set_margin_width(width, self.synthetic & self.progress_bar.enabled);
+            self.relayout_anchor = None;
 
             if self.synthetic {
                 let current_page = self.current_page.min(doc.pages_count() - 1);
@@ -5485,6 +5498,7 @@ impl View for Reader {
                     let mut doc = self.doc.lock().unwrap();
                     doc.set_extra_css("");
                 }
+                self.relayout_anchor = None;
                 if let Some(ref mut r) = self.info.reader {
                     r.extra_css = None;
                 }
@@ -5945,6 +5959,7 @@ impl View for Reader {
             _ => (),
         }
 
+        let old_rect = self.rect;
         self.rect = rect;
 
         if self.reflowable {
@@ -5953,10 +5968,12 @@ impl View for Reader {
                                 .unwrap_or(context.settings.reader.font_size);
             let mut doc = self.doc.lock().unwrap();
             doc.layout(rect.width(), rect.height(), font_size, CURRENT_DEVICE.dpi);
-            let current_page = self.current_page.min(doc.pages_count() - 1);
-            if let Some(location) = doc.resolve_location(Location::Exact(current_page)) {
-                self.current_page = location;
-            }
+            let start = self.current_page;
+            let (page, anchor) = relayout_position(&mut **doc, start, self.relayout_anchor);
+            eprintln!("Reader resize {:?} -> {:?}: page {} anchor {:?} -> page {}",
+                      old_rect, rect, start, anchor.map(|(a, _)| a), page);
+            self.current_page = page;
+            self.relayout_anchor = anchor;
             self.text.clear();
         }
 
