@@ -404,21 +404,24 @@ impl<'a> NodeRef<'a> {
 
     /// Serializes this node and its descendants as XML that `XmlParser` reads back,
     /// leaving out every node `skip` accepts. Text and attribute values are decoded
-    /// from their source entities, then escaped again.
-    pub fn to_xml(&self, skip: &dyn Fn(NodeRef) -> bool) -> String {
+    /// from their source entities, then escaped again; `text` may rewrite the decoded
+    /// content of a text node.
+    pub fn to_xml(&self, skip: &dyn Fn(NodeRef) -> bool,
+                  text: &dyn Fn(NodeRef, &str) -> String) -> String {
         let mut out = String::new();
-        self.write_xml(skip, &mut out);
+        self.write_xml(skip, text, &mut out);
         out
     }
 
-    fn write_xml(&self, skip: &dyn Fn(NodeRef) -> bool, out: &mut String) {
+    fn write_xml(&self, skip: &dyn Fn(NodeRef) -> bool,
+                 rewrite: &dyn Fn(NodeRef, &str) -> String, out: &mut String) {
         if skip(*self) {
             return;
         }
         match self.node.data {
             NodeData::Text(TextData { ref text, .. }) |
             NodeData::Whitespace(TextData { ref text, .. }) => {
-                escape_xml(&decode_entities(text), false, out);
+                escape_xml(&rewrite(*self, &decode_entities(text)), false, out);
             },
             NodeData::Element(ref data) => {
                 let name = data.qualified_name.as_deref().unwrap_or(&data.name);
@@ -434,7 +437,7 @@ impl<'a> NodeRef<'a> {
                 if self.has_children() {
                     out.push('>');
                     for child in self.children() {
-                        child.write_xml(skip, out);
+                        child.write_xml(skip, rewrite, out);
                     }
                     out.push_str("</");
                     out.push_str(name);
@@ -445,7 +448,7 @@ impl<'a> NodeRef<'a> {
             },
             NodeData::Root | NodeData::Wrapper(..) => {
                 for child in self.children() {
-                    child.write_xml(skip, out);
+                    child.write_xml(skip, rewrite, out);
                 }
             },
         }

@@ -430,7 +430,7 @@ impl EpubDocument {
         let tree = XmlParser::new(&text).parse();
         let target = tree.root().find_by_id(&decode(fragment)).ok_or("identifiant introuvable")?;
         let note = note_element(target).ok_or("la cible n'est pas une note")?;
-        let html = note.to_xml(&is_backlink);
+        let html = note.to_xml(&is_backlink, &strip_backlink_separator);
         Ok(format!("<html><body>{html}</body></html>"))
     }
 
@@ -950,6 +950,17 @@ fn note_element(node: NodeRef) -> Option<NodeRef> {
 
 fn is_backlink(node: NodeRef) -> bool {
     node.attribute("role") == Some("doc-backlink") || has_word(node, "epub:type", &["referrer"])
+}
+
+fn strip_backlink_separator(node: NodeRef, text: &str) -> String {
+    let follows_backlink = node.previous_siblings()
+        .find(|n| !matches!(n.data(), NodeData::Whitespace(..)))
+        .map_or(false, is_backlink);
+    if follows_backlink {
+        text.trim_start_matches(|c: char| c.is_whitespace() || ".):]–—-".contains(c)).to_string()
+    } else {
+        text.to_string()
+    }
 }
 
 impl Document for EpubDocument {
@@ -1851,6 +1862,30 @@ mod chapter_turn_tests {
         ], "#n1").unwrap();
         assert!(!html.contains("referrer"));
         assert!(html.contains("Texte"));
+    }
+
+    #[test]
+    fn separator_after_backlink_is_removed() {
+        let html = note_html_of(&[
+            ("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p><a role="doc-backlink" href="a.xhtml">1</a>. Lire <i>Chaos</i>. Fin.</p></aside></body></html>"#),
+        ], "#n1").unwrap();
+        assert!(html.contains("<p>Lire <i>Chaos</i>. Fin.</p>"), "{html}");
+    }
+
+    #[test]
+    fn closing_parenthesis_and_spaces_after_backlink_are_removed() {
+        let html = note_html_of(&[
+            ("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p><a role="doc-backlink" href="a.xhtml">1</a>&#160;) – Texte</p></aside></body></html>"#),
+        ], "#n1").unwrap();
+        assert!(html.contains("<p>Texte</p>"), "{html}");
+    }
+
+    #[test]
+    fn leading_dot_is_kept_when_no_backlink_was_skipped() {
+        let html = note_html_of(&[
+            ("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p>. Texte</p></aside></body></html>"#),
+        ], "#n1").unwrap();
+        assert!(html.contains("<p>. Texte</p>"), "{html}");
     }
 
     #[test]
