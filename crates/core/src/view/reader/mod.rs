@@ -4424,12 +4424,8 @@ impl View for Reader {
                         } else {
                             if link.text.starts_with("https:") || link.text.starts_with("http:") {
                                 if context.reader_hub.is_some() {
-                                    if let Some(qr) = QrOverlay::new(self.rect, link.text.clone(), rq) {
-                                        self.children.push(Box::new(qr) as Box<dyn View>);
-                                    } else {
-                                        // Too long for a QR code: saved straight away, still announced.
-                                        hub.send(Event::Select(EntryId::SaveToReadeck(link.text.clone()))).ok();
-                                    }
+                                    let qr = QrOverlay::new(self.rect, link.text.clone(), rq);
+                                    self.children.push(Box::new(qr) as Box<dyn View>);
                                 } else if let Some(path) = context.settings.external_urls_queue.as_ref() {
                                     if let Ok(mut file) = OpenOptions::new().create(true)
                                                                             .append(true)
