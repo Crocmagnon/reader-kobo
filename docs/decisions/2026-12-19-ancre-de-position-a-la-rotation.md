@@ -1,0 +1,22 @@
+Date: 2026-12-19 · Status: accepted
+
+# Ancre de position à la rotation
+
+## Context
+
+Dans un EPUB, `current_page` est l'offset du début de la page affichée. À la rotation, `Reader::resize` refait la mise en page puis résout cet offset avec `resolve_location(Location::Exact(offset))`, qui renvoie le début de la page contenant l'offset, donc une valeur inférieure ou égale. Ce résultat devenait la base du relayout suivant : à chaque aller-retour paysage/portrait, le livre reculait (issue #118). Mesure sur `contrib/unicode_test.epub` (600×800 / 800×600, police 11, 300 dpi, départ page 9, 5 allers-retours) : `[3227, 2957, 2896, 2621, …, 1404]`.
+
+## Decision
+
+Le lecteur garde `relayout_anchor: Option<(ancre, page obtenue)>`. `relayout_position` (dans `document`) réutilise l'ancre tant que la page courante est celle que l'ancre a produite ; sinon la page courante devient la nouvelle ancre. Seul `Reader::resize` l'utilise. Un test au niveau du document (`relayout_position_tests`) vérifie qu'on revient au même offset après 5 allers-retours. Un message de log sur stderr donne anciens et nouveaux rectangles, page de départ, ancre et page obtenue.
+
+## Rejected options et pourquoi
+
+- **Ancre au milieu de la page** : réduirait le recul après une navigation en paysage, mais pourrait faire avancer le livre ; un recul est moins gênant qu'un saut en avant qui fait sauter du texte non lu.
+- **Ancre persistée** (dans les métadonnées de lecture) : aucun besoin vu ; l'ancre ne sert qu'entre deux rotations d'une même session.
+- **Test passant par `Reader::resize`** : demande un `Hub`, un `Context` et un framebuffer, trop alambiqué pour ce que le test vérifie ; la logique est extraite dans une fonction pure.
+
+## Consequences
+
+- Il reste un recul d'une fraction de page à la première rotation après avoir tourné des pages, mais il n'est plus cumulatif.
+- Les autres relayouts (police, marges, alignement : `reader/mod.rs` ~2984, 3139, 3224, 3441, 3480, 3513, 3553) ont le même motif et ne sont pas traités ici.
