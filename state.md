@@ -16,12 +16,12 @@
 - [x] Correctif commité `a7b4104` (non essayé) dans `scripts/wifi-enable.sh`, branche wmt : `insmod wmt_drv` si absent ; si `wmt_launcher` ne tourne pas : `timeout 10 wmt_loader`, modules manquants, `wmt_launcher -p /lib/firmware &` ; attente de `/proc/driver/wmt_dbg` (50 × 0,2 s), sinon ligne `wifi: … MediaTek chip not ready, left off` et `exit 1` (garde-fou anti-plantage).
 - [x] Essai à froid (2026-12-19, version tracée) : connexion OK, 4 cycles. `wmt_loader` renvoie 255 mais charge les modules ; `wmt_dbg` présent tout de suite ; association → bail en ~2 s. Mais partage USB depuis Plato en échec (« could not start usb sharing », `umount /mnt/onboard: busy`) : `wmt_launcher` hérite du dossier courant de Plato (`/mnt/onboard/.adds/reader-kobo`) et survit à `wifi-disable.sh` (la boucle `dmesg` de la trace aussi, 60 s).
 - [x] Correctif `2f63942` : `wmt_launcher` lancé depuis `/`, stdin/stdout sur `/dev/null`. Posé sur la Colour (version du dépôt, sans trace).
-- [ ] Essai : Wi-Fi coupé dans Nickel, arrêt complet, Reader hub (synchro), puis partage USB depuis Plato.
+- [x] Essai (2026-12-19) : à froid, synchro OK en 6 s, partage USB depuis Plato OK.
 - [ ] Essai retour dans Nickel avec le Wi-Fi (`wmt_launcher` déjà lancé par nous) et essai de la suite (`d188ab6`).
-- [ ] PR (suite #81 + correctif à froid), relecture Opus (skill `relecture`), fusion selon CLAUDE.md.
+- [ ] PR #82 https://github.com/Crocmagnon/reader-kobo/pull/82 ouverte ; relecture Opus lancée sur `99f72ca` ; fusion selon CLAUDE.md après relecture et essai Nickel.
 - [ ] Nettoyage de la liseuse (voir plus bas).
 
-**Next step** : résultat de l'essai USB depuis Plato après démarrage à froid. Si l'échec persiste : chercher qui tient `/mnt/onboard` (`fuser -m`/`ls -l /proc/*/cwd`), shell à redemander.
+**Next step** : verdict du relecteur (corriger, renvoyer le nouveau SHA au même relecteur par SendMessage) ; essai retour dans Nickel par Gabriel.
 
 ## État de la liseuse (Colour)
 
@@ -36,12 +36,13 @@ Later : un disable puis enable très rapide pendant l'attente de l'association p
 - Enquête par shell root sur le réseau local plutôt qu'un simple garde-fou : choix de Gabriel le 2026-12-19, donné avant le `/clear` ; le redemander en une ligne avant de relancer le shell.
 - Le `sleep 1` du chemin MediaTek reste.
 
-**Blocked** : attente de l'essai USB.
+**Blocked** : rien.
 
 ## En cours
 
-Rien en arrière-plan.
+- Relecteur Opus de #82 (sous-agent, skill `relecture`) sur `99f72ca`. Résultat : corriger ce qui est dans le périmètre, puis fusion si « fusionnable » et essai Nickel OK. S'il a disparu sans rapport : relancer avec le même brief.
 
 ## Pour l'utilisateur, non lu
 
-- Demandé : Wi-Fi coupé dans Nickel, arrêt complet, Reader hub (laisser synchroniser), puis partage USB depuis Plato ; dire si ça marche.
+- Demandé : essai retour dans Nickel (quitter Reader hub après une synchro, allumer le Wi-Fi dans Nickel, vérifier qu'il se connecte), sur la liseuse éjectée.
+- PR #82 ouverte, relecture en cours.
