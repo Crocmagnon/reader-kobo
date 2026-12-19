@@ -29,11 +29,11 @@ Build et essai :
 - [x] Re-relecture de b3b2ef1..a9f253d : « fusionnable » sur a9f253d (2026-12-19).
 - [x] Rebase sur `origin/main` (2026-12-19), tête 095e26b, code identique (range-diff). Relecteur : « fusionnable » sur 095e26b, tests verts.
 - [ ] Build de b3b2ef1 (tête b92cda7) copié sur la Libra Colour le 2026-12-19 ; essai par Gabriel en attente : livre de test (bibliothèque « Local »), *Fiers de hache*, haut de la fenêtre, g et ç, marges, « Voir l'image » sur la note 4 du livre de test.
-- [x] Plan à jour : d6190dd (2026-12-19), relecture du commit de doc en cours.
+- [x] Plan à jour : d6190dd puis 91c5171 après relecture (SHA retirés, feuille du lecteur, boutons et note longue reportés au deuxième essai). Re-relecture de 91c5171 en cours.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : retour de Gabriel sur l'essai ; verdict du relecteur sur d6190dd (plan seul). Puis `gh pr ready`, merge.
+**Next step** : retour de Gabriel sur l'essai (y compris boutons physiques et note longue) ; verdict du relecteur sur 91c5171. Puis `gh pr ready`, merge.
 
 **Decisions** :
 - Causes trouvées par le diagnostic Opus (2026-12-19), vérifiées en exécutant du code :
@@ -68,9 +68,9 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Relecteur Opus (agent a12c0d9ebb51d3c3d) : relit d6190dd (plan seul, au-dessus de 095e26b déjà « fusionnable »). « Fusionnable » + essai OK : `gh pr ready`, merge. S'il n'est plus listé sans verdict : relancer un relecteur Opus pour ce seul commit.
+- Relecteur Opus (agent a12c0d9ebb51d3c3d) : relit 91c5171 (plan seul, au-dessus de 095e26b déjà « fusionnable »). « Fusionnable » + essai OK : `gh pr ready`, merge. S'il n'est plus listé sans verdict : relancer un relecteur Opus pour ce seul commit.
   - À essayer sur la liseuse (implémenteur) : image seule, texte + image, toucher « Voir l'image », retour à la page.
 
 ## Pour l'utilisateur, non lu
 
-- Build copié sur la Libra Colour : à éjecter, quitter reader-kobo, relancer depuis NickelMenu, puis essayer : haut de la fenêtre, g et ç, marges, note longue (saut d'environ 10 px au changement de page, connu), « Voir l'image » sur la note 4 du livre de test, image seule, retour au livre.
+- Build copié sur la Libra Colour : à éjecter, quitter reader-kobo, relancer depuis NickelMenu. À essayer : haut de la fenêtre, g et ç, marges, note longue (pages, « n/N », saut d'environ 10 px connu), boutons physiques (« suivant » ferme une note d'une page), « Voir l'image » sur la note 4 du livre de test, retour au livre.
