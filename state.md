@@ -35,12 +35,13 @@ Build et essai :
 - [x] Build de f2f7b43 copié sur la Libra Colour ; essai de Gabriel OK (2026-12-19) : lien « Voir l'image » dans le texte et appels en exposant.
 - [x] Relecture de 91c5171..f2f7b43 : « fusionnable après retouches ». Le lien est sans défaut ; les appels avec un `<sup>` intérieur (`<a noteref><sup>5</sup></a>`) sont réduits deux fois (69 %), et ceux avec un `<span>` intérieur réduits sans être montés.
 - [x] Retouche des appels à `<sup>` ou `<span>` intérieur : a8ebbed (2026-12-19).
-- [ ] Re-relecture de f2f7b43..a8ebbed par a12c0d9ebb51d3c3d : en cours.
+- [x] Re-relecture de f2f7b43..a8ebbed : « fusionnable » sur a8ebbed (2026-12-19).
+- [x] Build de a3d5c94 (code de a8ebbed) et livre de test régénéré (appels 7 à 10) copiés sur la Libra Colour (2026-12-19) ; essai de Gabriel en attente.
 - [ ] Appels de note en exposant (demande de Gabriel après l'essai : rendus au niveau du texte) : règle dans `css/epub.css` pour `noteref`, sans double montée dans un `<sup>`. Règle commitée en 0a5c9ec, pas encore relue (un `<a>` dans un `<sup>` n'était pas monté : `vertical-align` non hérité en ligne). Même implémenteur, deuxième tâche. Fait : la feuille de *Fiers de hache* demande déjà `vertical-align: 70%; font-size: 60%` sur `.apnb`, sans effet sur la liseuse ; cause : `ignore-document-css = true` dans le `Settings.toml` de la Libra Colour, la feuille du livre n'est pas chargée (`epub/mod.rs:594`). La règle de `css/epub.css` est le bon correctif ; recherche arrêtée. Copie du livre (lecture seule) dans le scratchpad `/home/gaugendre/.cache/claude-tmp/claude-1000/s/452060176403/scratchpad/fiers/`.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
 
-**Next step** : liseuse débranchée ; quand Gabriel la rebranche, build de a8ebbed et copie de `dist/` plus du livre de test régénéré dans `books/` (accord de copie donné avant tout /clear : le redemander après), essai des appels 7 à 10 ; verdict du relecteur a12c0d9ebb51d3c3d sur a8ebbed. Les deux OK : `gh pr ready 85`, merge, issue `à tester` pour le H₂O seulement.
+**Next step** : essai de Gabriel des appels 7 à 10 du livre de test. OK : `gh pr ready 85`, merge `--match-head-commit` (a8ebbed relu, les commits suivants ne changent que `state.md`), issue `à tester` pour le H₂O (marges hors 300 dpi).
 
 **Decisions** :
 - « Voir l'image » (Gabriel, 2026-12-19, après l'essai) : un paragraphe-lien ajouté à la fin du HTML de la note, mis en page avec la note (police, marges, aspect d'un lien), à la fin de la dernière page d'une note longue ; la bande ne garde que « n/N ».
@@ -81,4 +82,4 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## Pour l'utilisateur, non lu
 
-- Livre de test enrichi (appels 7 à 10), prêt : à copier avec un nouveau build quand la liseuse est rebranchée.
+- Build et livre de test copiés : essayer les appels 7 à 10.
