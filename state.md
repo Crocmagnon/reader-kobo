@@ -13,11 +13,11 @@ Exécution : subagent-driven (choix de Gabriel, 2026-12-19). Implémenteurs Sonn
 - [x] Tâche 1 — extraire le HTML d'une note depuis l'EPUB : eb32db3..cba0c37, revue Opus approuvée (2026-12-19)
 - [x] Tâche 2 — masquer les notes de bas de page (`css/epub.css`) : cba0c37..70d1560 ; 1 constat important corrigé au tour 1/5 (70d1560), re-relecture approuvée (2026-12-19) ; mineur : affirmation « dernier `!important` gagne, `style.rs` » dans le « Plus tard » non vérifiée, à passer à la revue finale
 - [x] Tâche 3 — vue `FootnotePopup` : 04a7243..9572a9a ; 2 importants corrigés au tour 1/5 (hauteur pleine si plusieurs pages, marges du moteur à zéro, bande pour « n/N »), re-relecture approuvée (2026-12-19) ; `new`, rendu et événements non testés hors liseuse
-- [ ] Tâche 4 — ouvrir la fenêtre au toucher d'un appel : BASE c5a608d, implémenteur Sonnet lancé
+- [ ] Tâche 4 — ouvrir la fenêtre au toucher d'un appel : c5a608d..6d637bd (arm `Event::Close(ViewId::FootnotePopup)` ajouté, routage vérifié, log « note sans texte », clippy 292 → 282) ; relecture Opus en cours
 - [ ] Revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY ; lui passer la liste des mineurs)
 - [ ] Tâche 5 — essai sur la Libra Colour, PR #85 sortie de brouillon, étiquette `à tester`, merge selon CLAUDE.md
 
-**Next step** : au retour de l'implémenteur de la tâche 4, `review-package` c5a608d..HEAD et relecteur de tâche Opus (lui faire vérifier la fermeture sur `Event::Close(ViewId::FootnotePopup)` et le routage des boutons) ; approuvé → revue finale de toute la branche.
+**Next step** : lire le verdict de la relecture de la tâche 4 ; approuvé → revue finale de toute la branche (Opus, skill `relecture`, simplicité/DRY, liste des mineurs) ; sinon tour 1 en reprenant l'implémenteur de la tâche 4 (agent aaa732f534c5f9dc7).
 
 **Decisions** :
 - Bande « n/N » réservée même pour une note d'une page (une note juste à la limite passe à deux pages) : accepté par Gabriel (2026-12-19).
@@ -33,7 +33,7 @@ Branche : `feat/footnote-popup` (clone principal, poussée). PR brouillon : http
 
 ## En cours
 
-- Implémenteur Sonnet de la tâche 4 (agent aaa732f534c5f9dc7), BASE c5a608d, rapport `task-4-report.md`. DONE → relecture ; autre statut → `references/handling-reports.md`. Disparu sans rapport ni commit après c5a608d → relancer avec `task-4-brief.md` et les quatre vérifications (fermeture, routage, logs, verrou).
+- Relecteur Opus de la tâche 4 (agent a2066a1d917b66917), paquet `review-c5a608d..6d637bd.diff`. Disparu sans verdict → relancer avec `task-reviewer-prompt.md`, ce paquet, `task-4-brief.md`, `task-4-report.md`.
 
 ## Pour l'utilisateur, non lu
 
