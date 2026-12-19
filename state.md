@@ -37,7 +37,7 @@ Build et essai :
 - [x] Retouche des appels à `<sup>` ou `<span>` intérieur : a8ebbed (2026-12-19).
 - [x] Re-relecture de f2f7b43..a8ebbed : « fusionnable » sur a8ebbed (2026-12-19).
 - [x] Build de a3d5c94 (code de a8ebbed) et livre de test régénéré (appels 7 à 10) copiés sur la Libra Colour (2026-12-19) ; essai de Gabriel OK (2026-12-19).
-- [x] Plan à jour : 298a943, relecture en cours.
+- [x] Plan à jour : 298a943 ; relecture « après retouche » : l'issue annoncée n'existait pas, créée (#122), confirmation demandée au relecteur.
 - [ ] Appels de note en exposant (demande de Gabriel après l'essai : rendus au niveau du texte) : règle dans `css/epub.css` pour `noteref`, sans double montée dans un `<sup>`. Règle commitée en 0a5c9ec, pas encore relue (un `<a>` dans un `<sup>` n'était pas monté : `vertical-align` non hérité en ligne). Même implémenteur, deuxième tâche. Fait : la feuille de *Fiers de hache* demande déjà `vertical-align: 70%; font-size: 60%` sur `.apnb`, sans effet sur la liseuse ; cause : `ignore-document-css = true` dans le `Settings.toml` de la Libra Colour, la feuille du livre n'est pas chargée (`epub/mod.rs:594`). La règle de `css/epub.css` est le bon correctif ; recherche arrêtée. Copie du livre (lecture seule) dans le scratchpad `/home/gaugendre/.cache/claude-tmp/claude-1000/s/452060176403/scratchpad/fiers/`.
 - [ ] PR #85 prête (`gh pr ready`), merge selon CLAUDE.md (`--match-head-commit` sur le SHA relu). Issue `à tester` pour ce qui n'aura pas été essayé (H₂O, marges hors 300 dpi).
 - [ ] Après le merge : proposer de défaire la bibliothèque « Local » sur la liseuse, et de supprimer les artifacts du design et du plan.
