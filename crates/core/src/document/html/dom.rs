@@ -1,5 +1,6 @@
 use std::num::NonZeroUsize;
 use fxhash::{FxHashMap, FxHashSet};
+use crate::helpers::decode_entities;
 
 pub type Attributes = FxHashMap<String, String>;
 pub const WRAPPER_TAG_NAME: &str = "anonymous";
@@ -56,6 +57,18 @@ impl NodeData {
 pub struct TextData {
     pub offset: usize,
     pub text: String,
+}
+
+fn escape_xml(text: &str, in_attribute: bool, out: &mut String) {
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' if in_attribute => out.push_str("&quot;"),
+            _ => out.push(c),
+        }
+    }
 }
 
 pub fn element(name: &str, offset: usize, attributes: Attributes) -> NodeData {
@@ -387,6 +400,55 @@ impl<'a> NodeRef<'a> {
     pub fn find_by_id(&self, id: &str) -> Option<Self> {
         self.descendants()
             .find(|n| n.id() == Some(id))
+    }
+
+    /// Serializes this node and its descendants as XML that `XmlParser` reads back,
+    /// leaving out every node `skip` accepts. Text and attribute values are decoded
+    /// from their source entities, then escaped again.
+    pub fn to_xml(&self, skip: &dyn Fn(NodeRef) -> bool) -> String {
+        let mut out = String::new();
+        self.write_xml(skip, &mut out);
+        out
+    }
+
+    fn write_xml(&self, skip: &dyn Fn(NodeRef) -> bool, out: &mut String) {
+        if skip(*self) {
+            return;
+        }
+        match self.node.data {
+            NodeData::Text(TextData { ref text, .. }) |
+            NodeData::Whitespace(TextData { ref text, .. }) => {
+                escape_xml(&decode_entities(text), false, out);
+            },
+            NodeData::Element(ref data) => {
+                let name = data.qualified_name.as_deref().unwrap_or(&data.name);
+                out.push('<');
+                out.push_str(name);
+                for (key, value) in &data.attributes {
+                    out.push(' ');
+                    out.push_str(key);
+                    out.push_str("=\"");
+                    escape_xml(&decode_entities(value), true, out);
+                    out.push('"');
+                }
+                if self.has_children() {
+                    out.push('>');
+                    for child in self.children() {
+                        child.write_xml(skip, out);
+                    }
+                    out.push_str("</");
+                    out.push_str(name);
+                    out.push('>');
+                } else {
+                    out.push_str("/>");
+                }
+            },
+            NodeData::Root | NodeData::Wrapper(..) => {
+                for child in self.children() {
+                    child.write_xml(skip, out);
+                }
+            },
+        }
     }
 }
 

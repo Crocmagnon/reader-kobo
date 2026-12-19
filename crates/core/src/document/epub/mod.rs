@@ -413,6 +413,27 @@ impl EpubDocument {
         })
     }
 
+    fn note_target(&mut self, offset: usize, uri: &str) -> Result<String, &'static str> {
+        let (index, _) = self.vertebra_coordinates(offset).ok_or("offset hors du livre")?;
+        let (name, fragment) = uri.split_once('#').ok_or("pas de fragment")?;
+        let decode = |s: &str| percent_decode_str(s).decode_utf8_lossy().into_owned();
+        let path = if name.is_empty() {
+            self.spine[index].path.clone()
+        } else {
+            let dir = Path::new(&self.spine[index].path).parent().unwrap_or_else(|| Path::new(""));
+            decode(&dir.join(name).normalize().to_string_lossy())
+        };
+        let mut text = String::new();
+        self.archive.by_name(&path).ok()
+            .and_then(|mut file| file.read_to_string(&mut text).ok())
+            .ok_or("fichier introuvable")?;
+        let tree = XmlParser::new(&text).parse();
+        let target = tree.root().find_by_id(&decode(fragment)).ok_or("identifiant introuvable")?;
+        let note = note_element(target).ok_or("la cible n'est pas une note")?;
+        let html = note.to_xml(&is_backlink);
+        Ok(format!("<html><body>{html}</body></html>"))
+    }
+
     fn resolve_link(&mut self, uri: &str) -> Option<usize> {
         let (name, fragment) = match uri.split_once('#') {
             Some((name, fragment)) => (name, Some(fragment)),
@@ -908,6 +929,34 @@ impl EpubDocument {
     }
 }
 
+fn has_word(node: NodeRef, attribute: &str, words: &[&str]) -> bool {
+    node.attribute(attribute)
+        .map_or(false, |value| value.split_whitespace().any(|w| words.contains(&w)))
+}
+
+fn has_scheme(uri: &str) -> bool {
+    uri.split(|c| matches!(c, '/' | '#')).next()
+        .and_then(|head| head.split_once(':'))
+        .map_or(false, |(scheme, _)| !scheme.is_empty() && scheme.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+}
+
+fn note_element(node: NodeRef) -> Option<NodeRef> {
+    std::iter::once(node).chain(node.ancestors()).find(|n| {
+        has_word(*n, "epub:type", &["footnote", "endnote", "rearnote", "note"]) ||
+        n.attribute("role").map_or(false, |r| matches!(r, "doc-footnote" | "doc-endnote" | "doc-note"))
+    })
+}
+
+/// Whether `node`, or one of its ancestors, is marked as a note.
+pub fn is_note(node: NodeRef) -> bool {
+    note_element(node).is_some()
+}
+
+fn is_backlink(node: NodeRef) -> bool {
+    node.attribute("role") == Some("doc-backlink") || has_word(node, "epub:type", &["referrer"])
+}
+
 impl Document for EpubDocument {
     fn set_layout_cancel_token(&mut self, token: Option<Arc<AtomicBool>>) {
         self.engine.set_cancel_token(token.clone());
@@ -1229,6 +1278,19 @@ impl Document for EpubDocument {
 
     fn lines(&mut self, _loc: Location) -> Option<(Vec<BoundedText>, usize)> {
         None
+    }
+
+    fn note_html(&mut self, offset: usize, uri: &str) -> Option<String> {
+        if has_scheme(uri) {
+            return None;
+        }
+        match self.note_target(offset, uri) {
+            Ok(html) => Some(html),
+            Err(reason) => {
+                eprintln!("Note {uri} : {reason}");
+                None
+            },
+        }
     }
 
     fn links(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)> {
@@ -1741,6 +1803,117 @@ mod chapter_turn_tests {
         fs::remove_file(path).unwrap();
         doc.engine.load_test_fonts();
         doc
+    }
+
+    fn notes_document(files: &[(&str, &str)]) -> EpubDocument {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!("plato-notes-{}-{}.zip",
+            std::process::id(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        let file = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
+        let mut archive = zip::ZipWriter::new(file);
+        for (name, markup) in files {
+            archive.start_file(*name, SimpleFileOptions::default()).unwrap();
+            archive.write_all(markup.as_bytes()).unwrap();
+        }
+        let file = archive.finish().unwrap();
+        let mut doc = document();
+        doc.archive = ZipArchive::new(file).unwrap();
+        fs::remove_file(path).unwrap();
+        doc.spine = files.iter().map(|(name, markup)| Chunk {
+            path: name.to_string(), size: markup.len(),
+        }).collect();
+        doc
+    }
+
+    const CALLER: &str = r#"<html><body><p>Call<a epub:type="noteref" href="b.xhtml#n1">1</a>.</p></body></html>"#;
+
+    fn note_html_of(files: &[(&str, &str)], uri: &str) -> Option<String> {
+        let mut doc = notes_document(files);
+        doc.note_html(0, uri)
+    }
+
+    #[test]
+    fn note_in_another_spine_file_is_extracted_without_backlink() {
+        let mut doc = notes_document(&[
+            ("text/a.xhtml", CALLER),
+            ("text/b.xhtml", r#"<html><body><p>More.</p><aside epub:type="footnote" id="n1"><p><a role="doc-backlink" href="a.xhtml">1</a>. Lire <i>Chaos</i> &amp; <b>roman</b>.</p></aside></body></html>"#),
+        ]);
+        let offset = doc.offset(0);
+        let html = doc.note_html(offset, "b.xhtml#n1").unwrap();
+        assert!(html.starts_with("<html><body>") && html.ends_with("</body></html>"));
+        assert!(html.contains("Lire <i>Chaos</i> &amp; <b>roman</b>."));
+        assert!(!html.contains("doc-backlink"));
+        assert!(!html.contains("More."));
+        XmlParser::new(&html).parse().root().find_by_id("n1").unwrap();
+    }
+
+    #[test]
+    fn referrer_epub_type_link_is_removed_too() {
+        let html = note_html_of(&[
+            ("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p><a epub:type="noteref referrer" href="a.xhtml">1</a>Texte</p></aside></body></html>"#),
+        ], "#n1").unwrap();
+        assert!(!html.contains("referrer"));
+        assert!(html.contains("Texte"));
+    }
+
+    #[test]
+    fn fragment_only_uri_targets_the_current_file() {
+        let html = note_html_of(&[
+            ("text/a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p>Ici.</p></aside></body></html>"#),
+        ], "#n1").unwrap();
+        assert!(html.contains("Ici."));
+    }
+
+    #[test]
+    fn encoded_and_relative_uris_are_resolved() {
+        let html = note_html_of(&[
+            ("text/a.xhtml", CALLER),
+            ("notes/b c.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p>Là.</p></aside></body></html>"#),
+        ], "../notes/b%20c.xhtml#n1").unwrap();
+        assert!(html.contains("Là."));
+    }
+
+    #[test]
+    fn note_is_recognised_by_an_ancestor() {
+        let html = note_html_of(&[
+            ("a.xhtml", r#"<html><body><aside epub:type="footnote"><p id="n1">Dedans.</p></aside></body></html>"#),
+        ], "#n1").unwrap();
+        assert!(html.contains("Dedans."));
+        assert!(html.contains("<aside"));
+    }
+
+    #[test]
+    fn endnote_and_role_targets_are_notes() {
+        for attr in [r#"epub:type="rearnote""#, r#"epub:type="endnote""#, r#"epub:type="note""#,
+                     r#"role="doc-endnote""#, r#"role="doc-footnote""#, r#"role="doc-note""#,
+                     r#"epub:type="x footnote""#] {
+            let markup = format!(r#"<html><body><div {attr} id="n1"><p>Fin.</p></div></body></html>"#);
+            assert!(note_html_of(&[("a.xhtml", &markup)], "#n1").is_some(), "{attr}");
+        }
+    }
+
+    #[test]
+    fn ordinary_internal_link_is_not_a_note() {
+        let files = [("a.xhtml", r#"<html><body><h2 id="c2">Chapitre</h2><div epub:type="footnotes-like" id="d">x</div></body></html>"#)];
+        assert_eq!(note_html_of(&files, "#c2"), None);
+        assert_eq!(note_html_of(&files, "#d"), None);
+    }
+
+    #[test]
+    fn missing_target_is_none() {
+        let files = [("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1">x</aside></body></html>"#)];
+        assert_eq!(note_html_of(&files, "#absent"), None);
+        assert_eq!(note_html_of(&files, "gone.xhtml#n1"), None);
+        assert_eq!(note_html_of(&files, "a.xhtml"), None);
+    }
+
+    #[test]
+    fn external_links_are_none() {
+        let files = [("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1">x</aside></body></html>"#)];
+        assert_eq!(note_html_of(&files, "https://example.org/a.xhtml#n1"), None);
+        assert_eq!(note_html_of(&files, "mailto:x@example.org"), None);
     }
 
     #[test]

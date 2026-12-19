@@ -105,6 +105,8 @@ pub trait Document: Send+Sync {
     fn words(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     fn lines(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     fn links(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
+    /// The HTML of the note that `uri`, a link found on the page at `offset`, points to, if it is one.
+    fn note_html(&mut self, _offset: usize, _uri: &str) -> Option<String> { None }
     fn images(&mut self, loc: Location) -> Option<(Vec<Boundary>, usize)>;
     /// The path and bytes of the image drawn under `point`, in the coordinates of the page at `loc`.
     fn image_at(&mut self, _loc: Location, _point: Point) -> Option<(String, Vec<u8>)> {
