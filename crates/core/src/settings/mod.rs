@@ -657,7 +657,7 @@ impl Default for Settings {
             cover_image_gamma: 1.2,
             cover_image_cache_size: 12,
             resume_reading: true,
-            open_new_books_at_toc: true,
+            open_new_books_at_toc: false,
             resume_in_book: false,
             last_book: None,
             selected_library: 0,
@@ -833,12 +833,12 @@ mod open_new_books_at_toc_tests {
     use super::Settings;
 
     #[test]
-    fn defaults_to_enabled_and_can_be_disabled() {
-        assert!(toml::from_str::<Settings>("").unwrap().open_new_books_at_toc);
-        let settings: Settings = toml::from_str("open-new-books-at-toc = false").unwrap();
-        assert!(!settings.open_new_books_at_toc);
+    fn defaults_to_disabled_and_can_be_enabled() {
+        assert!(!toml::from_str::<Settings>("").unwrap().open_new_books_at_toc);
+        let settings: Settings = toml::from_str("open-new-books-at-toc = true").unwrap();
+        assert!(settings.open_new_books_at_toc);
         let saved = toml::to_string(&settings).unwrap();
-        assert!(!toml::from_str::<Settings>(&saved).unwrap().open_new_books_at_toc);
+        assert!(toml::from_str::<Settings>(&saved).unwrap().open_new_books_at_toc);
     }
 }
 
