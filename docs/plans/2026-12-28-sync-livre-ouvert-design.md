@@ -1,0 +1,175 @@
+# Synchroniser sans fermer le livre : conception
+
+Date : 2026-12-28 · Statut : à approuver par Gabriel · Issue : https://github.com/Crocmagnon/reader-kobo/issues/125
+
+## Intention
+
+Passer d'une liseuse à l'autre sans fermer son livre. Aujourd'hui, la position n'est envoyée et reçue qu'à la fermeture du livre : pour reprendre ailleurs, il faut penser à fermer, attendre la synchro, puis rouvrir.
+
+## Objectifs
+
+- Lancer une synchro à la main pendant la lecture, qui envoie la page courante.
+- Si une position venue d'ailleurs arrive, montrer où elle mène (chapitre, page, pourcentage) et demander avant de bouger.
+- Continuer à lire pendant la synchro.
+- Synchroniser aussi à la mise en veille, livre ouvert, sans retenir la veille plus de 20 s.
+
+## Non-objectifs
+
+- Synchro automatique pendant la lecture, ou au réveil.
+- Synchro à la mise en veille depuis l'accueil : rien ne change.
+- Mise en veille du Kindle Voyage, qui a son propre chemin : rien ne change. La synchro à la main y fonctionne.
+- Changer le serveur ou ses règles. reader-xteink a sa propre issue (#86).
+
+## Anti-objectifs
+
+- Déplacer la page lue sans accord.
+- Perdre une position, ou en écraser une plus récente sans l'avoir demandé.
+- Une liseuse qui ne s'endort pas, ou qui rallume le Wi-Fi à chaque veille loin de tout réseau.
+
+## Approches
+
+1. **Étendre la synchro actuelle** : retenue par Gabriel le 2026-12-28. Le même worker reçoit la page courante, signale la position reçue, et sait sauter les téléchargements. Un seul mécanisme touche à la file d'attente. Contrepartie : le code de mise en veille change, à éprouver sur les deux liseuses.
+2. **Un échange séparé pour le livre ouvert** : deux mécanismes modifieraient les mêmes positions en attente, avec un risque d'en perdre une. Écartée.
+3. **Fermer, synchroniser et rouvrir automatiquement** : peu de code, mais bloque la lecture 7 à 8 s et applique la position sans demander. Écartée.
+
+## Ce que voit le lecteur
+
+### Synchroniser à la main
+
+Le menu principal du lecteur commence par « Synchroniser » quand le livre ouvert vient de reader-hub. Pour un autre livre, l'entrée n'existe pas.
+
+- Au toucher, une notification : « Synchronisation… ».
+- À la fin, une notification reprend le texte de la ligne d'état : « Synchronisé à 19 h 26 », « Hors ligne · 1 en attente », « Serveur injoignable »… Si une position est proposée, la question remplace cette notification.
+- C'est une synchro manuelle ordinaire : elle a le droit d'allumer le Wi-Fi dans toutes ses positions, lève la pause, et télécharge les nouveautés.
+
+### La question
+
+```
+┌──────────────────────────────────────┐
+│  Position plus récente trouvée       │
+│                                      │
+│  Ici :    ch. 4, page 112 (31 %)     │
+│  Reçue :  ch. 6, page 168 (47 %)     │
+│                                      │
+│   [ Rester ici ]     [ Y aller ]     │
+└──────────────────────────────────────┘
+```
+
+« ch. 4 » est le titre du chapitre, coupé s'il est trop long, omis s'il est inconnu. Pages et pourcentages sont calculés sur cette liseuse, comme ceux que le lecteur affiche déjà, avec la même numérotation que « Go to page ». « Ici » est la page affichée quand la question apparaît, pas celle du début de la synchro.
+
+- **Y aller** : le livre va à la position reçue. L'ancienne page entre dans l'historique de navigation, on peut donc y revenir.
+- **Rester ici** : la page courante devient la référence. Elle part à la synchro suivante (à la main, à la veille ou à la fermeture) et remplace la position reçue, même si elle est moins avancée.
+- **Toucher à côté** : la question se ferme et le livre reste à sa page, mais rien n'est décidé. À la prochaine synchro manuelle ou de veille :
+  - si la page courante a dépassé la position reçue, elle l'emporte sans question ;
+  - sinon, la question revient.
+- **Fermer le livre sans répondre** : comme aujourd'hui, la synchro de fermeture garde la position la plus avancée. Si c'est la position reçue, le livre s'y rouvrira.
+
+### Quand la question apparaît
+
+- Après une synchro manuelle ou de veille seulement. Les synchros automatiques qui peuvent déjà tourner pendant la lecture (« Ajouter à Readeck », retour du réseau après une pause) restent muettes. *(Choix de conception : ne pas interrompre une lecture que personne n'a interrompue.)*
+- Dès la réponse du serveur, sans attendre les téléchargements.
+- Si elle arrive sous l'écran de veille, ou pendant qu'autre chose est affiché par-dessus le livre (dictionnaire…), elle attend que le livre soit de nouveau à l'écran. Rien ne se dessine sur l'écran de veille.
+- Pas de question si la position reçue tombe sur la page affichée : elle est adoptée en silence.
+- Arriver sur une position reçue ne compte pas comme une lecture : tant que la page n'a pas été tournée, rien n'est renvoyé. *(Choix de conception : sinon l'autre liseuse poserait une question alors que personne n'a lu.)*
+- Pas de question si le livre a été remis à « non lu » ailleurs (nouveau cycle de lecture), ni si la position concerne une autre version du fichier que celle ouverte : le traitement à la fermeture reste celui d'aujourd'hui.
+- Une seule question à la fois. La même position ne la rouvre pas ; une position encore plus récente la remplace.
+
+### Mise en veille, livre ouvert
+
+L'écran de veille s'affiche tout de suite et l'éclairage s'éteint au même moment qu'aujourd'hui. Derrière, une synchro envoie la page et reçoit positions et statuts, **sans télécharger de fichier ni chercher de mise à jour**. La veille suit dès qu'elle a fini, ou après 20 s.
+
+| Situation | Effet |
+|---|---|
+| Wi-Fi « Toujours allumé » ou « Autorisé » | la synchro peut allumer la radio |
+| Wi-Fi « Éteint » | n'allume pas la radio ; utilise une connexion déjà établie |
+| Synchros en pause | rien n'est tenté, veille immédiate |
+| Pas de connexion au bout de 20 s | veille ; position gardée en file ; synchros automatiques en pause |
+| Serveur trop lent | veille ; position gardée en file ; pas de pause |
+| Réveil pendant la synchro | la lecture reprend aussitôt, la synchro finit en arrière-plan |
+
+Une synchro déjà en cours au moment de la veille n'est plus coupée si un livre reader-hub est ouvert : elle dispose des mêmes 20 s.
+
+## Pourquoi 20 s
+
+Journaux des deux liseuses, du 19 au 28/12, radio éteinte au départ, avec le script Wi-Fi de #81 :
+
+- Libra Colour : 7 à 8 s dans 12 cas sur 14 ; 11 s et 16 s quand la box a refusé l'ancienne adresse (dont environ 6 s de téléchargements pour la seconde).
+- Libra H₂O : 6 à 8 s dans 6 cas sur 8 ; 20 s avec l'ancien script ; 48 s une fois, sans bail DHCP avant environ 39 s.
+- Wi-Fi déjà connecté : 0 à 1 s.
+
+Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante, pas un réglage. Elle court à partir du lancement de la synchro, 3 s après l'écran de veille ; le délai existant de 15 s entre la coupure de la radio et la veille réelle ne change pas.
+
+## Comment ça s'insère dans l'existant
+
+### Règles sur les positions (`reader_hub/domain`)
+
+- **Position candidate** : celle que `adopt` met de côté aujourd'hui pour le livre ouvert (révision différente de l'adoptée, pas écrite par cette liseuse). La détecter est une fonction pure de l'état, de la réponse et du livre ouvert. Rien de nouveau n'est enregistré : tant que la réponse n'est pas donnée, la révision adoptée n'avance pas, et la synchro suivante retrouve la même candidate, même après un redémarrage.
+- **Réponse** : elle porte la position, la révision et l'identifiant d'écriture proposés, et ne fait rien si l'état a déjà adopté plus récent. Dans les deux cas, ils deviennent la base adoptée, et une position encore en file pour ce livre, prise avant la réponse, est retirée.
+  - Y aller : la position reçue devient aussi la position locale connue.
+  - Rester ici : la position locale connue est oubliée, si bien que l'enregistrement suivant remet la page courante en file, avec la nouvelle base. Le serveur l'accepte alors même si elle est moins avancée. C'est ce que prévoit la conception de reader-hub (« the reader declined the jump »).
+- Une réponse donnée pendant une passe attend la fin de celle-ci, comme toute commande au worker.
+- Un livre ouvert à l'arrivée de la réponse du serveur reste traité comme ouvert jusqu'à la fin de la passe, même s'il est fermé pendant les téléchargements. Sinon la passe appliquerait la position reçue par-dessus la page enregistrée à la fermeture, et une réponse déjà donnée serait annulée. La synchro de fermeture, qui suit, tranche.
+
+### Worker (`reader_hub/worker.rs`)
+
+- Une demande de synchro dit aussi son origine (manuelle, automatique, veille). La passe de veille saute les téléchargements et la recherche de mise à jour. Fusionnée avec une demande complète, la passe est complète.
+- Deux nouveaux avis : la candidate, convertie en position native ; la fin de la demande de veille, envoyée dans tous les cas, y compris en pause ou sans réseau, et après `Applied`.
+- À l'expiration des 20 s, si le worker attendait déjà le Wi-Fi, cette attente se termine comme un échec (pause), et non comme l'interruption actuelle (sans pause). S'il attendait le serveur (une requête peut durer 30 s), pas de pause, même si la requête échoue ensuite faute de réseau : une expiration reçue avant le début de l'attente du Wi-Fi vaut une interruption.
+- La limite de 20 s est tenue par `app.rs`, pas par le worker, qui peut être bloqué dans une requête.
+- Sans téléchargement, un document dont le fichier manque garde son état adopté : `adopt` et `downloads` le gèrent déjà, la synchro complète suivante le télécharge.
+
+### Lecteur (`view/reader/mod.rs`)
+
+- Enregistrer l'état de lecture est aujourd'hui dans `Reader::quit`, avec l'arrêt des tâches de fond. À séparer, pour enregistrer sans rien arrêter : avant une synchro, avant de répondre « Rester ici », et après le saut de « Y aller », avant d'envoyer la réponse. Sans ce dernier, un redémarrage brutal renverrait l'ancienne page par-dessus la position choisie.
+- Le lecteur se cale sur le début de la page qui contient la position reçue. À l'enregistrement, si la position connue de la bibliothèque tombe toujours sur la page affichée, elle est gardée telle quelle au lieu d'être remplacée par le début de la page. La règle vaut aussi à l'ouverture d'un livre. Une position adoptée en silence est enregistrée dans la bibliothèque de la même façon.
+- Annotations, signets et réglages CSS s'ouvrent dans un second lecteur, par-dessus le livre. Le quitter est pris aujourd'hui pour la fermeture du livre : une position reçue est alors adoptée sans question, puis écrasée par l'ancienne page. Bug existant, à corriger dans la première PR, avec un test qui le reproduit : seul le lecteur du livre lui-même le déclare fermé.
+- `Dialog` n'a qu'une ligne et des boutons « OK » et « Cancel » : il faut des lignes multiples et des libellés choisis.
+
+### Mise en veille (`crates/plato/src/app.rs`)
+
+- Les trois déclencheurs (bouton, étui, inactivité) passent déjà par `PrepareSuspend` : la synchro part de là, et la coupure du Wi-Fi attend sa fin ou la limite.
+- L'ordre d'enregistrer avant la veille n'atteint aujourd'hui que la vue du dessus. Il doit atteindre aussi le livre resté dessous (dictionnaire, annotations…), sinon la synchro de veille enverrait une page périmée.
+- Pendant cette attente, la liseuse compte comme endormie pour tout le reste (rotation, batterie, inactivité), et le bouton ou l'étui la réveillent. Un réveil rétablit l'éclairage.
+- `DeviceEvent::NetUp` est ignoré aujourd'hui dès que la veille est engagée. Il doit atteindre le worker pendant l'attente, sinon la synchro ne verra jamais la connexion. Sa notification ne s'affiche pas sur l'écran de veille.
+- La veille refusée pendant la charge (MediaTek) relance `Suspend`, pas `PrepareSuspend` : une seule synchro par mise en veille.
+- Partage USB, extinction et redémarrage ne changent pas.
+
+### Traces (`info.log`)
+
+- Les lignes de synchro disent « sleep » comme elles disent « auto » ou « manual ».
+- Une ligne quand une candidate est trouvée (positions locale et reçue, révision), une pour la réponse.
+- Une ligne quand la limite de 20 s est atteinte.
+- La durée d'application de la réponse sur le thread d'interface, pour savoir si elle gêne la lecture.
+
+## Livraison
+
+Deux PR, chacune utile seule et essayée sur les deux liseuses avant d'être fusionnée :
+
+1. **Synchro à la main et question.**
+2. **Synchro de mise en veille.**
+
+## Ce qui montre que ça marche
+
+Tests automatiques : détection de la candidate et effets des deux réponses (dont une position déjà en file, et « Rester ici » en arrière de la position reçue) ; passe de veille sans téléchargement ni mise à jour ; avis de fin dans tous les cas ; pause après expiration pendant l'attente du Wi-Fi, mais pas pendant une requête ; livre fermé pendant les téléchargements, avec et sans réponse donnée ; position reçue au milieu d'une page, non renvoyée tant que la page n'est pas tournée ; annotations ouvertes puis quittées, le livre reste ouvert. Un scénario de bout en bout dans l'émulateur avec la pile locale : une position posée par un autre appareil, puis chacune des deux réponses, vérifiées côté serveur.
+
+Essais sur la H₂O et la Colour :
+
+- Lire sur l'une, synchroniser, synchroniser l'autre livre ouvert : la question s'affiche avec les bonnes pages, et chaque réponse fait ce qu'elle dit.
+- Tourner des pages pendant une synchro qui télécharge. Si c'est gênant sur la H₂O (un seul cœur), les téléchargements d'une synchro lancée depuis un livre attendront sa fermeture.
+- Mettre en veille : la position arrive sur le serveur, la liseuse s'endort. Même chose hors de portée du Wi-Fi, puis une seconde veille immédiate, sans attente.
+- Mettre en veille avec le dictionnaire affiché par-dessus le livre : c'est la page courante qui arrive sur le serveur.
+- Réveiller pendant la synchro ; trouver au réveil une question arrivée pendant la veille.
+
+## Plus tard
+
+- Si tu recules sur une liseuse et tournes une page sur l'autre avant de synchroniser, la position la plus avancée gagne sans question (règle du serveur).
+- Synchro au réveil, ou à intervalle pendant la lecture.
+- Synchro de veille depuis l'accueil.
+- Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
+- Proposer une position quand le fichier ouvert est une ancienne version.
+
+## Laissé au constructeur
+
+- La forme de la boîte de dialogue (extension de `Dialog` ou vue dédiée) et la façon de garder une question en attente.
+- Les noms des commandes, avis et tâches, et la façon de représenter l'attente de la veille dans `app.rs`.
+- La façon de reconnaître le résultat d'une synchro lancée depuis le lecteur pour en afficher la notification.
