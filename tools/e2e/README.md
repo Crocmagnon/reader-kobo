@@ -4,30 +4,41 @@ Readeck, reader-hub and reader-kobo (the emulator built from this working tree),
 hand, not in CI.
 
 ```sh
-tools/e2e/run.py                         # every scenario, in order
+tools/e2e/run.py                         # every scenario
 tools/e2e/run.py offline added_elsewhere # some of them
-tools/e2e/run.py --keep first_sync       # leave the stack and the emulator running afterwards
+tools/e2e/run.py --keep first_sync       # one worker, left running afterwards
 ```
 
 Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
 [`dev/stack`](https://github.com/Crocmagnon/reader-hub/tree/main/dev/stack) needs (`go`, `curl`,
 `python3`). The reader-hub clone is `$READER_HUB_DIR`, by default
-`~/Projects/github.com/Crocmagnon/reader-hub`; its stack runs as it is in that clone.
+`~/Projects/github.com/Crocmagnon/reader-hub`; its stacks run its code as it is in that clone, which
+must know `STACK_RUN`.
 
-One run, about 10 min with the emulator already built:
+The full suite takes about 3 min with the emulator already built (over 10 min with a single worker). `run.py` builds the emulator, then
+starts 5 workers (fewer for fewer than 5 scenarios; about 4 GB of memory), each with:
 
-1. `dev/stack/up.sh`: articles, Readeck and reader-hub on free local ports.
-2. `target/e2e/Settings.toml` with only the `[reader-hub]` section and `cover-fill:` as
-   the sleep image, plus `south-east-corner = "next-page"` for the reader, its library in `target/e2e/library/` (emptied first). `Settings.toml` at the
-   root becomes a link to it; an existing one is kept in `target/e2e/Settings.toml.orig` and put back at the end.
-3. `tools/emu-start.sh`, then the scenarios, a screenshot after each step in
-   `target/e2e/shots/<scenario>/`.
-4. The emulator and the stack are stopped, `Settings.toml` restored. The first failed assertion
-   stops the run with a non-zero exit (and a `failure` screenshot).
+- its directory `target/e2e/<n>/`, emptied at start, where its emulator runs: `Settings.toml` (only
+  the `[reader-hub]` section, `cover-fill:` as the sleep image and `south-east-corner = "next-page"` for the
+  reader), `library/`, `emu.pid`,
+  `emu.log`, `up.log`, and links to the repository root's resources. The root's `Settings.toml` is
+  not touched;
+- its reader-hub stack (`dev/stack/up.sh` with `STACK_RUN=target/e2e/<n>/stack`): articles,
+  Readeck and reader-hub on free local ports;
+- its emulator, whose control socket is in a temporary directory under `/tmp`.
+
+A free worker takes the next scenario, from the end of the list, where the long sleep ones are (a
+single worker runs them in the order given). One line is printed per finished scenario, with a
+screenshot after each step in `target/e2e/shots/<scenario>/` (and a `failure` one). After a failure
+no more are handed out, the running ones finish, the tracebacks are printed and the exit is
+non-zero. Ctrl-C or SIGTERM stops everything; a run after a killed one clears what it left. Only one
+run at a time in a worktree.
+
+`--keep` uses one worker and prints how to drive its emulator with `tools/emu` and how to stop it.
 
 Assertions read `tools/emu state` (the current view, its titles or document page, the status
 line), the client's state file (`.reader-hub-state.json`: when the last sync happened, how it
-ended and what was adopted), Readeck's API and the emulator's log (`target/emu.log`: how the
+ended and what was adopted), Readeck's API and the emulator's log (`emu.log`: how the
 sleep image was drawn). Never pixels. Waits are bounded polls; the only
 fixed pauses are 0.5 s to let a menu open or close, since menus are not in `state`, and 3 s where
 a scenario proves that nothing happens, 2 s for a rotation, 5 s to prove that a woken device
@@ -36,7 +47,9 @@ reading views (top of `run.py`).
 
 ## Scenarios
 
-Each one runs alone too: every run starts from a fresh stack, three articles listed.
+Each one runs alone too, on a fresh stack with three articles listed. In a run, a worker's scenarios
+follow one another on the same stack, in an order that varies from run to run: none may rely on what
+another left.
 
 | Scenario | Proves |
 |---|---|
@@ -55,7 +68,7 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `archived_elsewhere` | Archiving Clockmaker through Readeck's API, then status line → "Synchroniser", removes Readeck's copy from the list (Miniflux serves the same title). reader-hub polls Readeck every 2 s, so this syncs until it is gone (at most 10 times). |
 | `added_elsewhere` | A new bookmark (a copy of Orchard under another URL) added through Readeck's API appears in the list after "Synchroniser" (same retry). |
 | `new_version_while_open` | With the BookOrbit book open, its file is republished: pages turned after a sync announced the new version still reach reader-hub, without a question, and the book reopens in the new version on the same page. |
-| `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in `run/env` for `down.sh`), the next sync shows "Synchronisé à …". |
+| `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in the stack's `env` for `down.sh`), the next sync shows "Synchronisé à …". |
 | `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, another e-reader writes a position: the power button on home adopts it, the banner reads "Synchronisé à …" and stays at `asleep`, the sleep image is opened once; the light and the radio are off at `suspending`. The button again removes the sleep screen, turns the light back on, the status line reads "Synchronisé à …", and a book opens. |
 | `sleep_during_a_full_sync` | With reader-hub frozen, "Synchroniser" from home then the button: `syncing`; unfrozen, `suspending` follows before the limit and the banner reads "Synchronisé à …". Positions another e-reader wrote before the sync are kept. |
 | `sleep_from_home_gives_up` | On home without network (reader-hub stopped, `netup hold`), `suspending` 20 s after `syncing`, the banner reading "Synchronisation interrompue", the sleep image opened once; sleeping again waits for nothing and the banner reads "En pause · …". |
@@ -72,6 +85,18 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |
 | `notifications_take_turns` | With Keeper open, "Synchroniser" shows "Synchronisation…", then "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
 | `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents over "Synchronisation…"; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
+
+## Adding a scenario
+
+The full suite must stay under 3 min 30, so that it is run often.
+
+- Extend a scenario that already goes through the situation; add one only for a new path.
+- Wait for a state with a bounded poll. A fixed pause only proves that nothing happens, and is as
+  short as that allows.
+- Put a long scenario at the end of `SCENARIOS`: it is handed out first, instead of keeping one
+  worker busy after the others are done.
+- Give the full suite's duration before and after in the pull request. Over 3 min 30, first look for
+  what is slow (each scenario's duration is printed), then try other values of `WORKERS`.
 
 ## `tools/emu state`
 

@@ -1,22 +1,25 @@
 #!/usr/bin/env python3
 """End-to-end scenarios: Readeck, reader-hub and reader-kobo (the emulator), all real.
 
-tools/e2e/run.py [--keep] [SCENARIO...]   (all scenarios, in order, by default; see README.md)
+tools/e2e/run.py [--keep] [SCENARIO...]   (all scenarios by default; see README.md)
 
-Starts reader-hub's dev stack ($READER_HUB_DIR/dev/stack/up.sh), points a fresh Settings.toml
-and library under target/e2e/ at it, starts the emulator from this working tree, runs the
-scenarios, saves a screenshot after each step under target/e2e/shots/<scenario>/, then stops
-everything (--keep leaves the stack, the emulator and the Settings.toml link in place). Exits non-zero on the first
-failed assertion. Assertions read `tools/emu state`, the client's state file, Readeck's
-API and the emulator's log.
+Builds the emulator from this working tree and spreads the scenarios over WORKERS child processes,
+each with its own reader-hub dev stack ($READER_HUB_DIR/dev/stack), emulator, library and
+Settings.toml under target/e2e/<n>/. A screenshot after each step goes to
+target/e2e/shots/<scenario>/. Everything is then stopped (--keep: one worker, left running). No
+scenario is handed out after a failed one, and the exit is non-zero. Assertions read
+`tools/emu state`, the client's state file, Readeck's API and the emulator's log.
 """
-import json, os, pathlib, re, shutil, signal, subprocess, sys, time, urllib.parse, uuid
+import collections, contextlib, fcntl, io, json, os, pathlib, re, selectors, shutil, signal, subprocess, sys
+import tempfile, time, traceback, urllib.parse, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E2E = ROOT / "target/e2e"
-LIBRARY = E2E / "library"
-SETTINGS = ROOT / "Settings.toml"
-SETTINGS_SAVED = E2E / "Settings.toml.orig"
+WORKERS = 5
+# A worker's directory, its emulator's working directory: the parent names it in EMU_DIR.
+WORK = pathlib.Path(os.environ.get("EMU_DIR", E2E / "1"))
+LIBRARY = WORK / "library"
+RUN = WORK / "stack"  # its STACK_RUN
 STACK = pathlib.Path(os.environ.get("READER_HUB_DIR", "~/Projects/github.com/Crocmagnon/reader-hub")).expanduser() / "dev/stack"
 sys.path.insert(0, str(STACK))
 import stack  # noqa: E402  (reader-hub's dev/stack/stack.py)
@@ -56,7 +59,9 @@ shots_dir, shot_n = None, 0
 # --- Driving the emulator.
 
 def emu(*args):
-    out = subprocess.run([ROOT / "tools/emu", *map(str, args)], capture_output=True, text=True).stdout.strip()
+    # Bounded: a frozen emulator fails the scenario instead of blocking the run.
+    out = subprocess.run([ROOT / "tools/emu", *map(str, args)], capture_output=True, text=True,
+                         timeout=30).stdout.strip()
     if not out.startswith("ok"):
         raise RuntimeError(f"tools/emu {' '.join(map(str, args))}: {out}")
     return out[3:]
@@ -115,6 +120,16 @@ def open_book(title):
     emu("tap", 500, row_y(title))
     wait(lambda: state()["view"] == "reader", f"{title!r} to open")
     shot("opened")
+
+
+def open_at_start(title):
+    """Opens a book on its first page, wherever an earlier scenario left it."""
+    open_book(title)
+    page = None
+    while state()["page"] != page:
+        page = state()["page"]
+        emu("button", "backward")
+        pause()
 
 
 def forward():
@@ -179,12 +194,7 @@ def answer(button):
 def keeper_asks(ahead=None):
     """Keeper open on its second page, another e-reader further on: not synced yet. Returns
     reader-hub's fraction for that second page. `ahead`: how far after it the other one is."""
-    open_book(KEEPER)
-    page = None
-    while state()["page"] != page:  # back to the first page, wherever an earlier scenario left it
-        page = state()["page"]
-        emu("button", "backward")
-        pause()
+    open_at_start(KEEPER)
     forward()
     close_book()
     here = hub_state(KEEPER)["position"]["fraction"]
@@ -262,8 +272,27 @@ def first_sync():
     assert all(t in s["titles"] for t in unarchived_titles()), s
 
 
+def mark_new(title):
+    """Long press on the book, then Mark As → New; returns once Readeck's progress is back to 0."""
+    bid = bookmark(title)["id"]
+    before = last_sync()
+    y = row_y(title)
+    emu("hold", 500, y)
+    pause()
+    shot("book-menu")
+    emu("tap", 450, y + MARK_AS_DY)
+    pause()
+    shot("mark-as")
+    emu("tap", NEW_X, y + MARK_AS_DY)
+    wait(lambda: last_sync() not in (None, before), "the sync after Mark As")
+    wait(lambda: readeck().get(bid)["read_progress"] == 0, "Readeck's read_progress back to 0")
+
+
 def read_a_bit(title, pages):
-    open_book(title)
+    # Read by an earlier scenario: nothing would prove that this reading is what Readeck records.
+    if readeck().get(bookmark(title)["id"])["read_progress"] > 0:
+        mark_new(title)
+    open_at_start(title)
     for _ in range(pages):
         forward()
         assert state()["view"] == "reader", f"{title!r} ended before {pages} pages"
@@ -314,7 +343,7 @@ def open_bookmarks():
 
 
 def received_position_kept():
-    open_book(KEEPER)
+    open_at_start(KEEPER)
     forward()
     close_book()
     move_elsewhere(KEEPER, 0.55)
@@ -329,7 +358,7 @@ def received_position_kept():
 
 
 def bookmarks_keep_the_book_open():
-    open_book(KEEPER)
+    open_at_start(KEEPER)
     book = state()["path"]
     forward()
     set_bookmark()
@@ -452,11 +481,11 @@ def answer_survives_a_crash():
     q = question()
     emu("tap", *q["go"])
     there = wait(lambda: (p := state()["page"]) != here and p, "the received page")
-    pid = int((ROOT / "target/emu.pid").read_text())
+    pid = int((WORK / "emu.pid").read_text())
     os.kill(pid, signal.SIGKILL)
     wait(lambda: not pathlib.Path(f"/proc/{pid}").exists(), "the emulator to die")
     before = last_sync()
-    subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stderr=subprocess.DEVNULL)
+    start_emulator()
     wait(lambda: last_sync() not in (None, before), "the startup sync")
     server = hub_state(KEEPER)
     assert abs(server["position"]["fraction"] - 0.9) < 0.05, f"the old page was sent back: {server}"
@@ -470,17 +499,7 @@ def mark_new_from_menu():
     bid = bookmark(KEEPER)["id"]
     if readeck().get(bid)["read_progress"] == 0:
         read_a_bit(KEEPER, 1)
-    before = last_sync()
-    y = row_y(KEEPER)
-    emu("hold", 500, y)
-    pause()
-    shot("book-menu")
-    emu("tap", 450, y + MARK_AS_DY)
-    pause()
-    shot("mark-as")
-    emu("tap", NEW_X, y + MARK_AS_DY)
-    wait(lambda: last_sync() not in (None, before), "the sync after Mark As")
-    wait(lambda: readeck().get(bid)["read_progress"] == 0, "Readeck's read_progress back to 0")
+    mark_new(KEEPER)
     shot("marked-new")
     assert last_sync()[1] == "Ok", last_sync()
     assert synced_status(), state()
@@ -516,14 +535,14 @@ def stack_book():
 def republish_book():
     """A new version of that book: a paragraph added at its end, then a rescan."""
     env = stack.read_env()
-    articles = E2E / "new-version"
+    articles = WORK / "new-version"
     subprocess.run(["rm", "-rf", articles], check=True)
     shutil.copytree(STACK / "articles", articles)
     chapters = sorted(articles.glob("*.html"))
     chapters[-1].write_text(chapters[-1].read_text().replace("</article>", "<p>One more line.</p></article>"))
     # Renamed into place: BookOrbit's scan misses a file rewritten where it is.
     stack.epub(articles / "book.epub", BOOK, "Reader Hub", "en", chapters)
-    os.replace(articles / "book.epub", STACK / "run/books/three-stories/three-stories.epub")
+    os.replace(articles / "book.epub", RUN / "books/three-stories/three-stories.epub")
     stack.bookorbit_from_env(env).scan(env["BOOKORBIT_USER"], env["BOOKORBIT_PASSWORD"])
 
 
@@ -560,11 +579,10 @@ def stop_hub():
 
 
 def start_hub():
-    run = STACK / "run"
-    with open(run / "reader_hub.log", "a") as log:
-        hub = subprocess.Popen([run / "reader-hub", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                               env={**os.environ, "READER_HUB_CONFIG": str(run / "config.json")})
-    with open(run / "env", "a") as f:  # for down.sh
+    with open(RUN / "reader_hub.log", "a") as log:
+        hub = subprocess.Popen([RUN / "reader-hub", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                               env={**os.environ, "READER_HUB_CONFIG": str(RUN / "config.json")})
+    with open(RUN / "env", "a") as f:  # for down.sh
         f.write(f"READER_HUB_PID={hub.pid}\n")
     wait(lambda: answers(stack.read_env()["READER_HUB_URL"]), "reader-hub to restart")
 
@@ -599,7 +617,7 @@ def wait_sleep_status(start, timeout=5):
 
 def sleep_images():
     """The sleep images drawn, one log line each time one is opened."""
-    return [l for l in (ROOT / "target/emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
+    return [l for l in (WORK / "emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
 
 
 def keeper_read():
@@ -699,9 +717,9 @@ def sleep_from_home_gives_up():
 
 
 def restart_emulator(other_library=None):
-    stop_emulator()  # first: it saves Settings.toml on exit
+    stop_emulator(WORK)  # first: it saves Settings.toml on exit
     write_settings(other_library)
-    subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stderr=subprocess.DEVNULL)
+    start_emulator()
 
 
 def sleep_from_another_library():
@@ -710,7 +728,7 @@ def sleep_from_another_library():
     close_book()
     move_elsewhere(KEEPER, 0.9)
     rev = hub_rev(KEEPER)
-    other = E2E / "other-library"
+    other = WORK / "other-library"
     other.mkdir(exist_ok=True)
     try:
         restart_emulator(other)
@@ -1076,11 +1094,7 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
 def write_settings(other_library=None):
     """`other_library`: a second library, the selected one."""
     env = stack.read_env()
-    if SETTINGS.is_symlink():
-        SETTINGS.unlink()  # left over by an interrupted run
-    elif SETTINGS.exists():
-        SETTINGS.rename(SETTINGS_SAVED)
-    (E2E / "Settings.toml").write_text(
+    (WORK / "Settings.toml").write_text(
         "selected-library = 0\n"
         + (f'[[libraries]]\nname = "Autre"\npath = {json.dumps(str(other_library))}\nmode = "database"\n\n'
            if other_library else "libraries = []\n\n") +
@@ -1088,69 +1102,275 @@ def write_settings(other_library=None):
         '[intermissions]\nsuspend = "cover-fill:"\npower-off = "logo:"\nshare = "logo:"\n\n[reader-hub]\n'
         f"url = {json.dumps(env['READER_HUB_URL'])}\ntoken = {json.dumps(env['READER_HUB_TOKEN'])}\n"
         f"library-path = {json.dumps(str(LIBRARY))}\n")
-    SETTINGS.symlink_to(E2E / "Settings.toml")
 
 
-def restore_settings():
-    if SETTINGS.is_symlink():
-        SETTINGS.unlink()
-    if SETTINGS_SAVED.exists():
-        SETTINGS_SAVED.rename(SETTINGS)
+def start_emulator():
+    subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
-def stop_emulator():
-    """Stops it and waits: on exit it saves Settings.toml, which must still be ours then."""
+def stop_emulator(work):
+    """Stops the emulator running in `work`, if any, and waits for it to be gone."""
     try:
-        pid = int((ROOT / "target/emu.pid").read_text())
+        pid = int((work / "emu.pid").read_text())
+        if os.readlink(f"/proc/{pid}/cwd") != str(work):
+            return  # the PID has been reused
         os.kill(pid, signal.SIGTERM)
-        wait(lambda: not pathlib.Path(f"/proc/{pid}").exists(), "the emulator to exit", timeout=10)
+        try:
+            wait(lambda: not pathlib.Path(f"/proc/{pid}").exists(), "the emulator to exit", timeout=10)
+        except TimeoutError:
+            os.kill(pid, signal.SIGKILL)
     except (OSError, ValueError):
         pass
 
 
-def main(args):
+def stop_up(work):
+    """Stops the up.sh that a killed worker left starting `work`'s stack, if any."""
+    try:
+        pid = int((work / "up.pid").read_text())
+        environment = pathlib.Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        if f"STACK_RUN={work / 'stack'}".encode() in environment:  # else the PID has been reused
+            os.killpg(pid, signal.SIGTERM)
+            wait(lambda: not pathlib.Path(f"/proc/{pid}").exists(), "up.sh to exit", timeout=30)
+    except (OSError, ValueError):
+        pass
+
+
+def clear(work):
+    """Stops what runs in a worker's directory, left by this run or by a killed one."""
+    stop_up(work)
+    stop_emulator(work)
+    run = work / "stack"
+    down = subprocess.run([STACK / "down.sh"], env={**os.environ, "STACK_RUN": str(run)}, stdout=subprocess.DEVNULL)
+    if down.returncode and not (run / "env").exists():
+        shutil.rmtree(run)  # up.sh killed at its very start: no stack yet, down.sh leaves it
+    if (link := work / "socket").is_symlink():
+        shutil.rmtree(os.readlink(link), ignore_errors=True)
+        link.unlink()
+
+
+def prepare(work):
+    """Empties a worker's directory and fills it; returns the worker's environment."""
+    shutil.rmtree(work, ignore_errors=True)  # removes the links, not what they point to
+    work.mkdir()
+    for entry in ROOT.iterdir():
+        if not entry.name.startswith(".") and entry.name not in ("Settings.toml", "target"):
+            (work / entry.name).symlink_to(entry)
+    # A socket's path is limited to 107 bytes, which a worktree's can exceed.
+    sockets = tempfile.mkdtemp(prefix="kobo-e2e-", dir="/tmp")
+    (work / "socket").symlink_to(sockets)
+    return {**os.environ, "EMU_DIR": str(work), "STACK_RUN": str(work / "stack"),
+            "PLATO_CONTROL_SOCKET": f"{sockets}/emu.sock"}
+
+
+class Interrupted(BaseException):
+    """SIGINT or SIGTERM."""
+
+
+def interrupt(*_):
+    ignore_interrupts()
+    raise Interrupted
+
+
+def ignore_interrupts():
+    """So that a second signal does not cut the cleanup short. Not SIG_IGN, which the commands run
+    by the cleanup would inherit."""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, lambda *_: None)
+
+
+def on_interrupts():
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupt)
+
+
+# --- A worker: scenario names on standard input, one JSON line per result on standard output.
+
+def start_stack():
+    log = WORK / "up.log"
+    with open(log, "w") as err:
+        # Its own process group: an interruption stops the command up.sh is waiting for too, so
+        # that its cleanup runs at once.
+        up = subprocess.Popen([STACK / "up.sh"], stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
+    (WORK / "up.pid").write_text(str(up.pid))
+    try:
+        code = up.wait()
+    except BaseException:
+        os.killpg(up.pid, signal.SIGTERM)
+        up.wait()
+        raise
+    if code:
+        raise RuntimeError(f"up.sh failed:\n{log.read_text()}")
+
+
+def wait_first_sync():
+    """Until the emulator lists the articles. The status line and the list are updated in order by
+    its main loop; the state file is written by the sync thread, sometimes before the list is
+    filled."""
+    try:
+        wait(synced_status, "the client's first sync")
+    except TimeoutError as e:
+        log = (WORK / "emu.log").read_text()[-4000:]
+        raise RuntimeError(f"no first sync; last sync: {last_sync()}, state: {state()}\n{log}") from e
+
+
+def run_scenario(scenario):
     global shots_dir, shot_n
+    name = scenario.__name__
+    shots_dir, shot_n = E2E / "shots" / name, 0
+    shots_dir.mkdir(parents=True)
+    started, notes, trace = time.monotonic(), io.StringIO(), None
+    with contextlib.redirect_stdout(notes):
+        try:
+            scenario()
+        except Exception:
+            trace = traceback.format_exc()
+            try:
+                shot("failure")
+            except Exception:
+                pass
+    return {"name": name, "seconds": time.monotonic() - started, "notes": notes.getvalue(), "trace": trace}
+
+
+def worker(keep):
+    on_interrupts()
+    results = os.fdopen(os.dup(1), "w")
+    os.dup2(2, 1)  # only results go to the parent
+
+    def send(message):
+        print(json.dumps(message), file=results, flush=True)
+
+    by_name = {f.__name__: f for f in SCENARIOS}
+    try:
+        try:
+            start_stack()
+            write_settings()
+            start_emulator()
+            wait_first_sync()  # every scenario starts from a synced list
+        except Exception:
+            send({"name": f"worker {WORK.name}", "trace": traceback.format_exc()})
+            return
+        send({})  # ready
+        for line in sys.stdin:
+            send(run_scenario(by_name[line.strip()]))
+    except Interrupted:
+        keep = False
+    except BrokenPipeError:
+        pass  # the parent is gone
+    finally:
+        ignore_interrupts()
+        if not keep:
+            clear(WORK)
+
+
+# --- The parent.
+
+def dispatch(workers, queue, failures):
+    """Hands the scenarios out to the workers as they become free, until all have exited. After a
+    failure, no more."""
+    with selectors.DefaultSelector() as selector:
+        for w in workers:
+            selector.register(w.stdout, selectors.EVENT_READ, w)
+        running = {}  # worker → the scenario it was given
+        while selector.get_map():
+            for key, _ in selector.select():
+                w = key.data
+                line = w.stdout.readline()
+                if not line:  # it has exited
+                    selector.unregister(w.stdout)
+                    if w.wait() or not w.stdin.closed:  # it was not told to stop
+                        name = running.pop(w, f"worker {workers.index(w) + 1}")
+                        print(f"{name} ... FAILED", flush=True)
+                        failures.append((name, f"its worker exited with code {w.returncode}"))
+                    continue
+                result = json.loads(line)
+                if result:
+                    running.pop(w, None)
+                    if result["trace"]:
+                        print(f"{result['name']} ... {result.get('notes', '')}FAILED", flush=True)
+                        log = E2E / str(workers.index(w) + 1) / "emu.log"
+                        failures.append((f"{result['name']} (emulator's log: {log})", result["trace"]))
+                    else:
+                        print(f"{result['name']} ... {result['notes']}ok ({result['seconds']:.1f} s)", flush=True)
+                try:
+                    if queue and not failures:
+                        running[w] = queue.popleft()
+                        print(running[w], file=w.stdin, flush=True)
+                    else:
+                        w.stdin.close()
+                except BrokenPipeError:
+                    pass  # it has died: seen on its output
+
+
+def main(args):
     keep = "--keep" in args
     names = [a for a in args if a != "--keep"]
-    by_name = {f.__name__: f for f in SCENARIOS}
-    unknown = [n for n in names if n not in by_name]
+    order = [f.__name__ for f in SCENARIOS]
+    unknown = [n for n in names if n not in order]
     if unknown:
-        sys.exit(f"unknown scenario(s) {unknown}; known: {list(by_name)}")
-    chosen = [by_name[n] for n in names] or SCENARIOS
+        sys.exit(f"unknown scenario(s) {unknown}; known: {order}")
+    chosen = names or order
+    count = 1 if keep else min(WORKERS, len(chosen))
+    if count > 1:  # the long ones, the sleep scenarios, are at the end: first out
+        chosen = sorted(chosen, key=order.index, reverse=True)
+    # An older stack would ignore STACK_RUN: its down.sh would stop the stack of that clone.
+    if any("STACK_RUN" not in (STACK / script).read_text() for script in ("up.sh", "down.sh")):
+        sys.exit(f"{STACK} does not know STACK_RUN: update that reader-hub clone, or set READER_HUB_DIR")
 
-    subprocess.run(["rm", "-rf", LIBRARY, E2E / "shots"], check=True)
     E2E.mkdir(parents=True, exist_ok=True)
-    started = time.monotonic()
-    subprocess.run([STACK / "up.sh"], check=True, stdout=subprocess.DEVNULL)
+    lock = open(E2E / "lock", "w")
     try:
-        write_settings()
-        subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stderr=subprocess.DEVNULL)
-        wait(last_sync, "the client's first sync")  # every scenario starts from a synced list
-        for scenario in chosen:
-            shots_dir, shot_n = E2E / "shots" / scenario.__name__, 0
-            shots_dir.mkdir(parents=True)
-            t = time.monotonic()
-            print(f"{scenario.__name__} ...", end=" ", flush=True)
-            try:
-                scenario()
-            except Exception:
-                print("FAILED", flush=True)
-                try:
-                    shot("failure")
-                except Exception:
-                    pass
-                raise
-            print(f"ok ({time.monotonic() - t:.1f} s)", flush=True)
-        print(f"all {len(chosen)} scenario(s) passed in {time.monotonic() - started:.0f} s; shots in {E2E / 'shots'}")
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("another run is going on in this worktree (or a killed one is still cleaning up)")
+    on_interrupts()
+
+    started = time.monotonic()
+    directories = [E2E / str(n) for n in range(1, count + 1)]
+    workers, failures, interrupted = [], [], False
+    try:
+        for work in E2E.glob("[0-9]*"):
+            clear(work)
+        shutil.rmtree(E2E / "shots", ignore_errors=True)
+        build = subprocess.run(["cargo", "build", "-q", "-p", "emulator"], cwd=ROOT, capture_output=True, text=True)
+        if build.returncode:  # else its warnings, repeated at every run, would bury the results
+            sys.exit(build.stderr)
+        command = [sys.executable, __file__, "--worker", *(["--keep"] if keep else [])]
+        for work in directories:
+            # A session of its own: a Ctrl-C or `timeout` reaches the parent only, which passes it
+            # on. The lock goes along: held until the last worker has cleaned up.
+            workers.append(subprocess.Popen(command, env=prepare(work), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                            text=True, start_new_session=True, pass_fds=[lock.fileno()]))
+        dispatch(workers, collections.deque(chosen), failures)
+    except Interrupted:
+        interrupted = True
+        for w in workers:
+            w.send_signal(signal.SIGTERM)
     finally:
-        if keep:
-            print(f"kept running; to clean up: tools/emu stop, {STACK / 'down.sh'}, then "
-                  f"rm Settings.toml and move {SETTINGS_SAVED} back if it exists (or run once without --keep)")
+        ignore_interrupts()
+        for w in workers:
+            with contextlib.suppress(BrokenPipeError):
+                w.stdin.close()
+            w.wait()
+        if keep and not interrupted and workers:
+            where = f"EMU_DIR={directories[0]} PLATO_CONTROL_SOCKET={os.readlink(directories[0] / 'socket')}/emu.sock"
+            print(f"kept running; drive it with: {where} tools/emu state\n"
+                  f"to stop it: {where} tools/emu stop; STACK_RUN={directories[0] / 'stack'} {STACK / 'down.sh'}\n"
+                  "(the next run does it too)")
         else:
-            stop_emulator()
-            subprocess.run([STACK / "down.sh"])
-            restore_settings()
+            for work in directories:
+                clear(work)  # for a worker that died without doing it
+
+    if interrupted:
+        sys.exit("interrupted")
+    for name, trace in failures:
+        print(f"\n--- {name}\n{trace}")
+    if failures:
+        sys.exit(1)
+    print(f"all {len(chosen)} scenario(s) passed in {time.monotonic() - started:.0f} s; shots in {E2E / 'shots'}")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    if sys.argv[1:2] == ["--worker"]:
+        worker("--keep" in sys.argv)
+    else:
+        main(sys.argv[1:])
