@@ -170,6 +170,7 @@ Essais sur la H₂O et la Colour :
 - Synchro de veille depuis l'accueil.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
 - Proposer une position quand le fichier ouvert est une ancienne version.
+- La notification d'une synchro lancée depuis le lecteur peut reprendre le « Synchronisé à … » d'une passe précédente qui se terminait à ce moment-là (cosmétique).
 
 ## Laissé au constructeur
 
