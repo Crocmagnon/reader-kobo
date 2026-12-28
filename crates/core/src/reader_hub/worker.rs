@@ -115,8 +115,8 @@ pub enum Notice {
     /// for an update.
     ManualDone(StatusLine),
     /// The last notice of the sync that answers `Command::Sleep`, with the latest `seq` merged
-    /// into it; at once if no sync is started for it.
-    SleepDone(u32),
+    /// into it; at once if no sync is started for it. Carries the status the sleep ends on.
+    SleepDone(u32, StatusLine),
 }
 
 /// About updates of reader-kobo itself.
@@ -393,9 +393,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 (self.notify)(Notice::Status(StatusLine::Paused(self.queued())));
             }
             Command::Sleep { seq, may_ask_wifi } if self.updates.restarting || (may_ask_wifi && self.paused) => {
-                let why = if self.updates.restarting { "restarting" } else { "paused" };
+                let (why, status) = if self.updates.restarting {
+                    ("restarting", StatusLine::UpdateRestarting)
+                } else {
+                    ("paused", StatusLine::Paused(self.queued()))
+                };
                 eprintln!("reader-hub: sleep sync not started: {why}");
-                (self.notify)(Notice::SleepDone(seq));
+                (self.notify)(Notice::SleepDone(seq, status));
             }
             Command::Sleep { seq, may_ask_wifi } => {
                 self.paused = false;
@@ -509,7 +513,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
             }
         };
-        if let Some(status) = self.last_status.take().filter(|_| ask.manual) {
+        let status = self.last_status.take();
+        if let Some(status) = status.clone().filter(|_| ask.manual) {
             (self.notify)(Notice::ManualDone(status));
         }
         // Before giving the network back. A light pass has no update to check, nor any asked for.
@@ -529,7 +534,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             error.map(|e| format!(", {e:?}")).unwrap_or_default(),
         );
         if let Some(seq) = ask.sleep {
-            (self.notify)(Notice::SleepDone(seq));
+            // Sent whatever happened: the sleep waits for it.
+            let status = status.unwrap_or_else(|| StatusLine::Interrupted(self.queued()));
+            (self.notify)(Notice::SleepDone(seq, status));
         }
     }
 
@@ -3030,7 +3037,7 @@ mod tests {
         notices
             .iter()
             .filter_map(|n| match n {
-                Notice::SleepDone(seq) => Some(*seq),
+                Notice::SleepDone(seq, _) => Some(*seq),
                 _ => None,
             })
             .collect()
@@ -3040,7 +3047,7 @@ mod tests {
     fn wait_slept(r: &Rig, seen: &mut Vec<Notice>) {
         loop {
             let n = r.notices.recv_timeout(Duration::from_secs(5)).expect("SleepDone");
-            let done = matches!(n, Notice::SleepDone(_));
+            let done = matches!(n, Notice::SleepDone(..));
             seen.push(n);
             if done {
                 return;
@@ -3105,7 +3112,7 @@ mod tests {
             assert_eq!(hub.sent.lock().unwrap().len(), 2, "{name}");
             assert_eq!(fetched(&hub), 2, "{name}");
             assert_eq!(sleep_ends(&notices), [1], "{name}");
-            assert_eq!(notices.last(), Some(&Notice::SleepDone(1)), "{name}");
+            assert!(matches!(notices.last(), Some(Notice::SleepDone(1, _))), "{name}");
         }
     }
 
@@ -3120,9 +3127,12 @@ mod tests {
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
         assert_eq!(fetched(&hub), 2);
         assert_eq!(sleep_ends(&notices), [1]);
-        assert_eq!(
-            notices[notices.len() - 2..],
-            [Notice::WantWifi { on: false, manual: false }, Notice::SleepDone(1)]
+        assert!(
+            matches!(
+                notices[notices.len() - 2..],
+                [Notice::WantWifi { on: false, manual: false }, Notice::SleepDone(1, _)]
+            ),
+            "{notices:?}"
         );
     }
 
@@ -3144,21 +3154,22 @@ mod tests {
 
     #[test]
     fn sleep_done_in_every_case() {
-        let cases = [
-            ("slept-ok", None, true),
-            ("slept-unreachable", Some(HubError::Unreachable), true),
-            ("slept-unauthorized", Some(HubError::Unauthorized), true),
-            ("slept-given-up", Some(HubError::NoNetwork), true),
-            ("slept-wifi-off", Some(HubError::NoNetwork), false),
+        type Ends = fn(&StatusLine) -> bool;
+        let cases: [(_, _, _, Ends); 5] = [
+            ("slept-ok", None, true, |s| matches!(s, StatusLine::SyncedAt(_))),
+            ("slept-unreachable", Some(HubError::Unreachable), true, |s| *s == StatusLine::Unreachable),
+            ("slept-unauthorized", Some(HubError::Unauthorized), true, |s| *s == StatusLine::Unauthorized),
+            ("slept-given-up", Some(HubError::NoNetwork), true, |s| *s == StatusLine::Paused(1)),
+            ("slept-wifi-off", Some(HubError::NoNetwork), false, |s| *s == StatusLine::WifiOff(1)),
         ];
-        for (name, error, may_ask_wifi) in cases {
+        for (name, error, may_ask_wifi, ends) in cases {
             let hub = FakeHub::default();
             hub.replies.lock().unwrap().extend(error.map(Err));
             let r = rig(name, queued(), Duration::ZERO, hub);
             r.send(Command::Sleep { seq: 1, may_ask_wifi });
             let (notices, ..) = r.finish();
             assert_eq!(sleep_ends(&notices), [1], "{name}");
-            assert_eq!(notices.last(), Some(&Notice::SleepDone(1)), "{name}");
+            assert!(matches!(notices.last(), Some(Notice::SleepDone(1, s)) if ends(s)), "{name}: {notices:?}");
             assert_eq!(asked_wifi(&notices), name == "slept-given-up", "{name}");
         }
 
@@ -3166,11 +3177,13 @@ mod tests {
         r.send(sleep(1));
         r.send(Command::Interrupt);
         let (notices, ..) = r.finish();
-        assert_eq!(notices.last(), Some(&Notice::SleepDone(1)));
+        assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::Interrupted(1))));
 
         let r = paused("slept-paused");
         r.send(sleep(1));
-        wait_slept(&r, &mut vec![]);
+        let mut notices = vec![];
+        wait_slept(&r, &mut notices);
+        assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::Paused(1))));
         let (rest, _, hub, _dir) = r.finish();
         assert!(rest.is_empty());
         assert_eq!(hub.sent.lock().unwrap().len(), 1);
@@ -3187,14 +3200,16 @@ mod tests {
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 1);
         assert!(updates(&notices).contains(&UpdateNotice::Installed("2099.1.1".into())));
-        assert_eq!(notices.last(), Some(&Notice::SleepDone(1)));
+        assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::UpdateRestarting)));
     }
 
     /// The end of a sleep sync that waited for Wi-Fi.
     fn assert_ends_after_the_wifi(notices: &[Notice]) {
-        assert_eq!(
-            notices[notices.len() - 2..],
-            [Notice::WantWifi { on: false, manual: false }, Notice::SleepDone(1)],
+        assert!(
+            matches!(
+                notices[notices.len() - 2..],
+                [Notice::WantWifi { on: false, manual: false }, Notice::SleepDone(1, _)]
+            ),
             "{notices:?}"
         );
         assert_eq!(sleep_ends(notices), [1]);

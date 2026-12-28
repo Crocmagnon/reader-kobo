@@ -10,6 +10,7 @@ use crate::framebuffer::UpdateMode;
 use crate::input::DeviceEvent;
 use crate::helpers::save_toml;
 use crate::reader_hub::ui as reader_hub;
+use crate::reader_hub::worker::StatusLine;
 use crate::settings::{IntermKind, SETTINGS_PATH};
 use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::common::locate;
@@ -111,9 +112,10 @@ impl Sleep {
     }
 
     /// On `PrepareSuspend`: records everything and turns the light off. With a book to sync,
-    /// waits for it in `Syncing`; otherwise returns the Wi-Fi action, and `Suspend` follows. Does
-    /// nothing outside `Preparing`: the timer may have sent the event just before a wake-up.
-    pub fn prepare(&mut self, hub: &Hub, context: &mut Context) -> Option<Action> {
+    /// says so on the sleep screen and waits for it in `Syncing`; otherwise returns the Wi-Fi
+    /// action, and `Suspend` follows. Does nothing outside `Preparing`: the timer may have sent
+    /// the event just before a wake-up.
+    pub fn prepare(&mut self, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Option<Action> {
         if self.stage() != Some(Stage::Preparing) {
             return None;
         }
@@ -129,6 +131,7 @@ impl Sleep {
         match reader_hub::suspending(context) {
             Some(seq) => {
                 eprintln!("reader-hub: sleep: waiting for sync {seq}, at most {} s", SLEEP_SYNC_LIMIT.as_secs());
+                show_status(view, StatusLine::Syncing(None).to_string(), rq, context);
                 self.enter(Stage::Syncing(seq), SLEEP_SYNC_LIMIT, hub);
                 None
             }
@@ -136,20 +139,25 @@ impl Sleep {
         }
     }
 
-    /// On `SleepDone`: the Wi-Fi action if the sleep was waiting for that sync.
-    pub fn sync_over(&mut self, seq: u32, hub: &Hub, context: &mut Context) -> Option<Action> {
+    /// On `SleepDone`: the Wi-Fi action if the sleep was waiting for that sync, whose end is
+    /// then shown.
+    pub fn sync_over(&mut self, seq: u32, status: StatusLine, view: &mut dyn View, hub: &Hub,
+                     rq: &mut RenderQueue, context: &mut Context) -> Option<Action> {
         if !self.awaits(seq) {
             return None;
         }
+        show_status(view, status.to_string(), rq, context);
         eprintln!("reader-hub: sleep: sync {seq} over, suspending");
         self.suspend(hub, context)
     }
 
     /// On `SleepSyncLimit`: stops waiting for that sync, if the sleep still was.
-    pub fn sync_limit(&mut self, seq: u32, hub: &Hub, context: &mut Context) -> Option<Action> {
+    pub fn sync_limit(&mut self, seq: u32, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue,
+                      context: &mut Context) -> Option<Action> {
         if !self.awaits(seq) {
             return None;
         }
+        show_status(view, "Synchronisation interrompue".to_string(), rq, context);
         reader_hub::sleep_limit(context);
         eprintln!("reader-hub: sleep: sync {seq} not over after {} s, suspending", SLEEP_SYNC_LIMIT.as_secs());
         self.suspend(hub, context)
@@ -215,6 +223,13 @@ impl Sleep {
                 hub.send(event).ok();
             }
         });
+    }
+}
+
+fn show_status(view: &mut dyn View, text: String, rq: &mut RenderQueue, context: &mut Context) {
+    let Some(index) = locate::<Intermission>(view) else { return };
+    if let Some(screen) = view.child_mut(index).downcast_mut::<Intermission>() {
+        screen.show_status(text, rq, &mut context.fonts);
     }
 }
 

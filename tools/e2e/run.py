@@ -589,6 +589,12 @@ def wait_sleep(stage, timeout=20):
     return wait(lambda: (s := state())["sleep"] == stage and s, f"sleep to be {stage}", timeout)
 
 
+def wait_sleep_status(start, timeout=5):
+    """The state, once the sleep screen's banner starts with `start`."""
+    return wait(lambda: (s := state()) and (s["sleep_status"] or "").startswith(start) and s,
+                f"the banner to read {start!r}", timeout)
+
+
 def sleep_and_wake_from_home():
     # The emulator starts with the radio off: a sync that finds reader-hub down switches it on.
     stop_hub()
@@ -602,6 +608,7 @@ def sleep_and_wake_from_home():
     shot("sleep-screen")
     s = wait_sleep("suspending")
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
+    assert s["sleep_status"] is None, s
     suspending = time.monotonic()
     wait_sleep("asleep", 30)
     assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
@@ -681,6 +688,10 @@ def sleep_sends_the_page():
     s = wait_sleep("suspending", 10)
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
     assert hub_rev(KEEPER) > rev, "the page was not sent"
+    wait_sleep_status("Synchronisé à ")
+    shot("synced")
+    s = wait_sleep("asleep", 30)
+    assert s["sleep_status"].startswith("Synchronisé à "), s
     wake_up()
     close_book()
 
@@ -695,6 +706,8 @@ def sleep_syncs_once_connected():
     syncing = time.monotonic()
     s = wait(lambda: (s := state())["radio"] == "on" and s, "the radio on", 10)
     assert s["sleep"] == "syncing" and s["sleep_screen"] and s["light"] == 0, s
+    assert s["sleep_status"] == "Synchronisation…", s
+    shot("syncing")
     start_hub()
     emu("netup", "release")
     wait_sleep("suspending", 15)
@@ -723,12 +736,15 @@ def sleep_gives_up():
     wait(lambda: "En pause" in (state()["status"] or ""), "the pause", 5)
     s = state()
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
+    assert s["sleep_status"] == "Synchronisation interrompue", s  # the late end changes nothing
+    shot("interrupted")
     wake_up()
     press_power()  # paused: nothing to wait for
     wait_sleep("preparing")
     preparing = time.monotonic()
     wait_sleep("suspending", 5)
     print(f"[then suspending {time.monotonic() - preparing:.1f} s after preparing]", end=" ", flush=True)
+    wait_sleep_status("En pause · ")
     wake_up()
     start_hub()
     emu("netup", "release")
@@ -745,6 +761,7 @@ def sleep_with_a_frozen_hub():
     try:
         press_power()
         assert_gives_up_after_20_s()  # the request alone would time out after 30 s
+        assert state()["sleep_status"] == "Synchronisation interrompue", state()
         wake_up()
     finally:
         os.kill(pid, signal.SIGCONT)

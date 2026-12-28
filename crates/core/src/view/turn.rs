@@ -1,5 +1,6 @@
 use crate::device::Device;
 use crate::framebuffer::Pixmap;
+use crate::geom::Dir;
 
 /// Maps a vector of the screen as laid out at one display rotation to the same physical
 /// vector on the screen as laid out at another, from the axis swaps and mirrors the
@@ -32,6 +33,16 @@ impl Turn {
 
     pub fn swaps(&self) -> bool {
         self.0[0][0] == 0
+    }
+
+    /// The screen edge on which what is turned has its bottom.
+    pub fn bottom(&self) -> Dir {
+        match (self.0[0][1], self.0[1][1]) {
+            (_, 1) => Dir::South,
+            (_, -1) => Dir::North,
+            (1, _) => Dir::East,
+            _ => Dir::West,
+        }
     }
 }
 

@@ -1,11 +1,13 @@
+use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use crate::device::{Device, Orientation, CURRENT_DEVICE};
 use crate::document::{Location, open};
 use crate::geom::Rectangle;
 use crate::font::{Fonts, font_from_style, DISPLAY_STYLE};
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue};
+use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
+use super::sleep_status::SleepStatus;
 use super::turn::{Turn, turned};
-use crate::framebuffer::{Framebuffer, Pixmap};
+use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::settings::{IntermKind, LOGO_SPECIAL_PATH, COVER_SPECIAL_PATH, COVER_FILL_SPECIAL_PATH};
 use crate::metadata::{SortMethod, BookQuery, sort};
 use crate::color::{TEXT_NORMAL, TEXT_INVERTED_HARD};
@@ -37,6 +39,8 @@ pub struct Intermission {
     halt: bool,
     // The display rotation the screen is drawn at.
     rotation: i8,
+    // The display rotation the screen is looked at: an image's own once drawn.
+    looked_at: Cell<i8>,
 }
 
 pub enum Message {
@@ -119,7 +123,27 @@ impl Intermission {
             message,
             halt: kind == IntermKind::PowerOff,
             rotation: context.display.rotation,
+            looked_at: Cell::new(context.display.rotation),
         }
+    }
+
+    /// Writes `text` in a banner along the bottom of the screen, and queues only the banner.
+    pub fn show_status(&mut self, text: String, rq: &mut RenderQueue, fonts: &mut Fonts) {
+        match self.children.first_mut().and_then(|child| child.downcast_mut::<SleepStatus>()) {
+            Some(banner) => banner.set_text(text),
+            None => {
+                let turn = Turn::between(&CURRENT_DEVICE, self.looked_at.get(), self.rotation);
+                self.children.push(Box::new(SleepStatus::new(self.rect, turn, text, fonts)));
+            }
+        }
+        let banner = &self.children[0];
+        rq.add(RenderData::new(banner.id(), *banner.rect(), UpdateMode::Gui));
+    }
+
+    pub fn status(&self) -> Option<&str> {
+        self.children.first()
+            .and_then(|child| child.downcast_ref::<SleepStatus>())
+            .map(SleepStatus::text)
     }
 }
 
@@ -164,10 +188,10 @@ fn image_rotation(device: &Device, current: i8, (width, height): (f32, f32)) -> 
 /// How far from its proportions a filled image may be stretched: beyond, it stays whole.
 const MAX_STRETCH: f32 = 1.25;
 
-/// The image or book cover at `path`, as large as `rect` allows once in its own
+/// The image or book cover at `path`, with the display rotation it is looked at, as large as `rect` allows once in its own
 /// orientation, and turned to be drawn on a display at `rotation`. With `fill`, stretched
 /// to all of `rect` if that takes no more than `MAX_STRETCH`.
-fn image_pixmap(path: &Path, rect: Rectangle, rotation: i8, fill: bool, samples: usize) -> Option<Pixmap> {
+fn image_pixmap(path: &Path, rect: Rectangle, rotation: i8, fill: bool, samples: usize) -> Option<(Pixmap, i8)> {
     let mut doc = open(path)?;
     let dims = doc.preview_dims()?;
     let target = image_rotation(&CURRENT_DEVICE, rotation, dims);
@@ -187,7 +211,7 @@ fn image_pixmap(path: &Path, rect: Rectangle, rotation: i8, fill: bool, samples:
     println!("Sleep image {}: {}×{}, {}, stretch {:.2}, {}.", path.display(), dims.0, dims.1,
              if target == rotation { "not turned" } else { "turned" }, stretch,
              if filled { "filled" } else { "whole" });
-    Some(if target == rotation { pixmap } else { turned(&pixmap, turn) })
+    Some((if target == rotation { pixmap } else { turned(&pixmap, turn) }, target))
 }
 
 /// The sleep screen keeps the input from the views beneath, but lets the background updates
@@ -248,8 +272,9 @@ impl View for Intermission {
                 }
             },
             Message::Image { ref path, fill } => {
-                if let Some(pixmap) = image_pixmap(path, self.rect, self.rotation, fill,
-                                                   CURRENT_DEVICE.color_samples()) {
+                if let Some((pixmap, looked_at)) = image_pixmap(path, self.rect, self.rotation, fill,
+                                                                CURRENT_DEVICE.color_samples()) {
+                    self.looked_at.set(looked_at);
                     let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
                     let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
                     let pt = self.rect.min + pt!(dx, dy);
@@ -267,6 +292,11 @@ impl View for Intermission {
 
     fn might_rotate(&self) -> bool {
         false
+    }
+
+    // Its status banner is a child, and it still draws itself.
+    fn is_background(&self) -> bool {
+        true
     }
 
     fn rect(&self) -> &Rectangle {
@@ -294,6 +324,11 @@ impl View for Intermission {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use fxhash::FxHashMap;
+    use crate::color::{Color, BLACK, WHITE};
+    use crate::font::{FontFamily, FontOpener, NORMAL_STYLE};
+    use crate::framebuffer::UpdateMode;
+    use crate::view::render;
     use crate::gesture::GestureEvent;
     use crate::reader_hub::worker::{Notice, StatusLine};
 
@@ -365,14 +400,14 @@ mod tests {
                 .map(|(x, y)| pixmap.get_pixel(x * w / 4, y * h / 4).gray())
         };
 
-        let pixmap = image_pixmap(&path, rect![0, 0, 400, 300], landscape, false, 1).unwrap();
+        let (pixmap, _) = image_pixmap(&path, rect![0, 0, 400, 300], landscape, false, 1).unwrap();
         assert_eq!(pixmap.width, 400);
         assert!((266..=268).contains(&pixmap.height), "height {}", pixmap.height);
         let expected = turned(&quadrants, Turn::between(&CURRENT_DEVICE, portrait, landscape));
         assert_ne!(expected.data, quadrants.data);
         assert_eq!(greys(&pixmap).to_vec(), expected.data);
 
-        let pixmap = image_pixmap(&path, rect![0, 0, 300, 400], portrait, false, 1).unwrap();
+        let (pixmap, _) = image_pixmap(&path, rect![0, 0, 300, 400], portrait, false, 1).unwrap();
         assert!((266..=268).contains(&pixmap.width), "width {}", pixmap.width);
         assert_eq!(pixmap.height, 400);
         assert_eq!(greys(&pixmap).to_vec(), quadrants.data);
@@ -387,7 +422,7 @@ mod tests {
                                                      COUNT.fetch_add(1, Ordering::Relaxed)));
         let pixmap = Pixmap { width, height, samples: 1, data: vec![128; (width * height) as usize] };
         pixmap.save(path.to_str().unwrap()).unwrap();
-        let drawn = image_pixmap(&path, rect, rotation, fill, 1).unwrap();
+        let (drawn, _) = image_pixmap(&path, rect, rotation, fill, 1).unwrap();
         std::fs::remove_file(path).unwrap();
         (drawn.width, drawn.height)
     }
@@ -422,6 +457,130 @@ mod tests {
         let (width, height) = drawn_size(185, 300, rect![0, 0, 300, 400], portrait, false);
         assert_eq!(height, 400);
         assert!((246..=248).contains(&width), "width {}", width);
+    }
+
+    const WIDTH: i32 = 1264;
+    const HEIGHT: i32 = 1680;
+    const UNTOUCHED: Color = Color::Gray(0x4d);
+
+    /// Opened by absolute path: other tests read files relative to the crate.
+    fn fonts() -> Fonts {
+        let opener = FontOpener::new().unwrap();
+        let open = |name: &str| {
+            opener.open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts").join(name)).unwrap()
+        };
+        let family = || FontFamily {
+            regular: open("NotoSans-Regular.ttf"),
+            italic: open("NotoSans-Italic.ttf"),
+            bold: open("NotoSans-Bold.ttf"),
+            bold_italic: open("NotoSans-BoldItalic.ttf"),
+        };
+        Fonts {
+            sans_serif: family(),
+            serif: family(),
+            monospace: family(),
+            keyboard: open("VarelaRound-Regular.ttf"),
+            display: open("Cormorant-Regular.ttf"),
+        }
+    }
+
+    fn sleep_screen(message: Message) -> Intermission {
+        let rotation = CURRENT_DEVICE.startup_rotation();
+        Intermission {
+            id: ID_FEEDER.next(),
+            rect: rect![0, 0, WIDTH, HEIGHT],
+            children: Vec::new(),
+            message,
+            halt: false,
+            rotation,
+            looked_at: Cell::new(rotation),
+        }
+    }
+
+    /// Draws what `render` draws for `id` alone, over an untouched screen.
+    fn drawn(view: &Intermission, id: Id, fonts: &mut Fonts) -> Pixmap {
+        let mut fb = Pixmap::new(WIDTH as u32, HEIGHT as u32, 1);
+        fb.draw_rectangle(&view.rect, UNTOUCHED);
+        let mut ids = FxHashMap::default();
+        ids.insert(id, vec![view.rect]);
+        render(view, false, &ids, &mut Vec::new(), &mut Vec::new(), &mut fb, fonts, &mut Vec::new());
+        fb
+    }
+
+    #[test]
+    fn the_status_is_drawn_without_the_screen_around_it() {
+        let mut fonts = fonts();
+        let mut screen = sleep_screen(Message::Text("En veille".to_string()));
+        assert_eq!(screen.status(), None);
+        let mut rq = RenderQueue::new();
+        screen.show_status("Synchronisation…".to_string(), &mut rq, &mut fonts);
+        let banner = *screen.child(0).rect();
+        let height = 3 * font_from_style(&mut fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi).x_heights.0 as i32;
+        assert_eq!(banner, rect![0, HEIGHT - height, WIDTH, HEIGHT]);
+
+        let fb = drawn(&screen, screen.child(0).id(), &mut fonts);
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let touched = fb.get_pixel(x as u32, y as u32) != UNTOUCHED;
+                assert_eq!(touched, banner.includes(pt!(x, y)), "{x}, {y}");
+            }
+        }
+        assert_eq!(fb.get_pixel(0, banner.min.y as u32), BLACK, "the line");
+        assert_eq!(fb.get_pixel(0, HEIGHT as u32 - 1), WHITE);
+        assert!((0..WIDTH).any(|x| fb.get_pixel(x as u32, (HEIGHT - height / 2) as u32) != WHITE), "text");
+
+        // Queued for itself, the screen is drawn whole, banner included.
+        let fb = drawn(&screen, screen.id(), &mut fonts);
+        assert_eq!(fb.get_pixel(0, 0), WHITE);
+        assert_eq!(fb.get_pixel(0, banner.min.y as u32), BLACK);
+    }
+
+    #[test]
+    fn a_new_status_replaces_the_one_shown() {
+        let mut fonts = fonts();
+        let mut screen = sleep_screen(Message::Text("En veille".to_string()));
+        let mut rq = RenderQueue::new();
+        screen.show_status("Synchronisation…".to_string(), &mut rq, &mut fonts);
+        let (id, rect) = (screen.child(0).id(), *screen.child(0).rect());
+        screen.show_status("Jeton refusé".to_string(), &mut rq, &mut fonts);
+        assert_eq!(screen.len(), 1);
+        assert_eq!((screen.child(0).id(), *screen.child(0).rect()), (id, rect));
+        assert_eq!(screen.status(), Some("Jeton refusé"));
+        let queued: Vec<_> = rq.iter()
+            .flat_map(|(&(mode, _), pairs)| pairs.iter().map(move |&pair| (mode, pair)))
+            .collect();
+        assert_eq!(queued, [(UpdateMode::Gui, (Some(id), rect)); 2]);
+    }
+
+    #[test]
+    fn a_status_too_long_for_the_screen_is_cut() {
+        let mut fonts = fonts();
+        let mut screen = sleep_screen(Message::Text("En veille".to_string()));
+        screen.show_status("m".repeat(200), &mut RenderQueue::new(), &mut fonts);
+        let banner = *screen.child(0).rect();
+        let fb = drawn(&screen, screen.child(0).id(), &mut fonts);
+        let margin = font_from_style(&mut fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi).em() as i32 / 2;
+        // Below the line.
+        for y in banner.min.y + 8..banner.max.y {
+            for x in (0..margin).chain(WIDTH - margin..WIDTH) {
+                assert_eq!(fb.get_pixel(x as u32, y as u32), WHITE, "{x}, {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_status_lies_at_the_bottom_of_a_cover_turned_on_the_screen() {
+        // A wide cover on a portrait screen.
+        let path = std::env::temp_dir().join(format!("plato-status-{}.png", std::process::id()));
+        Pixmap { width: 30, height: 20, samples: 1, data: vec![128; 600] }.save(path.to_str().unwrap()).unwrap();
+        let mut fonts = fonts();
+        let mut screen = sleep_screen(Message::Image { path: path.clone(), fill: false });
+        drawn(&screen, screen.id(), &mut fonts);
+        screen.show_status("Synchronisation…".to_string(), &mut RenderQueue::new(), &mut fonts);
+        let banner = *screen.child(0).rect();
+        assert_eq!(banner.height() as i32, HEIGHT, "{banner}");
+        assert!(banner.min.x == 0 || banner.max.x == WIDTH, "{banner}");
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

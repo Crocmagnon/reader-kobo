@@ -472,15 +472,15 @@ fn main() -> Result<(), Error> {
                 },
                 Event::PrepareSuspend => {
                     wait_for_all(&mut updating, &mut context);
-                    let action = sleep.prepare(&tx, &mut context);
+                    let action = sleep.prepare(view.as_mut(), &tx, &mut rq, &mut context);
                     apply_wifi(action, "suspend", &mut context, &tx);
                 },
-                Event::ReaderHub(plato_core::reader_hub::worker::Notice::SleepDone(seq)) => {
-                    let action = sleep.sync_over(seq, &tx, &mut context);
+                Event::ReaderHub(plato_core::reader_hub::worker::Notice::SleepDone(seq, status)) => {
+                    let action = sleep.sync_over(seq, status, view.as_mut(), &tx, &mut rq, &mut context);
                     apply_wifi(action, "suspend", &mut context, &tx);
                 },
                 Event::SleepSyncLimit(seq) => {
-                    let action = sleep.sync_limit(seq, &tx, &mut context);
+                    let action = sleep.sync_limit(seq, view.as_mut(), &tx, &mut rq, &mut context);
                     apply_wifi(action, "suspend", &mut context, &tx);
                 },
                 Event::Suspend => {
