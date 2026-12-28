@@ -165,7 +165,7 @@ Essais sur la H₂O et la Colour :
 - Si tu recules sur une liseuse et tournes une page sur l'autre avant de synchroniser, la position la plus avancée gagne sans question (règle du serveur).
 - Livre fermé à l'instant où un envoi se prépare, ou ouvert puis fermé entièrement pendant une même requête (30 s au plus) : l'ancienne page peut écraser la position reçue, ou la page tournée se perdre si la réponse apporte aussi une nouvelle version du fichier. *(Accepté par Gabriel le 2026-12-28 : il faut en plus une position ou une version nouvelle dans cette réponse.)*
 - Réponse du serveur perdue, puis retour d'une page en arrière : la question peut proposer une page venue de cette même liseuse. Aucune position perdue. *(Accepté par Gabriel le 2026-12-28 ; à réexaminer avec la synchro de mise en veille.)*
-- Recentrer la question si on tourne la liseuse pendant qu'elle est affichée (les boîtes de dialogue ne le font pas aujourd'hui).
+- Après « Y aller » ou une adoption silencieuse, changer la taille du texte ou les marges sans tourner de page peut renvoyer une position en arrière d'environ une page au plus. *(Accepté par Gabriel le 2026-12-28.)*
 - Synchro au réveil, ou à intervalle pendant la lecture.
 - Synchro de veille depuis l'accueil.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
