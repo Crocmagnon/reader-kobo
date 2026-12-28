@@ -9,7 +9,7 @@ scenarios, saves a screenshot after each step under target/e2e/shots/<scenario>/
 everything (--keep leaves the stack, the emulator and the Settings.toml link in place). Exits non-zero on the first
 failed assertion. Assertions read `tools/emu state`, the client's state file and Readeck's API.
 """
-import json, os, pathlib, re, signal, subprocess, sys, time, urllib.parse, uuid
+import json, os, pathlib, re, shutil, signal, subprocess, sys, time, urllib.parse, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E2E = ROOT / "target/e2e"
@@ -24,6 +24,7 @@ import stack  # noqa: E402  (reader-hub's dev/stack/stack.py)
 ORCHARD = "Notes from an Abandoned Orchard"
 KEEPER = "The Keeper of the Northern Light"
 CLOCKMAKER = "The Clockmaker's Apprentice"
+BOOK = "Three Stories"  # BookOrbit's: the three articles as chapters
 
 # Framebuffer coordinates on the home view (1264×1680, thumbnail view).
 ROW_Y, ROW_H = 290, 170       # first shelf row, row height
@@ -500,6 +501,51 @@ def added_elsewhere():
     raise AssertionError(f"the new bookmark is not listed: {state()}")
 
 
+def stack_book():
+    """The stack's BookOrbit book of three chapters, as reader-hub lists it."""
+    return next(d for d in stack.hub_sync()["documents"] if d["title"] == BOOK)
+
+
+def republish_book():
+    """A new version of that book: a paragraph added at its end, then a rescan."""
+    env = stack.read_env()
+    articles = E2E / "new-version"
+    subprocess.run(["rm", "-rf", articles], check=True)
+    shutil.copytree(STACK / "articles", articles)
+    chapters = sorted(articles.glob("*.html"))
+    chapters[-1].write_text(chapters[-1].read_text().replace("</article>", "<p>One more line.</p></article>"))
+    # Renamed into place: BookOrbit's scan misses a file rewritten where it is.
+    stack.epub(articles / "book.epub", BOOK, "Reader Hub", "en", chapters)
+    os.replace(articles / "book.epub", STACK / "run/books/three-stories/three-stories.epub")
+    stack.bookorbit_from_env(env).scan(env["BOOKORBIT_USER"], env["BOOKORBIT_PASSWORD"])
+
+
+def new_version_while_open():
+    open_book(BOOK)
+    path = state()["path"]
+    forward()
+    sync_in_reader()
+    before = stack_book()
+    old = before["file"]
+    republish_book()
+    new = wait(lambda: (f := stack_book()["file"]) != old and f, "reader-hub to list the new version", 60)
+    sync_in_reader(bars=True)  # announces it, the old one on screen
+    for _ in range(2):
+        forward()
+    page = state()["page"]
+    sync_in_reader(bars=True)
+    s = state()
+    assert (s["path"], s["page"], s["question"]) == (path, page, None), s
+    sent = stack_book()["state"]
+    assert sent["position_rev"] > before["state"]["position_rev"], f"the pages turned were not sent: {sent}"
+    assert sent["position"]["file"] == new, sent
+    close_book()
+    open_book(BOOK)
+    s = state()
+    assert new[:12] in s["path"] and s["page"] == page, s
+    close_book()
+
+
 def offline():
     env = stack.read_env()
     titles = state()["titles"]
@@ -530,7 +576,8 @@ def answers(url):
 
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
-             question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere, offline]
+             question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
+             new_version_while_open, offline]
 
 
 # --- Setup and teardown.
