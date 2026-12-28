@@ -151,7 +151,7 @@ Deux PR, chacune utile seule et essayée sur les deux liseuses avant d'être fus
 
 ## Ce qui montre que ça marche
 
-Tests automatiques : détection de la candidate et effets des deux réponses (dont une position déjà en file, et « Rester ici » en arrière de la position reçue) ; passe de veille sans téléchargement ni mise à jour ; avis de fin dans tous les cas ; pause après expiration pendant l'attente du Wi-Fi, mais pas pendant une requête ; livre fermé pendant les téléchargements, avec et sans réponse donnée ; position reçue au milieu d'une page, non renvoyée tant que la page n'est pas tournée ; annotations ouvertes puis quittées, le livre reste ouvert. Un scénario de bout en bout dans l'émulateur avec la pile locale : une position posée par un autre appareil, puis chacune des deux réponses, vérifiées côté serveur.
+Tests automatiques : détection de la candidate et effets des deux réponses (dont une position déjà en file, et « Rester ici » en arrière de la position reçue) ; passe de veille sans téléchargement ni mise à jour ; avis de fin dans tous les cas ; pause après expiration pendant l'attente du Wi-Fi, mais pas pendant une requête ; livre fermé pendant les téléchargements, avec et sans réponse donnée ; position reçue au milieu d'une page, non renvoyée tant que la page n'est pas tournée ; annotations ouvertes puis quittées, le livre reste ouvert. Un scénario de bout en bout dans l'émulateur avec la pile locale : une position posée par un autre appareil, puis chacune des deux réponses, vérifiées côté serveur. D'autres pour la veille : page envoyée, connexion pendant l'attente, limite atteinte sans Wi-Fi ou serveur gelé, réveil pendant la synchro, question au réveil, dictionnaire par-dessus le livre.
 
 Essais sur la H₂O et la Colour :
 
@@ -179,5 +179,5 @@ Essais sur la H₂O et la Colour :
 ## Laissé au constructeur
 
 - La forme de la boîte de dialogue (extension de `Dialog` ou vue dédiée) et la façon de garder une question en attente.
-- Les noms des commandes, avis et tâches, et la façon de représenter l'attente de la veille dans `app.rs`.
+- Les noms des commandes, avis et tâches, et la façon de représenter l'attente de la veille.
 - La façon de reconnaître le résultat d'une synchro lancée depuis le lecteur pour en afficher la notification.

@@ -231,7 +231,7 @@ Notice::SleepDone(u32)            // toujours envoyé, en dernier, après Applie
   - `expire_before_the_wait_does_not_pause` : `Expire` envoyé pendant la requête, qui échoue ensuite en `NoNetwork` ; `Interrupted(n)`, puis une synchro automatique passe.
   - `sleep_done_carries_the_latest_seq` : `Sleep` 1 puis 2 fusionnés donnent `SleepDone(2)` seulement.
 - [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::worker`.
-- [ ] **Step 3: implémenter.** `Ask` gagne `sleep: Option<u32>` (le plus grand à la fusion) et `light: bool` (vrai seulement si toutes les demandes fusionnées le sont). `wait_for_wifi` fusionne aussi : `Sync` ou `Update` reçu pendant l'attente met `light` à faux, `Sleep` y met à jour `sleep`. `wait_for_wifi` note l'instant de son début : `Expire` plus ancien vaut `Interrupted`, plus récent vaut `GaveUp`. Hors attente, `Expire` ne fait rien. La trace dit « sleep ».
+- [ ] **Step 3: implémenter.** `Ask` gagne `sleep: Option<u32>` (le plus grand à la fusion) et `light: bool` (vrai seulement si toutes les demandes fusionnées le sont). `wait_for_wifi` fusionne aussi : `Sync` ou `Update` reçu pendant l'attente met `light` à faux, `Sleep` y met à jour `sleep`. `wait_for_wifi` note l'instant de son début : `Expire` plus ancien vaut `Interrupted`, plus récent vaut `GaveUp`. Hors attente, `Expire` marque la demande de veille encore en file : si sa requête échoue ensuite faute de réseau, la passe finit en `Interrupted`, sans demander le Wi-Fi ; toute demande arrivée après l'annule. Sans demande de veille en file, il ne fait rien. `ModeChanged { may_ask_wifi: true }` reçu pendant l'attente met aussi `light` à faux. La trace dit « sleep ».
 - [ ] **Step 4: vérifier** : même commande puis tout le workspace, PASS. **Step 5: commit** : « Synchro de veille : sans téléchargement, avec une fin toujours annoncée ».
 
 ### Task 8: veille partagée avec l'émulateur, sans rien changer à la veille
@@ -259,13 +259,13 @@ impl Sleep {
 Décisions :
 - `Sleep` remplace `PrepareSuspend` et `Suspend` dans la liste `tasks` d'`app.rs`, où ne reste que `CheckBattery`. Les deux étapes ne coexistent jamais aujourd'hui : `PrepareSuspend` retire sa tâche avant de poser `Suspend`.
 - `app.rs` garde : `wait_for_all`, l'essai de version (`trial.validate`), le refus de dormir en charge, le réveil programmé, `suspend.sh` et `resume.sh`, les scripts Wi-Fi, `voyage_wifi`. `wait_for_all` et `trial.validate` passent avant `prepare`, qui enregistre les réglages, prévient reader-hub, écrit la bibliothèque, éteint l'éclairage et rend l'action Wi-Fi, dans cet ordre.
-- `PrepareSuspend` reçu hors de l'étape `Preparing`, ou `Suspend` hors de l'étape `Suspending`, est ignoré : la minuterie a pu envoyer l'évènement juste avant un réveil. C'est le seul changement de comportement.
-- Le chemin de veille du Kindle Voyage (`voyage_sleep.rs`) n'est pas touché.
-- Émulateur : le bouton d'alimentation relâché endort ou réveille, comme sur la liseuse. À `Suspend`, il ne fait que noter « endormi » et le tracer ; il ne se rendort pas de lui-même. Les entrées tactiles sont sans effet sur le livre tant qu'il dort, comme sous l'écran de veille de la liseuse. Majuscule+S/P/C, qui affichent les écrans sans rien endormir, ne changent pas.
+- `PrepareSuspend` reçu hors de l'étape `Preparing`, ou `Suspend` hors de l'étape `Suspending`, est ignoré : la minuterie a pu envoyer l'évènement juste avant un réveil. C'est le seul changement de comportement. `PrepareShare`, qui vide `tasks`, remet aussi `Sleep` à zéro.
+- Le chemin de veille du Kindle Voyage (`voyage_sleep.rs`) n'est pas touché. Ni la CI ni le build Kobo ne compilent ses blocs d'`app.rs` : lancer une fois son build (`tools/kindle-build`), ou dire dans la PR qu'il n'a pas été compilé.
+- Émulateur : le bouton d'alimentation relâché endort ou réveille, comme sur la liseuse. À `Suspend`, il ne fait que noter « endormi » et le tracer ; il ne se rendort pas de lui-même. Les entrées tactiles sont sans effet sur le livre tant qu'il dort, comme sous l'écran de veille de la liseuse. Majuscule+S/P/C, qui affichent les écrans sans rien endormir, ne changent pas. À la sortie ou au redémarrage pendant `Suspending` ou « endormi », il n'enregistre pas l'éclairage (il vaut 0), comme la liseuse.
 - Une radio éteinte ne coupe pas le vrai réseau de la machine : pour simuler l'absence de Wi-Fi, un scénario arrête reader-hub (connexion refusée, lue comme « pas de réseau ») et retient la connexion simulée.
-- `tools/emu state` gagne `sleep` (`null`, `"preparing"`, `"suspending"`, `"asleep"`), `light` (intensité courante) et `radio`. Nouvelle commande `netup hold|release` : `hold` retient le `NetUp` simulé, `release` l'envoie si la radio est allumée.
+- `tools/emu state` gagne `sleep` (`null`, `"preparing"`, `"suspending"`, `"asleep"`), `sleep_screen` (l'`Intermission` est affichée : `view` rend `home` ou `reader` même dessous), `light` (intensité courante) et `radio`. Nouvelle commande `netup hold|release` : `hold` retient le `NetUp` simulé, `release` l'envoie si la radio est allumée.
 
-- [ ] **Step 1: écrire les tests qui échouent.** Dans `sleep.rs`, sur la partie testable sans `Context` (étape et minuterie) : une étape remplace l'autre ; une minuterie annulée n'envoie rien ; un évènement en retard est ignoré. Scénarios : `sleep_and_wake_from_home` (bouton : écran de veille, éclairage à 0 et radio coupée à l'étape `suspending`, `asleep` 15 s après ; bouton : accueil à l'écran, éclairage revenu) ; `wake_while_preparing` (réveil avant 3 s : toujours éveillée 5 s plus tard).
+- [ ] **Step 1: écrire les tests qui échouent.** Dans `sleep.rs`, sur la partie testable sans `Context` (étape et minuterie) : une étape remplace l'autre ; une minuterie annulée n'envoie rien ; un évènement en retard est ignoré. Scénarios : `sleep_and_wake_from_home` (radio d'abord allumée et vérifiée, car l'émulateur démarre radio éteinte : reader-hub arrêté, « Synchroniser », reader-hub relancé ; bouton : `sleep_screen`, éclairage à 0 et radio coupée à l'étape `suspending`, `asleep` 15 s après ; bouton : plus de `sleep_screen`, éclairage revenu, un livre s'ouvre) ; `wake_while_preparing` (réveil avant 3 s : plus de `sleep_screen`, toujours éveillée 5 s plus tard).
 - [ ] **Step 2: vérifier l'échec.** **Step 3: implémenter.** Deux commits : la veille déplacée dans `plato_core`, puis l'émulateur et ses scénarios.
 - [ ] **Step 4: vérifier** : `cargo test --workspace --locked`, `tools/e2e/run.py` en entier, build Kobo avec `tools/kobo-build.sh`.
 
@@ -286,28 +286,30 @@ Stage::Syncing                                    // entre Preparing et Suspendi
 impl Sleep {
     pub fn sync_over(&mut self, seq: u32, hub: &Hub, context: &mut Context) -> Option<Action>; // SleepDone
     pub fn sync_limit(&mut self, seq: u32, hub: &Hub, context: &mut Context) -> Option<Action>; // SleepSyncLimit
-    pub fn hears_net_up(&self, context: &Context) -> bool;
+    pub fn hears_net_up(&self, book_open: bool) -> bool;
 }
 ```
 
 Décisions :
 - `suspending` : livre reader-hub ouvert → `Snapshot` puis `Sleep`, sans `Interrupt`, et `Some(numéro)` ; sinon `Interrupt` comme aujourd'hui, et `None`. Le numéro augmente à chaque veille ; l'étape `Syncing` garde celui qu'elle attend.
-- `fall_asleep` reçoit aussi les vues de `history` (un itérateur : les deux binaires ne les rangent pas dans le même type) et appelle `save_reading` sur tous leurs `Reader`, en plus d'`Event::Suspend` à la vue du dessus.
+- `fall_asleep` reçoit aussi les vues de `history` (`impl Iterator<Item = &mut Box<dyn View>>` : les deux binaires ne les rangent pas dans le même type) et appelle `save_reading` sur tous leurs `Reader`, en plus d'`Event::Suspend` à la vue du dessus.
 - `prepare` : réglages, écriture de la bibliothèque, éclairage éteint, puis `suspending`. S'il rend un numéro : étape `Syncing`, limite de 20 s, pas d'action Wi-Fi ; sinon coupure du Wi-Fi et étape `Suspending`, comme aujourd'hui.
-- `sync_over` et `sync_limit` ne mènent à cette même suite que si l'étape est `Syncing` avec ce numéro ; sinon ils ne font rien. La suite ne se joue donc qu'une fois, et jamais après un réveil. `sync_limit` envoie d'abord `Expire` et laisse une trace.
+- `sync_over` et `sync_limit` ne mènent à cette même suite que si l'étape est `Syncing` avec ce numéro ; sinon ils ne font rien. La suite ne se joue donc qu'une fois, et jamais après un réveil. Une fonction interne sans `Context`, que `plato_core` ne sait pas construire dans ses tests, décide si un numéro termine l'attente. `sync_limit` envoie d'abord `Expire` et laisse une trace.
 - `wake` pendant `Syncing` : rétablit l'éclairage sans appeler `wifi.resume`, puis fait comme pour `Preparing` (retirer l'`Intermission`, `ClockTick`, `BatteryTick`).
-- `app.rs` : rotation, batterie et inactivité traitent toute étape comme endormie ; bouton, étui et prise USB réveillent à toute étape ; prise secteur et débranchement traitent `Syncing` comme `Preparing` ; la sortie de Plato n'enregistre pas l'éclairage pendant `Syncing` (il vaut 0).
-- `hears_net_up` : faux à l'étape `Suspending`, et à `Preparing` si aucun livre reader-hub n'est ouvert (`book_open`) : la veille depuis l'accueil ne change pas. Vrai à `Syncing`, ou à `Preparing` avec un livre ouvert : `NetUp` atteint `net_up` et le worker, sans notification.
+- `app.rs` : rotation, batterie et inactivité traitent toute étape comme endormie ; bouton, étui et prise USB réveillent à toute étape ; prise secteur et débranchement traitent `Syncing` comme `Preparing` ; la sortie de Plato, comme celle de l'émulateur, n'enregistre pas l'éclairage pendant `Syncing` (il vaut 0).
+- `hears_net_up` : faux à l'étape `Suspending`, et à `Preparing` si aucun livre reader-hub n'est ouvert (`book_open`) : la veille depuis l'accueil ne change pas. Vrai à `Syncing`, ou à `Preparing` avec un livre ouvert : `NetUp` reçoit alors le même traitement qu'éveillée (`wifi_events::net_up`, `context.online = true`, `reader_hub::net_up`, vue du dessus et accueil resté dans `history`), sauf la notification, et sans rien ajouter à la vraie `RenderQueue` : sinon la traduction ou Wikipédia resteraient sans réseau après le réveil, ou dessineraient sur l'écran de veille.
 - La reprise de `Suspend` pendant la charge ne relance pas de synchro.
 
 - [ ] **Step 1: écrire les tests qui échouent.** Dans `ui.rs`, sur `Session` : livre ouvert → commandes `Snapshot`, `Sleep`, et numéro croissant ; pas de livre → `Interrupt` seul. Dans `sleep.rs` : bon numéro à l'étape `Syncing` → suite ; ancien numéro après une nouvelle veille, réveil sans nouvelle veille, fin après la limite → rien ; `hears_net_up` à chaque étape, avec et sans livre ouvert. Scénarios :
-  - `sleep_sends_the_page` : page tournée, bouton ; la page est sur reader-hub, puis `suspending` sans attendre la limite ;
+  - `sleep_sends_the_page` : page tournée, bouton ; la page est sur reader-hub, et `suspending` arrive moins de 10 s après la fin de `preparing` ;
   - `sleep_syncs_once_connected` : reader-hub arrêté et `netup hold`, bouton ; étape `syncing`, radio allumée ; reader-hub relancé, `netup release` ; la page arrive, puis `suspending` ;
-  - `sleep_gives_up` : pareil sans relancer reader-hub ni la connexion ; `suspending` 20 s après `syncing`, synchros en pause ; une seconde veille ne passe pas par l'attente ;
-  - `sleep_with_a_frozen_hub` : reader-hub gelé (`SIGSTOP`) ; `suspending` après 20 s ; réveil, reader-hub dégelé : pas en pause, et toujours éveillée 45 s plus tard ;
-  - `wake_during_the_sleep_sync` : réveil pendant `syncing` ; éclairage revenu, page à l'écran, la synchro finit, toujours éveillée 30 s plus tard ; une nouvelle veille va jusqu'à `suspending` ;
-  - `question_on_wake` : position étrangère reçue à la veille ; rien sur l'écran de veille ; la question au réveil, sans que la page bouge ;
+  - `sleep_gives_up` : pareil sans relancer reader-hub ni la connexion ; `suspending` entre 18 et 25 s après `syncing`, puis « En pause » dans les 5 s ; une seconde veille atteint `suspending` moins de 5 s après `preparing` (l'étape `syncing` peut exister un instant) ;
+  - `sleep_with_a_frozen_hub` : reader-hub gelé (`SIGSTOP`, `SIGCONT` dans un `finally`) ; `suspending` entre 18 et 25 s après `syncing` (sans limite, la requête expirerait à 30 s) ; réveil, reader-hub dégelé : la synchro finit, pas de pause, toujours éveillée 5 s après ;
+  - `wake_during_the_sleep_sync` : reader-hub gelé pour retenir `syncing` ; réveil, puis reader-hub dégelé ; éclairage revenu, plus de `sleep_screen`, une page se tourne, la synchro finit, toujours éveillée 30 s plus tard ; une nouvelle veille va jusqu'à `suspending` ;
+  - `question_on_wake` : position étrangère reçue à la veille ; pas de question sous l'écran de veille ; la question au réveil, sans que la page bouge ;
   - `sleep_under_the_dictionary` : dictionnaire ouvert par-dessus le livre après une page tournée ; la page courante arrive.
+
+  Chaque scénario marche seul et dans la suite : ceux qui attendent le Wi-Fi vérifient d'abord que la radio n'est pas connectée, et l'éteignent sinon ; tous rendent la main éveillés, reader-hub en marche, `netup release`, et une synchro à la main levant la pause.
 - [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core sleep`, `cargo test -p plato-core reader_hub::ui` et les scénarios.
 - [ ] **Step 3: implémenter.** **Step 4: vérifier** : `cargo test --workspace --locked`, puis `tools/e2e/run.py` en entier, PASS ; build Kobo avec `tools/kobo-build.sh`.
 - [ ] **Step 5: commit** : « Synchroniser à la mise en veille, livre ouvert ».
