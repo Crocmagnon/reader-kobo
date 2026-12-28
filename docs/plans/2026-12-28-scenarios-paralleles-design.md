@@ -1,6 +1,6 @@
 # Scénarios de bout en bout : les répartir sur plusieurs émulateurs
 
-Date : 2026-12-28 · Statut : à approuver par Gabriel
+Date : 2026-12-28 · Statut : approuvée par Gabriel le 2026-12-28
 
 ## Intention
 
