@@ -78,6 +78,7 @@ use self::menu::MenuKind;
 use self::theme::ThemeProp;
 use crate::context::Context;
 use crate::wifi::{Use, WifiMode};
+use self::intermission::Intermission;
 
 // Border thicknesses in pixels, at 300 DPI.
 pub const THICKNESS_SMALL: f32 = 1.0;
@@ -266,9 +267,31 @@ pub fn render(view: &dyn View, wait: bool, ids: &FxHashMap<Id, Vec<Rectangle>>, 
     }
 }
 
+/// The ids of the sleep screen `view` shows, and of its banner.
+fn sleep_screen_ids(view: &dyn View) -> Option<Vec<Id>> {
+    let mut screens: Vec<&dyn View> = view.children().iter()
+        .map(|child| child.as_ref())
+        .filter(|child| child.is::<Intermission>())
+        .collect();
+    if screens.is_empty() {
+        return None;
+    }
+    let mut ids = Vec::new();
+    while let Some(screen) = screens.pop() {
+        ids.push(screen.id());
+        screens.extend(screen.children().iter().map(|child| child.as_ref()));
+    }
+    Some(ids)
+}
+
 #[inline]
 pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut Context, updating: &mut Vec<UpdateData>) {
-    for ((mode, wait), pairs) in rq.drain() {
+    let shown = sleep_screen_ids(view);
+    for ((mode, wait), mut pairs) in rq.drain() {
+        // Anything else would draw over the sleep screen, or have it redrawn.
+        if let Some(shown) = &shown {
+            pairs.retain(|(id, _)| id.is_some_and(|id| shown.contains(&id)));
+        }
         let mut ids = FxHashMap::default();
         let mut rects = Vec::new();
         let mut bgs = Vec::new();

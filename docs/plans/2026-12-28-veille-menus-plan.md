@@ -46,11 +46,11 @@
 
 **Décision :** si `view` a des enfants `Intermission`, seules les entrées de la file portant l'identifiant de l'un d'eux ou de ses descendants (le bandeau) sont dessinées ; les autres, `expose` compris, sont jetées. Vérifier que chaque retrait d'une `Intermission` est suivi d'un dessin complet (veille, partage USB) ; sinon, le dire au lieu de contourner.
 
-- [ ] Tests, vus en échec d'abord, avec une vue portant un enfant ordinaire et une `Intermission` :
+- [x] Tests, vus en échec d'abord, avec une vue portant un enfant ordinaire et une `Intermission` :
   - l'enfant ordinaire en file : aucune mise à jour de l'écran ;
   - l'`Intermission`, puis son bandeau, en file : dessinés ;
   - l'`Intermission` retirée et un `expose` complet : l'enfant ordinaire est dessiné.
-- [ ] Implémenter, `cargo test -p plato-core view` vert, commit.
+- [x] Implémenter, `cargo test -p plato-core view` vert, commit.
 
 ### Tâche 3 : scénarios et documentation
 
