@@ -58,12 +58,9 @@ pub fn relayout_position(doc: &mut dyn Document, current: usize,
 ///
 /// A position received from another device can point within a page, and must not be replaced
 /// by that page's start: it would then be sent back as a page turned here.
+/// It can also come before that start: the first page of a spine document holds everything from
+/// the document's beginning.
 pub fn kept_position(doc: &mut dyn Document, saved: usize, current: usize) -> usize {
-    // `current` starts a page: an earlier position is never on it, and needs no layout.
-    if saved < current {
-        return current;
-    }
-
     if saved == current || doc.resolve_location(Location::Exact(saved)) == Some(current) {
         saved
     } else {

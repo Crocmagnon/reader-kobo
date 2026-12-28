@@ -1843,7 +1843,7 @@ mod chapter_turn_tests {
         doc
     }
 
-    fn notes_document(files: &[(&str, &str)]) -> EpubDocument {
+    pub(super) fn notes_document(files: &[(&str, &str)]) -> EpubDocument {
         use std::io::Write;
         use zip::write::SimpleFileOptions;
         static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -2162,6 +2162,8 @@ mod relayout_position_tests {
 mod kept_position_tests {
     use super::*;
     use crate::document::kept_position;
+    use crate::reader_hub::adapters::epub::to_native;
+    use crate::reader_hub::domain::types::Position;
 
     /// The test book, and the start of its third page.
     fn book() -> (EpubDocument, usize) {
@@ -2174,6 +2176,23 @@ mod kept_position_tests {
             current = doc.resolve_location(Location::Next(current)).unwrap();
         }
         (doc, current)
+    }
+
+    /// An illustration has no text to count, so a position received in it is its very start,
+    /// which comes before its first page.
+    #[test]
+    fn a_position_before_the_first_page_of_its_document_is_kept() {
+        let mut doc = super::chapter_turn_tests::notes_document(&[
+            ("cover.xhtml", r#"<html><body><img src="cover.png"/></body></html>"#),
+            ("text.xhtml", "<html><body><p>Text.</p></body></html>"),
+        ]);
+        doc.engine.load_test_fonts();
+        doc.layout(600, 800, 11.0, 300);
+        let received = Position { format: 1, file: "v1".into(), spine: 0, fraction: 0.4, approximate: true };
+        let saved = to_native(&mut doc, &received).unwrap();
+        let current = doc.resolve_location(Location::Exact(saved)).unwrap();
+        assert!(saved < current, "saved {saved}, current {current}");
+        assert_eq!(kept_position(&mut doc, saved, current), saved);
     }
 
     #[test]
