@@ -790,6 +790,27 @@ def question_on_wake():
     close_book()
 
 
+def question_after_waking():
+    keeper_turned()
+    press_power()
+    wait_sleep("suspending", 30)
+    move_elsewhere(KEEPER, 0.9)  # read on another e-reader while this one sleeps
+    stop_hub()
+    emu("netup", "hold")
+    page = state()["page"]
+    s = wake_up()
+    assert s["page"] == page and s["question"] is None, s
+    wait(lambda: state()["radio"] == "on", "the radio on", 10)
+    emu("button", "forward" if page == 0 else "backward")
+    turned = wait(lambda: (p := state()["page"]) != page and [p], "a page turned while waiting for Wi-Fi")[0]
+    start_hub()
+    emu("netup", "release")
+    q = question()
+    assert state()["page"] == turned, state()
+    answer(q["stay"])
+    close_book()
+
+
 def sleep_under_the_dictionary():
     rev = keeper_turned()
     for spot in (PAGE_CENTER, MENU_ICON, APPLICATIONS_ENTRY, DICTIONARY_ENTRY):
@@ -818,7 +839,8 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
              new_version_while_open, offline, sleep_and_wake_from_home, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
-             wake_during_the_sleep_sync, question_on_wake, sleep_under_the_dictionary]
+             wake_during_the_sleep_sync, question_on_wake, question_after_waking,
+             sleep_under_the_dictionary]
 
 
 # --- Setup and teardown.

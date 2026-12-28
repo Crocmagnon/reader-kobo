@@ -322,7 +322,7 @@ Décisions :
 
 Les scénarios couvrent l'enchaînement. Restent propres aux liseuses : le vrai Wi-Fi, l'éclairage, l'endormissement réel, l'étui, la charge.
 
-- [ ] Relecture indépendante de la tête, installation sur la Colour et la H₂O, label `à tester`. Essais, chacun recoupé dans `info.log` :
+- [x] Relecture indépendante de la tête, installation sur la Colour et la H₂O, label `à tester` (2026-12-28 ; liste réduite à la demande de Gabriel, ce qui a été essayé est dans la description de la PR 128). Essais, chacun recoupé dans `info.log` :
   - veille à portée du Wi-Fi : position sur le serveur, liseuse endormie dès la fin ;
   - hors de portée : endormie après 20 s environ ; seconde veille immédiate, sans attente ;
   - mode Wi-Fi « Éteint » : la radio ne s'allume pas ;
@@ -347,4 +347,4 @@ Les scénarios couvrent l'enchaînement. Restent propres aux liseuses : le vrai 
     - sur secteur : la Colour trace « Not suspending while charging » puis s'endort au débranchement ; la H₂O endormie, étui ouvert, se réveille au débranchement ;
     - branchée à un ordinateur pendant la veille : réveil, partage USB, retour normal ;
     - appui long pendant la veille : extinction, éclairage correct au démarrage suivant.
-- [ ] Fusionner selon `CLAUDE.md` après l'essai réussi.
+- [x] Fusionner selon `CLAUDE.md` après l'essai réussi (52a6b96).

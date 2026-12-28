@@ -63,6 +63,7 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `sleep_with_a_frozen_hub` | With reader-hub frozen, `suspending` 20 s after `syncing`; woken and reader-hub unfrozen, the sync ends without a pause and the emulator stays awake. |
 | `wake_during_the_sleep_sync` | With reader-hub frozen to hold `syncing`, the button wakes: light and book back, a page turns; unfrozen, the sync ends and the emulator stays awake 30 s. The next sleep reaches `suspending`. |
 | `question_on_wake` | Another e-reader's position, received by the sleep sync: no question under the sleep screen; at wake-up it is asked, the page not moved. |
+| `question_after_waking` | Another e-reader's position, written while the emulator sleeps: waking syncs, switching the radio on; a page turns meanwhile, then the question is asked, the page not moved. |
 | `sleep_under_the_dictionary` | With the dictionary over the book after a page turned, the sleep sync sends that page. |
 
 ## `tools/emu state`

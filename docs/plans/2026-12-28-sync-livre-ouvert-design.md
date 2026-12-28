@@ -12,10 +12,11 @@ Passer d'une liseuse à l'autre sans fermer son livre. Aujourd'hui, la position 
 - Si une position venue d'ailleurs arrive, montrer où elle mène (chapitre, page, pourcentage) et demander avant de bouger.
 - Continuer à lire pendant la synchro.
 - Synchroniser aussi à la mise en veille, livre ouvert, sans retenir la veille plus de 20 s.
+- Synchroniser au réveil, livre ouvert (ajouté le 2026-12-28, à la demande de Gabriel après les essais de la veille).
 
 ## Non-objectifs
 
-- Synchro automatique pendant la lecture, ou au réveil.
+- Synchro automatique pendant la lecture.
 - Synchro à la mise en veille depuis l'accueil : rien ne change.
 - Mise en veille du Kindle Voyage, qui a son propre chemin : rien ne change. La synchro à la main y fonctionne.
 - Changer le serveur ou ses règles. reader-xteink a sa propre issue (#86).
@@ -88,6 +89,16 @@ L'écran de veille s'affiche tout de suite et l'éclairage s'éteint au même mo
 | Réveil pendant la synchro | la lecture reprend aussitôt, la synchro finit en arrière-plan |
 
 Une synchro déjà en cours au moment de la veille n'est plus coupée si un livre reader-hub est ouvert : elle dispose des mêmes 20 s.
+
+## Au réveil
+
+Avec un livre reader-hub ouvert, un réveil lance la même passe que la mise en veille : positions et statuts, sans téléchargement ni recherche de mise à jour. Elle rattrape ce qui a été lu sur l'autre liseuse pendant la veille. La lecture reprend tout de suite ; si une autre page a été reçue, la question s'affiche quand la réponse arrive, 6 à 8 s après un réveil radio éteinte.
+
+- Wi-Fi « Éteint » ou synchros en pause : la radio ne s'allume pas.
+- Réveil avant que la radio soit coupée (synchro de veille encore en cours, ou pas commencée) : pas de seconde synchro.
+- Nouvelle veille pendant cette synchro : elle suit les règles de la mise en veille, avec ses 20 s.
+
+Contrepartie acceptée par Gabriel : le Wi-Fi s'allume quelques secondes à chaque réveil, et la question peut arriver alors que la lecture a repris.
 
 ## Pourquoi 20 s
 
@@ -170,7 +181,8 @@ Essais sur la H₂O et la Colour :
 - Plato arrêté entre l'adoption d'une position avec une nouvelle version du fichier et l'écriture de la bibliothèque : des pages lues ensuite peuvent être perdues si une position plus récente arrive à la fermeture, et une page immobile peut remplacer la position adoptée. Déjà le cas avant cette conception. *(Accepté par Gabriel le 2026-12-28.)*
 - Ancienne version d'un livre abîmée sur la liseuse : la page immobile peut être renvoyée. Reprendre la version de la position connue quand son début correspond au nom du fichier, et ne calculer le sha256 qu'à défaut, réglerait l'essentiel ; ce calcul relit aujourd'hui le fichier entier à chaque synchro tant que la nouvelle version n'est pas adoptée.
 - Fermer le livre sous la question n'écrit pas de trace « closed without an answer ».
-- Synchro au réveil, ou à intervalle pendant la lecture.
+- Synchro à intervalle pendant la lecture.
+- Une veille loin de tout réseau met les synchros automatiques en pause : au réveil suivant, même revenu à portée, rien n'est tenté avant une synchro à la main ou une connexion.
 - Synchro de veille depuis l'accueil.
 - Deux fichiers de même taille écrits dans la même seconde ont la même empreinte : le second remplace le premier dans la bibliothèque, et ils partageraient leur position. Déjà le cas avant cette conception.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
