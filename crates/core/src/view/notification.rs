@@ -26,7 +26,7 @@ pub struct Notification {
     children: Vec<Box<dyn View>>,
     text: String,
     edge: Band,
-    over_bar: bool,
+    has_line: bool,
 }
 
 /// Three x-heights, black line included.
@@ -69,19 +69,25 @@ fn banner_rect((width, height): (u32, u32), banner_height: i32, edge: Band) -> R
     }
 }
 
-/// The bar of `view` along that edge, told by its shape: each view has its own type of bar.
-fn bar_rect(view: &dyn View, (width, height): (u32, u32), max_height: i32, edge: Band) -> Option<Rectangle> {
+/// The bar of `view` along that edge, and whether it has a black line of its own beside it. The
+/// topmost child across the edge decides: a bar, told by its shape as each view has its own type
+/// of bar, or a taller view that may draw a bar itself.
+fn bar_rect(view: &dyn View, (width, height): (u32, u32), max_height: i32, edge: Band) -> Option<(Rectangle, bool)> {
     let (width, height) = (width as i32, height as i32);
-    view.children().iter()
+    let child = view.children().iter().rev()
         .filter(|child| !child.is::<Notification>())
-        .map(|child| *child.rect())
-        .find(|rect| {
+        .find(|child| {
+            let rect = child.rect();
             let at_edge = match edge {
                 Band::Top => rect.min.y == 0,
                 Band::Bottom => rect.max.y == height,
             };
-            at_edge && rect.min.x == 0 && rect.max.x == width && rect.height() as i32 <= max_height
-        })
+            at_edge && rect.min.x == 0 && rect.max.x == width
+        })?;
+    if child.rect().height() as i32 <= max_height {
+        return Some((*child.rect(), true));
+    }
+    child.inner_bar(edge).map(|rect| (rect, false))
 }
 
 /// One line, cut by "…" one em short of each side.
@@ -109,7 +115,7 @@ impl Notification {
             children: Vec::new(),
             text,
             edge,
-            over_bar: false,
+            has_line: true,
         }
     }
 
@@ -162,24 +168,26 @@ fn sync(view: &mut dyn View, edge: Band, text: Option<String>, rq: &mut RenderQu
     };
     let max_height = scale_by_dpi(SMALL_BAR_HEIGHT, CURRENT_DEVICE.dpi) as i32;
     let bar = bar_rect(view, context.display.dims, max_height, edge);
-    let rect = bar.unwrap_or_else(|| layout(edge, context));
+    let (rect, bar_has_line) = bar.unwrap_or_else(|| (layout(edge, context), false));
     if shown.is_some_and(|(_, old, same_text)| same_text && old == rect) {
         return;
     }
     let mut notification = Box::new(Notification::new(text, edge, context));
     notification.rect = rect;
-    notification.over_bar = bar.is_some();
+    notification.has_line = !bar_has_line;
     rq.add(RenderData::new(notification.id, rect, UpdateMode::Gui));
-    match shown {
-        // Replaced where it is: what was opened above it stays above.
-        Some((index, old, _)) => {
-            if old != rect {
-                rq.add(RenderData::expose(old, UpdateMode::Gui));
-            }
+    if let Some((index, old, same_text)) = shown {
+        if old != rect {
+            rq.add(RenderData::expose(old, UpdateMode::Gui));
+        }
+        if same_text {
+            // What was opened above it stays above.
             view.children_mut()[index] = notification;
-        },
-        None => view.children_mut().push(notification),
+            return;
+        }
+        view.children_mut().remove(index);
     }
+    view.children_mut().push(notification);
 }
 
 /// Before a sleep screen: empties the queue and takes the banners down.
@@ -194,14 +202,13 @@ impl View for Notification {
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
-        // A bar has its own black line.
-        let line = if self.over_bar { 0 } else { line_thickness() };
+        let line = if self.has_line { line_thickness() } else { 0 };
         draw(fb, self.rect, self.edge, line, &self.text, fonts);
     }
 
     fn resize(&mut self, _rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, context: &mut Context) {
         self.rect = layout(self.edge, context);
-        self.over_bar = false;
+        self.has_line = true;
     }
 
     fn rect(&self) -> &Rectangle {
@@ -243,6 +250,7 @@ mod tests {
     fn a_banner_covers_the_whole_bar_of_its_edge() {
         let (dims, full) = ((1264, 1680), rect![0, 0, 1264, 1680]);
         let bars = [rect![0, 0, 1264, 110], rect![0, 1570, 1264, 1680]];
+        let some_bar = |rect| Some((rect, true));
         let mut view = Filler::new(full, WHITE);
         let find = |view: &Filler, edge| bar_rect(view, dims, 111, edge);
         for rect in [full, rect![0, 1200, 1264, 1680], rect![0, 1600, 600, 1680], rect![0, 1568, 1264, 1570]] {
@@ -253,8 +261,12 @@ mod tests {
         for rect in bars {
             view.children_mut().push(Box::new(Filler::new(rect, WHITE)));
         }
-        assert_eq!(find(&view, Band::Top), Some(bars[0]));
-        assert_eq!(find(&view, Band::Bottom), Some(bars[1]));
+        assert_eq!(find(&view, Band::Top), some_bar(bars[0]));
+        assert_eq!(find(&view, Band::Bottom), some_bar(bars[1]));
+        // Hidden by a view over the whole screen, which has none.
+        view.children_mut().push(Box::new(Filler::new(full, WHITE)));
+        assert_eq!(find(&view, Band::Top), None);
+        assert_eq!(find(&view, Band::Bottom), None);
     }
 
     #[test]

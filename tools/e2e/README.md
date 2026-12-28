@@ -71,6 +71,7 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `sleep_under_the_dictionary` | With the dictionary over the book after a page turned, the sleep sync sends that page. |
 | `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |
 | `notifications_take_turns` | With Keeper open, "Synchroniser" shows "Synchronisation…", then "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
+| `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents over "Synchronisation…"; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
 
 ## `tools/emu state`
 
@@ -81,7 +82,7 @@ ok {"level":null,"light":50.0,"notification":"Synchronisation…","page":876,"pa
 ```
 
 `view` is `home`, `reader` or `other`. `notification` and `level` are the texts of the bottom and top
-banners, or null. `question` is null, or the reader-hub position question: its
+banners in sight, or null. `question` is null, or the reader-hub position question: its
 `lines` and the centres of its `stay` and `go` buttons. `page` and `pages` are Plato's: byte offsets for EPUBs.
 
 `light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).

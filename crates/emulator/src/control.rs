@@ -14,8 +14,8 @@
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
 //!   library's top directories); reader adds `path`, `page`, `pages` and `question`: null, or
 //!   the reader-hub position question, its `lines` and the centres of its `stay` and `go`
-//!   buttons). Every view has `notification` and `level` (the text of the bottom and top banners it
-//!   carries, or null), `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
+//!   buttons). Every view has `notification` and `level` (the text of the bottom and top banners in
+//!   sight, or null), `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
 //!   `sleep_screen` (shown over the view), `sleep_status` (the text of its banner, or null),
 //!   `light` (current intensity) and `radio` (`off`, `on` or `connected`)
 //!
@@ -56,10 +56,12 @@ pub fn answer(query: Query, view: &dyn View, sleep: Option<&str>, context: &mut 
         Query::Shot(path) => context.fb.save(&path).map(|_| path).map_err(|e| e.to_string()),
         Query::State => {
             let mut state = state(view, context);
-            let banner = |edge| view.children().iter()
-                                    .filter_map(|child| child.downcast_ref::<Notification>())
-                                    .find(|n| n.edge() == edge)
-                                    .map(Notification::text);
+            let banner = |edge| {
+                let (index, banner) = view.children().iter().enumerate()
+                    .find_map(|(i, child)| child.downcast_ref::<Notification>().filter(|n| n.edge() == edge).map(|n| (i, n)))?;
+                let hidden = view.children()[index + 1..].iter().any(|child| child.rect().contains(banner.rect()));
+                (!hidden).then(|| banner.text())
+            };
             state["notification"] = json!(banner(Band::Bottom));
             state["level"] = json!(banner(Band::Top));
             state["sleep"] = json!(sleep);

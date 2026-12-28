@@ -1040,6 +1040,26 @@ def notifications_take_turns():
     wait_no_message()
 
 
+def notification_over_the_toc():
+    open_book(KEEPER)
+    pid = hub_pid()
+    os.kill(pid, signal.SIGSTOP)  # the sync can't end before the table of contents is open
+    try:
+        tap_reader_sync()
+        wait_message("Synchronisation…")
+        emu("tap", *CHAPTER_LABEL)
+        wait_no_message()  # covered
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    wait_message("Synchronisé à ")
+    shot("over-the-toc")
+    wait_no_message()
+    shot("toc")
+    emu("tap", *CLOSE_TOC)
+    pause()
+    close_book()
+
+
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
@@ -1047,7 +1067,8 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
              sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
              wake_during_the_sleep_sync, question_on_wake, question_after_waking,
-             sleep_under_the_dictionary, sleep_cover_fills, notifications_take_turns]
+             sleep_under_the_dictionary, sleep_cover_fills, notifications_take_turns,
+             notification_over_the_toc]
 
 
 # --- Setup and teardown.
