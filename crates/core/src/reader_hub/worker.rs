@@ -968,10 +968,10 @@ mod tests {
         cut: Mutex<BTreeSet<String>>,
         /// Each sync signals the first sender, then waits on the receiver.
         gate: Option<(Sender<()>, Mutex<Receiver<()>>)>,
-        /// (batches sent so far, version) of each download.
-        fetched: Mutex<Vec<(usize, String)>>,
         /// Same, for each download.
         fetch_gate: Option<(Sender<()>, Mutex<Receiver<()>>)>,
+        /// (batches sent so far, version) of each download.
+        fetched: Mutex<Vec<(usize, String)>>,
     }
 
     fn pass_gate(gate: &Option<(Sender<()>, Mutex<Receiver<()>>)>) {
