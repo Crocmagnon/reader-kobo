@@ -29,6 +29,7 @@ pub mod search_bar;
 pub mod dialog;
 pub mod notification;
 pub mod intermission;
+pub mod sleep_status;
 pub mod frontlight;
 pub mod light_gesture;
 pub mod presets_list;
