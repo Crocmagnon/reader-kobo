@@ -44,8 +44,9 @@ ended and what was adopted), Readeck's API and the emulator's log (`emu.log`: ho
 sleep image was drawn). Never pixels. Waits are bounded polls; the only
 fixed pauses are 0.5 s to let a menu open or close, since menus are not in `state`, and 3 s where
 a scenario proves that nothing happens, 2 s for a rotation, 5 s to prove that a woken device
-stays awake (30 s where the timers of the sleep it woke from must have been cancelled). Taps use fixed coordinates of the Kobo Libra H2O home and
-reading views (top of `run.py`).
+stays awake (30 s where the timers of the sleep it woke from must have been cancelled), and 16 s
+asleep, past the next suspend request. Taps use fixed coordinates of the Kobo Libra H2O home
+and reading views (top of `run.py`).
 
 ## Scenarios
 
@@ -66,14 +67,15 @@ another left.
 | `question_stay` | The question follows a rotation; "Rester ici" then a sync puts the current page on reader-hub, although it is behind. |
 | `question_dismissed` | A tap outside the question decides nothing: the page stays, the next sync asks again, and after closing the book reopens at the received position. |
 | `question_waits_for_the_toc` | With reader-hub frozen until the table of contents is open, the question waits for it to be closed. |
-| `answer_survives_a_crash` | "Y aller", `kill -9` of the emulator, restart: reader-hub keeps the received position after the startup sync, and the book opens there. |
+| `answer_survives_a_crash` | "Y aller", `kill -9` of the emulator, restart: reader-hub keeps the received position after the startup sync, and the book opens there. The restart is on fresh settings, at home. |
+| `book_reopened_after_restart` | With Keeper open and a page turned, the emulator is stopped and restarted on the settings it saved: it reopens on that book and page, and the home button leads home. |
 | `archived_elsewhere` | Archiving Clockmaker through Readeck's API, then status line → "Synchroniser", removes Readeck's copy from the list (Miniflux serves the same title). reader-hub polls Readeck every 2 s, so this syncs until it is gone (at most 10 times). |
 | `added_elsewhere` | A new bookmark (a copy of Orchard under another URL) added through Readeck's API appears in the list after "Synchroniser" (same retry). |
 | `new_version_while_open` | With the BookOrbit book open, its file is republished: pages turned after a sync announced the new version still reach reader-hub, without a question, and the book reopens in the new version on the same page. |
 | `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in the stack's `env` for `down.sh`), the next sync shows "Synchronisé à …". |
 | `link_saved_to_readeck` | "The Orchard" (BookOrbit) is republished as one long link to the stack's articles server: a tap on the text, then "Ajouter à Readeck", shows "Lien gardé", and Readeck has the bookmark. The page does not move, no question is asked, and the sync that sends the link sends the page turned just before. The bookmark is then archived. |
 | `pages_turned_during_a_download` | The emulator is restarted behind a relay that holds back reader-hub's files (its own, in `run.py`). With Keeper open, a full sync asked from the reader asks for a new document: with that download held, two pages turn. Released, the page stays, no question is asked, the document has arrived, and closing sends that page's position to reader-hub. The emulator is then restarted on the stack, the document archived. |
-| `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, another e-reader writes a position: the power button on home adopts it, the banner reads "Synchronisé à …" and stays at `asleep`, the sleep image is opened once; the light and the radio are off at `suspending`. The button again removes the sleep screen, turns the light back on, the status line reads "Synchronisé à …", and a book opens. |
+| `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, another e-reader writes a position: the power button on home adopts it, the banner reads "Synchronisé à …" and stays at `asleep`, the sleep image is opened once; the light and the radio are off at `suspending`. 16 s later, past the time the suspension is asked for again, it is still `asleep`. The button again removes the sleep screen, turns the light back on, the status line reads "Synchronisé à …", and a book opens. |
 | `sleep_during_a_full_sync` | With reader-hub frozen, "Synchroniser" from home then the button: `syncing`; unfrozen, `suspending` follows before the limit and the banner reads "Synchronisé à …". Positions another e-reader wrote before the sync are kept. |
 | `sleep_from_home_gives_up` | On home without network (reader-hub stopped, `netup hold`), `suspending` 20 s after `syncing`, the banner reading "Synchronisation interrompue", the sleep image opened once; sleeping again waits for nothing and the banner reads "En pause · …". |
 | `sleep_from_another_library` | With another library selected (the emulator restarted with it), another e-reader's position is adopted by the sleep sync. |
