@@ -1218,10 +1218,10 @@ def notifications_take_turns():
     emu("swipe", *LEFT_EDGE_UP)
     s = wait(lambda: (s := state())["level"] and s, "the light level")
     assert s["level"].startswith("Lumière : ") and s["notification"] == message, s
-    shot("both-banners")
-    page = state()["page"]
+    page = s["page"]
     emu("tap", *BOTTOM_BANNER_RIGHT)
     wait(lambda: state()["page"] > page, "the tap on the banner to turn the page")
+    shot("both-banners")
     wait_no_message()
 
     tap_reader_sync()
