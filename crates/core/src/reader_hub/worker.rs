@@ -2157,6 +2157,52 @@ mod tests {
         assert_eq!(*hub.fetched.lock().unwrap(), [(2, "v2".to_string())]);
     }
 
+    #[test]
+    fn book_opened_during_downloads_stays_deferred() {
+        let (fetch, fetching, release) = gate();
+        let hub = FakeHub { fetch_gate: Some(fetch), ..FakeHub::default() };
+        let r = rig_holding_d("open-download", reading(), hub, &[moved_elsewhere(pos(0.5))]);
+        r.send(AUTO);
+        fetching.recv().unwrap();
+        open_d(&r);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, state, ..) = r.finish();
+
+        let plan = &plans(&notices)[0];
+        assert!(plan.apply_position.iter().all(|(id, ..)| id != "d"), "{plan:?}");
+        assert!(plan.apply_status.iter().all(|(id, _)| id != "d"), "{plan:?}");
+        assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+    }
+
+    #[test]
+    fn book_opened_during_the_request_is_proposed() {
+        let (hub, entered, release) = gated();
+        let r = rig_holding_d("propose-opened", reading(), hub, &[moved_elsewhere(pos(0.5))]);
+        r.send(MANUAL);
+        entered.recv().unwrap();
+        open_d(&r);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, ..) = r.finish();
+        assert!(proposed(&notices), "{notices:?}");
+    }
+
+    #[test]
+    fn known_position_wins_over_the_manifest_one_on_the_same_page() {
+        let known = pos(0.47);
+        let server = pos(0.470001);
+        let offset = offset_of(&known);
+        assert_eq!(offset_of(&server), offset);
+        let mut s = read_at(known.clone());
+        s.manifest = Some(moved_elsewhere(server));
+        let r = rig_holding_d("known-first", s, FakeHub::default(), &[]);
+        r.send(page(offset));
+        let (_, state, ..) = r.finish();
+        assert!(state.queue.is_empty(), "{:?}", state.queue);
+        assert_eq!(state.docs["d"].local.position, Some(known));
+    }
+
     /// The reader answers, turns to `last` and closes the book while the sync that proposed
     /// is still downloading.
     fn answer_then_close(name: &str, choice: Choice, last: fn(&Proposal) -> usize) {
@@ -2237,6 +2283,24 @@ mod tests {
                 assert_eq!(manual_ends(&notices), expected, "{name} {command:?}");
             }
         }
+    }
+
+    #[test]
+    fn manual_done_closes_an_interrupted_wait() {
+        let r = rig("done-interrupted", queued(), WIFI_WAIT, offline_hub());
+        r.send(MANUAL);
+        r.send(Command::Interrupt);
+        let (notices, ..) = r.finish();
+        assert_eq!(manual_ends(&notices), [StatusLine::Interrupted(1)]);
+    }
+
+    #[test]
+    fn manual_done_closes_a_wait_followed_by_no_network() {
+        let r = rig("done-second", queued(), WIFI_WAIT, offline_hub_n(2));
+        r.send(MANUAL);
+        r.send(NET_UP);
+        let (notices, ..) = r.finish();
+        assert_eq!(manual_ends(&notices), [StatusLine::Unreachable]);
     }
 
     #[test]
