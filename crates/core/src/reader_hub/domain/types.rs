@@ -206,6 +206,22 @@ pub struct NativePlan {
     pub apply_position: Vec<(String, usize, usize)>,
 }
 
+/// A position another device wrote for the open document, waiting for the reader's answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    pub id: String,
+    pub position: Position,
+    pub position_rev: i64,
+    pub write_id: String,
+}
+
+/// The reader's answer to a `Candidate`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    Go,
+    Stay,
+}
+
 /// What Plato must do after a reply was adopted.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Plan {

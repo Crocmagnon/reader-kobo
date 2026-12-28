@@ -37,12 +37,22 @@ pub fn native_doc(doc: &ServerDoc, reader: Option<&ReaderInfo>) -> NativeDoc {
     NativeDoc { id: doc.id.clone(), version: doc.file.clone(), status, offset }
 }
 
-/// The library's entries for the manifest's documents.
+/// The library's entries for the manifest's documents. A new version is not in while the old
+/// one is open or until it is downloaded: the old one is then what is read, and its `version`
+/// is what its file name holds of it.
 pub fn local_docs(lib: &Library, manifest: &Reply) -> Vec<NativeDoc> {
     manifest
         .documents
         .iter()
-        .filter_map(|d| Some(native_doc(d, entry(lib, &file_name(&d.id, &d.file))?.reader.as_ref())))
+        .filter_map(|d| {
+            if let Some(info) = entry(lib, &file_name(&d.id, &d.file)) {
+                return Some(native_doc(d, info.reader.as_ref()));
+            }
+            let info = lib.db.values().find(|info| is_ours(info) && info.identifier == d.id)?;
+            let name = info.file.path.to_str()?;
+            let version = name.strip_prefix(&format!("{}-", d.id))?.strip_suffix(".epub")?;
+            Some(NativeDoc { version: version.to_string(), ..native_doc(d, info.reader.as_ref()) })
+        })
         .collect()
 }
 

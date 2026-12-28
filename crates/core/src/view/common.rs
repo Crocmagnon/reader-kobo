@@ -9,6 +9,8 @@ use super::{View, RenderQueue, RenderData, ViewId, AppCmd, EntryId, EntryKind};
 use super::menu::{Menu, MenuKind};
 use super::notification::Notification;
 use crate::context::Context;
+use crate::reader_hub::ui as reader_hub;
+use super::reader::Reader;
 
 pub fn shift(view: &mut dyn View, delta: Point) {
     *view.rect_mut() += delta;
@@ -144,6 +146,12 @@ pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
                 EntryKind::RadioButton("Ignore".to_string(), EntryId::SetRotationLock(Some(RotationLock::Current)), rotation_lock == Some(RotationLock::Current)),
             ];
             entries.insert(5, EntryKind::SubMenu("Gyroscope".to_string(), gyro));
+        }
+
+        // After the insertions above, which count the entries.
+        if view.downcast_ref::<Reader>().is_some_and(|r| !r.is_ephemeral()) && reader_hub::book_open(context) {
+            entries.insert(0, EntryKind::Command("Synchroniser".to_string(), EntryId::ReaderHubSync));
+            entries.insert(1, EntryKind::Separator);
         }
 
         let main_menu = Menu::new(rect, ViewId::MainMenu, MenuKind::DropDown, entries, context);

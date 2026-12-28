@@ -10,7 +10,9 @@
 //! - `shot PATH` (saves the framebuffer as PNG)
 //! - `state` (one JSON line, read-only: `view` is `home`, `reader` or `other`; `status` is the
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
-//!   library's top directories); reader adds `path`, `page` and `pages`)
+//!   library's top directories); reader adds `path`, `page`, `pages` and `question`: null, or
+//!   the reader-hub position question, its `lines` and the centres of its `stay` and `go`
+//!   buttons)
 //!
 //! Coordinates are framebuffer pixels.
 
@@ -20,10 +22,12 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 use plato_core::input::{DeviceEvent, FingerStatus, ButtonCode, ButtonStatus};
-use plato_core::geom::Point;
+use plato_core::geom::{Point, Rectangle};
 use plato_core::pt;
 use plato_core::context::Context;
-use plato_core::view::View;
+use plato_core::view::{View, ViewId};
+use plato_core::view::common::locate_by_id;
+use plato_core::view::dialog::Dialog;
 use plato_core::view::home::Home;
 use plato_core::view::reader::Reader;
 use serde_json::json;
@@ -54,7 +58,15 @@ fn state(view: &dyn View, context: &Context) -> serde_json::Value {
         json!({"view": "home", "status": status, "titles": titles, "dirs": dirs})
     } else if let Some(reader) = view.downcast_ref::<Reader>() {
         let (path, page, pages) = reader.location();
-        json!({"view": "reader", "status": status, "path": path, "page": page, "pages": pages})
+        let question = locate_by_id(reader, ViewId::PositionDialog)
+            .and_then(|index| reader.child(index).downcast_ref::<Dialog>())
+            .map(|dialog| {
+                let centre = |rect: &Rectangle| [(rect.min.x + rect.max.x) / 2, (rect.min.y + rect.max.y) / 2];
+                let buttons = dialog.button_rects();
+                json!({"lines": dialog.lines(), "stay": centre(&buttons[0]), "go": centre(&buttons[1])})
+            });
+        json!({"view": "reader", "status": status, "path": path, "page": page, "pages": pages,
+               "question": question})
     } else {
         json!({"view": "other", "status": status})
     }

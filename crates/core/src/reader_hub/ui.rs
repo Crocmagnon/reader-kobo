@@ -5,17 +5,20 @@ use super::adapters::package::Trial;
 use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::domain::ports::StateStore;
-use super::domain::types::Reply;
+use super::domain::types::{Choice, Reply};
 use super::domain::update::Offer;
-use super::worker::{self, Command, Notice, StatusLine, UpdateNotice};
+use super::worker::{self, Command, Notice, Proposal, StatusLine, UpdateNotice};
 use crate::context::Context;
+use crate::framebuffer::UpdateMode;
+use crate::document::BYTES_PER_PAGE;
 use crate::library::Library;
 use crate::metadata::{SimpleStatus, SortMethod};
 use crate::settings::{LibraryMode, LibrarySettings, Settings};
 use crate::view::dialog::Dialog;
 use crate::view::intermission::Intermission;
 use crate::view::notification::Notification;
-use crate::view::common::locate;
+use crate::view::common::{locate, locate_by_id};
+use crate::view::reader::Reader;
 use crate::view::{EntryId, Event, Hub, RenderData, RenderQueue, View, ViewId};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,6 +37,14 @@ pub struct Session {
     offer: Option<Offer>,
     /// The last version an automatic check announced: once per version.
     announced: Option<String>,
+    /// A sync asked from the reader waits for its `ManualDone`.
+    reader_sync: bool,
+    /// The position received for the open book, to show once nothing covers it.
+    pending: Option<Proposal>,
+    /// The position in the question box, as long as the box is in the reader.
+    shown: Option<Proposal>,
+    /// Document and revision of the last answer, a silent adoption included.
+    answered: Option<(String, i64)>,
 }
 
 /// With `[reader-hub]`, declares its library, never saved to `Settings.toml`. Called by Plato
@@ -77,6 +88,10 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         wifi: Lease::default(),
         offer: None,
         announced: None,
+        reader_sync: false,
+        pending: None,
+        shown: None,
+        answered: None,
     });
     library_loaded(context);
 }
@@ -114,6 +129,19 @@ pub fn sync(context: &Context, manual: bool) {
     // The automatic right, even for a manual sync: it decides whether a failure pauses.
     let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
     s.tx.send(Command::Sync { manual, may_ask_wifi }).ok();
+}
+
+/// Whether the reader-hub library is selected and one of its books is open.
+pub fn book_open(context: &Context) -> bool {
+    active(context).is_some_and(|s| s.open.lock().unwrap().is_some())
+}
+
+/// A manual sync asked from the reader, which tells how it ended.
+pub fn sync_from_reader(context: &mut Context) {
+    sync(context, true);
+    if let Some(s) = context.reader_hub.as_mut() {
+        s.reader_sync = true;
+    }
 }
 
 /// The Wi-Fi mode changed: lifts the pause, and syncs if the new mode allows it.
@@ -157,7 +185,7 @@ impl Prompt {
             Prompt::Confirm(text) => {
                 let event = Some(Event::Select(EntryId::ReaderHubInstall));
                 let dialog = Dialog::new(ViewId::UpdateDialog, event, text, context);
-                rq.add(RenderData::new(dialog.id(), *dialog.rect(), crate::framebuffer::UpdateMode::Gui));
+                rq.add(RenderData::new(dialog.id(), *dialog.rect(), UpdateMode::Gui));
                 Box::new(dialog)
             }
         }
@@ -193,9 +221,10 @@ pub fn install(context: &Context) {
     s.tx.send(Command::Update { install: Some(offer), may_ask_wifi }).ok();
 }
 
-/// What the main loop does for updates before dispatching `evt`, whatever the view: shows the
-/// prompts of update notices (the home view then updates its status line), and installs once
-/// confirmed. Nothing is drawn over the sleep screen: the status line keeps the update found.
+/// What the main loop does before dispatching `evt`, whatever the view: shows the prompts of
+/// update notices (the home view then updates its status line), installs once confirmed, keeps
+/// the position received for the open book, and tells how a sync asked from the reader ended.
+/// Nothing is drawn over the sleep screen: the status line keeps the update found.
 pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
     match evt {
         Event::ReaderHub(Notice::Update(update)) => {
@@ -212,7 +241,110 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
             view.children_mut().push(prompt);
         }
         Event::Select(EntryId::ReaderHubInstall) => install(context),
+        Event::ReaderHub(Notice::Proposed(proposal)) => {
+            if let Some(s) = context.reader_hub.as_mut() {
+                if s.open.lock().unwrap().as_ref() == Some(&proposal.candidate.id) {
+                    s.pending = Some(proposal.clone());
+                }
+            }
+        }
+        Event::ReaderHub(Notice::ManualDone(status)) => {
+            let Some(s) = context.reader_hub.as_mut() else { return };
+            // The question tells enough.
+            let asked = std::mem::take(&mut s.reader_sync) && s.pending.is_none() && s.shown.is_none();
+            if asked && locate::<Intermission>(view).is_none() {
+                let notification = Notification::new(status.to_string(), hub, rq, context);
+                view.children_mut().push(Box::new(notification));
+            }
+        }
         _ => {}
+    }
+}
+
+/// Called by the main loops before rendering: asks about the position received for the book on
+/// screen, or adopts it if it is on the displayed page. It waits while anything but bars and
+/// notifications covers the book.
+pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Context) {
+    let dialog = locate_by_id(view, ViewId::PositionDialog);
+    let Some(reader) = view.downcast_mut::<Reader>().filter(|r| !r.is_ephemeral()) else { return };
+    let Some(s) = context.reader_hub.as_mut() else { return };
+    if dialog.is_none() {
+        // An answer takes `shown` before the box closes.
+        if let Some(p) = s.shown.take() {
+            eprintln!(
+                "reader-hub: position question for {} at revision {} closed without an answer",
+                p.candidate.id, p.candidate.position_rev,
+            );
+        }
+    }
+    if !reader.shows_book() {
+        return;
+    }
+    let Some(proposal) = s.pending.take() else { return };
+    let current_page = reader.location().1;
+    let mut received = None;
+    let question = next_question(
+        Some((&proposal.candidate.id, proposal.candidate.position_rev)),
+        s.shown.as_ref().map(|p| p.candidate.position_rev),
+        s.answered.as_ref().map(|(id, rev)| (id.as_str(), *rev)),
+        s.open.lock().unwrap().as_deref(),
+        current_page,
+        || {
+            let start = Instant::now();
+            // Timed to know whether it holds up the reading.
+            let place = received.insert(reader.place(proposal.offset));
+            eprintln!("reader-hub: received position located in {} ms", start.elapsed().as_millis());
+            place.page
+        },
+    );
+    // Without a question, the received position was not even located.
+    let Some(received) = received.filter(|_| question != Question::None) else { return };
+    // The box of an older position.
+    s.shown = None;
+    let here = reader.place(current_page);
+    if let Some(index) = dialog {
+        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        view.children_mut().remove(index);
+    }
+    if question == Question::Adopt {
+        s.answered = Some((proposal.candidate.id.clone(), proposal.candidate.position_rev));
+        if let Some(reader) = view.downcast_mut::<Reader>() {
+            reader.keep_received(proposal.offset, context);
+        }
+        if let Some(s) = &context.reader_hub {
+            s.tx.send(Command::Adopt(proposal)).ok();
+        }
+        return;
+    }
+    eprintln!(
+        "reader-hub: position question shown for {} at revision {}",
+        proposal.candidate.id, proposal.candidate.position_rev,
+    );
+    s.shown = Some(proposal);
+    let lines = vec![
+        "Position plus récente trouvée".to_string(),
+        String::new(),
+        format!("Ici : {}", here.label),
+        format!("Reçue : {}", received.label),
+    ];
+    let button = |label: &str, choice| (label.to_string(), Event::Select(EntryId::ReaderHubPosition(choice)));
+    let dialog = Dialog::choice(ViewId::PositionDialog, lines, button("Rester ici", Choice::Stay),
+                                button("Y aller", Choice::Go), context);
+    rq.add(RenderData::new(dialog.id(), *dialog.rect(), UpdateMode::Gui));
+    view.children_mut().push(Box::new(dialog));
+}
+
+/// Takes the position asked about, its answer not sent yet: the page must be on disk first.
+pub fn answer(context: &mut Context) -> Option<Proposal> {
+    let s = context.reader_hub.as_mut()?;
+    let proposal = s.shown.take()?;
+    s.answered = Some((proposal.candidate.id.clone(), proposal.candidate.position_rev));
+    Some(proposal)
+}
+
+pub fn send_answer(context: &Context, proposal: Proposal, choice: Choice) {
+    if let Some(s) = &context.reader_hub {
+        s.tx.send(Command::Answer(proposal, choice)).ok();
     }
 }
 
@@ -277,8 +409,12 @@ pub fn opened(context: &mut Context, path: &Path) {
 
 /// A reader closed, after saving its reading state to the library.
 pub fn reader_closed(context: &mut Context) {
-    if let Some(s) = &context.reader_hub {
+    if let Some(s) = context.reader_hub.as_mut() {
         s.open.lock().unwrap().take();
+        // Its `ManualDone` is lost if it came while the Voyage slept.
+        s.reader_sync = false;
+        s.pending = None;
+        s.shown = None;
     }
     sync(context, false);
 }
@@ -340,20 +476,25 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     let Some(s) = context.reader_hub.as_mut() else { return false };
     match notice {
         Notice::Status(line) => s.status = Some(line.clone()),
-        Notice::WantWifi { .. } | Notice::Update(_) => {}
+        Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_) => {}
         Notice::Applied(plan, manifest) => {
+            let start = Instant::now();
+            // Timed to know whether it holds up the reading.
+            let applied = || eprintln!("reader-hub: applied in {} ms", start.elapsed().as_millis());
             s.manifest = Some(manifest.clone());
             let open = s.open.lock().unwrap().clone();
             let open = open.as_deref();
             if active {
                 plato::apply(&mut context.library, plan, manifest, open);
                 context.library.flush();
+                applied();
                 return true;
             }
             match Library::new(&s.library_path, LibraryMode::Database) {
                 Ok(mut library) => {
                     plato::apply(&mut library, plan, manifest, open);
                     library.flush();
+                    applied();
                 }
                 Err(e) => eprintln!("reader-hub: can't load the library: {:#}", e),
             }
@@ -377,6 +518,53 @@ fn status_label(line: &StatusLine, offer: Option<&Offer>) -> String {
     }
 }
 
+/// What to do with a position received for a document.
+#[derive(Debug, PartialEq)]
+enum Question {
+    None,
+    Adopt,
+    Show,
+}
+
+fn next_question(pending: Option<(&str, i64)>, shown_rev: Option<i64>, answered: Option<(&str, i64)>,
+                 open_id: Option<&str>, current_page: usize,
+                 received_page: impl FnOnce() -> usize) -> Question {
+    let Some((id, rev)) = pending else { return Question::None };
+    // A pass started before the answer may announce the same position again.
+    let done = answered.is_some_and(|(answered_id, answered_rev)| answered_id == id && answered_rev >= rev);
+    if open_id != Some(id) || done || shown_rev >= Some(rev) {
+        Question::None
+    } else if current_page == received_page() {
+        Question::Adopt
+    } else {
+        Question::Show
+    }
+}
+
+/// How the question names a position: chapter, page numbered as in "Go to page", and a whole
+/// percentage rounded down (the bottom bar adds a decimal below 1 % and above 99 %).
+pub(crate) fn position_label(title: &str, offset: usize, pages_count: usize, synthetic: bool) -> String {
+    let page = if synthetic {
+        format!("{:.1}", offset as f64 / BYTES_PER_PAGE)
+    } else {
+        (offset + 1).to_string()
+    };
+    let percent = (100.0 * offset as f32 / pages_count as f32).floor();
+    let place = format!("page {page} ({percent:.0} %)");
+    if title.is_empty() {
+        return place;
+    }
+    // A longer line would be cut at its end, losing the page and the percentage, on a screen as
+    // narrow as the Voyage's.
+    let mut short: String = title.chars().take(TITLE_CHARS).collect();
+    if short.len() < title.len() {
+        short.push('…');
+    }
+    format!("ch. {short}, {place}")
+}
+
+const TITLE_CHARS: usize = 17;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -396,6 +584,10 @@ mod tests {
             wifi: Lease::default(),
             offer: None,
             announced: None,
+            reader_sync: false,
+            pending: None,
+            shown: None,
+            answered: None,
         };
         let now = Instant::now();
         let (mut wifi, _) = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::On, now);
@@ -421,11 +613,50 @@ mod tests {
             wifi: Lease::default(),
             offer: Offer::new("2026.12.2", 1, &"0".repeat(64)),
             announced: None,
+            reader_sync: false,
+            pending: None,
+            shown: None,
+            answered: None,
         };
         let dir = crate::reader_hub::test_support::TempDir::new("update-selected");
         let library = Library::new(&*dir, LibraryMode::Database).unwrap();
         s.update_selected(&library, true);
         assert_eq!(rx.try_recv(), Ok(Command::Update { install: None, may_ask_wifi: true }));
+    }
+
+    #[test]
+    fn a_position_reads_as_chapter_page_and_percentage() {
+        assert_eq!(position_label("Le phare", 111, 360, false), "ch. Le phare, page 112 (30 %)");
+        assert_eq!(position_label("", 111, 360, false), "page 112 (30 %)");
+        let long = "Où l'on retrouve le gardien du phare";
+        assert_eq!(position_label(long, 0, 360, false), "ch. Où l'on retrouve …, page 1 (0 %)");
+        assert_eq!(position_label("12345678901234567", 0, 360, false),
+                   "ch. 12345678901234567, page 1 (0 %)");
+        // A synthetic page is a number of bytes, shown like "Go to page"; the percentage is rounded
+        // down.
+        assert_eq!(position_label("", 2867, 4096, true), "page 1.4 (69 %)");
+    }
+
+    #[test]
+    fn a_received_position_is_shown_adopted_or_dropped() {
+        let pending = Some(("doc", 5));
+        let next = |shown, answered, open, received| next_question(pending, shown, answered, open, 100, || received);
+        assert_eq!(next(None, None, Some("doc"), 100), Question::Adopt);
+        // The box was dismissed without an answer.
+        assert_eq!(next(None, None, Some("doc"), 200), Question::Show);
+        assert_eq!(next(Some(4), None, Some("doc"), 200), Question::Show);
+        assert_eq!(next(None, Some(("doc", 4)), Some("doc"), 200), Question::Show);
+        assert_eq!(next(None, Some(("other", 9)), Some("doc"), 200), Question::Show);
+        // Dropped without locating the received page, which lays out its chapter.
+        let dropped = |pending, shown, answered, open| {
+            next_question(pending, shown, answered, open, 100, || panic!("the received page was located"))
+        };
+        assert_eq!(dropped(None, None, None, Some("doc")), Question::None);
+        assert_eq!(dropped(pending, None, None, Some("other")), Question::None);
+        assert_eq!(dropped(pending, None, None, None), Question::None);
+        assert_eq!(dropped(pending, Some(5), None, Some("doc")), Question::None);
+        assert_eq!(dropped(pending, None, Some(("doc", 5)), Some("doc")), Question::None);
+        assert_eq!(dropped(pending, None, Some(("doc", 6)), Some("doc")), Question::None);
     }
 
     /// The bottom bar shows about 21 characters before its ellipsis: the update must come first,
