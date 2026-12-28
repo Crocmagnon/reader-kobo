@@ -45,6 +45,7 @@ OUTSIDE_QUESTION = (632, 250)
 APPLICATIONS_ENTRY = (1000, 999)  # in the main menu
 DICTIONARY_ENTRY = (558, 999)     # in its submenu
 BACK_ARROW = (55, 52)             # top left of the dictionary
+PORTRAIT, LANDSCAPE = 0, 1        # the Libra H2O's rotations: the other way round on other models
 
 shots_dir, shot_n = None, 0
 
@@ -385,13 +386,13 @@ def question_stay():
     question()
     rev = hub_state(KEEPER)["position_rev"]
     # Turned with the question shown: it follows the screen.
-    emu("rotate", 0)
+    emu("rotate", LANDSCAPE)
     centred = lambda q: abs(q["stay"][0] + q["go"][0] - 1680) < 5 and q["go"][1] < 1264  # 1680 wide
     wait(lambda: (q := state()["question"]) and centred(q), "the question centred in landscape")
     pause()
     shot("landscape")
     answer(state()["question"]["stay"])
-    emu("rotate", 1)
+    emu("rotate", PORTRAIT)
     time.sleep(2)
     assert state()["page"] == here, state()
     sync_in_reader()
@@ -831,6 +832,19 @@ def sleep_under_the_dictionary():
     close_book()
 
 
+def sleep_cover_fills():
+    drawn = lambda: [l for l in (ROOT / "target/emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
+    open_book(KEEPER)
+    before = len(drawn())
+    press_power()
+    wait_sleep("preparing")
+    line = wait(lambda: drawn()[before:], "the sleep image to be drawn")[0]
+    shot("cover")
+    assert ", not turned, " in line and line.endswith(", filled."), line
+    wake_up()
+    close_book()
+
+
 def answers(url):
     try:
         return stack.answers(url)
@@ -844,7 +858,7 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
              new_version_while_open, offline, sleep_and_wake_from_home, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
              wake_during_the_sleep_sync, question_on_wake, question_after_waking,
-             sleep_under_the_dictionary]
+             sleep_under_the_dictionary, sleep_cover_fills]
 
 
 # --- Setup and teardown.
@@ -856,7 +870,8 @@ def write_settings():
     elif SETTINGS.exists():
         SETTINGS.rename(SETTINGS_SAVED)
     (E2E / "Settings.toml").write_text(
-        "selected-library = 0\nlibraries = []\n\n[reader-hub]\n"
+        "selected-library = 0\nlibraries = []\n\n"
+        '[intermissions]\nsuspend = "cover-fill:"\npower-off = "logo:"\nshare = "logo:"\n\n[reader-hub]\n'
         f"url = {json.dumps(env['READER_HUB_URL'])}\ntoken = {json.dumps(env['READER_HUB_TOKEN'])}\n"
         f"library-path = {json.dumps(str(LIBRARY))}\n")
     SETTINGS.symlink_to(E2E / "Settings.toml")

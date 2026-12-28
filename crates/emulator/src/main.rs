@@ -45,7 +45,7 @@ use plato_core::settings::{Settings, SETTINGS_PATH, IntermKind};
 use plato_core::geom::{Rectangle, Axis};
 use plato_core::color::Color;
 use plato_core::gesture::{GestureEvent, gesture_events};
-use plato_core::device::CURRENT_DEVICE;
+use plato_core::device::{CURRENT_DEVICE, Orientation};
 use plato_core::battery::{Battery, FakeBattery};
 use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::lightsensor::LightSensor;
@@ -58,7 +58,6 @@ use plato_core::view::translate::Translate;
 use plato_core::view::wikipedia::Wiki;
 
 pub const APP_NAME: &str = "Plato";
-const DEFAULT_ROTATION: i8 = 1;
 
 /// Also the action to carry out for the Wi-Fi manager's start.
 pub fn build_context(fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), Error> {
@@ -209,12 +208,13 @@ impl Framebuffer for FBCanvas {
     }
 
     fn rotation(&self) -> i8 {
-        DEFAULT_ROTATION
+        // As a framebuffer reads it: the transformation is its own inverse.
+        CURRENT_DEVICE.transformed_rotation(CURRENT_DEVICE.startup_rotation())
     }
 
     fn set_rotation(&mut self, n: i8) -> Result<(u32, u32), Error> {
         let (mut width, mut height) = self.dims();
-        if (width < height && n % 2 == 0) || (width > height && n % 2 == 1) {
+        if (width < height) != (CURRENT_DEVICE.orientation(n) == Orientation::Portrait) {
             mem::swap(&mut width, &mut height);
         }
         self.0.window_mut().set_size(width, height).ok();
@@ -560,9 +560,10 @@ fn main() -> Result<(), Error> {
                     if let Some(v) = history.pop() {
                         view = v;
                         if view.is::<Home>() {
-                            if context.display.rotation % 2 != 1 {
-                                if let Ok(dims) = context.fb.set_rotation(DEFAULT_ROTATION) {
-                                    context.display.rotation = DEFAULT_ROTATION;
+                            let portrait = CURRENT_DEVICE.startup_rotation();
+                            if CURRENT_DEVICE.orientation(context.display.rotation) != Orientation::Portrait {
+                                if let Ok(dims) = context.fb.set_rotation(portrait) {
+                                    context.display.rotation = portrait;
                                     context.display.dims = dims;
                                 }
                             }
