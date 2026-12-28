@@ -1,11 +1,10 @@
 use crate::context::Context;
 use crate::device::{CURRENT_DEVICE, FrontlightKind};
-use crate::framebuffer::UpdateMode;
 use crate::geom::{Point, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::unit::mm_to_px;
 use crate::view::notification::Notification;
-use crate::view::{Hub, RenderData, RenderQueue, View, ViewId};
+use crate::view::View;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Edge {
@@ -94,9 +93,6 @@ pub fn adjust_light(
     edge: Edge,
     up: i32,
     height: i32,
-    children: &mut Vec<Box<dyn View>>,
-    hub: &Hub,
-    rq: &mut RenderQueue,
     context: &mut Context,
 ) -> bool {
     let was_on = context.settings.frontlight;
@@ -140,18 +136,14 @@ pub fn adjust_light(
         }
     };
 
-    if let Some(index) = children.iter().position(|c| matches!(c.view_id(), Some(ViewId::LightNotif(_)))) {
-        let old = children.remove(index);
-        rq.add(RenderData::expose(*old.rect(), UpdateMode::Gui));
-    }
-    children.push(Box::new(Notification::new_light(text, hub, rq, context)));
+    context.notices.show_level(text);
     switched_on
 }
 
 pub fn only_notifications(children: &[Box<dyn View>]) -> bool {
     children
         .iter()
-        .all(|c| matches!(c.view_id(), Some(ViewId::MessageNotif(_)) | Some(ViewId::LightNotif(_))))
+        .all(|c| c.is::<Notification>())
 }
 
 #[cfg(test)]

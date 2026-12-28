@@ -1263,9 +1263,7 @@ impl Reader {
                         };
                         match action {
                             FinishedAction::Notify => {
-                                let notif = Notification::new("No next page.".to_string(),
-                                                              hub, rq, context);
-                                self.children.push(Box::new(notif) as Box<dyn View>);
+                                context.notices.push("No next page.".to_string());
                             },
                             FinishedAction::Close => {
                                 self.quit(context);
@@ -1278,9 +1276,7 @@ impl Reader {
                             self.quit(context);
                             hub.send(Event::Back).ok();
                         } else {
-                            let notif = Notification::new("No previous page.".to_string(),
-                                                          hub, rq, context);
-                            self.children.push(Box::new(notif) as Box<dyn View>);
+                            context.notices.push("No previous page.".to_string());
                         }
                     },
                 }
@@ -4061,7 +4057,7 @@ impl View for Reader {
             if only_notifications(&self.children) {
                 if let Some((start, end)) = stroke_ends(ge) {
                     if let Some((edge, up)) = edge_swipe(start, end, self.rect, band_width(), has_warmth()) {
-                        adjust_light(edge, up, self.rect.height() as i32, &mut self.children, hub, rq, context);
+                        adjust_light(edge, up, self.rect.height() as i32, context);
                         return true;
                     }
                 }
@@ -4552,8 +4548,7 @@ impl View for Reader {
                                             eprintln!("Couldn't write to {}: {:#}.", path.display(), e);
                                         } else {
                                             let message = format!("Queued {}.", link.text);
-                                            let notif = Notification::new(message, hub, rq, context);
-                                            self.children.push(Box::new(notif) as Box<dyn View>);
+                                            context.notices.push(message);
                                         }
                                     }
                                 }
@@ -4956,9 +4951,7 @@ impl View for Reader {
                         self.toggle_results_bar(true, rq, context);
                     },
                     None => {
-                        let notif = Notification::new("Invalid search query.".to_string(),
-                                                      hub, rq, context);
-                        self.children.push(Box::new(notif) as Box<dyn View>);
+                        context.notices.push("Invalid search query.".to_string());
                     },
                 }
                 true
@@ -5387,8 +5380,7 @@ impl View for Reader {
                 if pages_count > 0 {
                     msg += &format!(" in {} page{}", pages_count, if pages_count > 1 {"s"} else {""});
                 }
-                let notif = Notification::new(msg, hub, rq, context);
-                self.children.push(Box::new(notif) as Box<dyn View>);
+                context.notices.push(msg);
                 self.update(Some(UpdateMode::Partial), hub, rq, context);
                 true
             },
@@ -5419,8 +5411,7 @@ impl View for Reader {
                 self.save_reading(context);
                 context.library.flush();
                 reader_hub::ui::sync_from_reader(context);
-                let notif = Notification::new("Synchronisation…".to_string(), hub, rq, context);
-                self.children.push(Box::new(notif) as Box<dyn View>);
+                context.notices.push("Synchronisation…".to_string());
                 true
             },
             Event::Select(EntryId::ReaderHubPosition(choice)) => {
@@ -5613,9 +5604,7 @@ impl View for Reader {
                             self.search(text, query, hub, rq, context);
                         },
                         None => {
-                            let notif = Notification::new("Invalid search query.".to_string(),
-                                                          hub, rq, context);
-                            self.children.push(Box::new(notif) as Box<dyn View>);
+                            context.notices.push("Invalid search query.".to_string());
                         },
                     }
                 }
@@ -5692,8 +5681,7 @@ impl View for Reader {
                         format!("Saved {}.", path)
                     },
                 };
-                let notif = Notification::new(msg, hub, rq, context);
-                self.children.push(Box::new(notif) as Box<dyn View>);
+                context.notices.push(msg);
                 true
             },
             Event::Select(EntryId::ApplyCroppings(index, scheme)) => {

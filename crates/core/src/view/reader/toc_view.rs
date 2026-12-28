@@ -9,7 +9,10 @@ use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
 use crate::unit::scale_by_dpi;
 use crate::view::icon::ICONS_PIXMAPS;
-use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
+use crate::view::notification::Band;
+use crate::view::{
+    Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER, THICKNESS_MEDIUM,
+};
 use fxhash::FxHashSet;
 use std::cell::Cell;
 
@@ -102,6 +105,9 @@ impl TocView {
     }
     fn footer_height(&self) -> i32 {
         scale_by_dpi(110.0, CURRENT_DEVICE.dpi) as i32
+    }
+    fn footer_line(&self) -> i32 {
+        scale_by_dpi(THICKNESS_MEDIUM, CURRENT_DEVICE.dpi).max(1.0) as i32
     }
     fn row_height(&self) -> i32 {
         scale_by_dpi(105.0, CURRENT_DEVICE.dpi) as i32
@@ -662,8 +668,7 @@ impl View for TocView {
                 pt!(text_x, baseline(top, footer)),
             );
         }
-        let thickness =
-            scale_by_dpi(crate::view::THICKNESS_MEDIUM, CURRENT_DEVICE.dpi).max(1.0) as i32;
+        let thickness = self.footer_line();
         fb.draw_rectangle(
             &rect![
                 self.rect.min.x,
@@ -695,6 +700,15 @@ impl View for TocView {
     fn view_id(&self) -> Option<ViewId> {
         Some(ViewId::TableOfContents)
     }
+    fn inner_bar(&self, edge: Band) -> Option<Rectangle> {
+        let mut rect = self.rect;
+        match edge {
+            Band::Top => rect.max.y = rect.min.y + self.header_height(),
+            // The black line of the footer is drawn astride its top.
+            Band::Bottom => rect.min.y = rect.max.y - self.footer_height() - self.footer_line() / 2,
+        }
+        Some(rect)
+    }
     fn resize(
         &mut self,
         rect: Rectangle,
@@ -712,6 +726,14 @@ impl View for TocView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_banner_takes_the_place_of_the_header_or_of_the_footer_and_its_line() {
+        let toc = TocView::new(rect![0, 0, 1264, 1680], &[], 0, false);
+        let (header, footer) = (toc.header_height(), toc.footer_height());
+        assert_eq!(toc.inner_bar(Band::Top), Some(rect![0, 0, 1264, header]));
+        let bottom = toc.inner_bar(Band::Bottom).unwrap();
+        assert_eq!(bottom, rect![0, 1680 - footer - toc.footer_line() / 2, 1264, 1680]);
+    }
     #[test]
     fn page_numbers_are_one_based_only_for_fixed_page_documents() {
         let toc = vec![TocEntry {

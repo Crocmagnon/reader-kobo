@@ -18,7 +18,7 @@ One run, about 10 min with the emulator already built:
 
 1. `dev/stack/up.sh`: articles, Readeck and reader-hub on free local ports.
 2. `target/e2e/Settings.toml` with only the `[reader-hub]` section and `cover-fill:` as
-   the sleep image, its library in `target/e2e/library/` (emptied first). `Settings.toml` at the
+   the sleep image, plus `south-east-corner = "next-page"` for the reader, its library in `target/e2e/library/` (emptied first). `Settings.toml` at the
    root becomes a link to it; an existing one is kept in `target/e2e/Settings.toml.orig` and put back at the end.
 3. `tools/emu-start.sh`, then the scenarios, a screenshot after each step in
    `target/e2e/shots/<scenario>/`.
@@ -70,16 +70,19 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `question_after_waking` | Another e-reader's position, written while the emulator sleeps: waking syncs, switching the radio on; a page turns meanwhile, then the question is asked, the page not moved. |
 | `sleep_under_the_dictionary` | With the dictionary over the book after a page turned, the sleep sync sends that page. |
 | `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |
+| `notifications_take_turns` | With Keeper open, "Synchroniser" shows "Synchronisation…", then "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
+| `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents over "Synchronisation…"; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
 
 ## `tools/emu state`
 
 ```
 $ tools/emu state
-ok {"dirs":["Flux","Livres","Readeck"],"light":50.0,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"light":50.0,"page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","view":"reader"}
+ok {"dirs":["Flux","Livres","Readeck"],"level":null,"light":50.0,"notification":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
+ok {"level":null,"light":50.0,"notification":"Synchronisation…","page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
-`view` is `home`, `reader` or `other`. `question` is null, or the reader-hub position question: its
+`view` is `home`, `reader` or `other`. `notification` and `level` are the texts of the bottom and top
+banners in sight, or null. `question` is null, or the reader-hub position question: its
 `lines` and the centres of its `stay` and `go` buttons. `page` and `pages` are Plato's: byte offsets for EPUBs.
 
 `light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).

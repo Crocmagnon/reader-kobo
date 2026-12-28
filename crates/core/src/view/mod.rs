@@ -75,6 +75,7 @@ use crate::gesture::GestureEvent;
 use self::calculator::LineOrigin;
 use self::key::KeyKind;
 use self::menu::MenuKind;
+use self::notification::Band;
 use self::theme::ThemeProp;
 use crate::context::Context;
 use crate::wifi::{Use, WifiMode};
@@ -143,6 +144,11 @@ pub trait View: Downcast {
     }
 
     fn view_id(&self) -> Option<ViewId> {
+        None
+    }
+
+    /// The bar that this view draws itself along an edge of the screen: a banner takes its place.
+    fn inner_bar(&self, _edge: Band) -> Option<Rectangle> {
         None
     }
 }
@@ -420,6 +426,8 @@ pub enum Event {
     RefreshBookPreview(PathBuf, Option<PathBuf>),
     Invalid(PathBuf),
     Notify(String),
+    /// A banner may have expired.
+    NoticeTimer,
     Page(CycleDir),
     ResultsPage(CycleDir),
     GoTo(usize),
@@ -597,8 +605,6 @@ pub enum ViewId {
     MarginCropper,
     TopBottomBars,
     TableOfContents,
-    MessageNotif(Id),
-    LightNotif(Id),
     SubMenu(u8),
     Scrubber,
     ThemeMenu,

@@ -46,6 +46,8 @@ OUTSIDE_QUESTION = (632, 250)
 APPLICATIONS_ENTRY = (1000, 999)  # in the main menu
 DICTIONARY_ENTRY = (558, 999)     # in its submenu
 BACK_ARROW = (55, 52)             # top left of the dictionary
+BOTTOM_BANNER_RIGHT = (1200, 1650)  # in the south-east corner
+LEFT_EDGE_UP = (20, 1000, 20, 600)  # raises the frontlight
 PORTRAIT, LANDSCAPE = 0, 1        # the Libra H2O's rotations: the other way round on other models
 
 shots_dir, shot_n = None, 0
@@ -973,6 +975,91 @@ def answers(url):
         return False
 
 
+def wait_message(prefix):
+    return wait(lambda: (s := state()) and (s["notification"] or "").startswith(prefix) and s,
+                f"the {prefix!r} message")
+
+
+def wait_no_message():
+    wait(lambda: state()["notification"] is None, "the message to leave")
+
+
+def notifications_take_turns():
+    open_book(KEEPER)
+    page = None
+    while state()["page"] != page:  # back to the first page, wherever an earlier scenario left it
+        page = state()["page"]
+        emu("button", "backward")
+        pause()
+    tap_reader_sync()
+    wait_message("Synchronisation…")
+    shot("over-the-bar")
+    emu("tap", *PAGE_CENTER)  # hides the bars
+    wait_message("Synchronisé à ")
+    shot("one-banner")
+    message = state()["notification"]
+    emu("swipe", *LEFT_EDGE_UP)
+    s = wait(lambda: (s := state())["level"] and s, "the light level")
+    assert s["level"].startswith("Lumière : ") and s["notification"] == message, s
+    shot("both-banners")
+    page = state()["page"]
+    emu("tap", *BOTTOM_BANNER_RIGHT)
+    wait(lambda: state()["page"] > page, "the tap on the banner to turn the page")
+    wait_no_message()
+
+    tap_reader_sync()
+    wait_message("Synchronis")
+    emu("rotate", LANDSCAPE)
+    time.sleep(2)
+    s = state()
+    assert s["notification"], s
+    shot("landscape")
+    emu("rotate", PORTRAIT)
+    time.sleep(2)
+    wait_no_message()
+
+    tap_reader_sync()
+    wait_message("Synchronisé à ")
+    press_power()
+    s = wait_sleep("preparing")
+    assert s["notification"] is None and s["level"] is None, s
+    pause()
+    press_power()
+    s = wait_sleep(None)
+    pause()
+    s = state()
+    assert s["notification"] is None and s["level"] is None, s
+    shot("awake")
+
+    tap_reader_sync(bars=True)
+    wait_message("Synchronis")
+    emu("button", "home")
+    wait(lambda: state()["view"] == "home", "the home view")
+    assert state()["notification"], state()
+    shot("home-with-banner")
+    wait_no_message()
+
+
+def notification_over_the_toc():
+    open_book(KEEPER)
+    pid = hub_pid()
+    os.kill(pid, signal.SIGSTOP)  # the sync can't end before the table of contents is open
+    try:
+        tap_reader_sync()
+        wait_message("Synchronisation…")
+        emu("tap", *CHAPTER_LABEL)
+        wait_no_message()  # covered
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    wait_message("Synchronisé à ")
+    shot("over-the-toc")
+    wait_no_message()
+    shot("toc")
+    emu("tap", *CLOSE_TOC)
+    pause()
+    close_book()
+
+
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
@@ -980,7 +1067,8 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
              sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
              wake_during_the_sleep_sync, question_on_wake, question_after_waking,
-             sleep_under_the_dictionary, sleep_cover_fills]
+             sleep_under_the_dictionary, sleep_cover_fills, notifications_take_turns,
+             notification_over_the_toc]
 
 
 # --- Setup and teardown.
@@ -996,6 +1084,7 @@ def write_settings(other_library=None):
         "selected-library = 0\n"
         + (f'[[libraries]]\nname = "Autre"\npath = {json.dumps(str(other_library))}\nmode = "database"\n\n'
            if other_library else "libraries = []\n\n") +
+        '[reader]\nsouth-east-corner = "next-page"\n\n'
         '[intermissions]\nsuspend = "cover-fill:"\npower-off = "logo:"\nshare = "logo:"\n\n[reader-hub]\n'
         f"url = {json.dumps(env['READER_HUB_URL'])}\ntoken = {json.dumps(env['READER_HUB_TOKEN'])}\n"
         f"library-path = {json.dumps(str(LIBRARY))}\n")

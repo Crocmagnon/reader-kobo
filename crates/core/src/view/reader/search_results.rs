@@ -1,3 +1,4 @@
+use crate::view::notification::Band;
 use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::font::{Fonts, font_from_style, NORMAL_STYLE, SMALL_STYLE, MD_KIND};
@@ -181,6 +182,14 @@ impl View for SearchResults {
         font.render(fb,BLACK,&query,pt!(self.rect.max.x-pad-query.width,y));
     }
     fn resize(&mut self, rect: Rectangle, _hub: &Hub, rq: &mut RenderQueue, _context: &mut Context) { self.rect=rect; self.page=0; self.refresh(rq); }
+    fn inner_bar(&self, edge: Band) -> Option<Rectangle> {
+        let mut rect = self.rect;
+        match edge {
+            Band::Top => rect.max.y = self.content_top(),
+            Band::Bottom => rect.min.y = rect.max.y - self.unit(),
+        }
+        Some(rect)
+    }
     fn rect(&self)->&Rectangle {&self.rect}
     fn rect_mut(&mut self)->&mut Rectangle {&mut self.rect}
     fn children(&self)->&Vec<Box<dyn View>> {&self.children}

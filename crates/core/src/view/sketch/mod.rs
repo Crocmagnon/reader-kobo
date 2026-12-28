@@ -10,7 +10,6 @@ use crate::device::CURRENT_DEVICE;
 use crate::geom::{Point, Rectangle, CornerSpec};
 use crate::input::{DeviceEvent, FingerStatus};
 use crate::view::icon::{Icon, ICONS_PIXMAPS};
-use crate::view::notification::Notification;
 use crate::view::menu::{Menu, MenuKind};
 use crate::view::common::locate_by_id;
 use crate::view::{View, Event, Hub, Bus, RenderQueue, RenderData};
@@ -265,8 +264,7 @@ impl View for Sketch {
             Event::Select(EntryId::Load(ref name)) => {
                 if let Err(e) = self.load(name) {
                     let msg = format!("Couldn't load sketch: {}).", e);
-                    let notif = Notification::new(msg, hub, rq, context);
-                    self.children.push(Box::new(notif) as Box<dyn View>);
+                    context.notices.push(msg);
                 } else {
                     rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
                 }
@@ -294,8 +292,7 @@ impl View for Sketch {
                     },
                 };
                 if let Some(msg) = msg.take() {
-                    let notif = Notification::new(msg, hub, rq, context);
-                    self.children.push(Box::new(notif) as Box<dyn View>);
+                    context.notices.push(msg);
                 }
                 true
             },
