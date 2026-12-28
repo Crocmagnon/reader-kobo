@@ -1121,8 +1121,21 @@ def stop_emulator(work):
         pass
 
 
+def stop_up(work):
+    """Stops the up.sh that a killed worker left starting `work`'s stack, if any."""
+    try:
+        pid = int((work / "up.pid").read_text())
+        environment = pathlib.Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        if f"STACK_RUN={work / 'stack'}".encode() in environment:  # else the PID has been reused
+            os.killpg(pid, signal.SIGTERM)
+            wait(lambda: not pathlib.Path(f"/proc/{pid}").exists(), "up.sh to exit", timeout=30)
+    except (OSError, ValueError):
+        pass
+
+
 def clear(work):
     """Stops what runs in a worker's directory, left by this run or by a killed one."""
+    stop_up(work)
     stop_emulator(work)
     run = work / "stack"
     down = subprocess.run([STACK / "down.sh"], env={**os.environ, "STACK_RUN": str(run)}, stdout=subprocess.DEVNULL)
@@ -1176,6 +1189,7 @@ def start_stack():
         # Its own process group: an interruption stops the command up.sh is waiting for too, so
         # that its cleanup runs at once.
         up = subprocess.Popen([STACK / "up.sh"], stdout=subprocess.DEVNULL, stderr=err, start_new_session=True)
+    (WORK / "up.pid").write_text(str(up.pid))
     try:
         code = up.wait()
     except BaseException:
@@ -1184,6 +1198,14 @@ def start_stack():
         raise
     if code:
         raise RuntimeError(f"up.sh failed:\n{log.read_text()}")
+
+
+def check_first_sync():
+    """Fails the startup with what tells why, should the list be empty after the first sync."""
+    listed = state()
+    if KEEPER not in listed.get("titles", []):
+        log = (WORK / "emu.log").read_text()[-4000:]
+        raise RuntimeError(f"the articles are not listed after the first sync {last_sync()}: {listed}\n{log}")
 
 
 def run_scenario(scenario):
@@ -1219,6 +1241,7 @@ def worker(keep):
             write_settings()
             start_emulator()
             wait(last_sync, "the client's first sync")  # every scenario starts from a synced list
+            check_first_sync()
         except Exception:
             send({"name": f"worker {WORK.name}", "trace": traceback.format_exc()})
             return
