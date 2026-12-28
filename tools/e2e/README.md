@@ -94,7 +94,8 @@ The full suite must stay under 3 min 30, so that it is run often.
 
 - Extend a scenario that already goes through the situation; add one only for a new path.
 - Wait for a state with a bounded poll. Apart from `pause()`, for the menus,
-  a fixed pause only proves that nothing happens, and is as short as that allows.
+  and the 2 s after a rotation, a fixed pause only proves that nothing happens, and is as short as
+  that allows.
 - Put a long scenario at the end of `SCENARIOS`: it is handed out first, instead of keeping one
   worker busy after the others are done.
 - Give the full suite's duration before and after in the pull request. Over 3 min 30, first look for
