@@ -1014,7 +1014,7 @@ pub fn run() -> Result<(), Error> {
                 let action = sleep.prepare(&tx, &mut context);
                 apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
             },
-            Event::ReaderHub(Notice::SleepDone(seq)) => {
+            Event::ReaderHub(Notice::SleepDone(seq, _)) => {
                 let action = sleep.sync_over(seq, &tx, &mut context);
                 apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
             },

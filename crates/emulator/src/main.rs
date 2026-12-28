@@ -475,7 +475,7 @@ fn main() -> Result<(), Error> {
                     let action = sleep.prepare(&tx, &mut context);
                     apply_wifi(action, "suspend", &mut context, &tx);
                 },
-                Event::ReaderHub(plato_core::reader_hub::worker::Notice::SleepDone(seq)) => {
+                Event::ReaderHub(plato_core::reader_hub::worker::Notice::SleepDone(seq, _)) => {
                     let action = sleep.sync_over(seq, &tx, &mut context);
                     apply_wifi(action, "suspend", &mut context, &tx);
                 },
