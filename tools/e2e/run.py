@@ -526,6 +526,8 @@ def answer_survives_a_crash():
 
 def book_reopened_after_restart():
     open_at_start(KEEPER)
+    close_book()  # saves the first page: only the save at exit can then give the second one
+    open_book(KEEPER)
     forward()
     left = state()
     stop_emulator(WORK)
@@ -831,6 +833,11 @@ def sleep_images():
     return [l for l in (WORK / "emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
 
 
+def suspensions():
+    """How many times the suspension was asked for."""
+    return (WORK / "emu.log").read_text().count("Went to sleep on")
+
+
 def keeper_read():
     """Keeper read and closed, so that the sleep screen is its cover."""
     sync_from_menu()
@@ -849,7 +856,7 @@ def sleep_and_wake_from_home():
     assert s["radio"] != "off" and s["light"] > 0 and s["sleep"] is None, s
     assert s["status"] == "Serveur injoignable", s
     move_elsewhere(KEEPER, 0.9)  # read on another e-reader
-    rev, images = hub_rev(KEEPER), len(sleep_images())
+    rev, images, suspended = hub_rev(KEEPER), len(sleep_images()), suspensions()
     press_power()
     s = wait_sleep("preparing")
     assert s["sleep_screen"] and s["view"] == "home", s
@@ -863,7 +870,7 @@ def sleep_and_wake_from_home():
     assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
     assert s["sleep_status"].startswith("Synchronisé à "), s
     assert len(sleep_images()) == images + 1, sleep_images()[images:]
-    time.sleep(16)  # past the 15 s after which the suspension is asked for again
+    wait(lambda: suspensions() >= suspended + 2, "the suspension to be asked for again")
     assert state()["sleep"] == "asleep", state()
     press_power()
     s = wait_sleep(None)
