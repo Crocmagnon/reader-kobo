@@ -931,11 +931,11 @@ impl EpubDocument {
     }
 
     /// The cover image and the bytes it reads from, which must live as long as it does.
-    fn open_cover(&mut self) -> Option<(PdfDocument, Vec<u8>)> {
+    fn open_cover(&mut self) -> Option<(Vec<u8>, PdfDocument)> {
         let path = self.parent.join(self.cover_image()?).to_string_lossy().into_owned();
         let buf = self.archive.fetch(&path).ok()?;
         let doc = PdfOpener::new()?.open_memory(&path, &buf)?;
-        Some((doc, buf))
+        Some((buf, doc))
     }
 
     pub fn description(&self) -> Option<String> {
@@ -1006,13 +1006,13 @@ impl Document for EpubDocument {
     }
     fn preview_dims(&mut self) -> Option<(f32, f32)> {
         self.open_cover()
-            .and_then(|(doc, _buf)| doc.dims(0))
+            .and_then(|(_buf, doc)| doc.dims(0))
             .or_else(|| self.dims(0))
     }
 
     fn preview_pixmap(&mut self, width: f32, height: f32, samples: usize) -> Option<Pixmap> {
         self.open_cover()
-            .and_then(|(mut doc, _buf)| {
+            .and_then(|(_buf, mut doc)| {
                 doc.dims(0).and_then(|dims| {
                     let scale = (width / dims.0).min(height / dims.1);
                     doc.pixmap(Location::Exact(0), scale, samples)
