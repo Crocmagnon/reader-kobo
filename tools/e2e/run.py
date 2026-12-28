@@ -993,6 +993,7 @@ def notifications_take_turns():
         pause()
     tap_reader_sync()
     wait_message("Synchronisation…")
+    shot("over-the-bar")
     emu("tap", *PAGE_CENTER)  # hides the bars
     wait_message("Synchronisé à ")
     shot("one-banner")

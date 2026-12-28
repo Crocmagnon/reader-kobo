@@ -29,8 +29,7 @@ impl Notices {
 
     /// Drops every message for this one.
     pub fn replace_all(&mut self, text: String) {
-        self.message = None;
-        self.waiting.clear();
+        self.clear_messages();
         self.push(text);
     }
 
@@ -66,10 +65,15 @@ impl Notices {
     }
 
     pub fn clear(&mut self) {
-        for text in &self.waiting {
+        self.clear_messages();
+        self.level = None;
+    }
+
+    fn clear_messages(&mut self) {
+        self.message = None;
+        for text in self.waiting.drain(..) {
             eprintln!("Never shown: {text}");
         }
-        *self = Notices::default();
     }
 }
 
