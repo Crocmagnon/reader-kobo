@@ -29,12 +29,43 @@ pub struct Notification {
     over_bar: bool,
 }
 
-/// Three x-heights high, black line included.
-fn banner_rect((width, height): (u32, u32), x_height: i32, edge: Band) -> Rectangle {
+/// Three x-heights, black line included.
+pub(super) fn banner_height(fonts: &mut Fonts) -> i32 {
+    3 * font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi).x_heights.0 as i32
+}
+
+pub(super) fn line_thickness() -> i32 {
+    scale_by_dpi(THICKNESS_LARGE, CURRENT_DEVICE.dpi) as i32
+}
+
+/// The centred text of a banner, and its black line on the side of the page.
+pub(super) fn draw(fb: &mut dyn Framebuffer, rect: Rectangle, edge: Band, thickness: i32, text: &str, fonts: &mut Fonts) {
+    let (mut line, mut paper) = (rect, rect);
+    match edge {
+        Band::Top => {
+            line.min.y = line.max.y - thickness;
+            paper.max.y = line.min.y;
+        },
+        Band::Bottom => {
+            line.max.y = line.min.y + thickness;
+            paper.min.y = line.max.y;
+        },
+    }
+    fb.draw_rectangle(&paper, WHITE);
+    fb.draw_rectangle(&line, BLACK);
+
+    let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
+    let plan = text_plan(font, text, rect.width() as i32);
+    let dx = (paper.width() as i32 - plan.width) / 2;
+    let dy = (paper.height() as i32 - font.x_heights.0 as i32) / 2;
+    font.render(fb, TEXT_NORMAL[1], &plan, pt!(paper.min.x + dx, paper.max.y - dy));
+}
+
+fn banner_rect((width, height): (u32, u32), banner_height: i32, edge: Band) -> Rectangle {
     let (width, height) = (width as i32, height as i32);
     match edge {
-        Band::Top => rect![0, 0, width, 3 * x_height],
-        Band::Bottom => rect![0, height - 3 * x_height, width, height],
+        Band::Top => rect![0, 0, width, banner_height],
+        Band::Bottom => rect![0, height - banner_height, width, height],
     }
 }
 
@@ -67,8 +98,7 @@ pub fn wifi_connected(essid: &str) -> String {
 }
 
 fn layout(edge: Band, context: &mut Context) -> Rectangle {
-    let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
-    banner_rect(context.display.dims, font.x_heights.0 as i32, edge)
+    banner_rect(context.display.dims, banner_height(&mut context.fonts), edge)
 }
 
 impl Notification {
@@ -164,29 +194,9 @@ impl View for Notification {
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
-        let dpi = CURRENT_DEVICE.dpi;
-        // The black line is on the side of the page. A bar has its own.
-        let thickness = if self.over_bar { 0 } else { scale_by_dpi(THICKNESS_LARGE, dpi) as i32 };
-        let (mut line, mut paper) = (self.rect, self.rect);
-        match self.edge {
-            Band::Top => {
-                line.min.y = line.max.y - thickness;
-                paper.max.y = line.min.y;
-            },
-            Band::Bottom => {
-                line.max.y = line.min.y + thickness;
-                paper.min.y = line.max.y;
-            },
-        }
-        fb.draw_rectangle(&paper, WHITE);
-        fb.draw_rectangle(&line, BLACK);
-
-        let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
-        let plan = text_plan(font, &self.text, self.rect.width() as i32);
-        let x_height = font.x_heights.0 as i32;
-        let dx = (paper.width() as i32 - plan.width) / 2;
-        let dy = (paper.height() as i32 - x_height) / 2;
-        font.render(fb, TEXT_NORMAL[1], &plan, pt!(paper.min.x + dx, paper.max.y - dy));
+        // A bar has its own black line.
+        let line = if self.over_bar { 0 } else { line_thickness() };
+        draw(fb, self.rect, self.edge, line, &self.text, fonts);
     }
 
     fn resize(&mut self, _rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, context: &mut Context) {
@@ -223,10 +233,10 @@ mod tests {
 
     #[test]
     fn banners_span_an_edge_in_both_orientations() {
-        assert_eq!(banner_rect((1264, 1680), 21, Band::Bottom), rect![0, 1617, 1264, 1680]);
-        assert_eq!(banner_rect((1264, 1680), 21, Band::Top), rect![0, 0, 1264, 63]);
-        assert_eq!(banner_rect((1680, 1264), 21, Band::Bottom), rect![0, 1201, 1680, 1264]);
-        assert_eq!(banner_rect((1680, 1264), 21, Band::Top), rect![0, 0, 1680, 63]);
+        assert_eq!(banner_rect((1264, 1680), 63, Band::Bottom), rect![0, 1617, 1264, 1680]);
+        assert_eq!(banner_rect((1264, 1680), 63, Band::Top), rect![0, 0, 1264, 63]);
+        assert_eq!(banner_rect((1680, 1264), 63, Band::Bottom), rect![0, 1201, 1680, 1264]);
+        assert_eq!(banner_rect((1680, 1264), 63, Band::Top), rect![0, 0, 1680, 63]);
     }
 
     #[test]

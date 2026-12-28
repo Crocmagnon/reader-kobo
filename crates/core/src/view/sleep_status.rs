@@ -1,11 +1,10 @@
-use crate::color::{BLACK, TEXT_NORMAL};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
-use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
+use crate::font::Fonts;
 use crate::framebuffer::{Framebuffer, Pixmap};
 use crate::geom::{Dir, Rectangle};
-use crate::unit::scale_by_dpi;
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, THICKNESS_LARGE};
+use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue};
+use super::notification::{Band, banner_height, draw, line_thickness};
 use super::turn::{Turn, turned};
 
 /// The banner along the bottom of the sleep screen.
@@ -20,10 +19,9 @@ pub struct SleepStatus {
 
 impl SleepStatus {
     pub fn new(screen: Rectangle, turn: Turn, text: String, fonts: &mut Fonts) -> SleepStatus {
-        let x_height = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi).x_heights.0 as i32;
         SleepStatus {
             id: ID_FEEDER.next(),
-            rect: banner_rect(screen, turn, 3 * x_height),
+            rect: banner_rect(screen, turn, banner_height(fonts)),
             children: Vec::new(),
             text,
             turn,
@@ -56,23 +54,13 @@ impl View for SleepStatus {
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
-        let dpi = CURRENT_DEVICE.dpi;
         let (mut width, mut height) = (self.rect.width(), self.rect.height());
         if self.turn.swaps() {
             (width, height) = (height, width);
         }
         // Drawn upright, then turned as a whole: the text can only be drawn upright.
         let mut banner = Pixmap::new(width, height, CURRENT_DEVICE.color_samples());
-        let line = scale_by_dpi(THICKNESS_LARGE, dpi) as i32;
-        banner.draw_rectangle(&rect![0, 0, width as i32, line], BLACK);
-
-        let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
-        let x_height = font.x_heights.0 as i32;
-        let max_width = width as i32 - 2 * font.em() as i32;
-        let plan = font.plan(&self.text, Some(max_width), None);
-        let dx = (width as i32 - plan.width) / 2;
-        let dy = (height as i32 - x_height) / 2;
-        font.render(&mut banner, TEXT_NORMAL[1], &plan, pt!(dx, height as i32 - dy));
+        draw(&mut banner, rect![0, 0, width as i32, height as i32], Band::Bottom, line_thickness(), &self.text, fonts);
 
         fb.draw_pixmap(&turned(&banner, self.turn), self.rect.min);
     }

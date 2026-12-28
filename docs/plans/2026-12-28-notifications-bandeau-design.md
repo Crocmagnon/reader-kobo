@@ -39,6 +39,7 @@ La lumière dans la même file, en priorité, a été remplacée par le bandeau 
 - Le message d'un redémarrage pour une mise à jour vide la file et s'affiche tout de suite.
 - L'écran d'essai des gestes montre chaque geste dans le bandeau du haut : une file prendrait du retard.
 - Mise en veille : les messages en attente sont écrits dans le journal et abandonnés, comme ceux qui arrivent pendant la veille.
+- Le bandeau de l'écran de veille (#137) est dessiné par le même code.
 - Le Kindle Voyage partage ce code et reçoit donc les bandeaux ; pas d'essai prévu dessus.
 
 ## Vérification
@@ -50,4 +51,3 @@ La lumière dans la même file, en priorité, a été remplacée par le bandeau 
 ## Plus tard
 
 - Traduire les messages en anglais.
-- Mettre en commun le dessin avec le bandeau de veille (#137) : à faire dans la seconde des deux PR à fusionner.
