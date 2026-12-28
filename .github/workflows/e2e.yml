@@ -84,6 +84,9 @@ jobs:
           cargo build --locked -p emulator
           wait "$postgres"
           wait "$bookorbit"
+          # The first containers wait for the images to reach the disk: longer, on a slow runner, than
+          # the 60 s that up.sh gives PostgreSQL.
+          sync
 
       - name: Run the scenarios
         # Shorter than the job's limit, which would end the job without keeping the logs.
