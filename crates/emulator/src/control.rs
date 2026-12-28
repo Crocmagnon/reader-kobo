@@ -15,8 +15,8 @@
 //!   library's top directories); reader adds `path`, `page`, `pages` and `question`: null, or
 //!   the reader-hub position question, its `lines` and the centres of its `stay` and `go`
 //!   buttons). Every view has `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
-//!   `sleep_screen` (shown over the view), `light` (current intensity) and `radio` (`off`, `on`
-//!   or `connected`)
+//!   `sleep_screen` (shown over the view), `sleep_status` (the text of its banner, or null),
+//!   `light` (current intensity) and `radio` (`off`, `on` or `connected`)
 //!
 //! Coordinates are framebuffer pixels.
 
@@ -55,7 +55,10 @@ pub fn answer(query: Query, view: &dyn View, sleep: Option<&str>, context: &mut 
         Query::State => {
             let mut state = state(view, context);
             state["sleep"] = json!(sleep);
-            state["sleep_screen"] = json!(locate::<Intermission>(view).is_some());
+            let sleep_screen = locate::<Intermission>(view)
+                .and_then(|index| view.child(index).downcast_ref::<Intermission>());
+            state["sleep_screen"] = json!(sleep_screen.is_some());
+            state["sleep_status"] = json!(sleep_screen.and_then(Intermission::status));
             state["light"] = json!(context.frontlight.levels().intensity);
             state["radio"] = json!(match context.wifi.radio() {
                 Radio::Off => "off",
