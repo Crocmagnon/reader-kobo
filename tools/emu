@@ -2,13 +2,16 @@
 """Send one command to the emulator started by tools/emu-start.sh.
 
 tools/emu tap X Y | hold X Y [MS] | swipe X1 Y1 X2 Y2 [MS] | button NAME [MS] | rotate N | shot PATH | state | netup hold|release | stop
+
+EMU_DIR: the emulator started by tools/emu-start.sh with it.
 """
 import os, pathlib, signal, socket, sys
 
 root = pathlib.Path(__file__).resolve().parent.parent
-sock = os.environ.get("PLATO_CONTROL_SOCKET", str(root / "target/emu.sock"))
+state = pathlib.Path(os.environ.get("EMU_DIR") or root / "target")
+sock = os.environ.get("PLATO_CONTROL_SOCKET", str(state / "emu.sock"))
 if sys.argv[1:] == ["stop"]:
-    os.kill(int((root / "target/emu.pid").read_text()), signal.SIGTERM)
+    os.kill(int((state / "emu.pid").read_text()), signal.SIGTERM)
     sys.exit(0)
 if sys.argv[1:2] == ["shot"] and len(sys.argv) > 2:
     sys.argv[2] = str(pathlib.Path(sys.argv[2]).resolve())
