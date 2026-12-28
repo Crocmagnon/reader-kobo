@@ -682,7 +682,7 @@ fn main() -> Result<(), Error> {
                 Event::Device(DeviceEvent::NetUp) => {
                     // Held by a script, of no use this far asleep, or switched off before the simulated
                     // connection.
-                    let heard = sleep.hears_net_up(plato_core::reader_hub::ui::book_open(&context));
+                    let heard = sleep.hears_net_up(plato_core::reader_hub::ui::configured(&context));
                     if netup_held || !heard || context.wifi.radio() == Radio::Off {
                         continue;
                     }
@@ -745,11 +745,7 @@ fn main() -> Result<(), Error> {
                     break 'outer;
                 },
                 _ => {
-                    // Under the sleep screen, the views update without drawing: a render would redraw the
-                    // sleep screen (and reopen its cover) over them. The wake-up's expose draws them.
-                    let mut scratch = RenderQueue::new();
-                    let rq = if locate::<Intermission>(view.as_ref()).is_some() { &mut scratch } else { &mut rq };
-                    handle_event(view.as_mut(), &evt, &tx, &mut bus, rq, &mut context);
+                    handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
                 },
             }
         }

@@ -176,7 +176,7 @@ Essais sur la H₂O et la Colour :
 ## Plus tard
 
 - Si tu recules sur une liseuse et tournes une page sur l'autre avant de synchroniser, la position la plus avancée gagne sans question (règle du serveur).
-- Livre fermé à l'instant où un envoi se prépare, ou ouvert puis fermé entièrement pendant une même requête (30 s au plus) : l'ancienne page peut écraser la position reçue, ou la page tournée se perdre si la réponse apporte aussi une nouvelle version du fichier. *(Accepté par Gabriel le 2026-12-28 : il faut en plus une position ou une version nouvelle dans cette réponse.)*
+- Livre ouvert puis fermé entièrement pendant une même requête (30 s au plus) : si la réponse apporte une position d'une autre liseuse pour ce livre, elle l'emporte et la page tournée se perd ; de même si elle apporte une nouvelle version du fichier. *(Le risque accepté par Gabriel le 2026-12-28 était l'inverse, l'ancienne page écrasant la position reçue : corrigé dans `2026-12-28-veille-menus-design.md`.)*
 - Réponse du serveur perdue, puis retour d'une page en arrière : la question peut proposer une page venue de cette même liseuse. Aucune position perdue. *(Accepté par Gabriel le 2026-12-28 ; à réexaminer avec la synchro de mise en veille.)*
 - Après « Y aller » ou une adoption silencieuse, changer la taille du texte ou les marges sans tourner de page peut renvoyer une position en arrière d'environ une page au plus. *(Accepté par Gabriel le 2026-12-28.)*
 - Plato arrêté entre l'adoption d'une position avec une nouvelle version du fichier et l'écriture de la bibliothèque : des pages lues ensuite peuvent être perdues si une position plus récente arrive à la fermeture, et une page immobile peut remplacer la position adoptée. Déjà le cas avant cette conception. *(Accepté par Gabriel le 2026-12-28.)*
@@ -184,8 +184,7 @@ Essais sur la H₂O et la Colour :
 - Fermer le livre sous la question n'écrit pas de trace « closed without an answer ».
 - Synchro à intervalle pendant la lecture.
 - Une veille loin de tout réseau met les synchros automatiques en pause : au réveil suivant, même revenu à portée, rien n'est tenté avant une synchro à la main ou une connexion.
-- Limite de 20 s atteinte pendant une requête, puis réveil avant la réponse : si celle-ci arrive et déplace un autre livre que celui ouvert, l'ancienne page de cet autre livre peut écraser la position reçue. Très improbable, la radio étant coupée à la limite ; même mécanisme, antérieur, quand on ferme un livre ou synchronise à la main pendant une passe.
-- Synchro de veille depuis l'accueil.
+- Synchro de veille depuis l'accueil : voir `2026-12-28-veille-menus-design.md`.
 - Deux fichiers de même taille écrits dans la même seconde ont la même empreinte : le second remplace le premier dans la bibliothèque, et ils partageraient leur position. Déjà le cas avant cette conception.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
 - Proposer une position quand le fichier ouvert est une ancienne version.

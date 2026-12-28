@@ -47,6 +47,8 @@ pub struct Session {
     answered: Option<(String, i64)>,
     /// The number of the last sync started by going to sleep or waking up.
     sleeps: u32,
+    /// The number of the last `NativePlan` the library received.
+    applied: u32,
 }
 
 /// With `[reader-hub]`, declares its library, never saved to `Settings.toml`. Called by Plato
@@ -95,6 +97,7 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         shown: None,
         answered: None,
         sleeps: 0,
+        applied: 0,
     });
     library_loaded(context);
 }
@@ -209,30 +212,28 @@ pub fn update_selected(context: &Context) {
 }
 
 impl Session {
-    fn suspending(&mut self, library: &Library, may_ask_wifi: bool) -> Option<u32> {
-        let seq = self.light_sync(library, may_ask_wifi);
-        if seq.is_none() {
-            self.tx.send(Command::Interrupt).ok();
-        }
-        seq
-    }
-
     fn waking(&mut self, library: &Library, may_ask_wifi: bool) {
-        if let Some(seq) = self.light_sync(library, may_ask_wifi) {
-            eprintln!("reader-hub: woken with a book open: starting sync {seq}");
+        if self.library_path != library.home || self.open.lock().unwrap().is_none() {
+            return;
         }
+        let seq = self.light_sync(library, may_ask_wifi);
+        eprintln!("reader-hub: woken with a book open: starting sync {seq}");
     }
 
-    /// With a reader-hub book open, records its state and starts a sync without downloads: its
-    /// number.
-    fn light_sync(&mut self, library: &Library, may_ask_wifi: bool) -> Option<u32> {
-        if self.library_path != library.home || self.open.lock().unwrap().is_none() {
-            return None;
-        }
+    /// Records the reading states of the reader-hub library, `library` being the selected one,
+    /// and starts a sync without downloads: its number.
+    fn light_sync(&mut self, library: &Library, may_ask_wifi: bool) -> u32 {
         self.sleeps += 1;
-        snapshot(self, library);
+        if self.library_path == library.home {
+            snapshot(self, library);
+        } else {
+            match Library::new(&self.library_path, LibraryMode::Database) {
+                Ok(library) => snapshot(self, &library),
+                Err(e) => eprintln!("reader-hub: can't load the library: {:#}", e),
+            }
+        }
         self.tx.send(Command::Sleep { seq: self.sleeps, may_ask_wifi }).ok();
-        Some(self.sleeps)
+        self.sleeps
     }
 
     fn update_selected(&self, library: &Library, may_ask_wifi: bool) {
@@ -424,7 +425,7 @@ pub fn save_link(context: &Context, url: &str) {
 
 fn snapshot(s: &Session, library: &Library) {
     if let Some(m) = &s.manifest {
-        s.tx.send(Command::Snapshot(plato::local_docs(library, m))).ok();
+        s.tx.send(Command::Snapshot { docs: plato::local_docs(library, m), applied: s.applied }).ok();
     }
 }
 
@@ -455,11 +456,16 @@ pub fn setting_status(context: &mut Context, path: &Path, status: SimpleStatus) 
     }
 }
 
-/// The device is about to sleep. With a reader-hub book open, records its state and starts a
-/// sleep sync: the number to wait for. Otherwise only ends a Wi-Fi wait.
+/// The device is about to sleep: records the reading states and starts a sleep sync, its number
+/// to wait for. `None` without `[reader-hub]`.
 pub fn suspending(context: &mut Context) -> Option<u32> {
     let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
-    context.reader_hub.as_mut()?.suspending(&context.library, may_ask_wifi)
+    Some(context.reader_hub.as_mut()?.light_sync(&context.library, may_ask_wifi))
+}
+
+/// Whether `[reader-hub]` is set: going to sleep then syncs.
+pub fn configured(context: &Context) -> bool {
+    context.reader_hub.is_some()
 }
 
 /// The device woke up after its radio was switched off. With a reader-hub book open, syncs it as
@@ -529,6 +535,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
             if active {
                 plato::apply(&mut context.library, plan, manifest, open);
                 context.library.flush();
+                s.applied = plan.number;
                 applied();
                 return true;
             }
@@ -536,6 +543,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
                 Ok(mut library) => {
                     plato::apply(&mut library, plan, manifest, open);
                     library.flush();
+                    s.applied = plan.number;
                     applied();
                 }
                 Err(e) => eprintln!("reader-hub: can't load the library: {:#}", e),
@@ -610,6 +618,9 @@ const TITLE_CHARS: usize = 17;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::metadata::{Info, ReaderInfo};
+    use crate::reader_hub::domain::types::LocalStatus;
+    use crate::library::METADATA_FILENAME;
     use crate::wifi::WifiMode;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -629,6 +640,7 @@ mod tests {
             shown: None,
             answered: None,
             sleeps: 0,
+            applied: 0,
         }
     }
 
@@ -654,28 +666,50 @@ mod tests {
         let mut s = synced_session(tx, &library);
         *s.open.lock().unwrap() = Some("doc".to_string());
         for (seq, may_ask_wifi) in [(1, true), (2, false)] {
-            assert_eq!(s.suspending(&library, may_ask_wifi), Some(seq));
-            assert_eq!(rx.try_recv(), Ok(Command::Snapshot(Vec::new())));
+            assert_eq!(s.light_sync(&library, may_ask_wifi), seq);
+            assert_eq!(rx.try_recv(), Ok(Command::Snapshot { docs: Vec::new(), applied: 0 }));
             assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq, may_ask_wifi }));
             assert!(rx.try_recv().is_err());
         }
     }
 
     #[test]
-    fn sleeping_without_a_book_only_ends_the_wifi_wait() {
+    fn sleeping_without_a_book_syncs_too() {
         let dir = crate::reader_hub::test_support::TempDir::new("sleep-no-book");
         let library = Library::new(&*dir, LibraryMode::Database).unwrap();
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &library);
-        assert_eq!(s.suspending(&library, true), None);
-        assert_eq!(rx.try_recv(), Ok(Command::Interrupt));
+        s.light_sync(&library, true);
+        assert_eq!(rx.try_recv(), Ok(Command::Snapshot { docs: Vec::new(), applied: 0 }));
+        assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 1, may_ask_wifi: true }));
         assert!(rx.try_recv().is_err());
-        // Another library selected, a book of reader-hub's still marked open.
-        *s.open.lock().unwrap() = Some("doc".to_string());
-        s.library_path = PathBuf::new();
-        assert_eq!(s.suspending(&library, true), None);
-        assert_eq!(rx.try_recv(), Ok(Command::Interrupt));
-        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn sleeping_with_another_library_reads_reader_hubs() {
+        let dir = crate::reader_hub::test_support::TempDir::new("sleep-other-hub");
+        let other_dir = crate::reader_hub::test_support::TempDir::new("sleep-other-shown");
+        let manifest = crate::reader_hub::test_support::manifest();
+        let doc = &manifest.documents[0];
+        let mut hubs = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let info = plato::info_from_manifest_document(doc);
+        fs::write(dir.join(&info.file.path), "book").unwrap();
+        let reading = ReaderInfo { current_page: 900, pages_count: 1000, ..Default::default() };
+        hubs.add_document(Info { reader: Some(reading), ..info });
+        hubs.flush();
+        let other = Library::new(&*other_dir, LibraryMode::Database).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut s = synced_session(tx, &hubs);
+        s.manifest = Some(manifest.clone());
+        s.light_sync(&other, true);
+        let Ok(Command::Snapshot { docs, .. }) = rx.try_recv() else { panic!("no snapshot") };
+        assert_eq!(docs.len(), 1, "{docs:?}");
+        assert_eq!((&docs[0].id, docs[0].status, docs[0].offset), (&doc.id, LocalStatus::Reading, Some(900)));
+        assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 1, may_ask_wifi: true }));
+        // A library that doesn't load: the sync starts all the same.
+        fs::write(dir.join(METADATA_FILENAME), "{").unwrap();
+        s.light_sync(&other, true);
+        assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 2, may_ask_wifi: true }));
     }
 
     #[test]
@@ -687,7 +721,7 @@ mod tests {
         s.waking(&library, true);
         assert!(rx.try_recv().is_err(), "no book open");
         *s.open.lock().unwrap() = Some("doc".to_string());
-        s.suspending(&library, true);
+        s.light_sync(&library, true);
         assert_eq!(rx.try_iter().last(), Some(Command::Sleep { seq: 1, may_ask_wifi: true }));
         s.waking(&library, false);
         // Its own number: its end must not be taken for that of a later sleep sync.

@@ -328,7 +328,14 @@ mod tests {
     use crate::color::{Color, BLACK, WHITE};
     use crate::font::{FontFamily, FontOpener, NORMAL_STYLE};
     use crate::framebuffer::UpdateMode;
-    use crate::view::render;
+    use crate::view::{process_render_queue, render};
+    use crate::view::filler::Filler;
+    use crate::battery::FakeBattery;
+    use crate::frontlight::LightLevels;
+    use crate::library::Library;
+    use crate::settings::{LibraryMode, Settings};
+    use crate::wifi::{Radio, WifiManager, WifiMode};
+    use std::time::{Duration, Instant};
     use crate::gesture::GestureEvent;
     use crate::reader_hub::worker::{Notice, StatusLine};
 
@@ -581,6 +588,56 @@ mod tests {
         assert_eq!(banner.height() as i32, HEIGHT, "{banner}");
         assert!(banner.min.x == 0 || banner.max.x == WIDTH, "{banner}");
         std::fs::remove_file(path).unwrap();
+    }
+
+    fn context(library: &Path) -> Context {
+        let wifi = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::Off, Instant::now()).0;
+        Context::new(Box::new(Pixmap::new(WIDTH as u32, HEIGHT as u32, 1)), None,
+                     Library::new(library, LibraryMode::Database).unwrap(), Settings::default(), fonts(),
+                     Box::new(FakeBattery::new()), Box::new(LightLevels::default()), Box::new(0u16), wifi)
+    }
+
+    /// The rectangles the screen is told to update for what `rq` holds.
+    fn updated(view: &dyn View, mut rq: RenderQueue, context: &mut Context) -> Vec<Rectangle> {
+        let mut updating = Vec::new();
+        process_render_queue(view, &mut rq, context, &mut updating);
+        updating.iter().map(|update| update.rect).collect()
+    }
+
+    fn queued(data: RenderData) -> RenderQueue {
+        let mut rq = RenderQueue::new();
+        rq.add(data);
+        rq
+    }
+
+    #[test]
+    fn nothing_but_the_sleep_screen_is_drawn_under_it() {
+        let dir = crate::reader_hub::test_support::TempDir::new("under-sleep-screen");
+        let mut context = context(&dir);
+        let screen = rect![0, 0, WIDTH, HEIGHT];
+        let corner = rect![0, 0, 100, 100];
+        let ordinary = Filler::new(corner, WHITE);
+        let ordinary_id = ordinary.id();
+        let mut sleep = sleep_screen(Message::Text("En veille".to_string()));
+        let sleep_id = sleep.id();
+        sleep.show_status("Synchronisation…".to_string(), &mut RenderQueue::new(), &mut context.fonts);
+        let (banner_id, banner) = (sleep.child(0).id(), *sleep.child(0).rect());
+        let mut root = Filler::new(screen, WHITE);
+        root.children_mut().push(Box::new(ordinary));
+        root.children_mut().push(Box::new(sleep));
+
+        let ordinary = RenderData::new(ordinary_id, corner, UpdateMode::Gui);
+        assert_eq!(updated(&root, queued(ordinary), &mut context), []);
+        assert_eq!(updated(&root, queued(RenderData::expose(screen, UpdateMode::Full)), &mut context), []);
+        let data = RenderData::new(sleep_id, screen, UpdateMode::Full);
+        assert_eq!(updated(&root, queued(data), &mut context), [screen]);
+        let data = RenderData::new(banner_id, banner, UpdateMode::Gui);
+        assert_eq!(updated(&root, queued(data), &mut context), [banner]);
+
+        // Woken: the expose draws what lies beneath.
+        root.children_mut().pop();
+        let expose = RenderData::expose(screen, UpdateMode::Full);
+        assert_eq!(updated(&root, queued(expose), &mut context), [corner]);
     }
 
     #[test]

@@ -14,7 +14,7 @@ Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
 `python3`). The reader-hub clone is `$READER_HUB_DIR`, by default
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stack runs as it is in that clone.
 
-One run, about 8 min with the emulator already built:
+One run, about 10 min with the emulator already built:
 
 1. `dev/stack/up.sh`: articles, Readeck and reader-hub on free local ports.
 2. `target/e2e/Settings.toml` with only the `[reader-hub]` section and `cover-fill:` as
@@ -56,7 +56,10 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `added_elsewhere` | A new bookmark (a copy of Orchard under another URL) added through Readeck's API appears in the list after "Synchroniser" (same retry). |
 | `new_version_while_open` | With the BookOrbit book open, its file is republished: pages turned after a sync announced the new version still reach reader-hub, without a question, and the book reopens in the new version on the same page. |
 | `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in `run/env` for `down.sh`), the next sync shows "Synchronisé à …". |
-| `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, the power button shows the sleep screen; at `suspending` the light is off and the radio too, without a banner (no sync from home), and `asleep` follows. The button again removes the sleep screen, turns the light back on, and a book opens. |
+| `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, another e-reader writes a position: the power button on home adopts it, the banner reads "Synchronisé à …" and stays at `asleep`, the sleep image is opened once; the light and the radio are off at `suspending`. The button again removes the sleep screen, turns the light back on, the status line reads "Synchronisé à …", and a book opens. |
+| `sleep_during_a_full_sync` | With reader-hub frozen, "Synchroniser" from home then the button: `syncing`; unfrozen, `suspending` follows before the limit and the banner reads "Synchronisé à …". Positions another e-reader wrote before the sync are kept. |
+| `sleep_from_home_gives_up` | On home without network (reader-hub stopped, `netup hold`), `suspending` 20 s after `syncing`, the banner reading "Synchronisation interrompue", the sleep image opened once; sleeping again waits for nothing and the banner reads "En pause · …". |
+| `sleep_from_another_library` | With another library selected (the emulator restarted with it), another e-reader's position is adopted by the sleep sync. |
 | `wake_while_preparing` | The button pressed again before `PrepareSuspend` removes the sleep screen, and the emulator stays awake. |
 | `sleep_sends_the_page` | With Keeper open and a page turned, the power button: reader-hub gets the page, `suspending` follows `preparing` within 10 s, and the banner reads "Synchronisé à …", still at `asleep`. |
 | `sleep_syncs_once_connected` | Without network (reader-hub stopped, `netup hold`), the sleep stays `syncing` with the radio on and the banner reading "Synchronisation…"; reader-hub restarted and the connection reported, the page is sent and `suspending` follows, before the limit. |
@@ -80,7 +83,7 @@ ok {"light":50.0,"page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub",
 `lines` and the centres of its `stay` and `go` buttons. `page` and `pages` are Plato's: byte offsets for EPUBs.
 
 `light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).
-`sleep` is null, `preparing`, `syncing` (the sleep sync, with a reader-hub book open),
+`sleep` is null, `preparing`, `syncing` (the sleep sync),
 `suspending` or `asleep`: `button power` puts the emulator to sleep
 and wakes it as on the e-reader, but it never suspends. `sleep_screen`: the sleep screen is shown,
 over the view reported. `sleep_status`: the text of the banner along its bottom, or null.

@@ -595,30 +595,134 @@ def wait_sleep_status(start, timeout=5):
                 f"the banner to read {start!r}", timeout)
 
 
+def sleep_images():
+    """The sleep images drawn, one log line each time one is opened."""
+    return [l for l in (ROOT / "target/emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
+
+
+def keeper_read():
+    """Keeper read and closed, so that the sleep screen is its cover."""
+    sync_from_menu()
+    open_book(KEEPER)
+    other_page()
+    close_book()
+
+
 def sleep_and_wake_from_home():
+    keeper_read()
     # The emulator starts with the radio off: a sync that finds reader-hub down switches it on.
     stop_hub()
     sync_from_menu()
     start_hub()
     s = state()
     assert s["radio"] != "off" and s["light"] > 0 and s["sleep"] is None, s
+    assert s["status"] == "Serveur injoignable", s
+    move_elsewhere(KEEPER, 0.9)  # read on another e-reader
+    rev, images = hub_rev(KEEPER), len(sleep_images())
     press_power()
     s = wait_sleep("preparing")
     assert s["sleep_screen"] and s["view"] == "home", s
-    shot("sleep-screen")
     s = wait_sleep("suspending")
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
-    assert s["sleep_status"] is None, s
     suspending = time.monotonic()
-    wait_sleep("asleep", 30)
+    wait_sleep_status("Synchronisé à ")
+    assert adopted_rev(KEEPER) == rev, "the position written elsewhere was not adopted"
+    shot("sleep-screen")
+    s = wait_sleep("asleep", 30)
     assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
+    assert s["sleep_status"].startswith("Synchronisé à "), s
+    assert len(sleep_images()) == images + 1, sleep_images()[images:]
     press_power()
     s = wait_sleep(None)
     assert not s["sleep_screen"] and s["light"] > 0, s
+    assert synced_status(), s
     pause()
     shot("awake")
     open_book(KEEPER)
     close_book()
+
+
+def sleep_during_a_full_sync():
+    sync_from_menu()
+    # A book already read here, and one only read elsewhere.
+    assert hub_state(ORCHARD)["status"] == "unread", hub_state(ORCHARD)
+    for title in (KEEPER, ORCHARD):
+        move_elsewhere(title, 0.9)
+    written = {title: hub_state(title) for title in (KEEPER, ORCHARD)}
+    before, pid = last_sync(), hub_pid()
+    os.kill(pid, signal.SIGSTOP)  # holds the sync
+    try:
+        emu("tap", *STATUS_LINE)
+        pause()
+        emu("tap", *SYNC_ENTRY)
+        pause()
+        press_power()
+        wait_sleep("syncing")
+        syncing = time.monotonic()
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    wait_sleep("suspending", 15)
+    assert time.monotonic() - syncing < 18, "the 20 s limit, not the end of the sync"
+    wait_sleep_status("Synchronisé à ")
+    assert last_sync() not in (None, before) and last_sync()[1] == "Ok", last_sync()
+    for title, state_there in written.items():
+        assert hub_state(title) == state_there, f"{title}: the position written elsewhere was overwritten"
+    shot("synced")
+    wake_up()
+
+
+def sleep_from_home_gives_up():
+    keeper_read()
+    radio_off()
+    stop_hub()
+    emu("netup", "hold")
+    images = len(sleep_images())
+    press_power()
+    assert_gives_up_after_20_s()
+    wait(lambda: "En pause" in (state()["status"] or ""), "the pause", 5)
+    s = state()
+    assert s["view"] == "home" and s["sleep_status"] == "Synchronisation interrompue", s
+    assert len(sleep_images()) == images + 1, sleep_images()[images:]
+    shot("interrupted")
+    wake_up()
+    press_power()  # paused: nothing to wait for
+    wait_sleep("preparing")
+    wait_sleep("suspending", 5)
+    wait_sleep_status("En pause · ")
+    wake_up()
+    start_hub()
+    emu("netup", "release")
+    sync_from_menu()
+    assert synced_status(), state()
+
+
+def restart_emulator(other_library=None):
+    stop_emulator()  # first: it saves Settings.toml on exit
+    write_settings(other_library)
+    subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stderr=subprocess.DEVNULL)
+
+
+def sleep_from_another_library():
+    sync_from_menu()
+    open_book(KEEPER)
+    close_book()
+    move_elsewhere(KEEPER, 0.9)
+    rev = hub_rev(KEEPER)
+    other = E2E / "other-library"
+    other.mkdir(exist_ok=True)
+    try:
+        restart_emulator(other)
+        assert state()["status"] is None and KEEPER not in state()["titles"], state()
+        assert adopted_rev(KEEPER) != rev, "adopted before the sleep"
+        press_power()
+        wait_sleep("suspending", 30)
+        wait_sleep_status("Synchronisé à ")
+        assert adopted_rev(KEEPER) == rev, "the position written elsewhere was not adopted"
+        shot("synced")
+        wake_up()
+    finally:
+        restart_emulator()
+    wait(synced_status, "the sync at startup")
 
 
 def wake_while_preparing():
@@ -648,7 +752,7 @@ def hub_rev(title):
 
 
 def radio_off():
-    """Switches the simulated radio off, on the home view: a sleep does."""
+    """Switches the simulated radio off, on the home view: a sleep does, after its sync."""
     if state()["radio"] != "off":
         press_power()
         wait_sleep("suspending", 30)
@@ -851,12 +955,11 @@ def sleep_under_the_dictionary():
 
 
 def sleep_cover_fills():
-    drawn = lambda: [l for l in (ROOT / "target/emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
     open_book(KEEPER)
-    before = len(drawn())
+    before = len(sleep_images())
     press_power()
     wait_sleep("preparing")
-    line = wait(lambda: drawn()[before:], "the sleep image to be drawn")[0]
+    line = wait(lambda: sleep_images()[before:], "the sleep image to be drawn")[0]
     shot("cover")
     assert ", not turned, " in line and line.endswith(", filled."), line
     wake_up()
@@ -873,7 +976,8 @@ def answers(url):
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
-             new_version_while_open, offline, sleep_and_wake_from_home, wake_while_preparing,
+             new_version_while_open, offline, sleep_and_wake_from_home, sleep_during_a_full_sync,
+             sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
              wake_during_the_sleep_sync, question_on_wake, question_after_waking,
              sleep_under_the_dictionary, sleep_cover_fills]
@@ -881,14 +985,17 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
 
 # --- Setup and teardown.
 
-def write_settings():
+def write_settings(other_library=None):
+    """`other_library`: a second library, the selected one."""
     env = stack.read_env()
     if SETTINGS.is_symlink():
         SETTINGS.unlink()  # left over by an interrupted run
     elif SETTINGS.exists():
         SETTINGS.rename(SETTINGS_SAVED)
     (E2E / "Settings.toml").write_text(
-        "selected-library = 0\nlibraries = []\n\n"
+        "selected-library = 0\n"
+        + (f'[[libraries]]\nname = "Autre"\npath = {json.dumps(str(other_library))}\nmode = "database"\n\n'
+           if other_library else "libraries = []\n\n") +
         '[intermissions]\nsuspend = "cover-fill:"\npower-off = "logo:"\nshare = "logo:"\n\n[reader-hub]\n'
         f"url = {json.dumps(env['READER_HUB_URL'])}\ntoken = {json.dumps(env['READER_HUB_TOKEN'])}\n"
         f"library-path = {json.dumps(str(LIBRARY))}\n")

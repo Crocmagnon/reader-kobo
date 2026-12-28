@@ -64,18 +64,16 @@ pub enum Command {
     NetUp { may_ask_wifi: bool },
     /// The Wi-Fi mode changed: lifts the pause. `may_ask_wifi` as in `Sync`, for the new mode.
     ModeChanged { may_ask_wifi: bool },
-    /// The device is going to sleep: a Wi-Fi wait, running or about to start, ends at once,
-    /// without pausing. Nothing otherwise.
-    Interrupt,
-    /// The device is going to sleep, or woke up, with a book open: a light sync (no download, no
+    /// The device is going to sleep, or woke up with a book open: a light sync (no download, no
     /// update check), always answered by `Notice::SleepDone(seq)`. `may_ask_wifi` as in `Sync`.
     Sleep { seq: u32, may_ask_wifi: bool },
     /// The time given to the sleep sync ran out, at `at`: ends a Wi-Fi wait, as a failure if
-    /// the wait had started by then, as `Interrupt` otherwise. A sleep sync still queued won't
+    /// the wait had started by then, without pausing otherwise. A sleep sync still queued won't
     /// wait for Wi-Fi, unless another command asks for a sync after this one. Nothing otherwise.
     Expire { at: Instant },
-    /// Plato's current view of the reader-hub documents.
-    Snapshot(Vec<NativeDoc>),
+    /// Plato's current view of the reader-hub documents, `applied` being the number of the last
+    /// `NativePlan` it reflects.
+    Snapshot { docs: Vec<NativeDoc>, applied: u32 },
     /// Save this link to Readeck at the next sync.
     Save(String),
     /// Asked from the menu: a sync, then a check for an update of reader-kobo (`install`: None),
@@ -237,6 +235,8 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             ticker: None,
             last_status: None,
             paused: false,
+            adopted: 0,
+            moved: HashMap::new(),
             rx,
         };
         w.run();
@@ -263,6 +263,11 @@ struct Worker<H, U, S, F> {
     /// Automatic syncs that may ask for Wi-Fi send nothing after a failed Wi-Fi wait; never
     /// saved, so a restart lifts it.
     paused: bool,
+    /// Replies adopted since the start: the number of the last `NativePlan`.
+    adopted: u32,
+    /// The last `NativePlan` that changed each document. In a snapshot older than it, the
+    /// document's state is the one it replaces, not a gesture of the reader.
+    moved: HashMap<String, u32>,
     rx: Receiver<Command>,
 }
 
@@ -425,10 +430,17 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     (self.notify)(Notice::Status(StatusLine::WifiOff(n)));
                 }
             }
-            Command::Interrupt | Command::Expire { .. } => {}
+            Command::Expire { .. } => {}
             Command::Answer(proposal, choice) => self.answer(proposal, choice, &format!("{choice:?}")),
             Command::Adopt(proposal) => self.answer(proposal, Choice::Go, "on the displayed page, adopted"),
-            Command::Snapshot(docs) => {
+            Command::Snapshot { mut docs, applied } => {
+                docs.retain(|d| {
+                    let behind = self.moved.get(&d.id).is_some_and(|&number| applied < number);
+                    if behind {
+                        eprintln!("reader-hub: {} not recorded: read before the last reply was applied", d.id);
+                    }
+                    !behind
+                });
                 let docs: Vec<LocalDoc> = docs.iter().map(|d| self.local_doc(d)).collect();
                 record_local(&mut self.state, &docs);
                 self.save();
@@ -727,8 +739,6 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             }
             match received {
                 Ok(Command::NetUp { .. }) => return WaitEnd::NetUp,
-                // An Interrupt sent while the request was failing lands here too.
-                Ok(Command::Interrupt) => return WaitEnd::Interrupted,
                 // Older than the wait: it was the request that ran out of time.
                 Ok(Command::Expire { at }) if at < start => return WaitEnd::Interrupted,
                 Ok(Command::Expire { .. }) => return WaitEnd::GaveUp,
@@ -812,7 +822,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let open = open_ids([&open_sent, &open_replied, &open]);
         let plan = adopt(&mut self.state, &sent, reply, &held, &open);
         self.save();
+        self.adopted += 1;
+        let moved = plan.apply_status.iter().map(|(id, _)| id).chain(plan.apply_position.iter().map(|(id, _)| id));
+        self.moved.extend(moved.map(|id| (id.clone(), self.adopted)));
         let plan = NativePlan {
+            number: self.adopted,
             apply_status: plan.apply_status,
             apply_position: plan
                 .apply_position
@@ -1285,6 +1299,11 @@ mod tests {
     }
 
     /// Doc "d" (file "v1") as Plato reads it.
+    /// A snapshot taken before any reply was applied.
+    fn snapshot_of(docs: Vec<NativeDoc>) -> Command {
+        Command::Snapshot { docs, applied: 0 }
+    }
+
     fn native(status: LocalStatus, offset: Option<usize>) -> Vec<NativeDoc> {
         vec![NativeDoc {
             id: "d".into(),
@@ -1456,7 +1475,7 @@ mod tests {
     #[test]
     fn online_sync_never_asks_wifi() {
         let r = rig("posts", reading(), WIFI_WAIT, FakeHub::default());
-        r.send(Command::Snapshot(native(LocalStatus::Finished, None)));
+        r.send(snapshot_of(native(LocalStatus::Finished, None)));
         r.send(AUTO);
         let (notices, state, hub, dir) = r.finish();
 
@@ -1783,50 +1802,6 @@ mod tests {
     }
 
     #[test]
-    fn interrupt_ends_the_wifi_wait_without_pausing() {
-        let r = rig("interrupt", queued(), WIFI_WAIT, offline_hub());
-        r.send(AUTO);
-        wait_for(&r, StatusLine::Connecting(None));
-        r.send(Command::Interrupt);
-        wait_for(&r, StatusLine::Interrupted(1));
-        // Not paused: the next automatic sync goes through.
-        r.send(AUTO);
-        let (notices, state, hub, _dir) = r.finish();
-        assert_eq!(hub.sent.lock().unwrap().len(), 2);
-        assert_eq!(notices[0], Notice::WantWifi { on: false, manual: false });
-        assert_eq!(statuses(&notices).last(), Some(&synced()));
-        assert!(state.queue.is_empty());
-    }
-
-    #[test]
-    fn interrupt_during_the_request_skips_the_wait() {
-        // Sent while the request is failing: the wait it leads to ends at once.
-        let r = rig("interrupt-early", queued(), WIFI_WAIT, offline_hub());
-        r.send(AUTO);
-        r.send(Command::Interrupt);
-        let (notices, state, ..) = r.finish();
-        assert_eq!(
-            statuses(&notices),
-            vec![StatusLine::Syncing(None), StatusLine::Connecting(None), StatusLine::Interrupted(1)]
-        );
-        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: false }));
-        // Recorded as a known result, so older builds still read the state file.
-        assert_eq!(state.last_sync.map(|o| o.result), Some(SyncResult::Offline));
-    }
-
-    #[test]
-    fn interrupt_without_a_wait_does_nothing() {
-        let r = rig("interrupt-idle", ClientState::default(), WIFI_WAIT, FakeHub::default());
-        r.send(Command::Interrupt);
-        r.send(AUTO);
-        r.send(Command::Interrupt);
-        let (notices, _, hub, _dir) = r.finish();
-        assert_eq!(hub.sent.lock().unwrap().len(), 1);
-        assert_eq!(statuses(&notices).last(), Some(&synced()));
-        assert!(!asked_wifi(&notices));
-    }
-
-    #[test]
     fn mode_change_lifts_pause() {
         let r = paused("mode");
         r.send(Command::ModeChanged { may_ask_wifi: false });
@@ -2031,7 +2006,7 @@ mod tests {
         s.manifest = Some(manifest(vec![doc("d", server_state(1, "reading", 0.1, 3, "w0"))]));
         let r = rig("snapshot", s, WIFI_WAIT, hub);
         fs::copy(ARTICLE, r.dir.join("d-v1.epub")).unwrap();
-        r.send(Command::Snapshot(native(LocalStatus::Reading, Some(900))));
+        r.send(snapshot_of(native(LocalStatus::Reading, Some(900))));
         r.send(AUTO);
         entered.recv().unwrap();
         let in_flight = r.hub.sent.lock().unwrap()[0].updates[0].id.clone();
@@ -2040,7 +2015,7 @@ mod tests {
             server_state(1, "reading", 0.4, 4, &in_flight),
         )]);
         r.hub.replies.lock().unwrap().push_back(Ok(reply));
-        r.send(Command::Snapshot(native(LocalStatus::Reading, Some(1500))));
+        r.send(snapshot_of(native(LocalStatus::Reading, Some(1500))));
         release.send(()).unwrap();
         drop(release);
         let (_, state, hub, _dir) = r.finish();
@@ -2115,7 +2090,7 @@ mod tests {
     }
 
     fn page(offset: usize) -> Command {
-        Command::Snapshot(native(LocalStatus::Reading, Some(offset)))
+        snapshot_of(native(LocalStatus::Reading, Some(offset)))
     }
 
     /// Collects notices up to the proposal.
@@ -2319,6 +2294,7 @@ mod tests {
     struct Plato {
         lib: Library,
         manifest: Reply,
+        applied: u32,
         v1: String,
     }
 
@@ -2333,7 +2309,7 @@ mod tests {
             let r = rig(name, state, WIFI_WAIT, hub);
             fs::copy(ARTICLE, r.dir.join(file_name("d", &v1))).unwrap();
             let lib = Library::new(&r.dir, LibraryMode::Database).unwrap();
-            let mut p = Plato { lib, manifest: known.clone(), v1 };
+            let mut p = Plato { lib, manifest: known.clone(), applied: 0, v1 };
             p.apply(&NativePlan::default(), known, false);
             p.read(&pos(0.1));
             (r, p)
@@ -2342,6 +2318,7 @@ mod tests {
         fn apply(&mut self, plan: &NativePlan, manifest: Reply, open: bool) {
             plato::apply(&mut self.lib, plan, &manifest, open.then_some("d"));
             self.manifest = manifest;
+            self.applied = plan.number;
         }
 
         /// The path of the version of "d" the library holds.
@@ -2365,7 +2342,7 @@ mod tests {
         }
 
         fn snapshot(&self) -> Command {
-            Command::Snapshot(plato::local_docs(&self.lib, &self.manifest))
+            Command::Snapshot { docs: plato::local_docs(&self.lib, &self.manifest), applied: self.applied }
         }
 
         /// A pass answered by `reply`, the library applying it; returns the batch sent.
@@ -2395,6 +2372,43 @@ mod tests {
 
     fn positions(batch: &Batch) -> Vec<Option<Position>> {
         batch.updates.iter().map(|u| u.position.clone()).collect()
+    }
+
+    /// The library is read before the reply of the sync in flight reaches it: the position the
+    /// reply brings must not be answered by the old page, nor a page turned later be lost.
+    #[test]
+    fn a_snapshot_older_than_the_reply_does_not_overwrite_what_it_moved() {
+        let (hub, entered, release) = gated();
+        let (r, mut p) = Plato::rig("snapshot-older", hub);
+        let there = position_in(&p.v1, offset_of(&pos(0.7)));
+        r.hub.replies.lock().unwrap().push_back(Ok(listed(&p.v1, 4, "other", there.clone())));
+        r.send(AUTO);
+        entered.recv().unwrap();
+        r.send(p.snapshot());
+        r.send(Command::Sleep { seq: 1, may_ask_wifi: false });
+        r.hub.replies.lock().unwrap().push_back(Ok(listed(&p.v1, 4, "other", there)));
+        release.send(()).unwrap();
+        entered.recv().unwrap();
+        assert_eq!(r.hub.sent.lock().unwrap()[1].updates, []);
+        release.send(()).unwrap();
+        drop(release);
+
+        for _ in 0..2 {
+            let (plan, manifest) = loop {
+                if let Notice::Applied(plan, manifest) = r.notices.recv_timeout(Duration::from_secs(5)).unwrap() {
+                    break (plan, manifest);
+                }
+            };
+            p.apply(&plan, manifest, false);
+        }
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.7)));
+        let turned = offset_of(&pos(0.8));
+        p.read(&pos(0.8));
+        r.send(p.snapshot());
+        let (_, state, ..) = r.finish();
+        assert_eq!(state.queue.len(), 1, "{:?}", state.queue);
+        assert_eq!(state.queue[0].position, Some(position_in(&p.v1, turned)));
+        assert_eq!(state.queue[0].base_rev, 4);
     }
 
     /// A new version is announced while the old one is on screen: its pages keep being sent,
@@ -2681,10 +2695,14 @@ mod tests {
     #[test]
     fn manual_done_closes_an_interrupted_wait() {
         let r = rig("done-interrupted", queued(), WIFI_WAIT, offline_hub());
+        // Older than the wait: it ends as interrupted.
+        let at = Instant::now();
         r.send(MANUAL);
-        r.send(Command::Interrupt);
-        let (notices, ..) = r.finish();
+        r.send(Command::Expire { at });
+        let (notices, state, ..) = r.finish();
         assert_eq!(manual_ends(&notices), [StatusLine::Interrupted(1)]);
+        // Recorded as a known result, so older builds still read the state file.
+        assert_eq!(state.last_sync.map(|o| o.result), Some(SyncResult::Offline));
     }
 
     #[test]
@@ -3174,8 +3192,9 @@ mod tests {
         }
 
         let r = rig("slept-interrupted", queued(), WIFI_WAIT, offline_hub());
+        let at = Instant::now();
         r.send(sleep(1));
-        r.send(Command::Interrupt);
+        r.send(Command::Expire { at });
         let (notices, ..) = r.finish();
         assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::Interrupted(1))));
 

@@ -23,6 +23,7 @@ use plato_core::reader_hub::domain::file_name;
 use plato_core::reader_hub::worker::{spawn, Command, Notice, StatusLine};
 use plato_core::settings::ReaderHubSettings;
 use serde_json::Value;
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::PathBuf;
@@ -124,6 +125,8 @@ struct Device {
     dir: PathBuf,
     tx: Sender<Command>,
     rx: Receiver<Notice>,
+    /// The number of the last plan received, which `record` takes as applied.
+    applied: Cell<u32>,
 }
 
 impl Device {
@@ -140,7 +143,7 @@ impl Device {
         let tx = spawn(settings, dir.join("reader-kobo"), Default::default(), move |n| {
             let _ = notices.send(n);
         });
-        Device { dir, tx, rx }
+        Device { dir, tx, rx, applied: Cell::new(0) }
     }
 
     fn sync(&self) -> (Plan, Reply) {
@@ -151,7 +154,10 @@ impl Device {
                 .recv_timeout(BOUND)
                 .expect("no answer from the worker")
             {
-                Notice::Applied(plan, reply) => return (plan, reply),
+                Notice::Applied(plan, reply) => {
+                    self.applied.set(plan.number);
+                    return (plan, reply);
+                }
                 Notice::Status(
                     s @ (StatusLine::Unreachable
                     | StatusLine::Unauthorized
@@ -192,7 +198,7 @@ impl Device {
             status,
             offset,
         };
-        self.tx.send(Command::Snapshot(vec![doc])).unwrap();
+        self.tx.send(Command::Snapshot { docs: vec![doc], applied: self.applied.get() }).unwrap();
     }
 
     /// Adds a bookmark and syncs until it reaches the device: (bookmark ID, document ID, file).
