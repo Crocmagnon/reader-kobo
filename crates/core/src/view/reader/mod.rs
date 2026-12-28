@@ -323,6 +323,11 @@ impl Reader {
         (&self.info.file.path, self.current_page, self.pages_count)
     }
 
+    /// An HTML page shown over a book (annotations, bookmarks, CSS settings), not a book.
+    pub fn is_ephemeral(&self) -> bool {
+        self.ephemeral
+    }
+
     pub fn new(rect: Rectangle, mut info: Info, hub: &Hub, context: &mut Context) -> Option<Reader> {
         let id = ID_FEEDER.next();
         let settings_snapshot = context.settings.clone();

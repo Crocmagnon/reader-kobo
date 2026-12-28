@@ -1321,7 +1321,7 @@ pub fn run() -> Result<(), Error> {
                 view = next_view;
             },
             Event::Back => {
-                let leaving_reader = view.is::<Reader>();
+                let leaving_book = view.downcast_ref::<Reader>().is_some_and(|r| !r.is_ephemeral());
                 if let Some(item) = history.pop() {
                     view = item.view;
                     if view.is::<Home>() {
@@ -1342,7 +1342,7 @@ pub fn run() -> Result<(), Error> {
                         }
                     }
                     view.handle_event(&Event::Reseed, &tx, &mut bus, &mut rq, &mut context);
-                    if leaving_reader {
+                    if leaving_book {
                         reader_hub::reader_closed(&mut context);
                     }
                 } else if !view.is::<Home>() {

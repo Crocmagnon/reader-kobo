@@ -9,7 +9,7 @@ scenarios, saves a screenshot after each step under target/e2e/shots/<scenario>/
 everything (--keep leaves the stack, the emulator and the Settings.toml link in place). Exits non-zero on the first
 failed assertion. Assertions read `tools/emu state`, the client's state file and Readeck's API.
 """
-import json, os, pathlib, signal, subprocess, sys, time, urllib.parse
+import json, os, pathlib, signal, subprocess, sys, time, urllib.parse, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E2E = ROOT / "target/e2e"
@@ -31,6 +31,11 @@ STATUS_LINE = (370, 1620)     # bottom bar: opens the library menu
 SYNC_ENTRY = (340, 1515)      # "Synchroniser" in that menu
 MARK_AS_DY = 280              # "Mark As" below a long-pressed row; its "New" entry is to the right
 NEW_X = 830
+# On the reading view.
+PAGE_CENTER = (632, 840)      # shows the bars
+TOP_TITLE = (400, 52)         # in the top bar: opens the book's menu
+BOOKMARKS_ENTRY = (358, 368)  # "Bookmarks" in that menu
+BOOKMARK_CORNER = (1220, 40)  # top right: bookmarks the page
 
 shots_dir, shot_n = None, 0
 
@@ -116,6 +121,36 @@ def synced_status():
     return "Synchronisé à " in status or status.startswith("màj · Synchro ")  # update offered
 
 
+# --- reader-hub.
+
+def client_state():
+    return json.loads((LIBRARY / ".reader-hub-state.json").read_text())
+
+
+def hub_doc(title):
+    """The ID of Readeck's document titled `title`, and what the client adopted for it."""
+    s = client_state()
+    doc = next(d for d in s["manifest"]["documents"] if d["title"] == title and d["source"] == "readeck")
+    return doc["id"], s["docs"][doc["id"]]["adopted"]
+
+
+def adopted_rev(title):
+    return hub_doc(title)[1]["position_rev"]
+
+
+def move_elsewhere(title, fraction):
+    """Writes a position to reader-hub, as another e-reader would."""
+    doc, adopted = hub_doc(title)
+    env = stack.read_env()
+    update = {"id": str(uuid.uuid4()), "document_id": doc, "cycle": adopted["cycle"], "kind": "set_position",
+              "position": {**adopted["position"], "fraction": fraction, "approximate": True},
+              "base_rev": adopted["position_rev"], "prev_write_id": ""}
+    reply = stack.request("POST", env["READER_HUB_URL"] + "/api/v1/sync", env["READER_HUB_TOKEN"],
+                          {"updates": [update], "held": {}})[2]
+    state = next(d for d in reply["documents"] if d["id"] == doc)["state"]
+    assert state["position_write_id"] == update["id"], f"reader-hub refused the position: {state}"
+
+
 # --- Readeck.
 
 def readeck():
@@ -174,6 +209,45 @@ def finish_archives():
     wait(lambda: readeck().get(bid)["is_archived"], "Readeck to archive it")
     sync_from_menu()
     assert state()["titles"].count(ORCHARD) == count - 1, state()
+
+
+def set_bookmark():
+    """Bookmarks the page on screen: nothing in `tools/emu state` shows it."""
+    emu("tap", *BOOKMARK_CORNER)
+    pause()
+    shot("bookmarked")
+
+
+def open_bookmarks():
+    book = state()["path"]
+    emu("tap", *PAGE_CENTER)
+    pause()
+    shot("bars")
+    emu("tap", *TOP_TITLE)
+    pause()
+    shot("title-menu")
+    emu("tap", *BOOKMARKS_ENTRY)
+    wait(lambda: state()["path"] != book, "the list of bookmarks")
+    shot("bookmarks")
+
+
+def bookmarks_keep_the_book_open():
+    open_book(KEEPER)
+    book = state()["path"]
+    forward()
+    set_bookmark()
+    move_elsewhere(KEEPER, 0.9)
+    rev, synced = adopted_rev(KEEPER), last_sync()
+    open_bookmarks()
+    emu("button", "home")
+    wait(lambda: state()["path"] == book, "the book again")
+    time.sleep(3)  # long enough for a sync, which must not happen
+    shot("book-again")
+    assert adopted_rev(KEEPER) == rev, f"adopted revision {rev} → {adopted_rev(KEEPER)} with the book on screen"
+    assert last_sync() == synced, f"synced with the book on screen: {last_sync()}"
+    before = last_sync()
+    back_home()
+    wait(lambda: last_sync() not in (None, before), "the sync after closing the book")
 
 
 def mark_new_from_menu():
@@ -247,7 +321,7 @@ def answers(url):
 
 
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu,
-             archived_elsewhere, added_elsewhere, offline]
+             bookmarks_keep_the_book_open, archived_elsewhere, added_elsewhere, offline]
 
 
 # --- Setup and teardown.
