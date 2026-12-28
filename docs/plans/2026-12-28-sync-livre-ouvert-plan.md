@@ -90,7 +90,7 @@ Notice::Proposed(Proposal)       // avant les téléchargements, passe manuelle 
 Notice::ManualDone(StatusLine)   // dernier statut d'une passe manuelle, dans tous les cas, après Applied et avant la recherche de mise à jour
 ```
 
-- [ ] **Step 1: écrire les tests qui échouent** (avec `rig`, `gated`, `ARTICLE` copié sous le nom du document)
+- [x] **Step 1: écrire les tests qui échouent** (avec `rig`, `gated`, `ARTICLE` copié sous le nom du document)
   - `manual_sync_proposes_before_downloading` : `Proposed` précède le premier `Status(Downloading…)`, `offset == epub::to_native(...)`.
   - `auto_sync_never_proposes` : synchro automatique, même réponse, aucun `Proposed`.
   - `unreadable_position_is_not_proposed` : `format: 2`, aucun `Proposed`, synchro `Ok`.
@@ -100,15 +100,15 @@ Notice::ManualDone(StatusLine)   // dernier statut d'une passe manuelle, dans to
   - `book_closed_during_downloads_stays_deferred` : livre ouvert à la réponse, `open` vidé pendant `fetch` (ajouter à `FakeHub` une porte sur `fetch`) ; `Applied` ne contient ni position ni statut pour lui, la révision adoptée n'a pas bougé.
   - `answer_then_close_during_downloads_keeps_both` : idem, avec `Answer(Go)`, `Snapshot` plus loin et `Sync` envoyés pendant `fetch` ; le lot suivant contient la page finale avec `base_rev` égale à la révision reçue. Même test avec `Stay` et une page en arrière.
   - `manual_done_closes_every_manual_sync` : succès, serveur injoignable, jeton refusé, hors ligne ; un seul `ManualDone`, avec le statut final. Aucun pour une synchro automatique.
-- [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::worker`.
-- [ ] **Step 3: implémenter.**
+- [x] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::worker`.
+- [x] **Step 3: implémenter.**
   - `post` reçoit l'`Ask`. Lire `open` à la constitution du lot, à l'arrivée de la réponse et juste avant `adopt`, et passer les trois lectures à `adopt`. La candidate se cherche avec la lecture faite à l'arrivée de la réponse.
   - `local_doc` : si la position locale connue (`state.docs[id].local.position`) est dans le même fichier et tombe sur le même offset, la rendre telle quelle, avant de regarder celle du manifeste.
   - Convertir la candidate sans toucher à `Positions::memo` ; `Answer(Go)` y inscrit `(offset, position)`, pour que la page relue rende exactement la position du serveur.
   - `finish` garde le dernier statut pour `ManualDone`.
   - Traces : candidate (document, positions locale et reçue, révision) ; réponse (choix, révision, « ignored » si `answer` rend `false`). L'état est enregistré (`self.save()`) après une réponse.
-- [ ] **Step 4: vérifier** : même commande puis tout le workspace, PASS.
-- [ ] **Step 5: commit** : « Annoncer la position reçue avant les téléchargements ».
+- [x] **Step 4: vérifier** : même commande puis tout le workspace, PASS.
+- [x] **Step 5: commit** : « Annoncer la position reçue avant les téléchargements ».
 
 ### Task 3: lecteur, enregistrer sans fermer
 

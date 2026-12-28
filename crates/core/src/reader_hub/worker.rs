@@ -5,13 +5,13 @@ use super::adapters::firmware::HttpFirmware;
 use super::adapters::package::{self, Dirs};
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::adapters::wire::HttpHub;
-use super::domain::adopt::{adopt, downloads};
+use super::domain::adopt::{adopt, answer, candidate, downloads};
 use super::domain::file_name;
 use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, record_local, record_save};
 use super::domain::types::{
-    Batch, ClientState, LocalDoc, LocalStatus, NativeDoc, NativePlan, Position, Reply, SaveRequest,
-    SyncOutcome, SyncResult,
+    Batch, Candidate, Choice, ClientState, LocalDoc, LocalStatus, NativeDoc, NativePlan, Position,
+    Reply, SaveRequest, SyncOutcome, SyncResult,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
 use crate::document::epub::EpubDocument;
@@ -73,6 +73,16 @@ pub enum Command {
     /// Asked from the menu: a sync, then a check for an update of reader-kobo (`install`: None),
     /// or the installation of `install`. `may_ask_wifi` as in `Sync`.
     Update { install: Option<Offer>, may_ask_wifi: bool },
+    /// The reader's answer to a `Notice::Proposed`.
+    Answer(Proposal, Choice),
+}
+
+/// A position received for the open document.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Proposal {
+    pub candidate: Candidate,
+    /// Native offset of the candidate in the open file.
+    pub offset: usize,
 }
 
 /// The ID of the document open on screen, if any: set by the UI thread as it opens and
@@ -88,6 +98,11 @@ pub enum Notice {
     /// A reply was adopted: Plato applies the plan and refreshes from the manifest.
     Applied(NativePlan, Reply),
     Update(UpdateNotice),
+    /// Another device moved the open document: sent by a manual sync, before its downloads.
+    Proposed(Proposal),
+    /// The last status of a manual sync, however it ended: after `Applied`, before the check
+    /// for an update.
+    ManualDone(StatusLine),
 }
 
 /// About updates of reader-kobo itself.
@@ -205,6 +220,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             timing,
             notify: Arc::new(notices),
             ticker: None,
+            last_status: None,
             paused: false,
             rx,
         };
@@ -225,6 +241,8 @@ struct Worker<H, U, S, F> {
     notify: Arc<F>,
     /// Shows the elapsed time while a sync runs.
     ticker: Option<Ticker>,
+    /// The status the last pass ended on.
+    last_status: Option<StatusLine>,
     /// Automatic syncs that may ask for Wi-Fi send nothing after a failed Wi-Fi wait; never
     /// saved, so a restart lifts it.
     paused: bool,
@@ -366,6 +384,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
             }
             Command::Interrupt => {}
+            Command::Answer(proposal, choice) => self.answer(proposal, choice),
             Command::Snapshot(docs) => {
                 let docs: Vec<LocalDoc> = docs.iter().map(|d| self.local_doc(d)).collect();
                 record_local(&mut self.state, &docs);
@@ -387,6 +406,21 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         None
     }
 
+    fn answer(&mut self, Proposal { candidate: c, offset }: Proposal, choice: Choice) {
+        let taken = answer(&mut self.state, &c, choice);
+        eprintln!(
+            "reader-hub: position received for {}: {choice:?} at revision {}{}",
+            c.id,
+            c.position_rev,
+            if taken { "" } else { ", ignored" },
+        );
+        // The page gone to then reads back as received, not requantized.
+        if taken && choice == Choice::Go {
+            self.positions.memo.insert((c.id, c.position.file.clone()), (offset, c.position));
+        }
+        self.save();
+    }
+
     /// Posts first: Wi-Fi is asked for only if the server can't be reached for lack of a network.
     fn sync(&mut self, mut ask: Ask) {
         let start = Instant::now();
@@ -400,7 +434,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         );
         let mut asked = false;
         let mut interrupted = false;
-        let (result, error) = match self.post() {
+        let (result, error) = match self.post(ask) {
             Some(done) => done,
             None if !ask.manual && !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
             None => {
@@ -410,7 +444,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 match self.wait_for_wifi(&mut ask) {
                     WaitEnd::NetUp => {
                         self.enter(Phase::Syncing);
-                        match self.post() {
+                        match self.post(ask) {
                             Some(done) => done,
                             None => {
                                 self.finish(SyncResult::Unreachable, StatusLine::Unreachable);
@@ -428,6 +462,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
             }
         };
+        if let Some(status) = self.last_status.take().filter(|_| ask.manual) {
+            (self.notify)(Notice::ManualDone(status));
+        }
         // Before giving the network back.
         self.after_sync(result, asked);
         if asked {
@@ -650,7 +687,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     }
 
     /// `None` for lack of a network, nothing finished; otherwise the finished outcome.
-    fn post(&mut self) -> Option<(SyncResult, Option<HubError>)> {
+    fn post(&mut self, ask: Ask) -> Option<(SyncResult, Option<HubError>)> {
+        // A document open now or as the reply arrives stays open for the whole pass: the reader
+        // records it on close, and the sync that follows settles it.
+        let open_sent = self.open();
         let held = self.state.manifest.as_ref().map(|m| self.held(m)).unwrap_or_default();
         let batch = Batch {
             updates: self.state.queue.clone(),
@@ -674,8 +714,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 return Some((SyncResult::Unreachable, Some(e)));
             }
         };
+        let open_replied = self.open();
         let sent: Vec<String> = batch.updates.into_iter().map(|u| u.id).collect();
         let refused = ack_saves(&mut self.state, &std::mem::take(&mut reply.saves));
+        if ask.manual {
+            self.propose(&sent, &reply, open_replied.as_deref());
+        }
         // A failed download is fetched next time; until then its document is not adopted.
         // The files on disk, not the saved manifest: a lost state file must not refetch them.
         self.download_all(&downloads(&reply, &self.held(&reply), self.open().as_deref()));
@@ -683,7 +727,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let manifest = reply.clone();
         // Read last: a document opened during the downloads is still deferred.
         let open = self.open();
-        let plan = adopt(&mut self.state, &sent, reply, &held, open.as_deref().as_slice());
+        let open: Vec<&str> =
+            [&open_sent, &open_replied, &open].into_iter().flatten().map(String::as_str).collect();
+        let plan = adopt(&mut self.state, &sent, reply, &held, &open);
         self.save();
         let plan = NativePlan {
             apply_status: plan.apply_status,
@@ -705,6 +751,23 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         };
         self.finish(SyncResult::Ok, status);
         Some((SyncResult::Ok, None))
+    }
+
+    /// Sends what `reply` holds for the open document, if another device moved it.
+    fn propose(&self, sent: &[String], reply: &Reply, open: Option<&str>) {
+        let Some(c) = candidate(&self.state, sent, reply, &self.held(reply), open) else { return };
+        let local = self.state.docs.get(&c.id).and_then(|d| d.local.position.as_ref());
+        let offset = self.positions.offset_of(&c.id, &c.position);
+        eprintln!(
+            "reader-hub: position received for {}: local {local:?}, received {:?} at revision {}{}",
+            c.id,
+            c.position,
+            c.position_rev,
+            if offset.is_none() { ", unreadable" } else { "" },
+        );
+        if let Some(offset) = offset {
+            (self.notify)(Notice::Proposed(Proposal { candidate: c, offset }));
+        }
     }
 
     /// Downloads `todo`, showing the progress at start, at the end, and at most every
@@ -749,6 +812,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// `d` with a protocol position.
     fn local_doc(&mut self, d: &NativeDoc) -> LocalDoc {
+        let known = self.state.docs.get(&d.id).and_then(|s| s.local.position.as_ref());
         let server = self
             .state
             .manifest
@@ -757,7 +821,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             .map(|s| &s.state.position);
         let position = match (d.status, d.offset) {
             (LocalStatus::Reading, Some(offset)) => {
-                self.positions.to_protocol(&d.id, &d.version, offset, server)
+                self.positions.to_protocol(&d.id, &d.version, offset, known, server)
             }
             _ => None,
         };
@@ -781,6 +845,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             result,
         });
         self.save();
+        self.last_status = Some(status.clone());
         (self.notify)(Notice::Status(status));
     }
 
@@ -825,12 +890,14 @@ struct Positions {
 }
 
 impl Positions {
-    /// `server`: the document's server position, reported as is while Plato is still there.
+    /// `known`, the last recorded position, and `server`, the manifest's, are reported as is
+    /// while Plato is still there, in that order.
     fn to_protocol(
         &mut self,
         id: &str,
         version: &str,
         offset: usize,
+        known: Option<&Position>,
         server: Option<&Position>,
     ) -> Option<Position> {
         let key = (id.to_string(), version.to_string());
@@ -841,12 +908,20 @@ impl Positions {
         }
         // Byte offsets don't depend on the layout: the default one will do.
         let mut doc = EpubDocument::new(self.dir.join(file_name(id, version))).ok()?;
-        let pos = server
-            .filter(|s| s.file == version && epub::to_native(&mut doc, s) == Some(offset))
+        let pos = [known, server]
+            .into_iter()
+            .flatten()
+            .find(|p| p.file == version && epub::to_native(&mut doc, p) == Some(offset))
             .cloned()
             .or_else(|| epub::to_protocol(&mut doc, version, offset))?;
         self.memo.insert(key, (offset, pos.clone()));
         Some(pos)
+    }
+
+    /// The native offset of `pos`, not memoized: the reader isn't there.
+    fn offset_of(&self, id: &str, pos: &Position) -> Option<usize> {
+        let mut doc = EpubDocument::new(self.dir.join(file_name(id, &pos.file))).ok()?;
+        epub::to_native(&mut doc, pos)
     }
 
     /// (native offset, pages count) of `pos`. The shelf's progress is offset / pages count,
@@ -887,15 +962,21 @@ mod tests {
         cut: Mutex<BTreeSet<String>>,
         /// Each sync signals the first sender, then waits on the receiver.
         gate: Option<(Sender<()>, Mutex<Receiver<()>>)>,
+        /// Same, for each download.
+        fetch_gate: Option<(Sender<()>, Mutex<Receiver<()>>)>,
+    }
+
+    fn pass_gate(gate: &Option<(Sender<()>, Mutex<Receiver<()>>)>) {
+        if let Some((entered, release)) = gate {
+            entered.send(()).unwrap();
+            let _ = release.lock().unwrap().recv();
+        }
     }
 
     impl Hub for Arc<FakeHub> {
         fn sync(&self, batch: &Batch) -> Result<Reply, HubError> {
             self.sent.lock().unwrap().push(batch.clone());
-            if let Some((entered, release)) = &self.gate {
-                entered.send(()).unwrap();
-                let _ = release.lock().unwrap().recv();
-            }
+            pass_gate(&self.gate);
             self.replies
                 .lock()
                 .unwrap()
@@ -904,6 +985,7 @@ mod tests {
         }
 
         fn fetch(&self, version: &str, dest: &Path) -> Result<(), HubError> {
+            pass_gate(&self.fetch_gate);
             if self.cut.lock().unwrap().remove(version) {
                 fs::write(dest, "half").unwrap();
                 return Err(HubError::Unreachable);
@@ -1063,14 +1145,14 @@ mod tests {
             dir: dir.to_path_buf(),
             memo: HashMap::new(),
         };
-        let at = p.to_protocol("d1", "v1", 900, None).unwrap();
+        let at = p.to_protocol("d1", "v1", 900, None, None).unwrap();
         assert_eq!(at, article_at(900));
         assert!(at.fraction > 0.0);
 
         // Same offset: the EPUB isn't opened again.
         fs::remove_file(dir.join("d1-v1.epub")).unwrap();
-        assert_eq!(p.to_protocol("d1", "v1", 900, None), Some(at));
-        assert_eq!(p.to_protocol("d1", "v1", 901, None), None);
+        assert_eq!(p.to_protocol("d1", "v1", 900, None, None), Some(at));
+        assert_eq!(p.to_protocol("d1", "v1", 901, None, None), None);
 
         // An applied position reads back exactly, not requantized: nothing to send back.
         fs::copy(ARTICLE, dir.join("d1-v1.epub")).unwrap();
@@ -1083,16 +1165,16 @@ mod tests {
         };
         let (offset, pages) = p.to_native("d1", "v1", &server).unwrap();
         assert_eq!(pages, EpubDocument::new(ARTICLE).unwrap().pages_count());
-        assert_eq!(p.to_protocol("d1", "v1", offset, None), Some(server.clone()));
+        assert_eq!(p.to_protocol("d1", "v1", offset, None, None), Some(server.clone()));
 
         // Nothing memoized (after a restart): Plato still at the server's position reports it.
         let mut fresh = Positions {
             dir: dir.to_path_buf(),
             memo: HashMap::new(),
         };
-        assert_eq!(fresh.to_protocol("d1", "v1", offset, Some(&server)), Some(server.clone()));
+        assert_eq!(fresh.to_protocol("d1", "v1", offset, None, Some(&server)), Some(server.clone()));
         let other = Position { file: "v0".into(), ..server };
-        assert_ne!(fresh.to_protocol("d1", "v1", offset + 1, Some(&other)), Some(other));
+        assert_ne!(fresh.to_protocol("d1", "v1", offset + 1, None, Some(&other)), Some(other));
     }
 
     const WIFI_WAIT: Duration = Duration::from_secs(45);
@@ -1671,6 +1753,7 @@ mod tests {
                 Notice::WantWifi { on: false, manual: false },
                 Notice::WantWifi { on: true, manual: true },
                 Notice::Status(StatusLine::Offline(1)),
+                Notice::ManualDone(StatusLine::Offline(1)),
                 Notice::WantWifi { on: false, manual: true },
             ]
         );
@@ -1742,13 +1825,15 @@ mod tests {
         );
     }
 
-    fn gated() -> (FakeHub, Receiver<()>, Sender<()>) {
+    fn gate() -> ((Sender<()>, Mutex<Receiver<()>>), Receiver<()>, Sender<()>) {
         let (entered_tx, entered) = mpsc::channel();
         let (release, release_rx) = mpsc::channel();
-        let hub = FakeHub {
-            gate: Some((entered_tx, Mutex::new(release_rx))),
-            ..FakeHub::default()
-        };
+        ((entered_tx, Mutex::new(release_rx)), entered, release)
+    }
+
+    fn gated() -> (FakeHub, Receiver<()>, Sender<()>) {
+        let (gate, entered, release) = gate();
+        let hub = FakeHub { gate: Some(gate), ..FakeHub::default() };
         (hub, entered, release)
     }
 
@@ -1827,6 +1912,284 @@ mod tests {
         assert!(plan.apply_status.iter().all(|(id, _)| id != "d2"));
         assert!(plan.apply_position.iter().all(|(id, ..)| id != "d2"));
         assert_eq!(state.docs.get("d2").and_then(|d| d.adopted.as_ref()), None);
+    }
+
+    /// The native offset of `position` in `ARTICLE`.
+    fn offset_of(position: &Position) -> usize {
+        epub::to_native(&mut EpubDocument::new(ARTICLE).unwrap(), position).unwrap()
+    }
+
+    /// Doc "d" adopted at revision 3, its page last recorded at `local`.
+    fn read_at(local: Position) -> ClientState {
+        let mut s = reading();
+        let d = s.docs.get_mut("d").unwrap();
+        d.last_write_id = "w0".into();
+        d.adopted.as_mut().unwrap().position = local.clone();
+        d.local.position = Some(local);
+        s
+    }
+
+    /// Another device moved "d" to `received` (revision 4), and "e" is new, so to download.
+    fn moved_elsewhere(received: Position) -> Reply {
+        let mut moved = server_state(1, "reading", 0.0, 4, "other");
+        moved.position = received;
+        manifest(vec![doc("d", moved), doc("e", server_state(1, "unread", 0.0, 0, ""))])
+    }
+
+    /// A rig holding "d" (`ARTICLE`), whose hub answers each `replies` in turn.
+    fn rig_holding_d(name: &str, state: ClientState, hub: FakeHub, replies: &[Reply]) -> Rig {
+        hub.replies.lock().unwrap().extend(replies.iter().cloned().map(Ok));
+        let r = rig(name, state, WIFI_WAIT, hub);
+        fs::copy(ARTICLE, r.dir.join("d-v1.epub")).unwrap();
+        r
+    }
+
+    fn open_d(r: &Rig) {
+        *r.open.lock().unwrap() = Some("d".into());
+    }
+
+    fn close(r: &Rig) {
+        r.open.lock().unwrap().take();
+    }
+
+    fn page(offset: usize) -> Command {
+        Command::Snapshot(native(LocalStatus::Reading, Some(offset)))
+    }
+
+    /// Collects notices up to the proposal.
+    fn wait_proposal(r: &Rig, seen: &mut Vec<Notice>) -> Proposal {
+        loop {
+            let n = r.notices.recv_timeout(Duration::from_secs(5)).expect("a proposal");
+            seen.push(n.clone());
+            if let Notice::Proposed(p) = n {
+                return p;
+            }
+        }
+    }
+
+    fn proposed(notices: &[Notice]) -> bool {
+        notices.iter().any(|n| matches!(n, Notice::Proposed(_)))
+    }
+
+    #[test]
+    fn manual_sync_proposes_before_downloading() {
+        let received = pos(0.5);
+        let r = rig_holding_d("propose", reading(), FakeHub::default(), &[moved_elsewhere(received.clone())]);
+        open_d(&r);
+        r.send(MANUAL);
+        let (notices, ..) = r.finish();
+        let at = notices.iter().position(|n| matches!(n, Notice::Proposed(_))).expect("a proposal");
+        let download = notices
+            .iter()
+            .position(|n| matches!(n, Notice::Status(StatusLine::Downloading { .. })))
+            .unwrap();
+        assert!(at < download, "{notices:?}");
+        assert_eq!(
+            notices[at],
+            Notice::Proposed(Proposal {
+                offset: offset_of(&received),
+                candidate: Candidate {
+                    id: "d".into(),
+                    position: received,
+                    position_rev: 4,
+                    write_id: "other".into(),
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn auto_sync_never_proposes() {
+        let r = rig_holding_d("propose-auto", reading(), FakeHub::default(), &[moved_elsewhere(pos(0.5))]);
+        open_d(&r);
+        r.send(AUTO);
+        let (notices, ..) = r.finish();
+        assert!(!proposed(&notices), "{notices:?}");
+    }
+
+    #[test]
+    fn unreadable_position_is_not_proposed() {
+        let received = Position { format: 2, ..pos(0.5) };
+        let r = rig_holding_d("propose-format", reading(), FakeHub::default(), &[moved_elsewhere(received)]);
+        open_d(&r);
+        r.send(MANUAL);
+        let (notices, state, ..) = r.finish();
+        assert!(!proposed(&notices), "{notices:?}");
+        assert_eq!(state.last_sync.map(|o| o.result), Some(SyncResult::Ok));
+    }
+
+    #[test]
+    fn proposing_does_not_move_the_current_page() {
+        let local = Position { fraction: 0.4321, approximate: false, ..pos(0.0) };
+        let offset = offset_of(&local);
+        let r = rig_holding_d("propose-still", read_at(local), FakeHub::default(), &[moved_elsewhere(pos(0.7))]);
+        open_d(&r);
+        r.send(MANUAL);
+        wait_proposal(&r, &mut vec![]);
+        r.send(page(offset));
+        let (_, state, ..) = r.finish();
+        assert!(state.queue.is_empty(), "{:?}", state.queue);
+    }
+
+    #[test]
+    fn unmoved_page_stays_unmoved_after_a_restart() {
+        // From a device that isn't a Kobo: not the fraction this page converts to.
+        let local = pos(0.47);
+        let offset = offset_of(&local);
+        let r = rig_holding_d("restart-before", read_at(local), FakeHub::default(), &[moved_elsewhere(pos(0.2))]);
+        open_d(&r);
+        r.send(MANUAL);
+        wait_proposal(&r, &mut vec![]);
+        let (_, state, ..) = r.finish();
+        let r = rig_holding_d("restart-after", state, FakeHub::default(), &[]);
+        r.send(page(offset));
+        let (_, state, ..) = r.finish();
+        assert!(state.queue.is_empty(), "{:?}", state.queue);
+    }
+
+    #[test]
+    fn book_closed_during_the_request_stays_deferred() {
+        let (hub, entered, release) = gated();
+        let local = pos(0.1);
+        let received = pos(0.5);
+        let reply = moved_elsewhere(received.clone());
+        let r = rig_holding_d("close-request", read_at(local.clone()), hub, &[reply.clone(), reply]);
+        open_d(&r);
+        r.send(AUTO);
+        entered.recv().unwrap();
+        close(&r);
+        r.send(page(offset_of(&local)));
+        r.send(AUTO);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, state, hub, _dir) = r.finish();
+
+        let plans = plans(&notices);
+        assert_eq!(plans.len(), 2);
+        assert!(plans[0].apply_position.iter().all(|(id, ..)| id != "d"), "{:?}", plans[0]);
+        assert!(plans[0].apply_status.iter().all(|(id, _)| id != "d"), "{:?}", plans[0]);
+        assert!(hub.sent.lock().unwrap()[1].updates.is_empty());
+        assert!(plans[1]
+            .apply_position
+            .iter()
+            .any(|(id, offset, _)| id == "d" && *offset == offset_of(&received)));
+        assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 4);
+    }
+
+    #[test]
+    fn book_closed_during_downloads_stays_deferred() {
+        let (request, requested, release_request) = gate();
+        let (fetch, fetching, release_fetch) = gate();
+        let hub = FakeHub { gate: Some(request), fetch_gate: Some(fetch), ..FakeHub::default() };
+        let r = rig_holding_d("close-download", reading(), hub, &[moved_elsewhere(pos(0.5))]);
+        r.send(AUTO);
+        requested.recv().unwrap();
+        // Opened once the batch is sent: only the reading made as the reply arrives sees it.
+        open_d(&r);
+        release_request.send(()).unwrap();
+        fetching.recv().unwrap();
+        close(&r);
+        release_fetch.send(()).unwrap();
+        drop((release_request, release_fetch));
+        let (notices, state, ..) = r.finish();
+
+        let plan = &plans(&notices)[0];
+        assert!(plan.apply_position.iter().all(|(id, ..)| id != "d"), "{plan:?}");
+        assert!(plan.apply_status.iter().all(|(id, _)| id != "d"), "{plan:?}");
+        assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+    }
+
+    /// The reader answers, turns to `last` and closes the book while the sync that proposed
+    /// is still downloading.
+    fn answer_then_close(name: &str, choice: Choice, last: fn(&Proposal) -> usize) {
+        let (fetch, fetching, release) = gate();
+        let hub = FakeHub { fetch_gate: Some(fetch), ..FakeHub::default() };
+        let reply = moved_elsewhere(pos(0.5));
+        let r = rig_holding_d(name, read_at(pos(0.3)), hub, &[reply.clone(), reply]);
+        open_d(&r);
+        r.send(MANUAL);
+        let proposal = wait_proposal(&r, &mut vec![]);
+        fetching.recv().unwrap();
+        close(&r);
+        let offset = last(&proposal);
+        r.send(Command::Answer(proposal, choice));
+        r.send(page(offset));
+        r.send(AUTO);
+        release.send(()).unwrap();
+        drop(release);
+        let (_, _, hub, _dir) = r.finish();
+
+        let sent = hub.sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 2);
+        assert_eq!(sent[1].updates.len(), 1, "{:?}", sent[1].updates);
+        let u = &sent[1].updates[0];
+        assert_eq!(u.position, Some(article_at(offset)));
+        assert_eq!(u.base_rev, 4);
+    }
+
+    #[test]
+    fn answer_then_close_during_downloads_keeps_both() {
+        answer_then_close("answer-go", Choice::Go, |p| p.offset + 200);
+        answer_then_close("answer-stay", Choice::Stay, |_| offset_of(&pos(0.2)));
+    }
+
+    #[test]
+    fn page_gone_to_reads_back_as_received() {
+        let received = Position { fraction: 0.5004, approximate: false, ..pos(0.0) };
+        let r = rig_holding_d("answer-exact", reading(), FakeHub::default(), &[moved_elsewhere(received.clone())]);
+        open_d(&r);
+        // Already on that page as the sync starts: its own conversion is memoized.
+        let offset = offset_of(&received);
+        r.send(page(offset));
+        r.send(MANUAL);
+        let proposal = wait_proposal(&r, &mut vec![]);
+        r.send(Command::Answer(proposal, Choice::Go));
+        r.send(page(offset));
+        let (_, state, ..) = r.finish();
+        assert!(state.queue.is_empty(), "{:?}", state.queue);
+        assert_eq!(state.docs["d"].local.position, Some(received));
+    }
+
+    fn manual_ends(notices: &[Notice]) -> Vec<StatusLine> {
+        notices
+            .iter()
+            .filter_map(|n| match n {
+                Notice::ManualDone(StatusLine::SyncedAt(_)) => Some(synced()),
+                Notice::ManualDone(s) => Some(s.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn manual_done_closes_every_manual_sync() {
+        let cases = [
+            ("done-ok", None, synced()),
+            ("done-unreachable", Some(HubError::Unreachable), StatusLine::Unreachable),
+            ("done-unauthorized", Some(HubError::Unauthorized), StatusLine::Unauthorized),
+            ("done-offline", Some(HubError::NoNetwork), StatusLine::Offline(1)),
+        ];
+        for (name, error, end) in cases {
+            for (command, expected) in [(MANUAL, vec![end.clone()]), (AUTO, vec![])] {
+                let hub = FakeHub::default();
+                hub.replies.lock().unwrap().extend(error.clone().map(Err));
+                let r = rig(name, queued(), Duration::ZERO, hub);
+                r.send(command.clone());
+                let (notices, ..) = r.finish();
+                assert_eq!(manual_ends(&notices), expected, "{name} {command:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn manual_done_comes_after_applied_and_before_the_update_check() {
+        let r = rig("done-order", reading(), WIFI_WAIT, FakeHub::default());
+        r.send(MANUAL);
+        let (notices, ..) = r.finish();
+        let at = |f: fn(&Notice) -> bool| notices.iter().position(f).expect("notice");
+        let done = at(|n| matches!(n, Notice::ManualDone(_)));
+        assert!(at(|n| matches!(n, Notice::Applied(..))) < done, "{notices:?}");
+        assert!(done < at(|n| matches!(n, Notice::Update(_))), "{notices:?}");
     }
 
     /// After the state file is lost, the files already in the library are kept.
