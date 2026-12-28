@@ -683,7 +683,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let manifest = reply.clone();
         // Read last: a document opened during the downloads is still deferred.
         let open = self.open();
-        let plan = adopt(&mut self.state, &sent, reply, &held, open.as_deref());
+        let plan = adopt(&mut self.state, &sent, reply, &held, open.as_deref().as_slice());
         self.save();
         let plan = NativePlan {
             apply_status: plan.apply_status,

@@ -56,7 +56,7 @@ pub fn answer(state: &mut ClientState, c: &Candidate, choice: Choice) -> bool; /
 pub fn adopt(state, sent, reply, held, open: &[&str]) -> Plan; // était Option<&str>
 ```
 
-- [ ] **Step 1: écrire les tests qui échouent**, avec les fixtures `client`, `manifest`, `doc`, `server_state`, `held`. Point de départ : révision adoptée 3, position locale `pos(0.1)`.
+- [x] **Step 1: écrire les tests qui échouent**, avec les fixtures `client`, `manifest`, `doc`, `server_state`, `held`. Point de départ : révision adoptée 3, position locale `pos(0.1)`.
 
 | Test | Situation | Attendu |
 |---|---|---|
@@ -72,10 +72,10 @@ pub fn adopt(state, sent, reply, held, open: &[&str]) -> Plan; // était Option<
 | `late_answer_does_nothing` | adopté révision 5, réponse à une candidate révision 4 | `false`, état inchangé |
 | `adopt_defers_every_open_document` | `open: &["d", "e"]` | ni statut ni position planifiés pour les deux |
 
-- [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::domain`. Attendu : erreurs de compilation sur les noms ci-dessus.
-- [ ] **Step 3: implémenter.** `candidate` exige : document ouvert et déjà adopté, même cycle, `position_rev` supérieure à l'adoptée, écriture différente de `last_write_id`, aucune position en file hors `sent`. `answer` ne fait rien si la révision adoptée est supérieure ou égale à celle de la candidate, ou si le cycle a changé (`pending_cycle_token`) ; sinon elle retire les `SetPosition` en file du document, remplace position, révision et écriture dans `adopted` (statut et cycle inchangés), et met `local.position` à la position reçue (`Go`) ou à `None` (`Stay`).
-- [ ] **Step 4: vérifier** : même commande, PASS ; puis `cargo test --workspace --locked`, PASS.
-- [ ] **Step 5: commit** : « Détecter une position reçue pour le livre ouvert, et y répondre ».
+- [x] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::domain`. Attendu : erreurs de compilation sur les noms ci-dessus.
+- [x] **Step 3: implémenter.** `candidate` exige : document ouvert et déjà adopté, même cycle, `position_rev` supérieure à l'adoptée, écriture différente de `last_write_id`, aucune position en file hors `sent`. `answer` ne fait rien si la révision adoptée est supérieure ou égale à celle de la candidate, ou si le cycle a changé (`pending_cycle_token`) ; sinon elle retire les `SetPosition` en file du document, remplace position, révision et écriture dans `adopted` (statut et cycle inchangés), et met `local.position` à la position reçue (`Go`) ou à `None` (`Stay`).
+- [x] **Step 4: vérifier** : même commande, PASS ; puis `cargo test --workspace --locked`, PASS.
+- [x] **Step 5: commit** : « Détecter une position reçue pour le livre ouvert, et y répondre ».
 
 ### Task 2: worker
 

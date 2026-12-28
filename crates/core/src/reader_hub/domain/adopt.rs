@@ -1,7 +1,9 @@
 //! Adopting the server's reconciled reply.
 
 use super::queue::update;
-use super::types::{ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Reply};
+use super::types::{
+    Candidate, Choice, ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Reply,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The files to download for `reply`: missing or held in an older version, except the open
@@ -19,18 +21,80 @@ pub fn downloads(
         .collect()
 }
 
+/// The position `reply` holds for the open document and `adopt` sets aside: written elsewhere
+/// since the adopted one, in the same cycle and for the file held. None while a position of
+/// ours is queued that the server has not seen.
+pub fn candidate(
+    state: &ClientState,
+    sent: &[String],
+    reply: &Reply,
+    held: &BTreeMap<String, String>,
+    open: Option<&str>,
+) -> Option<Candidate> {
+    let doc = reply.documents.iter().find(|d| Some(d.id.as_str()) == open)?;
+    let d = state.docs.get(&doc.id)?;
+    let adopted = d.adopted.as_ref()?;
+    let s = &doc.state;
+    let unsent = state.queue.iter().any(|u| {
+        u.document_id == doc.id && u.kind == Kind::SetPosition && !sent.contains(&u.id)
+    });
+    let foreign = s.cycle == adopted.cycle
+        && d.pending_cycle_token.is_none()
+        && s.position_rev > adopted.position_rev
+        && s.position_write_id != d.last_write_id
+        && s.position.file == doc.file
+        && held.get(&doc.id) == Some(&doc.file)
+        && !unsent;
+    foreign.then(|| Candidate {
+        id: doc.id.clone(),
+        position: s.position.clone(),
+        position_rev: s.position_rev,
+        write_id: s.position_write_id.clone(),
+    })
+}
+
+/// Makes `c` the adopted position, whichever the choice, and drops the positions queued before
+/// the answer. `Stay` forgets the local position, so that the next `record_local` sends the
+/// current page over `c`. False, with no effect, if the state has moved past `c`.
+pub fn answer(state: &mut ClientState, c: &Candidate, choice: Choice) -> bool {
+    let Some(d) = state.docs.get_mut(&c.id) else {
+        return false;
+    };
+    if d.pending_cycle_token.is_some() {
+        return false;
+    }
+    let Some(adopted) = d
+        .adopted
+        .as_mut()
+        .filter(|a| a.position_rev < c.position_rev)
+    else {
+        return false;
+    };
+    adopted.position = c.position.clone();
+    adopted.position_rev = c.position_rev;
+    adopted.position_write_id = c.write_id.clone();
+    d.local.position = match choice {
+        Choice::Go => Some(c.position.clone()),
+        Choice::Stay => None,
+    };
+    state
+        .queue
+        .retain(|u| u.document_id != c.id || u.kind != Kind::SetPosition);
+    true
+}
+
 /// Adopts the reconciled manifest the server answered the batch `sent` with. `held`: the
 /// files on disk once the downloads are done.
 ///
 /// Only what Plato will apply is adopted: a document whose current file is not held, or
-/// that is open (the reader would overwrite its state on close), keeps its adopted state, so
+/// that is in `open` (the reader would overwrite its state on close), keeps its adopted state, so
 /// that its status and position are planned once it is held and closed.
 pub fn adopt(
     state: &mut ClientState,
     sent: &[String],
     reply: Reply,
     held: &BTreeMap<String, String>,
-    open: Option<&str>,
+    open: &[&str],
 ) -> Plan {
     let mut plan = Plan::default();
     state.queue.retain(|u| !sent.contains(&u.id));
@@ -74,7 +138,7 @@ pub fn adopt(
         }
         let prev = d.adopted.clone();
         let mut next = s.clone();
-        let deferred = held.get(id) != Some(&doc.file) || open == Some(id.as_str());
+        let deferred = held.get(id) != Some(&doc.file) || open.contains(&id.as_str());
         if deferred && prev.is_none() {
             continue;
         }
@@ -148,7 +212,7 @@ pub fn adopt(
     let listed: BTreeSet<&str> = reply.documents.iter().map(|d| d.id.as_str()).collect();
     state
         .docs
-        .retain(|id, _| listed.contains(id.as_str()) || Some(id.as_str()) == open);
+        .retain(|id, _| listed.contains(id.as_str()) || open.contains(&id.as_str()));
     state.manifest = Some(reply);
     plan
 }
@@ -165,7 +229,7 @@ fn local_status(status: &str) -> LocalStatus {
 mod tests {
     use super::super::fixtures::*;
     use super::super::queue::record_local;
-    use super::super::types::ClientState;
+    use super::super::types::{Choice, ClientState};
     use super::*;
 
     #[test]
@@ -175,7 +239,7 @@ mod tests {
         record_local(&mut s, &local(LocalStatus::Finished, Some(0.3)));
         let all = ids(&s);
         let m = manifest(vec![doc("d", server_state(1, "read", 0.1, 3, "w0"))]);
-        adopt(&mut s, &all[..1], m, &held(), None);
+        adopt(&mut s, &all[..1], m, &held(), &[]);
         assert_eq!(ids(&s), all[1..].to_vec());
     }
 
@@ -187,7 +251,7 @@ mod tests {
         record_local(&mut s, &local(LocalStatus::Finished, Some(0.3)));
         let b = s.queue[1].id.clone();
         let m = manifest(vec![doc("d", server_state(1, "read", 0.1, 3, "w0"))]);
-        adopt(&mut s, &sent, m, &held(), None);
+        adopt(&mut s, &sent, m, &held(), &[]);
         assert_eq!(ids(&s), vec![b]);
     }
 
@@ -199,7 +263,7 @@ mod tests {
         assert_eq!(s.queue[0].cycle_token.as_deref(), Some("tok"));
         let mut m = manifest(vec![doc("d", server_state(4, "unread", 0.0, 4, "u"))]);
         m.tokens.insert("tok".into(), 4);
-        adopt(&mut s, &[], m, &held(), None);
+        adopt(&mut s, &[], m, &held(), &[]);
         assert_eq!(s.queue[0].cycle, Some(4));
         assert_eq!(s.queue[0].cycle_token, None);
         assert_eq!(s.docs["d"].pending_cycle_token, None);
@@ -211,7 +275,7 @@ mod tests {
         let mut s = reading();
         record_local(&mut s, &local(LocalStatus::Finished, Some(0.1)));
         let m = manifest(vec![doc("d", server_state(1, "unread", 0.1, 3, "w0"))]);
-        let plan = adopt(&mut s, &[], m, &held(), None);
+        let plan = adopt(&mut s, &[], m, &held(), &[]);
         assert!(plan.apply_status.is_empty());
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().status, "reading");
         assert_eq!(s.docs["d"].local.status, LocalStatus::Finished);
@@ -223,7 +287,7 @@ mod tests {
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.4)));
         let sent = ids(&s);
         let m = manifest(vec![doc("d", server_state(1, "reading", 0.4, 4, &sent[0]))]);
-        let plan = adopt(&mut s, &sent, m, &held(), None);
+        let plan = adopt(&mut s, &sent, m, &held(), &[]);
         assert!(plan.apply_position.is_empty());
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().position_rev, 4);
     }
@@ -232,7 +296,7 @@ mod tests {
     fn foreign_position_is_applied() {
         let mut s = reading();
         let m = manifest(vec![doc("d", server_state(1, "reading", 0.7, 4, "other"))]);
-        let plan = adopt(&mut s, &[], m, &held(), None);
+        let plan = adopt(&mut s, &[], m, &held(), &[]);
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.7))]);
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().position_rev, 4);
         assert_eq!(s.docs["d"].local.position, Some(pos(0.7)));
@@ -242,12 +306,12 @@ mod tests {
     fn open_document_is_planned_once_closed() {
         let mut s = reading();
         let m = manifest(vec![doc("d", server_state(2, "read", 0.7, 4, "other"))]);
-        let plan = adopt(&mut s, &[], m.clone(), &held(), Some("d"));
+        let plan = adopt(&mut s, &[], m.clone(), &held(), &["d"]);
         assert_eq!(plan, Plan::default());
         assert_eq!(s.docs["d"].adopted, reading().docs["d"].adopted);
         assert_eq!(s.docs["d"].local, reading().docs["d"].local);
 
-        let plan = adopt(&mut s, &[], m, &held(), None);
+        let plan = adopt(&mut s, &[], m, &held(), &[]);
         assert_eq!(plan.apply_status, vec![("d".to_string(), LocalStatus::Finished)]);
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.7))]);
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().cycle, 2);
@@ -257,7 +321,7 @@ mod tests {
     fn newer_cycle_resets_local() {
         let mut s = reading();
         let m = manifest(vec![doc("d", server_state(2, "unread", 0.0, 4, "other"))]);
-        let plan = adopt(&mut s, &[], m, &held(), None);
+        let plan = adopt(&mut s, &[], m, &held(), &[]);
         assert_eq!(plan.apply_status, vec![("d".to_string(), LocalStatus::New)]);
         assert_eq!(s.docs["d"].local.status, LocalStatus::New);
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().cycle, 2);
@@ -277,7 +341,7 @@ mod tests {
             server_state(2, "unread", 0.0, 4, &unread.id),
         )]);
         m.tokens.insert(unread.new_cycle_token.clone().unwrap(), 2);
-        let plan = adopt(&mut s, &[unread.id], m, &held(), None);
+        let plan = adopt(&mut s, &[unread.id], m, &held(), &[]);
         assert!(plan.apply_status.is_empty());
         assert!(plan.apply_position.is_empty());
         assert_eq!(s.docs["d"].local.position, Some(pos(0.2)));
@@ -295,10 +359,10 @@ mod tests {
             &[],
             manifest(vec![doc("d", foreign)]),
             &held(),
-            None,
+            &[],
         );
         let m = manifest(vec![doc("d", server_state(1, "reading", 0.05, 1, "old"))]);
-        adopt(&mut s, &[], m, &held(), None);
+        adopt(&mut s, &[], m, &held(), &[]);
         let p = s.queue[0].position.as_ref().unwrap();
         assert_eq!((p.format, p.approximate, p.fraction), (1, true, 0.7));
     }
@@ -313,7 +377,7 @@ mod tests {
             server_state(2, "unread", 0.0, 4, &unread.id),
         )]);
         m.tokens.insert(unread.new_cycle_token.clone().unwrap(), 2);
-        let plan = adopt(&mut s, &[unread.id], m, &held(), None);
+        let plan = adopt(&mut s, &[unread.id], m, &held(), &[]);
         assert!(plan.apply_position.is_empty());
         assert!(plan.apply_status.is_empty());
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().position_rev, 4);
@@ -324,7 +388,7 @@ mod tests {
         let mut s = reading();
         s.docs.get_mut("d").unwrap().last_write_id = "w0".into();
         let m = manifest(vec![doc("d", server_state(1, "reading", 0.05, 1, "old"))]);
-        let plan = adopt(&mut s, &[], m, &held(), None);
+        let plan = adopt(&mut s, &[], m, &held(), &[]);
         assert!(plan.apply_position.is_empty());
         assert_eq!(s.queue.len(), 1);
         let u = &s.queue[0];
@@ -340,11 +404,11 @@ mod tests {
         let mut s = ClientState::default();
         let m = manifest(vec![doc("d", server_state(1, "reading", 0.6, 4, "other"))]);
         let none = BTreeMap::new();
-        let plan = adopt(&mut s, &[], m.clone(), &none, None);
+        let plan = adopt(&mut s, &[], m.clone(), &none, &[]);
         assert_eq!(plan, Plan::default());
         assert_eq!(s.docs["d"].adopted, None);
 
-        let plan = adopt(&mut s, &[], m, &held(), None);
+        let plan = adopt(&mut s, &[], m, &held(), &[]);
         assert_eq!(plan.apply_status, vec![("d".to_string(), LocalStatus::Reading)]);
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.6))]);
         // Plato now holds what was planned: nothing to send back.
@@ -357,13 +421,13 @@ mod tests {
         let mut s = reading();
         let mut d = doc("d", server_state(1, "read", 0.7, 4, "other"));
         d.file = "v2".into();
-        let plan = adopt(&mut s, &[], manifest(vec![d.clone()]), &held(), None);
+        let plan = adopt(&mut s, &[], manifest(vec![d.clone()]), &held(), &[]);
         assert_eq!(plan, Plan::default());
         assert_eq!(s.docs["d"].adopted, reading().docs["d"].adopted);
         assert_eq!(s.docs["d"].local, reading().docs["d"].local);
 
         let held = BTreeMap::from([("d".to_string(), "v2".to_string())]);
-        let plan = adopt(&mut s, &[], manifest(vec![d]), &held, None);
+        let plan = adopt(&mut s, &[], manifest(vec![d]), &held, &[]);
         assert_eq!(plan.apply_status, vec![("d".to_string(), LocalStatus::Finished)]);
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.7))]);
     }
@@ -385,7 +449,132 @@ mod tests {
         assert_eq!(downloads(&m, &held, Some("old")), vec![("new".into(), "v1".into())]);
 
         let mut s = ClientState::default();
-        adopt(&mut s, &[], m.clone(), &held, None);
+        adopt(&mut s, &[], m.clone(), &held, &[]);
         assert_eq!(s.manifest, Some(m));
+    }
+
+    /// The server's reply carrying another device's write at revision 4.
+    fn foreign(fraction: f64) -> Reply {
+        manifest(vec![doc("d", server_state(1, "reading", fraction, 4, "other"))])
+    }
+
+    fn found(s: &ClientState, reply: &Reply) -> Option<Candidate> {
+        candidate(s, &[], reply, &held(), Some("d"))
+    }
+
+    #[test]
+    fn foreign_position_is_a_candidate() {
+        assert_eq!(
+            found(&reading(), &foreign(0.5)),
+            Some(Candidate {
+                id: "d".into(),
+                position: pos(0.5),
+                position_rev: 4,
+                write_id: "other".into(),
+            })
+        );
+    }
+
+    #[test]
+    fn candidate_can_be_behind() {
+        assert!(found(&reading(), &foreign(0.05)).is_some());
+    }
+
+    #[test]
+    fn no_candidate_without_a_foreign_position() {
+        let at = |rev, write| manifest(vec![doc("d", server_state(1, "reading", 0.5, rev, write))]);
+        let mut s = reading();
+        s.docs.get_mut("d").unwrap().last_write_id = "mine".into();
+        assert_eq!(found(&s, &at(3, "other")), None, "same revision");
+        assert_eq!(found(&s, &at(4, "mine")), None, "own write");
+        assert_eq!(found(&s, &at(2, "other")), None, "lower revision");
+        assert_eq!(candidate(&s, &[], &foreign(0.5), &held(), None), None, "closed");
+        s.docs.get_mut("d").unwrap().adopted = None;
+        assert_eq!(found(&s, &foreign(0.5)), None, "never adopted");
+    }
+
+    #[test]
+    fn no_candidate_in_a_new_cycle() {
+        let m = manifest(vec![doc("d", server_state(2, "reading", 0.5, 4, "other"))]);
+        assert_eq!(found(&reading(), &m), None);
+        let mut s = reading();
+        s.docs.get_mut("d").unwrap().pending_cycle_token = Some("tok".into());
+        assert_eq!(found(&s, &foreign(0.5)), None);
+    }
+
+    #[test]
+    fn no_candidate_for_another_file() {
+        let mut m = foreign(0.5);
+        m.documents[0].state.position.file = "v0".into();
+        assert_eq!(found(&reading(), &m), None);
+        let mut m = foreign(0.5);
+        m.documents[0].file = "v2".into();
+        m.documents[0].state.position.file = "v2".into();
+        assert_eq!(found(&reading(), &m), None);
+    }
+
+    #[test]
+    fn candidate_ignores_only_sent_positions() {
+        let mut s = reading();
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.3)));
+        let m = foreign(0.5);
+        assert!(candidate(&s, &ids(&s), &m, &held(), Some("d")).is_some());
+        assert_eq!(found(&s, &m), None);
+    }
+
+    #[test]
+    fn candidate_returns_until_answered() {
+        let mut s = reading();
+        adopt(&mut s, &[], foreign(0.5), &held(), &["d"]);
+        assert!(found(&s, &foreign(0.5)).is_some());
+    }
+
+    #[test]
+    fn go_adopts_the_position() {
+        let mut s = reading();
+        let c = found(&s, &foreign(0.5)).unwrap();
+        assert!(answer(&mut s, &c, Choice::Go));
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.5)));
+        assert_eq!(s.docs["d"].adopted.as_ref().unwrap().position_rev, 4);
+        assert!(s.queue.is_empty(), "{:?}", s.queue);
+    }
+
+    #[test]
+    fn stay_resends_the_current_page() {
+        let mut s = reading();
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.2)));
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.1)));
+        let c = candidate(&s, &ids(&s), &foreign(0.5), &held(), Some("d")).unwrap();
+        assert!(answer(&mut s, &c, Choice::Stay));
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.1)));
+        assert_eq!(s.queue.len(), 1);
+        assert_eq!(s.queue[0].position, Some(pos(0.1)));
+        assert_eq!(s.queue[0].base_rev, 4);
+    }
+
+    #[test]
+    fn late_answer_does_nothing() {
+        let c = found(&reading(), &foreign(0.5)).unwrap();
+        let newer = client(server_state(1, "reading", 0.1, 5, "w1"));
+        let mut unread = reading();
+        record_local(&mut unread, &local(LocalStatus::New, None));
+        for before in [newer, unread] {
+            let mut s = before.clone();
+            assert!(!answer(&mut s, &c, Choice::Go));
+            assert_eq!(s, before);
+        }
+    }
+
+    #[test]
+    fn adopt_defers_every_open_document() {
+        let mut s = reading();
+        let other = s.docs["d"].clone();
+        s.docs.insert("e".into(), other);
+        let st = || server_state(1, "read", 0.7, 4, "other");
+        let m = manifest(vec![doc("d", st()), doc("e", st())]);
+        let mut held = held();
+        held.insert("e".into(), "v1".into());
+        let plan = adopt(&mut s, &[], m, &held, &["d", "e"]);
+        assert_eq!(plan, Plan::default());
     }
 }
