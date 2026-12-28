@@ -62,11 +62,11 @@
 
 **Fichiers :** `crates/plato/src/app.rs`, `crates/core/src/view/notification.rs`, `crates/emulator/src/control.rs`, `tools/e2e/run.py`, `tools/e2e/README.md`, `README.md`.
 
-- [ ] `wifi_connected(essid: &str) -> String`, testée : `"Maison"` donne « Wi-Fi connecté · Maison », vide ou blancs « Wi-Fi connecté ». `app.rs` l'utilise, sans appeler `scripts/ip.sh` ; le Voyage passe un nom vide.
-- [ ] `state` de l'émulateur gagne `notification` et `level`, lus sur les vues `Notification` réellement portées par la vue courante, ou `null`.
-- [ ] Scénario `notifications_take_turns` : livre ouvert, « Synchroniser » ; `notification` vaut « Synchronisation… », puis « Synchronisé à … », puis `null` ; pendant un message, un balayage au bord gauche donne « Lumière : … » dans `level` sans changer `notification` ; un toucher dans le bandeau du bas, à droite, tourne la page ; une mise en veille pendant un message, puis un réveil, laissent `notification` à `null`.
-- [ ] `tools/e2e/README.md` (scénario et `state`), une ligne dans la liste du `README.md`, et la phrase des gestes de lumière, où le niveau s'affiche désormais en haut.
-- [ ] `cargo test --workspace`, le nouveau scénario, `question_go`, `question_dismissed` et `sleep_and_wake_from_home` ; captures regardées : lecture avec un bandeau, avec les deux, accueil, paysage. Commit.
+- [x] `wifi_connected(essid: &str) -> String`, testée : `"Maison"` donne « Wi-Fi connecté · Maison », vide ou blancs « Wi-Fi connecté ». `app.rs` l'utilise, sans appeler `scripts/ip.sh` ; le Voyage passe un nom vide.
+- [x] `state` de l'émulateur gagne `notification` et `level`, lus sur les vues `Notification` réellement portées par la vue courante, ou `null`.
+- [x] Scénario `notifications_take_turns` : livre ouvert, « Synchroniser » ; `notification` vaut « Synchronisation… », puis « Synchronisé à … », puis `null` ; pendant un message, un balayage au bord gauche donne « Lumière : … » dans `level` sans changer `notification` ; un toucher dans le bandeau du bas, à droite, tourne la page ; une mise en veille pendant un message, puis un réveil, laissent `notification` à `null`.
+- [x] `tools/e2e/README.md` (scénario et `state`), une ligne dans la liste du `README.md`, et la phrase des gestes de lumière, où le niveau s'affiche désormais en haut.
+- [x] `cargo test --workspace`, le nouveau scénario, `question_go`, `question_dismissed` et `sleep_and_wake_from_home` ; captures regardées : lecture avec un bandeau, avec les deux, accueil, paysage. Commit.
 
 ### Avant la fusion (session principale)
 

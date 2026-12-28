@@ -14,7 +14,8 @@
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
 //!   library's top directories); reader adds `path`, `page`, `pages` and `question`: null, or
 //!   the reader-hub position question, its `lines` and the centres of its `stay` and `go`
-//!   buttons). Every view has `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
+//!   buttons). Every view has `notification` and `level` (the text of the bottom and top banners it
+//!   carries, or null), `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
 //!   `sleep_screen` (shown over the view), `sleep_status` (the text of its banner, or null),
 //!   `light` (current intensity) and `radio` (`off`, `on` or `connected`)
 //!
@@ -32,6 +33,7 @@ use plato_core::context::Context;
 use plato_core::view::{View, ViewId};
 use plato_core::view::common::{locate, locate_by_id};
 use plato_core::view::intermission::Intermission;
+use plato_core::view::notification::{Band, Notification};
 use plato_core::wifi::Radio;
 use plato_core::view::dialog::Dialog;
 use plato_core::view::home::Home;
@@ -54,6 +56,12 @@ pub fn answer(query: Query, view: &dyn View, sleep: Option<&str>, context: &mut 
         Query::Shot(path) => context.fb.save(&path).map(|_| path).map_err(|e| e.to_string()),
         Query::State => {
             let mut state = state(view, context);
+            let banner = |edge| view.children().iter()
+                                    .filter_map(|child| child.downcast_ref::<Notification>())
+                                    .find(|n| n.edge() == edge)
+                                    .map(Notification::text);
+            state["notification"] = json!(banner(Band::Bottom));
+            state["level"] = json!(banner(Band::Top));
             state["sleep"] = json!(sleep);
             let sleep_screen = locate::<Intermission>(view)
                 .and_then(|index| view.child(index).downcast_ref::<Intermission>());

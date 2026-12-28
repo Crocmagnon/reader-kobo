@@ -42,6 +42,13 @@ fn text_plan(font: &mut Font, text: &str, banner_width: i32) -> RenderPlan {
     font.plan(text, Some(max_width), None)
 }
 
+pub fn wifi_connected(essid: &str) -> String {
+    match essid.trim() {
+        "" => "Wi-Fi connecté".to_string(),
+        essid => format!("Wi-Fi connecté · {essid}"),
+    }
+}
+
 fn layout(edge: Band, context: &mut Context) -> Rectangle {
     let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
     banner_rect(context.display.dims, font.x_heights.0 as i32, edge)
@@ -60,6 +67,10 @@ impl Notification {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    pub fn edge(&self) -> Band {
+        self.edge
     }
 }
 
@@ -192,6 +203,13 @@ mod tests {
         assert_eq!(banner_rect((1264, 1680), 21, Band::Top), rect![0, 0, 1264, 63]);
         assert_eq!(banner_rect((1680, 1264), 21, Band::Bottom), rect![0, 1201, 1680, 1264]);
         assert_eq!(banner_rect((1680, 1264), 21, Band::Top), rect![0, 0, 1680, 63]);
+    }
+
+    #[test]
+    fn wifi_names_the_network_if_it_has_a_name() {
+        assert_eq!(wifi_connected("Maison"), "Wi-Fi connecté · Maison");
+        assert_eq!(wifi_connected(""), "Wi-Fi connecté");
+        assert_eq!(wifi_connected("  "), "Wi-Fi connecté");
     }
 
     #[test]

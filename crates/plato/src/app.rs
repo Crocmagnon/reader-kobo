@@ -48,7 +48,7 @@ use plato_core::view::home::Home;
 use plato_core::view::reader::Reader;
 use plato_core::view::dialog::Dialog;
 use plato_core::view::intermission::Intermission;
-use plato_core::view::notification::{self, Band, Notification};
+use plato_core::view::notification::{self, wifi_connected, Band, Notification};
 use plato_core::device::{CURRENT_DEVICE, Orientation};
 #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::device::FrontlightKind;
@@ -867,18 +867,14 @@ pub fn run() -> Result<(), Error> {
                         if reach == NetUp::Worker {
                             continue;
                         }
-                        let message = if VOYAGE {
-                            "Connected to Wi-Fi.".to_string()
+                        let essid = if VOYAGE {
+                            String::new()
                         } else {
-                            let ip = Command::new("scripts/ip.sh").output()
-                                             .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                                             .unwrap_or_default();
-                            let essid = Command::new("scripts/essid.sh").output()
-                                                .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                                                .unwrap_or_default();
-                            format!("Network is up ({}, {}).", ip, essid)
+                            Command::new("scripts/essid.sh").output()
+                                    .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+                                    .unwrap_or_default()
                         };
-                        context.notices.push(message);
+                        context.notices.push(wifi_connected(&essid));
                         if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
                             view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
                         } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>()) {
