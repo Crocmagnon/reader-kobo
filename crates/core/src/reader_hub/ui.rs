@@ -476,7 +476,8 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     let Some(s) = context.reader_hub.as_mut() else { return false };
     match notice {
         Notice::Status(line) => s.status = Some(line.clone()),
-        Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_) => {}
+        Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_)
+        | Notice::SleepDone(_) => {}
         Notice::Applied(plan, manifest) => {
             let start = Instant::now();
             // Timed to know whether it holds up the reading.
