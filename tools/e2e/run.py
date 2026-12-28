@@ -7,7 +7,8 @@ Starts reader-hub's dev stack ($READER_HUB_DIR/dev/stack/up.sh), points a fresh 
 and library under target/e2e/ at it, starts the emulator from this working tree, runs the
 scenarios, saves a screenshot after each step under target/e2e/shots/<scenario>/, then stops
 everything (--keep leaves the stack, the emulator and the Settings.toml link in place). Exits non-zero on the first
-failed assertion. Assertions read `tools/emu state`, the client's state file and Readeck's API.
+failed assertion. Assertions read `tools/emu state`, the client's state file, Readeck's
+API and the emulator's log.
 """
 import json, os, pathlib, re, shutil, signal, subprocess, sys, time, urllib.parse, uuid
 
