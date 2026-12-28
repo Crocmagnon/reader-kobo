@@ -115,7 +115,7 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
 - Une demande de synchro dit aussi son origine (manuelle, automatique, veille). La passe de veille saute les téléchargements et la recherche de mise à jour. Fusionnée avec une demande complète, la passe est complète.
 - Deux nouveaux avis : la candidate, convertie en position native ; la fin de la demande de veille, envoyée dans tous les cas, y compris en pause ou sans réseau, et après `Applied`.
 - À l'expiration des 20 s, si le worker attendait déjà le Wi-Fi, cette attente se termine comme un échec (pause), et non comme l'interruption actuelle (sans pause). S'il attendait le serveur (une requête peut durer 30 s), pas de pause, même si la requête échoue ensuite faute de réseau : une expiration reçue avant le début de l'attente du Wi-Fi vaut une interruption.
-- La limite de 20 s est tenue par `app.rs`, pas par le worker, qui peut être bloqué dans une requête.
+- La limite de 20 s est tenue par l'enchaînement de la veille, pas par le worker, qui peut être bloqué dans une requête.
 - Sans téléchargement, un document dont le fichier manque garde son état adopté : `adopt` et `downloads` le gèrent déjà, la synchro complète suivante le télécharge.
 
 ### Lecteur (`view/reader/mod.rs`)
@@ -125,8 +125,9 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
 - Annotations, signets et réglages CSS s'ouvrent dans un second lecteur, par-dessus le livre. Le quitter est pris aujourd'hui pour la fermeture du livre : une position reçue est alors adoptée sans question, puis écrasée par l'ancienne page. Bug existant, à corriger dans la première PR, avec un test qui le reproduit : seul le lecteur du livre lui-même le déclare fermé.
 - `Dialog` n'a qu'une ligne et des boutons « OK » et « Cancel » : il faut des lignes multiples et des libellés choisis.
 
-### Mise en veille (`crates/plato/src/app.rs`)
+### Mise en veille (`crates/core/src/sleep.rs`, `crates/plato/src/app.rs`)
 
+- L'enchaînement de la veille passe dans `plato_core`, et l'émulateur l'utilise aussi (demandé par Gabriel le 2026-12-28) : les scénarios de bout en bout éprouvent alors le code de la liseuse, pas une copie. Chaque binaire garde son matériel : scripts, charge et réveil programmé pour la liseuse ; radio et endormissement simulés pour l'émulateur. Contrepartie : `app.rs` s'écarte un peu plus de Plato d'origine à cet endroit, et la veille ordinaire est à réessayer sur les deux liseuses.
 - Les trois déclencheurs (bouton, étui, inactivité) passent déjà par `PrepareSuspend` : la synchro part de là, et la coupure du Wi-Fi attend sa fin ou la limite.
 - L'ordre d'enregistrer avant la veille n'atteint aujourd'hui que la vue du dessus. Il doit atteindre aussi le livre resté dessous (dictionnaire, annotations…), sinon la synchro de veille enverrait une page périmée.
 - Pendant cette attente, la liseuse compte comme endormie pour tout le reste (rotation, batterie, inactivité), et le bouton ou l'étui la réveillent. Un réveil rétablit l'éclairage.
