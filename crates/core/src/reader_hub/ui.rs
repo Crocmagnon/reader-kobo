@@ -290,7 +290,7 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
     }
 }
 
-/// Called by the main loops before rendering: asks about the position received for the book on
+/// Called by the main loop before rendering: asks about the position received for the book on
 /// screen, or adopts it if it is on the displayed page. It waits while anything but bars and
 /// notifications covers the book.
 pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Context) {

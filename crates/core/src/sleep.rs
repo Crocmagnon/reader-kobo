@@ -1,5 +1,5 @@
-//! Going to sleep and waking up, shared by the device and the emulator. Each binary keeps its
-//! part: deciding when to sleep and wake, suspending, and carrying out the Wi-Fi actions.
+//! Going to sleep and waking up. The main loop decides when; suspending and carrying out the Wi-Fi
+//! actions are left to its `Platform`, the Kobo or the emulator.
 
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};

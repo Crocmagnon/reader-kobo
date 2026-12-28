@@ -77,7 +77,7 @@ pub fn answer(query: Query, view: &dyn View, sleep: Option<&str>, context: &mut 
             });
             Ok(state.to_string())
         },
-        Query::NetUp { .. } => Err("netup is handled by the main loop".to_string()),
+        Query::NetUp { .. } => Err("netup is handled by the platform".to_string()),
     }
 }
 

@@ -116,21 +116,21 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 
 **Fichiers :** `tools/e2e/run.py`, `tools/e2e/README.md`
 
-- [ ] Nouveau scénario `book_reopened_after_restart` : Keeper ouvert et une page tournée, arrêt par `stop_emulator` puis `start_emulator` **sans** `write_settings` → `state()` donne `view == "reader"`, le même `path` et la même `page` ; `button home` ramène à l'accueil.
-- [ ] `sleep_and_wake_from_home` : rester endormi 16 s de plus avant le réveil ; `sleep` vaut toujours `asleep`, et le réveil garde ses vérifications actuelles.
-- [ ] `answer_survives_a_crash` : réécrire les réglages (`write_settings`) avant la relance, pour que le livre ne se rouvre pas selon le scénario précédent.
-- [ ] Adapter les scénarios que « Wi-Fi connecté » ou la réouverture dérange. Aucune assertion retirée ni affaiblie ; chaque adaptation est justifiée dans le message de commit.
-- [ ] Suite entière verte deux fois, durées notées. Si la durée s'allonge, le rapporter sans raccourcir de délai ni retirer de scénario.
-- [ ] Preuve : supprimer dans `app.rs` l'affectation de `context.settings.last_book` à l'ouverture → `book_reopened_after_restart` échoue ; annuler.
-- [ ] Commit.
+- [x] Nouveau scénario `book_reopened_after_restart` : Keeper ouvert et une page tournée, arrêt par `stop_emulator` puis `start_emulator` **sans** `write_settings` → `state()` donne `view == "reader"`, le même `path` et la même `page` ; `button home` ramène à l'accueil.
+- [x] `sleep_and_wake_from_home` : rester endormi 16 s de plus avant le réveil ; `sleep` vaut toujours `asleep`, et le réveil garde ses vérifications actuelles.
+- [x] `answer_survives_a_crash` : réécrire les réglages (`write_settings`) avant la relance, pour que le livre ne se rouvre pas selon le scénario précédent.
+- [x] Adapter les scénarios que « Wi-Fi connecté » ou la réouverture dérange. Aucune assertion retirée ni affaiblie ; chaque adaptation est justifiée dans le message de commit.
+- [x] Suite entière verte deux fois, durées notées. Si la durée s'allonge, le rapporter sans raccourcir de délai ni retirer de scénario.
+- [x] Preuve : supprimer dans `app.rs` l'affectation de `context.settings.last_book` à l'ouverture → `book_reopened_after_restart` échoue ; annuler.
+- [x] Commit.
 
 ### Tâche 5 : la règle des essais et la documentation
 
 **Fichiers :** `CLAUDE.md`, `docs/decisions/2026-12-28-essais-delegues-a-l-emulateur.md`, `crates/emulator/src/control.rs` (commentaire d'en-tête), `crates/core/src/sleep.rs` (commentaire d'en-tête, qui parle de deux binaires)
 
-- [ ] `CLAUDE.md` : dans la liste de ce que l'émulateur n'exécute pas, remplacer `crates/plato` par `crates/plato/src/kobo.rs`, `crates/plato/src/main.rs` et les cas de la boucle que l'émulateur ne déclenche pas : étui, charge, batterie, partage USB, horloge de réveil.
-- [ ] ADR : une ligne datée dans « Consequences » : la boucle est commune depuis cette PR.
-- [ ] Commit, PR en brouillon sur `refactor/platform`.
+- [x] `CLAUDE.md` : dans la liste de ce que l'émulateur n'exécute pas, remplacer `crates/plato` par `crates/plato/src/kobo.rs`, `crates/plato/src/main.rs` et les cas de la boucle que l'émulateur ne déclenche pas : étui, charge, batterie, partage USB, horloge de réveil.
+- [x] ADR : une ligne datée dans « Consequences » : la boucle est commune depuis cette PR.
+- [x] Commit, PR en brouillon sur `refactor/platform`.
 
 ## Fusion
 
