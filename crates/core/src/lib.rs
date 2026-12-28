@@ -18,6 +18,7 @@ pub mod view;
 pub mod metadata;
 pub mod rtc;
 pub mod settings;
+pub mod sleep;
 pub mod wifi;
 pub mod wifi_events;
 pub mod reader_hub;
