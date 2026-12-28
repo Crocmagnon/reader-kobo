@@ -645,9 +645,10 @@ def sleep_and_wake_from_home():
 def sleep_during_a_full_sync():
     sync_from_menu()
     # A book already read here, and one only read elsewhere.
-    for title in (KEEPER, CLOCKMAKER):
+    assert hub_state(ORCHARD)["status"] == "unread", hub_state(ORCHARD)
+    for title in (KEEPER, ORCHARD):
         move_elsewhere(title, 0.9)
-    written = {title: hub_state(title) for title in (KEEPER, CLOCKMAKER)}
+    written = {title: hub_state(title) for title in (KEEPER, ORCHARD)}
     before, pid = last_sync(), hub_pid()
     os.kill(pid, signal.SIGSTOP)  # holds the sync
     try:
