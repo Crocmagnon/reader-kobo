@@ -8,11 +8,15 @@
 //! - `swipe X1 Y1 X2 Y2 [MS]` (default 300 ms)
 //! - `button forward|backward|power|light|home [MS]` (press then release)
 //! - `shot PATH` (saves the framebuffer as PNG)
+//! - `netup hold|release` (`hold` retains the simulated connection; `release` reports it if the
+//!   radio is on)
 //! - `state` (one JSON line, read-only: `view` is `home`, `reader` or `other`; `status` is the
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
 //!   library's top directories); reader adds `path`, `page`, `pages` and `question`: null, or
 //!   the reader-hub position question, its `lines` and the centres of its `stay` and `go`
-//!   buttons)
+//!   buttons). Every view has `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
+//!   `sleep_screen` (shown over the view), `light` (current intensity) and `radio` (`off`, `on`
+//!   or `connected`)
 //!
 //! Coordinates are framebuffer pixels.
 
@@ -26,7 +30,9 @@ use plato_core::geom::{Point, Rectangle};
 use plato_core::pt;
 use plato_core::context::Context;
 use plato_core::view::{View, ViewId};
-use plato_core::view::common::locate_by_id;
+use plato_core::view::common::{locate, locate_by_id};
+use plato_core::view::intermission::Intermission;
+use plato_core::wifi::Radio;
 use plato_core::view::dialog::Dialog;
 use plato_core::view::home::Home;
 use plato_core::view::reader::Reader;
@@ -36,16 +42,29 @@ use serde_json::json;
 pub enum Query {
     Shot(String),
     State,
+    NetUp { hold: bool },
 }
 
 /// A query and where to send its reply detail.
 pub type Request = (Query, Sender<Result<String, String>>);
 
-/// Answers a query on the main loop.
-pub fn answer(query: Query, view: &dyn View, context: &mut Context) -> Result<String, String> {
+/// Answers a query about the screen on the main loop; `sleep` as in `state`.
+pub fn answer(query: Query, view: &dyn View, sleep: Option<&str>, context: &mut Context) -> Result<String, String> {
     match query {
         Query::Shot(path) => context.fb.save(&path).map(|_| path).map_err(|e| e.to_string()),
-        Query::State => Ok(state(view, context).to_string()),
+        Query::State => {
+            let mut state = state(view, context);
+            state["sleep"] = json!(sleep);
+            state["sleep_screen"] = json!(locate::<Intermission>(view).is_some());
+            state["light"] = json!(context.frontlight.levels().intensity);
+            state["radio"] = json!(match context.wifi.radio() {
+                Radio::Off => "off",
+                Radio::On => "on",
+                Radio::Connected(_) => "connected",
+            });
+            Ok(state.to_string())
+        },
+        Query::NetUp { .. } => Err("netup is handled by the main loop".to_string()),
     }
 }
 
@@ -172,6 +191,14 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
             ask(queries, Query::Shot(path))
         },
         Some("state") => ask(queries, Query::State),
+        Some("netup") => {
+            let hold = match words.get(1).copied() {
+                Some("hold") => true,
+                Some("release") => false,
+                other => return Err(format!("netup takes hold or release, not {:?}", other)),
+            };
+            ask(queries, Query::NetUp { hold })
+        },
         other => Err(format!("unknown command {:?}", other)),
     }
 }

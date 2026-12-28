@@ -45,6 +45,8 @@ pub struct Session {
     shown: Option<Proposal>,
     /// Document and revision of the last answer, a silent adoption included.
     answered: Option<(String, i64)>,
+    /// The number of the last sleep sync.
+    sleeps: u32,
 }
 
 /// With `[reader-hub]`, declares its library, never saved to `Settings.toml`. Called by Plato
@@ -92,6 +94,7 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         pending: None,
         shown: None,
         answered: None,
+        sleeps: 0,
     });
     library_loaded(context);
 }
@@ -206,6 +209,17 @@ pub fn update_selected(context: &Context) {
 }
 
 impl Session {
+    fn suspending(&mut self, library: &Library, may_ask_wifi: bool) -> Option<u32> {
+        if self.library_path != library.home || self.open.lock().unwrap().is_none() {
+            self.tx.send(Command::Interrupt).ok();
+            return None;
+        }
+        self.sleeps += 1;
+        snapshot(self, library);
+        self.tx.send(Command::Sleep { seq: self.sleeps, may_ask_wifi }).ok();
+        Some(self.sleeps)
+    }
+
     fn update_selected(&self, library: &Library, may_ask_wifi: bool) {
         snapshot(self, library);
         self.tx.send(Command::Update { install: None, may_ask_wifi }).ok();
@@ -426,14 +440,17 @@ pub fn setting_status(context: &mut Context, path: &Path, status: SimpleStatus) 
     }
 }
 
-/// The device is about to sleep: interrupt a Wi-Fi wait, and record the open document's state,
-/// without syncing.
-pub fn suspending(context: &Context) {
+/// The device is about to sleep. With a reader-hub book open, records its state and starts a
+/// sleep sync: the number to wait for. Otherwise only ends a Wi-Fi wait.
+pub fn suspending(context: &mut Context) -> Option<u32> {
+    let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
+    context.reader_hub.as_mut()?.suspending(&context.library, may_ask_wifi)
+}
+
+/// The sleep sync ran out of time: the worker stops waiting for Wi-Fi.
+pub fn sleep_limit(context: &Context) {
     if let Some(s) = &context.reader_hub {
-        s.tx.send(Command::Interrupt).ok();
-    }
-    if let Some(s) = active(context).filter(|s| s.open.lock().unwrap().is_some()) {
-        snapshot(s, &context.library);
+        s.tx.send(Command::Expire { at: Instant::now() }).ok();
     }
 }
 
@@ -476,7 +493,8 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     let Some(s) = context.reader_hub.as_mut() else { return false };
     match notice {
         Notice::Status(line) => s.status = Some(line.clone()),
-        Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_) => {}
+        Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_)
+        | Notice::SleepDone(_) => {}
         Notice::Applied(plan, manifest) => {
             let start = Instant::now();
             // Timed to know whether it holds up the reading.
@@ -572,10 +590,8 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    #[test]
-    fn wifi_asked_on_a_connected_radio_is_up_at_once() {
-        let (tx, rx) = mpsc::channel();
-        let mut s = Session {
+    fn session(tx: Sender<Command>) -> Session {
+        Session {
             tx,
             library_path: PathBuf::new(),
             status: None,
@@ -588,7 +604,60 @@ mod tests {
             pending: None,
             shown: None,
             answered: None,
-        };
+            sleeps: 0,
+        }
+    }
+
+    /// A session on `library`, with a manifest: its reading states can be recorded.
+    fn synced_session(tx: Sender<Command>, library: &Library) -> Session {
+        let mut s = session(tx);
+        s.library_path = library.home.clone();
+        s.manifest = Some(Reply {
+            libraries: Vec::new(),
+            groups: Vec::new(),
+            documents: Vec::new(),
+            tokens: Default::default(),
+            saves: Vec::new(),
+        });
+        s
+    }
+
+    #[test]
+    fn sleeping_with_a_book_open_sends_its_page_in_a_numbered_sync() {
+        let dir = crate::reader_hub::test_support::TempDir::new("sleep-sync");
+        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut s = synced_session(tx, &library);
+        *s.open.lock().unwrap() = Some("doc".to_string());
+        for (seq, may_ask_wifi) in [(1, true), (2, false)] {
+            assert_eq!(s.suspending(&library, may_ask_wifi), Some(seq));
+            assert_eq!(rx.try_recv(), Ok(Command::Snapshot(Vec::new())));
+            assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq, may_ask_wifi }));
+            assert!(rx.try_recv().is_err());
+        }
+    }
+
+    #[test]
+    fn sleeping_without_a_book_only_ends_the_wifi_wait() {
+        let dir = crate::reader_hub::test_support::TempDir::new("sleep-no-book");
+        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut s = synced_session(tx, &library);
+        assert_eq!(s.suspending(&library, true), None);
+        assert_eq!(rx.try_recv(), Ok(Command::Interrupt));
+        assert!(rx.try_recv().is_err());
+        // Another library selected, a book of reader-hub's still marked open.
+        *s.open.lock().unwrap() = Some("doc".to_string());
+        s.library_path = PathBuf::new();
+        assert_eq!(s.suspending(&library, true), None);
+        assert_eq!(rx.try_recv(), Ok(Command::Interrupt));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn wifi_asked_on_a_connected_radio_is_up_at_once() {
+        let (tx, rx) = mpsc::channel();
+        let mut s = session(tx);
         let now = Instant::now();
         let (mut wifi, _) = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::On, now);
         assert_eq!(s.want_wifi(&mut wifi, true, true, now), Some(Action::Scan));
@@ -604,20 +673,8 @@ mod tests {
     #[test]
     fn selecting_an_update_found_earlier_checks_again() {
         let (tx, rx) = mpsc::channel();
-        let s = Session {
-            tx,
-            library_path: PathBuf::new(),
-            status: None,
-            manifest: None,
-            open: worker::Open::default(),
-            wifi: Lease::default(),
-            offer: Offer::new("2026.12.2", 1, &"0".repeat(64)),
-            announced: None,
-            reader_sync: false,
-            pending: None,
-            shown: None,
-            answered: None,
-        };
+        let mut s = session(tx);
+        s.offer = Offer::new("2026.12.2", 1, &"0".repeat(64));
         let dir = crate::reader_hub::test_support::TempDir::new("update-selected");
         let library = Library::new(&*dir, LibraryMode::Database).unwrap();
         s.update_selected(&library, true);

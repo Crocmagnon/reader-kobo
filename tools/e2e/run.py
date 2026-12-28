@@ -42,6 +42,9 @@ READER_SYNC = (1022, 160)     # "Synchroniser" in that menu
 CHAPTER_LABEL = (400, 1622)   # in the bottom bar: opens the table of contents
 CLOSE_TOC = (1206, 57)
 OUTSIDE_QUESTION = (632, 250)
+APPLICATIONS_ENTRY = (1000, 999)  # in the main menu
+DICTIONARY_ENTRY = (558, 999)     # in its submenu
+BACK_ARROW = (55, 52)             # top left of the dictionary
 
 shots_dir, shot_n = None, 0
 
@@ -546,25 +549,261 @@ def new_version_while_open():
     close_book()
 
 
-def offline():
+def stop_hub():
     env = stack.read_env()
-    titles = state()["titles"]
     os.kill(int(env["READER_HUB_PID"]), signal.SIGTERM)
     wait(lambda: not answers(env["READER_HUB_URL"]), "reader-hub to stop")
-    sync_from_menu()
-    s = state()
-    assert s["status"] == "Serveur injoignable", s
-    assert s["titles"] == titles, s
+
+
+def start_hub():
     run = STACK / "run"
     with open(run / "reader_hub.log", "a") as log:
         hub = subprocess.Popen([run / "reader-hub", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                env={**os.environ, "READER_HUB_CONFIG": str(run / "config.json")})
     with open(run / "env", "a") as f:  # for down.sh
         f.write(f"READER_HUB_PID={hub.pid}\n")
-    wait(lambda: answers(env["READER_HUB_URL"]), "reader-hub to restart")
+    wait(lambda: answers(stack.read_env()["READER_HUB_URL"]), "reader-hub to restart")
+
+
+def offline():
+    titles = state()["titles"]
+    stop_hub()
+    sync_from_menu()
+    s = state()
+    assert s["status"] == "Serveur injoignable", s
+    assert s["titles"] == titles, s
+    start_hub()
     sync_from_menu()
     assert synced_status(), state()
     assert state()["titles"] == titles, state()
+
+
+def press_power():
+    emu("button", "power")
+
+
+def wait_sleep(stage, timeout=20):
+    """The state, once `sleep` reads `stage` (None: awake)."""
+    return wait(lambda: (s := state())["sleep"] == stage and s, f"sleep to be {stage}", timeout)
+
+
+def sleep_and_wake_from_home():
+    # The emulator starts with the radio off: a sync that finds reader-hub down switches it on.
+    stop_hub()
+    sync_from_menu()
+    start_hub()
+    s = state()
+    assert s["radio"] != "off" and s["light"] > 0 and s["sleep"] is None, s
+    press_power()
+    s = wait_sleep("preparing")
+    assert s["sleep_screen"] and s["view"] == "home", s
+    shot("sleep-screen")
+    s = wait_sleep("suspending")
+    assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
+    suspending = time.monotonic()
+    wait_sleep("asleep", 30)
+    assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
+    press_power()
+    s = wait_sleep(None)
+    assert not s["sleep_screen"] and s["light"] > 0, s
+    pause()
+    shot("awake")
+    open_book(KEEPER)
+    close_book()
+
+
+def wake_while_preparing():
+    press_power()
+    s = wait_sleep("preparing")
+    assert s["sleep_screen"], s
+    press_power()
+    s = wait_sleep(None)
+    assert not s["sleep_screen"], s
+    time.sleep(5)  # past the 3 s after which it would have gone on
+    s = state()
+    assert s["sleep"] is None and not s["sleep_screen"] and s["light"] > 0, s
+    shot("still-awake")
+
+
+def wake_up():
+    press_power()
+    return wait_sleep(None)
+
+
+def hub_pid():
+    return int(stack.read_env()["READER_HUB_PID"])
+
+
+def hub_rev(title):
+    return hub_state(title)["position_rev"]
+
+
+def radio_off():
+    """Switches the simulated radio off, on the home view: a sleep does."""
+    if state()["radio"] != "off":
+        press_power()
+        wait_sleep("suspending", 30)
+        assert wake_up()["radio"] == "off", state()
+
+
+def turn_a_page():
+    """Turns to another page of the open Keeper, back if it can; returns reader-hub's revision
+    from before."""
+    rev, page = hub_rev(KEEPER), state()["page"]
+    emu("button", "backward")
+    pause()
+    if state()["page"] == page:
+        forward()
+    return rev
+
+
+def keeper_turned():
+    """Keeper open after a sync, on another page than the one reader-hub holds; its revision."""
+    sync_from_menu()
+    open_book(KEEPER)
+    return turn_a_page()
+
+
+def sleep_sends_the_page():
+    rev = keeper_turned()
+    press_power()
+    wait_sleep("preparing")
+    wait(lambda: state()["sleep"] != "preparing", "preparing to end")
+    s = wait_sleep("suspending", 10)
+    assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
+    assert hub_rev(KEEPER) > rev, "the page was not sent"
+    wake_up()
+    close_book()
+
+
+def sleep_syncs_once_connected():
+    radio_off()
+    rev = keeper_turned()
+    stop_hub()
+    emu("netup", "hold")
+    press_power()
+    wait_sleep("syncing")
+    syncing = time.monotonic()
+    s = wait(lambda: (s := state())["radio"] == "on" and s, "the radio on", 10)
+    assert s["sleep"] == "syncing" and s["sleep_screen"] and s["light"] == 0, s
+    start_hub()
+    emu("netup", "release")
+    wait_sleep("suspending", 15)
+    assert time.monotonic() - syncing < 18, "the 20 s limit, not the end of the sync"
+    assert hub_rev(KEEPER) > rev, "the page was not sent"
+    wake_up()
+    close_book()
+
+
+def assert_gives_up_after_20_s():
+    wait_sleep("syncing")
+    syncing = time.monotonic()
+    wait_sleep("suspending", 30)
+    waited = time.monotonic() - syncing
+    assert 18 <= waited <= 25, f"suspending {waited:.1f} s after syncing"
+    print(f"[gave up after {waited:.1f} s]", end=" ", flush=True)
+
+
+def sleep_gives_up():
+    radio_off()
+    rev = keeper_turned()
+    stop_hub()
+    emu("netup", "hold")
+    press_power()
+    assert_gives_up_after_20_s()
+    wait(lambda: "En pause" in (state()["status"] or ""), "the pause", 5)
+    s = state()
+    assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
+    wake_up()
+    press_power()  # paused: nothing to wait for
+    wait_sleep("preparing")
+    preparing = time.monotonic()
+    wait_sleep("suspending", 5)
+    print(f"[then suspending {time.monotonic() - preparing:.1f} s after preparing]", end=" ", flush=True)
+    wake_up()
+    start_hub()
+    emu("netup", "release")
+    back_home()  # paused: closing syncs nothing
+    sync_from_menu()
+    assert synced_status(), state()
+    assert hub_rev(KEEPER) > rev, "the queued page was not sent"
+
+
+def sleep_with_a_frozen_hub():
+    rev = keeper_turned()
+    before, pid = last_sync(), hub_pid()
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        press_power()
+        assert_gives_up_after_20_s()  # the request alone would time out after 30 s
+        wake_up()
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    wait(lambda: last_sync() not in (None, before), "the sleep sync to end")
+    assert last_sync()[1] == "Ok" and "En pause" not in state()["status"], (last_sync(), state())
+    assert hub_rev(KEEPER) > rev, "the page was not sent"
+    time.sleep(5)
+    assert state()["sleep"] is None, state()
+    close_book()
+
+
+def wake_during_the_sleep_sync():
+    rev = keeper_turned()
+    light, before, pid = state()["light"], last_sync(), hub_pid()
+    os.kill(pid, signal.SIGSTOP)  # holds the sync
+    try:
+        press_power()
+        s = wait_sleep("syncing")
+        assert s["sleep_screen"] and s["light"] == 0, s
+        s = wake_up()
+        assert not s["sleep_screen"] and s["light"] == light > 0, s
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    page = state()["page"]
+    emu("button", "forward" if page == 0 else "backward")
+    wait(lambda: state()["page"] != page, "a page turned")
+    wait(lambda: last_sync() not in (None, before), "the sleep sync to end")
+    assert last_sync()[1] == "Ok", last_sync()
+    assert hub_rev(KEEPER) > rev, "the page was not sent"
+    time.sleep(30)  # past the 20 s limit and the 15 s before the device sleeps
+    s = state()
+    assert s["sleep"] is None and not s["sleep_screen"] and s["light"] == light, s
+    shot("still-awake")
+    press_power()
+    wait_sleep("suspending", 30)
+    wake_up()
+    close_book()
+
+
+def question_on_wake():
+    keeper_asks()
+    here, rev, before = state()["page"], hub_rev(KEEPER), last_sync()
+    press_power()
+    wait_sleep("suspending", 30)
+    assert last_sync() != before, "not synced"
+    assert state()["question"] is None and adopted_rev(KEEPER) != rev, state()
+    shot("asleep")
+    wake_up()
+    q = question()
+    assert state()["page"] == here, state()
+    answer(q["stay"])
+    close_book()
+
+
+def sleep_under_the_dictionary():
+    rev = keeper_turned()
+    for spot in (PAGE_CENTER, MENU_ICON, APPLICATIONS_ENTRY, DICTIONARY_ENTRY):
+        emu("tap", *spot)
+        pause()
+    wait(lambda: state()["view"] == "other", "the dictionary")
+    shot("dictionary")
+    press_power()
+    wait_sleep("suspending", 30)
+    assert hub_rev(KEEPER) > rev, "the page was not sent"
+    assert wake_up()["view"] == "other", state()
+    emu("tap", *BACK_ARROW)
+    wait(lambda: state()["view"] == "reader", "the book again")
+    close_book()
 
 
 def answers(url):
@@ -577,7 +816,9 @@ def answers(url):
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
-             new_version_while_open, offline]
+             new_version_while_open, offline, sleep_and_wake_from_home, wake_while_preparing,
+             sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
+             wake_during_the_sleep_sync, question_on_wake, sleep_under_the_dictionary]
 
 
 # --- Setup and teardown.

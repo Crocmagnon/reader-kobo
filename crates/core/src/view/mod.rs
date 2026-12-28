@@ -470,6 +470,8 @@ pub enum Event {
     WifiChanged,
     MightSuspend,
     PrepareSuspend,
+    /// The sleep sync of this number ran out of time.
+    SleepSyncLimit(u32),
     Suspend,
     Share,
     PrepareShare,

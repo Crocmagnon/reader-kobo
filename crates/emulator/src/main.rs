@@ -10,6 +10,7 @@ use std::os::unix::process::CommandExt;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
+use plato_core::sleep::{NetUp, Sleep, Stage};
 use plato_core::anyhow::{Error, Context as ResultExt};
 use plato_core::chrono::Local;
 use sdl2::event::Event as SdlEvent;
@@ -320,11 +321,34 @@ fn main() -> Result<(), Error> {
                                                         context.fb.rect().height());
 
     let mut bus = VecDeque::with_capacity(4);
+    let mut sleep = Sleep::default();
+    // `Suspend` was received: there is no hardware to suspend.
+    let mut asleep = false;
+    let mut netup_held = false;
 
     'outer: loop {
         if let Some(queries) = queries.as_ref() {
             while let Ok((query, reply)) = queries.try_recv() {
-                reply.send(control::answer(query, view.as_ref(), &mut context)).ok();
+                let answer = match query {
+                    control::Query::NetUp { hold } => {
+                        netup_held = hold;
+                        if !hold && context.wifi.radio() != Radio::Off {
+                            tx.send(Event::Device(DeviceEvent::NetUp)).ok();
+                        }
+                        Ok(String::new())
+                    },
+                    query => {
+                        let sleeping = match sleep.stage() {
+                            _ if asleep => Some("asleep"),
+                            Some(Stage::Preparing) => Some("preparing"),
+                            Some(Stage::Syncing(_)) => Some("syncing"),
+                            Some(Stage::Suspending) => Some("suspending"),
+                            None => None,
+                        };
+                        control::answer(query, view.as_ref(), sleeping, &mut context)
+                    },
+                };
+                reply.send(answer).ok();
             }
         }
         let mut event_pump = sdl_context.event_pump().unwrap();
@@ -436,6 +460,35 @@ fn main() -> Result<(), Error> {
         while let Ok(evt) = rx.recv_timeout(Duration::from_millis(20)) {
             plato_core::reader_hub::ui::on_app_event(&evt, view.as_mut(), &tx, &mut rq, &mut context);
             match evt {
+                Event::Device(DeviceEvent::Button { code: ButtonCode::Power, status: ButtonStatus::Released, .. }) => {
+                    if sleep.stage().is_some() {
+                        asleep = false;
+                        let action = sleep.wake(view.as_mut(), &tx, &mut rq, &mut context);
+                        apply_wifi(action, "wake-up", &mut context, &tx);
+                    // Shift+P's power off screen, if Shift is released before P, ends up here.
+                    } else if locate::<Intermission>(view.as_ref()).is_none() {
+                        sleep.fall_asleep(view.as_mut(), history.iter_mut(), &tx, &mut bus, &mut rq, &mut context);
+                    }
+                },
+                Event::PrepareSuspend => {
+                    wait_for_all(&mut updating, &mut context);
+                    let action = sleep.prepare(&tx, &mut context);
+                    apply_wifi(action, "suspend", &mut context, &tx);
+                },
+                Event::ReaderHub(plato_core::reader_hub::worker::Notice::SleepDone(seq)) => {
+                    let action = sleep.sync_over(seq, &tx, &mut context);
+                    apply_wifi(action, "suspend", &mut context, &tx);
+                },
+                Event::SleepSyncLimit(seq) => {
+                    let action = sleep.sync_limit(seq, &tx, &mut context);
+                    apply_wifi(action, "suspend", &mut context, &tx);
+                },
+                Event::Suspend => {
+                    if sleep.stage() == Some(Stage::Suspending) {
+                        asleep = true;
+                        println!("Asleep.");
+                    }
+                },
                 Event::Open(info) => {
                     let rotation = context.display.rotation;
                     if let Some(n) = info.reader.as_ref()
@@ -618,17 +671,30 @@ fn main() -> Result<(), Error> {
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },
                 Event::Notify(msg) => {
+                    if sleep.stage().is_some() {
+                        eprintln!("Not shown over the sleep screen: {msg}");
+                        continue;
+                    }
                     let notif = Notification::new(msg, &tx, &mut rq, &mut context);
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },
                 Event::Device(DeviceEvent::NetUp) => {
-                    // Switched off before the simulated connection, or already connected.
-                    if context.wifi.radio() == Radio::Off || context.online {
+                    // Held by a script, of no use this far asleep, or switched off before the simulated
+                    // connection.
+                    let heard = sleep.hears_net_up(plato_core::reader_hub::ui::book_open(&context));
+                    if netup_held || !heard || context.wifi.radio() == Radio::Off {
                         continue;
                     }
                     wifi_events::net_up(&mut context);
+                    let reach = sleep.net_up_reach(context.online);
+                    if reach == NetUp::Nobody {
+                        continue;
+                    }
                     context.online = true;
                     plato_core::reader_hub::ui::net_up(&context);
+                    if reach == NetUp::Worker {
+                        continue;
+                    }
                     if !view.is::<Home>() {
                         if let Some(home) = history.get_mut(0).filter(|view| view.is::<Home>()) {
                             let (tx, _rx) = mpsc::channel();
@@ -655,6 +721,9 @@ fn main() -> Result<(), Error> {
                     }
                 },
                 Event::Device(DeviceEvent::RotateScreen(n)) => {
+                    if sleep.stage().is_some() {
+                        continue;
+                    }
                     if locate_by_id(view.as_ref(), ViewId::ImageViewer).is_some() {
                         if view.might_rotate() {
                             handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
@@ -700,7 +769,8 @@ fn main() -> Result<(), Error> {
         }
     }
 
-    if context.settings.frontlight {
+    // Off for a sleep, the light keeps the levels saved when going to sleep.
+    if context.settings.frontlight && !sleep.light_is_off() {
         context.settings.frontlight_levels = context.frontlight.levels();
     }
 

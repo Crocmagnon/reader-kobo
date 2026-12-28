@@ -115,7 +115,7 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
 - Une demande de synchro dit aussi son origine (manuelle, automatique, veille). La passe de veille saute les téléchargements et la recherche de mise à jour. Fusionnée avec une demande complète, la passe est complète.
 - Deux nouveaux avis : la candidate, convertie en position native ; la fin de la demande de veille, envoyée dans tous les cas, y compris en pause ou sans réseau, et après `Applied`.
 - À l'expiration des 20 s, si le worker attendait déjà le Wi-Fi, cette attente se termine comme un échec (pause), et non comme l'interruption actuelle (sans pause). S'il attendait le serveur (une requête peut durer 30 s), pas de pause, même si la requête échoue ensuite faute de réseau : une expiration reçue avant le début de l'attente du Wi-Fi vaut une interruption.
-- La limite de 20 s est tenue par `app.rs`, pas par le worker, qui peut être bloqué dans une requête.
+- La limite de 20 s est tenue par l'enchaînement de la veille, pas par le worker, qui peut être bloqué dans une requête.
 - Sans téléchargement, un document dont le fichier manque garde son état adopté : `adopt` et `downloads` le gèrent déjà, la synchro complète suivante le télécharge.
 
 ### Lecteur (`view/reader/mod.rs`)
@@ -125,12 +125,13 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
 - Annotations, signets et réglages CSS s'ouvrent dans un second lecteur, par-dessus le livre. Le quitter est pris aujourd'hui pour la fermeture du livre : une position reçue est alors adoptée sans question, puis écrasée par l'ancienne page. Bug existant, à corriger dans la première PR, avec un test qui le reproduit : seul le lecteur du livre lui-même le déclare fermé.
 - `Dialog` n'a qu'une ligne et des boutons « OK » et « Cancel » : il faut des lignes multiples et des libellés choisis.
 
-### Mise en veille (`crates/plato/src/app.rs`)
+### Mise en veille (`crates/core/src/sleep.rs`, `crates/plato/src/app.rs`)
 
+- L'enchaînement de la veille passe dans `plato_core`, et l'émulateur l'utilise aussi (demandé par Gabriel le 2026-12-28) : les scénarios de bout en bout éprouvent alors le code de la liseuse, pas une copie. Chaque binaire garde son matériel : scripts, charge et réveil programmé pour la liseuse ; radio et endormissement simulés pour l'émulateur. Contrepartie : `app.rs` s'écarte un peu plus de Plato d'origine à cet endroit, et la veille ordinaire est à réessayer sur les deux liseuses.
 - Les trois déclencheurs (bouton, étui, inactivité) passent déjà par `PrepareSuspend` : la synchro part de là, et la coupure du Wi-Fi attend sa fin ou la limite.
 - L'ordre d'enregistrer avant la veille n'atteint aujourd'hui que la vue du dessus. Il doit atteindre aussi le livre resté dessous (dictionnaire, annotations…), sinon la synchro de veille enverrait une page périmée.
 - Pendant cette attente, la liseuse compte comme endormie pour tout le reste (rotation, batterie, inactivité), et le bouton ou l'étui la réveillent. Un réveil rétablit l'éclairage.
-- `DeviceEvent::NetUp` est ignoré aujourd'hui dès que la veille est engagée. Il doit atteindre le worker pendant l'attente, sinon la synchro ne verra jamais la connexion. Sa notification ne s'affiche pas sur l'écran de veille.
+- `DeviceEvent::NetUp` est ignoré aujourd'hui dès que la veille est engagée. Il doit atteindre le worker pendant l'attente, sinon la synchro ne verra jamais la connexion. Sa notification ne s'affiche pas sur l'écran de veille. Les vues ne le reçoivent qu'au réveil : une page Wikipédia ou une traduction en attente du réseau agirait sinon sous l'écran de veille.
 - La veille refusée pendant la charge (MediaTek) relance `Suspend`, pas `PrepareSuspend` : une seule synchro par mise en veille.
 - Partage USB, extinction et redémarrage ne changent pas.
 
@@ -150,7 +151,7 @@ Deux PR, chacune utile seule et essayée sur les deux liseuses avant d'être fus
 
 ## Ce qui montre que ça marche
 
-Tests automatiques : détection de la candidate et effets des deux réponses (dont une position déjà en file, et « Rester ici » en arrière de la position reçue) ; passe de veille sans téléchargement ni mise à jour ; avis de fin dans tous les cas ; pause après expiration pendant l'attente du Wi-Fi, mais pas pendant une requête ; livre fermé pendant les téléchargements, avec et sans réponse donnée ; position reçue au milieu d'une page, non renvoyée tant que la page n'est pas tournée ; annotations ouvertes puis quittées, le livre reste ouvert. Un scénario de bout en bout dans l'émulateur avec la pile locale : une position posée par un autre appareil, puis chacune des deux réponses, vérifiées côté serveur.
+Tests automatiques : détection de la candidate et effets des deux réponses (dont une position déjà en file, et « Rester ici » en arrière de la position reçue) ; passe de veille sans téléchargement ni mise à jour ; avis de fin dans tous les cas ; pause après expiration pendant l'attente du Wi-Fi, mais pas pendant une requête ; livre fermé pendant les téléchargements, avec et sans réponse donnée ; position reçue au milieu d'une page, non renvoyée tant que la page n'est pas tournée ; annotations ouvertes puis quittées, le livre reste ouvert. Un scénario de bout en bout dans l'émulateur avec la pile locale : une position posée par un autre appareil, puis chacune des deux réponses, vérifiées côté serveur. D'autres pour la veille : page envoyée, connexion pendant l'attente, limite atteinte sans Wi-Fi ou serveur gelé, réveil pendant la synchro, question au réveil, dictionnaire par-dessus le livre.
 
 Essais sur la H₂O et la Colour :
 
@@ -166,8 +167,12 @@ Essais sur la H₂O et la Colour :
 - Livre fermé à l'instant où un envoi se prépare, ou ouvert puis fermé entièrement pendant une même requête (30 s au plus) : l'ancienne page peut écraser la position reçue, ou la page tournée se perdre si la réponse apporte aussi une nouvelle version du fichier. *(Accepté par Gabriel le 2026-12-28 : il faut en plus une position ou une version nouvelle dans cette réponse.)*
 - Réponse du serveur perdue, puis retour d'une page en arrière : la question peut proposer une page venue de cette même liseuse. Aucune position perdue. *(Accepté par Gabriel le 2026-12-28 ; à réexaminer avec la synchro de mise en veille.)*
 - Après « Y aller » ou une adoption silencieuse, changer la taille du texte ou les marges sans tourner de page peut renvoyer une position en arrière d'environ une page au plus. *(Accepté par Gabriel le 2026-12-28.)*
+- Plato arrêté entre l'adoption d'une position avec une nouvelle version du fichier et l'écriture de la bibliothèque : des pages lues ensuite peuvent être perdues si une position plus récente arrive à la fermeture, et une page immobile peut remplacer la position adoptée. Déjà le cas avant cette conception. *(Accepté par Gabriel le 2026-12-28.)*
+- Ancienne version d'un livre abîmée sur la liseuse : la page immobile peut être renvoyée. Reprendre la version de la position connue quand son début correspond au nom du fichier, et ne calculer le sha256 qu'à défaut, réglerait l'essentiel ; ce calcul relit aujourd'hui le fichier entier à chaque synchro tant que la nouvelle version n'est pas adoptée.
+- Fermer le livre sous la question n'écrit pas de trace « closed without an answer ».
 - Synchro au réveil, ou à intervalle pendant la lecture.
 - Synchro de veille depuis l'accueil.
+- Deux fichiers de même taille écrits dans la même seconde ont la même empreinte : le second remplace le premier dans la bibliothèque, et ils partageraient leur position. Déjà le cas avant cette conception.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
 - Proposer une position quand le fichier ouvert est une ancienne version.
 - La notification d'une synchro lancée depuis le lecteur peut reprendre le « Synchronisé à … » d'une passe précédente qui se terminait à ce moment-là (cosmétique).
@@ -175,5 +180,5 @@ Essais sur la H₂O et la Colour :
 ## Laissé au constructeur
 
 - La forme de la boîte de dialogue (extension de `Dialog` ou vue dédiée) et la façon de garder une question en attente.
-- Les noms des commandes, avis et tâches, et la façon de représenter l'attente de la veille dans `app.rs`.
+- Les noms des commandes, avis et tâches, et la façon de représenter l'attente de la veille.
 - La façon de reconnaître le résultat d'une synchro lancée depuis le lecteur pour en afficher la notification.

@@ -14,7 +14,7 @@ Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
 `python3`). The reader-hub clone is `$READER_HUB_DIR`, by default
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stack runs as it is in that clone.
 
-One run, about 4 min with the emulator already built:
+One run, about 8 min with the emulator already built:
 
 1. `dev/stack/up.sh`: articles, Readeck and reader-hub on free local ports.
 2. `target/e2e/Settings.toml` with only the `[reader-hub]` section, its library in
@@ -29,7 +29,8 @@ Assertions read `tools/emu state` (the current view, its titles or document page
 line), the client's state file (`.reader-hub-state.json`: when the last sync happened, how it
 ended and what was adopted) and Readeck's API. Never pixels. Waits are bounded polls; the only
 fixed pauses are 0.5 s to let a menu open or close, since menus are not in `state`, and 3 s where
-a scenario proves that nothing happens, 2 s for a rotation. Taps use fixed coordinates of the Kobo Libra H2O home and
+a scenario proves that nothing happens, 2 s for a rotation, 5 s to prove that a woken device
+stays awake (30 s where the timers of the sleep it woke from must have been cancelled). Taps use fixed coordinates of the Kobo Libra H2O home and
 reading views (top of `run.py`).
 
 ## Scenarios
@@ -54,14 +55,33 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `added_elsewhere` | A new bookmark (a copy of Orchard under another URL) added through Readeck's API appears in the list after "Synchroniser" (same retry). |
 | `new_version_while_open` | With the BookOrbit book open, its file is republished: pages turned after a sync announced the new version still reach reader-hub, without a question, and the book reopens in the new version on the same page. |
 | `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in `run/env` for `down.sh`), the next sync shows "Synchronisé à …". |
+| `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, the power button shows the sleep screen; at `suspending` the light is off and the radio too, and `asleep` follows. The button again removes the sleep screen, turns the light back on, and a book opens. |
+| `wake_while_preparing` | The button pressed again before `PrepareSuspend` removes the sleep screen, and the emulator stays awake. |
+| `sleep_sends_the_page` | With Keeper open and a page turned, the power button: reader-hub gets the page, and `suspending` follows `preparing` within 10 s. |
+| `sleep_syncs_once_connected` | Without network (reader-hub stopped, `netup hold`), the sleep stays `syncing` with the radio on; reader-hub restarted and the connection reported, the page is sent and `suspending` follows, before the limit. |
+| `sleep_gives_up` | The same without restoring the network: `suspending` 20 s after `syncing`, then "En pause"; sleeping again waits for nothing. A sync asked by hand sends the queued page. |
+| `sleep_with_a_frozen_hub` | With reader-hub frozen, `suspending` 20 s after `syncing`; woken and reader-hub unfrozen, the sync ends without a pause and the emulator stays awake. |
+| `wake_during_the_sleep_sync` | With reader-hub frozen to hold `syncing`, the button wakes: light and book back, a page turns; unfrozen, the sync ends and the emulator stays awake 30 s. The next sleep reaches `suspending`. |
+| `question_on_wake` | Another e-reader's position, received by the sleep sync: no question under the sleep screen; at wake-up it is asked, the page not moved. |
+| `sleep_under_the_dictionary` | With the dictionary over the book after a page turned, the sleep sync sends that page. |
 
 ## `tools/emu state`
 
 ```
 $ tools/emu state
-ok {"dirs":["Flux","Livres","Readeck"],"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"status":"Synchronisé à 22 h 44","view":"reader"}
+ok {"dirs":["Flux","Livres","Readeck"],"light":50.0,"radio":"off","sleep":null,"sleep_screen":false,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
+ok {"light":50.0,"page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"status":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
 `view` is `home`, `reader` or `other`. `question` is null, or the reader-hub position question: its
 `lines` and the centres of its `stay` and `go` buttons. `page` and `pages` are Plato's: byte offsets for EPUBs.
+
+`light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).
+`sleep` is null, `preparing`, `syncing` (the sleep sync, with a reader-hub book open),
+`suspending` or `asleep`: `button power` puts the emulator to sleep
+and wakes it as on the e-reader, but it never suspends. `sleep_screen`: the sleep screen is shown,
+over the view reported.
+
+The simulated radio switched off leaves the machine's network on. For a scenario without Wi-Fi,
+stop reader-hub (a refused connection reads as no network) and hold back the simulated connection:
+`tools/emu netup hold`, then `tools/emu netup release` reports it if the radio is on.

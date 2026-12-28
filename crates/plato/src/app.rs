@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{self, Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
+use plato_core::sleep::{NetUp, Sleep, Stage, SUSPEND_WAIT_DELAY};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -89,8 +90,6 @@ const BATTERY_REFRESH_INTERVAL: Duration = Duration::from_secs(299);
 /// long.
 const UPDATE_TRIAL: Duration = Duration::from_secs(30);
 const AUTO_SUSPEND_REFRESH_INTERVAL: Duration = Duration::from_secs(60);
-const SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(15);
-const PREPARE_SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(3);
 
 struct Task {
     id: TaskId,
@@ -100,8 +99,6 @@ struct Task {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 enum TaskId {
     CheckBattery,
-    PrepareSuspend,
-    Suspend,
 }
 
 struct HistoryItem {
@@ -219,27 +216,9 @@ fn schedule_task(id: TaskId, event: Event, delay: Duration, hub: &Sender<Event>,
     });
 }
 
-fn resume(id: TaskId, tasks: &mut Vec<Task>, view: &mut dyn View, hub: &Sender<Event>, rq: &mut RenderQueue, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
-    if id == TaskId::Suspend {
-        tasks.retain(|task| task.id != TaskId::Suspend);
-        if context.settings.frontlight {
-            let levels = context.settings.frontlight_levels;
-            context.frontlight.set_warmth(levels.warmth);
-            context.frontlight.set_intensity(levels.intensity);
-        }
-        let action = context.wifi.resume(Instant::now());
-        apply_wifi(action, "wake-up", context, voyage_wifi);
-    }
-    if id == TaskId::Suspend || id == TaskId::PrepareSuspend {
-        tasks.retain(|task| task.id != TaskId::PrepareSuspend);
-        if let Some(index) = locate::<Intermission>(view) {
-            let rect = *view.child(index).rect();
-            view.children_mut().remove(index);
-            rq.add(RenderData::expose(rect, UpdateMode::Full));
-        }
-        hub.send(Event::ClockTick).ok();
-        hub.send(Event::BatteryTick).ok();
-    }
+fn wake(sleep: &mut Sleep, view: &mut dyn View, hub: &Sender<Event>, rq: &mut RenderQueue, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
+    let action = sleep.wake(view, hub, rq, context);
+    apply_wifi(action, "wake-up", context, voyage_wifi);
 }
 
 fn power_off(view: &mut dyn View, history: &mut Vec<HistoryItem>, updating: &mut Vec<UpdateData>, context: &mut Context) {
@@ -547,6 +526,7 @@ pub fn run() -> Result<(), Error> {
     }
 
     let mut tasks: Vec<Task> = Vec::new();
+    let mut sleep = Sleep::default();
     let mut history: Vec<HistoryItem> = Vec::new();
     let startup_book = if context.settings.resume_reading && context.settings.resume_in_book {
         context.settings.last_book.as_ref()
@@ -832,17 +812,11 @@ pub fn run() -> Result<(), Error> {
                             continue;
                         }
 
-                        if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend) {
-                            resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
-                        } else if tasks.iter().any(|task| task.id == TaskId::Suspend) {
-                            resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                        if sleep.stage().is_some() {
+                            wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         } else {
-                            view.handle_event(&Event::Suspend, &tx, &mut bus, &mut rq, &mut context);
-                            let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, &context);
-                            rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
-                            schedule_task(TaskId::PrepareSuspend, Event::PrepareSuspend,
-                                          PREPARE_SUSPEND_WAIT_DELAY, &tx, &mut tasks);
-                            view.children_mut().push(Box::new(interm) as Box<dyn View>);
+                            sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
+                                              &tx, &mut bus, &mut rq, &mut context);
                         }
                     },
                     DeviceEvent::Button { code: ButtonCode::Light, status: ButtonStatus::Pressed, .. } => {
@@ -855,18 +829,12 @@ pub fn run() -> Result<(), Error> {
 
                         context.covered = true;
 
-                        if !context.settings.sleep_cover || context.shared ||
-                           tasks.iter().any(|task| task.id == TaskId::PrepareSuspend ||
-                                                   task.id == TaskId::Suspend) {
+                        if !context.settings.sleep_cover || context.shared || sleep.stage().is_some() {
                             continue;
                         }
 
-                        view.handle_event(&Event::Suspend, &tx, &mut bus, &mut rq, &mut context);
-                        let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, &context);
-                        rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
-                        schedule_task(TaskId::PrepareSuspend, Event::PrepareSuspend,
-                                      PREPARE_SUSPEND_WAIT_DELAY, &tx, &mut tasks);
-                        view.children_mut().push(Box::new(interm) as Box<dyn View>);
+                        sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
+                                          &tx, &mut bus, &mut rq, &mut context);
                     },
                     DeviceEvent::CoverOff => {
                         if !context.covered {
@@ -879,20 +847,23 @@ pub fn run() -> Result<(), Error> {
                             continue;
                         }
 
-                        if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend) {
-                            resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
-                        } else if tasks.iter().any(|task| task.id == TaskId::Suspend) {
-                            resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                        if sleep.stage().is_some() {
+                            wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         }
                     },
                     DeviceEvent::NetUp => {
-                        if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend ||
-                                                   task.id == TaskId::Suspend) {
+                        if !sleep.hears_net_up(reader_hub::book_open(&context)) {
                             continue;
                         }
                         wifi_events::net_up(&mut context);
                         // Both udhcpc and the Wi-Fi poll report the connection.
-                        if context.online {
+                        let reach = sleep.net_up_reach(context.online);
+                        if reach == NetUp::Nobody {
+                            continue;
+                        }
+                        context.online = true;
+                        reader_hub::net_up(&context);
+                        if reach == NetUp::Worker {
                             continue;
                         }
                         let message = if VOYAGE {
@@ -908,8 +879,6 @@ pub fn run() -> Result<(), Error> {
                         };
                         let notif = Notification::new(message,
                                                       &tx, &mut rq, &mut context);
-                        context.online = true;
-                        reader_hub::net_up(&context);
                         view.children_mut().push(Box::new(notif) as Box<dyn View>);
                         if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
                             view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
@@ -933,15 +902,13 @@ pub fn run() -> Result<(), Error> {
 
                         match power_source {
                             PowerSource::Wall => {
-                                if tasks.iter().any(|task| task.id == TaskId::Suspend) {
+                                if sleep.stage() == Some(Stage::Suspending) {
                                     continue;
                                 }
                             },
                             PowerSource::Host => {
-                                if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend) {
-                                    resume(TaskId::PrepareSuspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
-                                } else if tasks.iter().any(|task| task.id == TaskId::Suspend) {
-                                    resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                                if sleep.stage().is_some() {
+                                    wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                                 }
 
                                 if context.settings.auto_share {
@@ -969,19 +936,18 @@ pub fn run() -> Result<(), Error> {
                         context.plugged = false;
                         schedule_task(TaskId::CheckBattery, Event::CheckBattery,
                                       BATTERY_REFRESH_INTERVAL, &tx, &mut tasks);
-                        if tasks.iter().any(|task| task.id == TaskId::Suspend) {
+                        if sleep.stage() == Some(Stage::Suspending) {
                             if suspend_deferred {
                                 tx.send(Event::Suspend).ok();
                             } else if !context.covered {
-                                resume(TaskId::Suspend, &mut tasks, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                                wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                             }
                         } else {
                             tx.send(Event::BatteryTick).ok();
                         }
                     },
                     DeviceEvent::RotateScreen(n) => {
-                        if context.shared || tasks.iter().any(|task| task.id == TaskId::PrepareSuspend ||
-                                                                     task.id == TaskId::Suspend) {
+                        if context.shared || sleep.stage().is_some() {
                             continue;
                         }
 
@@ -1020,8 +986,7 @@ pub fn run() -> Result<(), Error> {
             Event::CheckBattery => {
                 schedule_task(TaskId::CheckBattery, Event::CheckBattery,
                               BATTERY_REFRESH_INTERVAL, &tx, &mut tasks);
-                if tasks.iter().any(|task| task.id == TaskId::PrepareSuspend ||
-                                           task.id == TaskId::Suspend) {
+                if sleep.stage().is_some() {
                     continue;
                 }
                 if let Ok(v) = context.battery.capacity().map(|v| v[0]) {
@@ -1037,29 +1002,30 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             Event::PrepareSuspend => {
+                // Sent just before a wake-up: ignored.
+                if sleep.stage() != Some(Stage::Preparing) {
+                    continue;
+                }
                 suspend_deferred = false;
-                tasks.retain(|task| task.id != TaskId::PrepareSuspend);
                 wait_for_all(&mut updating, &mut context);
-                let path = Path::new(SETTINGS_PATH);
-                save_toml(&context.settings, path).map_err(|e| eprintln!("Can't save settings: {:#}.", e)).ok();
-                reader_hub::suspending(&context);
                 if let Some(trial) = &trial {
                     trial.validate();
                 }
-                context.library.flush();
-
-                if context.settings.frontlight {
-                    context.settings.frontlight_levels = context.frontlight.levels();
-                    context.frontlight.set_intensity(0.0);
-                    context.frontlight.set_warmth(0.0);
-                }
-                let action = context.wifi.suspend();
+                let action = sleep.prepare(&tx, &mut context);
                 apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
-                // https://github.com/koreader/koreader/commit/71afe36
-                schedule_task(TaskId::Suspend, Event::Suspend,
-                              SUSPEND_WAIT_DELAY, &tx, &mut tasks);
+            },
+            Event::ReaderHub(Notice::SleepDone(seq)) => {
+                let action = sleep.sync_over(seq, &tx, &mut context);
+                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
+            },
+            Event::SleepSyncLimit(seq) => {
+                let action = sleep.sync_limit(seq, &tx, &mut context);
+                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
             },
             Event::Suspend => {
+                if sleep.stage() != Some(Stage::Suspending) {
+                    continue;
+                }
                 // Unreadable means not charging: a guard that can't read the battery must not
                 // keep the device awake until it is flat (KOReader #16422).
                 let status = context.battery.status();
@@ -1070,8 +1036,7 @@ pub fn run() -> Result<(), Error> {
                                  status.ok().map(|v| v[0]), SUSPEND_WAIT_DELAY.as_secs());
                         suspend_deferred = true;
                     }
-                    schedule_task(TaskId::Suspend, Event::Suspend,
-                                  SUSPEND_WAIT_DELAY, &tx, &mut tasks);
+                    sleep.retry_suspend(&tx);
                     continue;
                 }
                 if suspend_deferred {
@@ -1098,9 +1063,8 @@ pub fn run() -> Result<(), Error> {
                         .status()
                         .ok();
                 inactive_since = Instant::now();
-                // If the wake is legitimate, the task will be cancelled by `resume`.
-                schedule_task(TaskId::Suspend, Event::Suspend,
-                              SUSPEND_WAIT_DELAY, &tx, &mut tasks);
+                // If the wake is legitimate, the retry will be cancelled by `wake`.
+                sleep.retry_suspend(&tx);
                 if context.settings.auto_power_off > 0.0 {
                     let dur = plato_core::chrono::Duration::seconds((86_400.0 * context.settings.auto_power_off) as i64);
                     if let Some(fired) = context.rtc.as_ref()
@@ -1136,6 +1100,7 @@ pub fn run() -> Result<(), Error> {
 
                 context.shared = true;
                 tasks.clear();
+                sleep = Sleep::default();
                 view.handle_event(&Event::Back, &tx, &mut bus, &mut rq, &mut context);
                 while let Some(mut item) = history.pop() {
                     item.view.handle_event(&Event::Back, &tx, &mut bus, &mut rq, &mut context);
@@ -1196,6 +1161,10 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             Event::ToggleFrontlight => {
+                // Toggling a light that going to sleep turned off would save that as its levels.
+                if sleep.light_is_off() {
+                    continue;
+                }
                 context.set_frontlight(!context.settings.frontlight);
                 view.handle_event(&Event::ToggleFrontlight, &tx, &mut bus, &mut rq, &mut context);
             },
@@ -1480,6 +1449,11 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             Event::Notify(msg) => {
+                // It would draw over the sleep screen.
+                if sleep.stage().is_some() {
+                    eprintln!("Not shown over the sleep screen: {msg}");
+                    continue;
+                }
                 let notif = Notification::new(msg, &tx, &mut rq, &mut context);
                 view.children_mut().push(Box::new(notif) as Box<dyn View>);
             },
@@ -1502,19 +1476,14 @@ pub fn run() -> Result<(), Error> {
                 break;
             },
             Event::MightSuspend if context.settings.auto_suspend > 0.0 => {
-                if context.shared || tasks.iter().any(|task| task.id == TaskId::PrepareSuspend ||
-                                                             task.id == TaskId::Suspend) {
+                if context.shared || sleep.stage().is_some() {
                     inactive_since = Instant::now();
                     continue;
                 }
                 let seconds = 60.0 * context.settings.auto_suspend;
                 if inactive_since.elapsed() > Duration::from_secs_f32(seconds) {
-                    view.handle_event(&Event::Suspend, &tx, &mut bus, &mut rq, &mut context);
-                    let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, &context);
-                    rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
-                    schedule_task(TaskId::PrepareSuspend, Event::PrepareSuspend,
-                                  PREPARE_SUSPEND_WAIT_DELAY, &tx, &mut tasks);
-                    view.children_mut().push(Box::new(interm) as Box<dyn View>);
+                    sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
+                                      &tx, &mut bus, &mut rq, &mut context);
                 }
             },
             _ => {
@@ -1558,7 +1527,8 @@ pub fn run() -> Result<(), Error> {
         context.fb.set_rotation(initial_rotation).ok();
     }
 
-    if tasks.iter().all(|task| task.id != TaskId::Suspend) {
+    // Off for a sleep, the light keeps the levels saved when going to sleep.
+    if !sleep.light_is_off() {
         if context.settings.frontlight {
             context.settings.frontlight_levels = context.frontlight.levels();
         }
