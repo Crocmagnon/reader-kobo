@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** `tools/e2e/run.py` runs the full suite in 3 min 30 at most, by spreading the scenarios over 4 emulators.
+**Goal:** `tools/e2e/run.py` runs the full suite in 3 min 30 at most, by spreading the scenarios over 5 emulators.
 
 **Architecture:** reader-hub's dev stack learns to live in any directory (`STACK_RUN`). `run.py` becomes a parent that hands scenarios, one at a time, to child processes; each child owns a stack, an emulator, a library and a `Settings.toml` under `target/e2e/<n>/`. The scenarios and the emulator's code do not change.
 
@@ -14,7 +14,7 @@
 
 - Two PRs: task 1 in `Crocmagnon/reader-hub` (branch `feat/stack-run-dir`), merged first; task 2 in `Crocmagnon/reader-kobo` (branch `feat/parallel-scenarios`, `gh pr create --repo Crocmagnon/reader-kobo --draft`, never upstream).
 - Same scenarios, same assertions, real sleep delays (3 s, 15 s, 20 s). No change under `crates/`.
-- 4 workers, or as many as scenarios if fewer. No option for it.
+- 5 workers (4 at first, see step 11), or as many as scenarios if fewer. No option for it.
 - With nothing set in the environment, `up.sh`, `down.sh`, `stack.py`, `emu-start.sh` and `emu` behave as today.
 - No new dependency. Comments say only what the code cannot.
 - Other sessions run their own stacks and emulators: never stop a process or a container you did not start, never touch `dev/stack/run` of the main reader-hub clone.
@@ -48,7 +48,7 @@ Accepted: a port picked free by one stack can be taken by another before it is u
 - [x] **Step 6: Check for real.** Start `a` and `b` at the same time, with an empty `.cache`. Both come up, `STACK_RUN=…/a stack.py hub count` and the same for `b` print the expected count. Stop `a`: no process or container of `a` is left, `b` still answers, and `hub count` works. Stop `b`. Then once without `STACK_RUN`, in this worktree. Then `STACK_RUN` on a directory holding one file: `down.sh` refuses, the file is still there.
 - [x] **Step 7: README**, commit, draft PR with what was checked.
 
-### Task 2: reader-kobo, scenarios spread over 4 workers
+### Task 2: reader-kobo, scenarios spread over 5 workers
 
 **Files:** modify `tools/e2e/run.py`, `tools/emu-start.sh`, `tools/emu`, `tools/e2e/README.md`, `doc/BUILD.md` if what it says changes.
 
@@ -56,14 +56,14 @@ Accepted: a port picked free by one stack can be taken by another before it is u
 - Consumes: `STACK_RUN` (task 1), through `READER_HUB_DIR` pointing at task 1's worktree until it is merged.
 - Produces: environment variable `EMU_DIR` for `emu-start.sh` and `emu`: the emulator's working directory, which holds its `Settings.toml`, `emu.pid` and `emu.log`. Unset: the repository root, with `target/emu.pid` and `target/emu.log`, as today. `PLATO_CONTROL_SOCKET` keeps its meaning.
 
-- [ ] **Step 1: `EMU_DIR`** in `emu-start.sh` and `emu` (`stop` reads the PID there).
-- [ ] **Step 2: A worker's directory.** `target/e2e/<n>/`, emptied at start: `Settings.toml` (a real file), `library/`, `stack/` (its `STACK_RUN`), `new-version/`, `emu.pid`, `emu.log`, and a link to each entry of the repository root except hidden ones, `Settings.toml` and `target`. Its socket is in a short temporary directory, removed at the end: a socket path is limited to 107 bytes. Screenshots stay in `target/e2e/shots/<scenario>/`. The root's `Settings.toml` is no longer touched: the code that swaps and restores it goes away.
-- [ ] **Step 3: Parent and workers.** The parent takes an exclusive `flock` on `target/e2e/lock`, builds the emulator once, then starts the workers as child processes with their `STACK_RUN`, `EMU_DIR` and `PLATO_CONTROL_SOCKET`. A worker clears what a killed run left in its directory (`down.sh`, emulator), starts its stack and emulator, waits for the first sync, then runs the scenarios it receives on its standard input, until end of file, and cleans up. It therefore also cleans up if the parent dies.
-- [ ] **Step 4: Order.** With several workers, scenarios are handed out from the end of `SCENARIOS`, where the long sleep ones are. With one worker, in the order given.
-- [ ] **Step 5: Output and failures.** One line per finished scenario, printed whole: `<name> ... ok (12.3 s)` with its `[…]` notes, or `<name> ... FAILED`. After the first failure, nothing more is handed out and the running ones finish; then each failure's traceback, and a non-zero exit. A worker that cannot start counts as a failure. On success, the last line is `all <n> scenario(s) passed in <s> s; shots in <dir>`, as today.
-- [ ] **Step 6: Interruptions.** SIGINT and SIGTERM to the parent: every worker stops its emulator and stack, including while the stack is starting; non-zero exit.
-- [ ] **Step 7: `--keep`.** One worker, left running; prints the variables to drive it with `tools/emu` and the command to stop it. The next run clears it.
-- [ ] **Step 8: Check for real.** One scenario alone; the full suite; a scenario made to fail temporarily; Ctrl-C during startup and during a scenario; `timeout 60`; a second run in the same worktree; `kill -9` of the parent, then of a worker, then a new run; `--keep` then a normal run. After each, no process or container of this worktree is left. A `Settings.toml` at the root is unchanged throughout.
-- [ ] **Step 9: Fix any scenario that depended on another one's leftovers**, in a commit of its own that says which.
-- [ ] **Step 10: README**, commit, draft PR with the durations measured.
-- [ ] **Step 11: Five full suites in a row** without a failure, each in 3 min 30 at most, then one while another run goes on in another worktree. Report every duration. If the time is missed, try 3 and 5 workers and keep the best.
+- [x] **Step 1: `EMU_DIR`** in `emu-start.sh` and `emu` (`stop` reads the PID there).
+- [x] **Step 2: A worker's directory.** `target/e2e/<n>/`, emptied at start: `Settings.toml` (a real file), `library/`, `stack/` (its `STACK_RUN`), `new-version/`, `emu.pid`, `emu.log`, and a link to each entry of the repository root except hidden ones, `Settings.toml` and `target`. Its socket is in a short temporary directory, removed at the end: a socket path is limited to 107 bytes. Screenshots stay in `target/e2e/shots/<scenario>/`. The root's `Settings.toml` is no longer touched: the code that swaps and restores it goes away.
+- [x] **Step 3: Parent and workers.** The parent takes an exclusive `flock` on `target/e2e/lock`, builds the emulator once, then starts the workers as child processes with their `STACK_RUN`, `EMU_DIR` and `PLATO_CONTROL_SOCKET`. A worker clears what a killed run left in its directory (`down.sh`, emulator), starts its stack and emulator, waits for the first sync, then runs the scenarios it receives on its standard input, until end of file, and cleans up. It therefore also cleans up if the parent dies.
+- [x] **Step 4: Order.** With several workers, scenarios are handed out from the end of `SCENARIOS`, where the long sleep ones are. With one worker, in the order given.
+- [x] **Step 5: Output and failures.** One line per finished scenario, printed whole: `<name> ... ok (12.3 s)` with its `[…]` notes, or `<name> ... FAILED`. After the first failure, nothing more is handed out and the running ones finish; then each failure's traceback, and a non-zero exit. A worker that cannot start counts as a failure. On success, the last line is `all <n> scenario(s) passed in <s> s; shots in <dir>`, as today.
+- [x] **Step 6: Interruptions.** SIGINT and SIGTERM to the parent: every worker stops its emulator and stack, including while the stack is starting; non-zero exit.
+- [x] **Step 7: `--keep`.** One worker, left running; prints the variables to drive it with `tools/emu` and the command to stop it. The next run clears it.
+- [x] **Step 8: Check for real.** One scenario alone; the full suite; a scenario made to fail temporarily; Ctrl-C during startup and during a scenario; `timeout 60`; a second run in the same worktree; `kill -9` of the parent, then of a worker, then a new run; `--keep` then a normal run. After each, no process or container of this worktree is left. A `Settings.toml` at the root is unchanged throughout.
+- [x] **Step 9: Fix any scenario that depended on another one's leftovers**, in a commit of its own that says which.
+- [x] **Step 10: README**, commit, draft PR with the durations measured.
+- [x] **Step 11: Five full suites in a row** without a failure, each in 3 min 30 at most, then one while another run goes on in another worktree. Report every duration. If the time is missed, try 3 and 5 workers and keep the best. Done: 4 workers missed it once the suite had grown to 32 scenarios (210, 215, 205 s); 5 workers: 177, 177, 176, 177, 178 s.

@@ -33,9 +33,9 @@ La suite complète (`tools/e2e/run.py`) prend un peu plus de 8 min : 497 s pour 
 
 ## Fonctionnement
 
-`run.py` compile l'émulateur une fois, puis démarre 4 exécutants, ou moins s'il y a moins de scénarios. Chacun a sa pile de serveurs, son émulateur et sa bibliothèque. Dès qu'un exécutant est libre, il prend le scénario suivant dans une file commune. Les scénarios de veille, les plus longs, passent en premier, pour ne pas finir sur un seul exécutant encore occupé.
+`run.py` compile l'émulateur une fois, puis démarre 5 exécutants, ou moins s'il y a moins de scénarios. Chacun a sa pile de serveurs, son émulateur et sa bibliothèque. Dès qu'un exécutant est libre, il prend le scénario suivant dans une file commune. Les scénarios de veille, les plus longs, passent en premier, pour ne pas finir sur un seul exécutant encore occupé.
 
-Pour 4 exécutants : environ 34 s de démarrage, plus 468 s de scénarios divisées par 4, soit environ 2 min 30 si rien ne ralentit. L'objectif de 3 min 30 garde une marge pour le démarrage simultané de 4 piles.
+Le nombre vient des mesures du 2026-12-28, avec les 32 scénarios de la suite après les PR 141 à 143 : 252 s à 3 exécutants, 205 à 215 s à 4, 176 à 178 s à 5. La conception en prévoyait 4, avec 27 scénarios ; l'objectif de 3 min 30 (210 s) n'était plus tenu à chaque fois.
 
 ### Affichage et échecs
 
@@ -63,7 +63,7 @@ Au passage, deux sessions pourront lancer les scénarios en même temps sans cop
 
 ## Contraintes
 
-- Mémoire : environ 700 Mo par exécutant, mesurés le 2026-12-28 sur les piles en cours, donc environ 3 Go pour 4. Le poste a 30 Go.
+- Mémoire : environ 700 Mo par exécutant, mesurés le 2026-12-28 sur les piles en cours, donc environ 3,5 Go pour 5. Le poste a 30 Go.
 - Les scénarios s'exécuteront dans un ordre variable. Le README dit que chacun marche seul ; celui qui dépendrait d'un autre sera corrigé.
 - Les PR 141, 142 et celle de l'issue 140 modifient aussi `run.py`, surtout la liste des scénarios : la branche sera rebasée après leur fusion.
 
