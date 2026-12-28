@@ -86,6 +86,18 @@ another left.
 | `notifications_take_turns` | With Keeper open, "Synchroniser" shows "Synchronisation…", then "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
 | `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents over "Synchronisation…"; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
 
+## Adding a scenario
+
+The full suite must stay under 3 min 30, so that it is run often.
+
+- Extend a scenario that already goes through the situation; add one only for a new path.
+- Wait for a state with a bounded poll. A fixed pause only proves that nothing happens, and is as
+  short as that allows.
+- Put a long scenario at the end of `SCENARIOS`: it is handed out first, instead of keeping one
+  worker busy after the others are done.
+- Give the full suite's duration before and after in the pull request. Over 3 min 30, first look for
+  what is slow (each scenario's duration is printed), then try other values of `WORKERS`.
+
 ## `tools/emu state`
 
 ```
