@@ -10,7 +10,7 @@ La boucle principale reçoit chaque événement (toucher, bouton, fin de synchro
 
 - L'émulateur exécute la boucle de la Kobo. Sa propre boucle est supprimée.
 - Sur la Kobo, rien ne change à l'usage.
-- Les scénarios actuels passent sur cette boucle, la suite reste sous 3 min 30.
+- Les scénarios actuels passent sur cette boucle, et la durée de la suite est mesurée.
 - `app.rs` reste à sa place et garde sa structure, pour que les fusions depuis `thataboy/plato` restent faisables.
 
 ## Non-objectifs
@@ -87,7 +87,7 @@ Il prend les comportements de la Kobo :
 
 Les scénarios que cela dérange sont adaptés, sans retirer de vérification. Un cas connu : `answer_survives_a_crash` tue l'émulateur puis le relance. Selon le scénario passé avant lui, le livre se rouvrira ou non ; il doit repartir de réglages neufs.
 
-L'affichage après chaque événement peut ralentir la suite, qui prend environ 3 min pour une limite de 3 min 30. La durée est mesurée dès que la seconde PR tourne.
+L'affichage après chaque événement peut ralentir la suite, qui prend environ 3 min 15 en local et 6 min en CI. La durée est mesurée dès que la seconde PR tourne ; l'allongement ne bloque pas.
 
 Les raccourcis Maj+S, Maj+P et Maj+C, qui affichent les écrans de veille, d'extinction et de partage, disparaissent : ils modifient la vue hors de la boucle. P montre toujours l'écran de veille. Les écrans d'extinction et de partage ne se voient plus dans l'émulateur : le premier n'apparaît qu'un instant, avant que la fenêtre se ferme.
 
@@ -113,6 +113,7 @@ La première n'est donnée à essayer qu'une fois la suite verte sur la seconde 
 
 ## Plus tard
 
+- Accélérer la suite en CI, qui prend environ 6 min.
 - Tester la boucle en Rust, sans fenêtre, avec une `Platform` de test (écran en mémoire, liste d'événements), en commençant par l'étui, la charge et la batterie faible. Les scénarios restent pour la synchro avec les vrais serveurs.
 - Simuler l'étui, la charge, une batterie faible, le partage USB : une commande `tools/emu` et un scénario chacun, au besoin.
 - Simuler le gel de l'appareil pendant la suspension : dans l'émulateur, les minuteurs continuent.

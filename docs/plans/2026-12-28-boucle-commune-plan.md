@@ -15,7 +15,7 @@
 - Voyage (`cfg(all(target_arch = "arm", target_env = "musl"))` et `VOYAGE`) : ses blocs ne bougent pas.
 - Un défaut existant de la boucle de la Kobo se rapporte ; il ne se corrige pas ici.
 - L'émulateur n'exécute aucun script de `scripts/` et n'écrit aucun fichier de `/tmp` lu par le lanceur de la Kobo.
-- Suite e2e : 3 min 30 au plus en local, job `e2e` : 6 min au plus en CI.
+- Durée de la suite e2e (local) et du job `e2e` (CI) : mesurée et rapportée, elle ne bloque rien (Gabriel, 2026-12-28). Repères avant ce travail : 194 s et 353 s.
 - Ne jamais committer `state.md`, `Settings.toml`, `.thumbnail-cache/`.
 
 ## Points à surveiller
@@ -118,7 +118,7 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 - [ ] `sleep_and_wake_from_home` : rester endormi 16 s de plus avant le réveil ; `sleep` vaut toujours `asleep`, et le réveil garde ses vérifications actuelles.
 - [ ] `answer_survives_a_crash` : réécrire les réglages (`write_settings`) avant la relance, pour que le livre ne se rouvre pas selon le scénario précédent.
 - [ ] Adapter les scénarios que « Wi-Fi connecté » ou la réouverture dérange. Aucune assertion retirée ni affaiblie ; chaque adaptation est justifiée dans le message de commit.
-- [ ] Suite entière verte deux fois, durées notées. Au-delà de 210 s : arrêter et rapporter les mesures, sans raccourcir de délai ni retirer de scénario.
+- [ ] Suite entière verte deux fois, durées notées. Si la durée s'allonge, le rapporter sans raccourcir de délai ni retirer de scénario.
 - [ ] Preuve : supprimer dans `app.rs` l'affectation de `context.settings.last_book` à l'ouverture → `book_reopened_after_restart` échoue ; annuler.
 - [ ] Commit.
 
@@ -133,7 +133,7 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 ## Fusion
 
 - [ ] Relecture indépendante (Opus, skill `relecture`) de chaque PR ; correctifs en commits séparés.
-- [ ] CI verte sur les deux, job `e2e` de la PR 2 en 6 min au plus.
+- [ ] CI verte sur les deux, durée du job `e2e` de la PR 2 rapportée.
 - [ ] Essai de la PR 1 par Gabriel sur la Libra Colour et la H₂O : la liste est dans « Vérification » de la conception. Label `à tester` sur la PR.
 - [ ] Fusion de la PR 1, `git rebase --onto origin/main` de la PR 2, nouveau verdict sur sa tête, fusion. La PR 2 ne change pas ce qui est installé sur la Kobo : pas d'autre essai.
 - [ ] Issue 146 fermée, avec ce qui reste dans « Plus tard ».
