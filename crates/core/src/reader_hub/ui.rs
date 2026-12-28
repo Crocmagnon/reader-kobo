@@ -276,18 +276,23 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
     }
     let Some(proposal) = s.pending.take() else { return };
     let current_page = reader.location().1;
-    let received = reader.place(proposal.offset);
+    let mut received = None;
     let question = next_question(
         Some((&proposal.candidate.id, proposal.candidate.position_rev)),
         s.shown.as_ref().map(|p| p.candidate.position_rev),
         s.answered.as_ref().map(|(id, rev)| (id.as_str(), *rev)),
         s.open.lock().unwrap().as_deref(),
         current_page,
-        received.page,
+        || {
+            let start = Instant::now();
+            // Timed to know whether it holds up the reading.
+            let place = received.insert(reader.place(proposal.offset));
+            eprintln!("reader-hub: received position located in {} ms", start.elapsed().as_millis());
+            place.page
+        },
     );
-    if question == Question::None {
-        return;
-    }
+    // Without a question, the received position was not even located.
+    let Some(received) = received.filter(|_| question != Question::None) else { return };
     // The box of an older position.
     s.shown = None;
     let here = reader.place(current_page);
@@ -394,6 +399,8 @@ pub fn opened(context: &mut Context, path: &Path) {
 pub fn reader_closed(context: &mut Context) {
     if let Some(s) = context.reader_hub.as_mut() {
         s.open.lock().unwrap().take();
+        // Its `ManualDone` is lost if it came while the Voyage slept.
+        s.reader_sync = false;
         s.pending = None;
         s.shown = None;
     }
@@ -508,21 +515,22 @@ enum Question {
 }
 
 fn next_question(pending: Option<(&str, i64)>, shown_rev: Option<i64>, answered: Option<(&str, i64)>,
-                 open_id: Option<&str>, current_page: usize, received_page: usize) -> Question {
+                 open_id: Option<&str>, current_page: usize,
+                 received_page: impl FnOnce() -> usize) -> Question {
     let Some((id, rev)) = pending else { return Question::None };
     // A pass started before the answer may announce the same position again.
     let done = answered.is_some_and(|(answered_id, answered_rev)| answered_id == id && answered_rev >= rev);
     if open_id != Some(id) || done || shown_rev >= Some(rev) {
         Question::None
-    } else if current_page == received_page {
+    } else if current_page == received_page() {
         Question::Adopt
     } else {
         Question::Show
     }
 }
 
-/// How the question names a position: chapter, page numbered as in "Go to page", and the
-/// bottom bar's percentage.
+/// How the question names a position: chapter, page numbered as in "Go to page", and a whole
+/// percentage rounded down (the bottom bar adds a decimal below 1 % and above 99 %).
 pub(crate) fn position_label(title: &str, offset: usize, pages_count: usize, synthetic: bool) -> String {
     let page = if synthetic {
         format!("{:.1}", offset as f64 / BYTES_PER_PAGE)
@@ -534,7 +542,8 @@ pub(crate) fn position_label(title: &str, offset: usize, pages_count: usize, syn
     if title.is_empty() {
         return place;
     }
-    // A longer line would be cut at its end, losing the page and the percentage.
+    // A longer line would be cut at its end, losing the page and the percentage, on a screen as
+    // narrow as the Voyage's.
     let mut short: String = title.chars().take(TITLE_CHARS).collect();
     if short.len() < title.len() {
         short.push('…');
@@ -542,7 +551,7 @@ pub(crate) fn position_label(title: &str, offset: usize, pages_count: usize, syn
     format!("ch. {short}, {place}")
 }
 
-const TITLE_CHARS: usize = 24;
+const TITLE_CHARS: usize = 17;
 
 #[cfg(test)]
 mod tests {
@@ -608,30 +617,34 @@ mod tests {
         assert_eq!(position_label("Le phare", 111, 360, false), "ch. Le phare, page 112 (30 %)");
         assert_eq!(position_label("", 111, 360, false), "page 112 (30 %)");
         let long = "Où l'on retrouve le gardien du phare";
-        assert_eq!(position_label(long, 0, 360, false), "ch. Où l'on retrouve le gard…, page 1 (0 %)");
-        assert_eq!(position_label("123456789012345678901234", 0, 360, false),
-                   "ch. 123456789012345678901234, page 1 (0 %)");
-        // A synthetic page is a number of bytes, shown like "Go to page"; the percentage is the
-        // bottom bar's, rounded down.
+        assert_eq!(position_label(long, 0, 360, false), "ch. Où l'on retrouve …, page 1 (0 %)");
+        assert_eq!(position_label("12345678901234567", 0, 360, false),
+                   "ch. 12345678901234567, page 1 (0 %)");
+        // A synthetic page is a number of bytes, shown like "Go to page"; the percentage is rounded
+        // down.
         assert_eq!(position_label("", 2867, 4096, true), "page 1.4 (69 %)");
     }
 
     #[test]
     fn a_received_position_is_shown_adopted_or_dropped() {
         let pending = Some(("doc", 5));
-        let next = |shown, answered, open, received| next_question(pending, shown, answered, open, 100, received);
-        assert_eq!(next_question(None, None, None, Some("doc"), 100, 200), Question::None);
-        assert_eq!(next(None, None, Some("other"), 200), Question::None);
-        assert_eq!(next(None, None, None, 200), Question::None);
+        let next = |shown, answered, open, received| next_question(pending, shown, answered, open, 100, || received);
         assert_eq!(next(None, None, Some("doc"), 100), Question::Adopt);
-        assert_eq!(next(Some(5), None, Some("doc"), 200), Question::None);
         // The box was dismissed without an answer.
         assert_eq!(next(None, None, Some("doc"), 200), Question::Show);
         assert_eq!(next(Some(4), None, Some("doc"), 200), Question::Show);
-        assert_eq!(next(None, Some(("doc", 5)), Some("doc"), 200), Question::None);
-        assert_eq!(next(None, Some(("doc", 6)), Some("doc"), 200), Question::None);
         assert_eq!(next(None, Some(("doc", 4)), Some("doc"), 200), Question::Show);
         assert_eq!(next(None, Some(("other", 9)), Some("doc"), 200), Question::Show);
+        // Dropped without locating the received page, which lays out its chapter.
+        let dropped = |pending, shown, answered, open| {
+            next_question(pending, shown, answered, open, 100, || panic!("the received page was located"))
+        };
+        assert_eq!(dropped(None, None, None, Some("doc")), Question::None);
+        assert_eq!(dropped(pending, None, None, Some("other")), Question::None);
+        assert_eq!(dropped(pending, None, None, None), Question::None);
+        assert_eq!(dropped(pending, Some(5), None, Some("doc")), Question::None);
+        assert_eq!(dropped(pending, None, Some(("doc", 5)), Some("doc")), Question::None);
+        assert_eq!(dropped(pending, None, Some(("doc", 6)), Some("doc")), Question::None);
     }
 
     /// The bottom bar shows about 21 characters before its ellipsis: the update must come first,
