@@ -152,10 +152,10 @@ pub fn lines(&self) -> &[String];
 pub fn button_rects(&self) -> Vec<Rectangle>; // de gauche à droite
 ```
 
-- [ ] **Step 1: écrire le test qui échoue** de la géométrie, extraite dans une fonction pure `layout(display: (u32, u32), padding, button_height, text_width, button_width, lines: usize, two_buttons: bool) -> Layout { rect, lines: Vec<Rectangle>, buttons: Vec<Rectangle> }` : quatre lignes ne se chevauchent pas, tout tient dans `rect` et dans l'écran, sur 1264×1680 et 1680×1264 ; avec une ligne, hauteur `2 * button_height + 3 * padding` comme aujourd'hui.
-- [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core view::dialog`.
-- [ ] **Step 3: implémenter.** `new` et `resize` utilisent `layout` ; `Dialog::new` garde sa signature, « OK » et « Cancel ». Dans `choice`, chaque bouton émet son évènement ; toucher à côté ferme sans rien émettre.
-- [ ] **Step 4: vérifier** : même commande, PASS. **Step 5: commit** : « Dialog : plusieurs lignes et libellés choisis ».
+- [x] **Step 1: écrire le test qui échoue** de la géométrie, extraite dans une fonction pure `layout(display: (u32, u32), padding, button_height, text_width, button_width, lines: usize, two_buttons: bool) -> Layout { rect, lines: Vec<Rectangle>, buttons: Vec<Rectangle> }` : quatre lignes ne se chevauchent pas, tout tient dans `rect` et dans l'écran, sur 1264×1680 et 1680×1264 ; avec une ligne, hauteur `2 * button_height + 3 * padding` comme aujourd'hui.
+- [x] **Step 2: vérifier l'échec** : `cargo test -p plato-core view::dialog`.
+- [x] **Step 3: implémenter.** `new` et `resize` utilisent `layout` ; `Dialog::new` garde sa signature, « OK » et « Cancel ». Dans `choice`, chaque bouton émet son évènement ; toucher à côté ferme sans rien émettre.
+- [x] **Step 4: vérifier** : même commande, PASS. **Step 5: commit** : « Dialog : plusieurs lignes et libellés choisis ».
 
 ### Task 5: menu, question et réponses
 
