@@ -17,7 +17,7 @@ Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stacks run its code as it is in that clone, which
 must know `STACK_RUN`.
 
-The full suite takes about 3 min with the emulator already built (over 10 min with a single worker). `run.py` builds the emulator, then
+The full suite takes about 3 min 20 with the emulator already built (over 10 min with a single worker). `run.py` builds the emulator, then
 starts 5 workers (fewer for fewer than 5 scenarios; about 4 GB of memory), each with:
 
 - its directory `target/e2e/<n>/`, emptied at start, where its emulator runs: `Settings.toml` (only
@@ -60,7 +60,7 @@ another left.
 | `finish_archives` | Paging past the last page of Orchard returns to the list; Readeck archives it; after "Synchroniser" it is listed once less. |
 | `mark_new_from_menu` | Long press on Keeper (read first if it has no progress) → Mark As → New: the sync ends `Ok`, the status line says "Synchronisé à …", it is still listed and Readeck's `read_progress` is 0. |
 | `received_position_kept` | With Keeper read to its second page and closed, another e-reader writes a position and "Synchroniser" adopts it; opening the book and closing it without turning a page sends nothing back: the adopted revision stays. |
-| `bookmarks_keep_the_book_open` | With Keeper open, a page turned and bookmarked, another e-reader writes a position to reader-hub; opening the list of bookmarks and leaving it syncs nothing and adopts nothing. |
+| `bookmarks_keep_the_book_open` | With Keeper open, a page turned and bookmarked, another e-reader writes a position to reader-hub; opening the list of bookmarks and leaving it, then highlighting a word and doing the same with the list of annotations, syncs nothing and adopts nothing. The highlight is removed before closing. |
 | `question_go` | With Keeper open on its second page, another e-reader writes a further position: the reader's menu → "Synchroniser" asks with both positions, without moving. "Y aller" shows the received page and reader-hub's revision is adopted; a second sync sends nothing back, and the book reopens there. |
 | `same_page_adopted` | As above with the other position on the displayed page: no question, the revision is adopted, and closing sends nothing back. |
 | `question_stay` | The question follows a rotation; "Rester ici" then a sync puts the current page on reader-hub, although it is behind. |
@@ -71,6 +71,8 @@ another left.
 | `added_elsewhere` | A new bookmark (a copy of Orchard under another URL) added through Readeck's API appears in the list after "Synchroniser" (same retry). |
 | `new_version_while_open` | With the BookOrbit book open, its file is republished: pages turned after a sync announced the new version still reach reader-hub, without a question, and the book reopens in the new version on the same page. |
 | `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in the stack's `env` for `down.sh`), the next sync shows "Synchronisé à …". |
+| `link_saved_to_readeck` | "The Orchard" (BookOrbit) is republished as one long link to the stack's articles server: a tap on the text, then "Ajouter à Readeck", shows "Lien gardé", and Readeck has the bookmark. The page does not move, no question is asked, and the sync that sends the link sends the page turned just before. The bookmark is then archived. |
+| `pages_turned_during_a_download` | The emulator is restarted behind a relay that holds back reader-hub's files (its own, in `run.py`). With Keeper open, a full sync asked from the reader asks for a new document: with that download held, two pages turn. Released, the page stays, no question is asked, the document has arrived, and closing sends that page's position to reader-hub. The emulator is then restarted on the stack, the document archived. |
 | `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, another e-reader writes a position: the power button on home adopts it, the banner reads "Synchronisé à …" and stays at `asleep`, the sleep image is opened once; the light and the radio are off at `suspending`. The button again removes the sleep screen, turns the light back on, the status line reads "Synchronisé à …", and a book opens. |
 | `sleep_during_a_full_sync` | With reader-hub frozen, "Synchroniser" from home then the button: `syncing`; unfrozen, `suspending` follows before the limit and the banner reads "Synchronisé à …". Positions another e-reader wrote before the sync are kept. |
 | `sleep_from_home_gives_up` | On home without network (reader-hub stopped, `netup hold`), `suspending` 20 s after `syncing`, the banner reading "Synchronisation interrompue", the sleep image opened once; sleeping again waits for nothing and the banner reads "En pause · …". |
