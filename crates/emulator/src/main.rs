@@ -27,7 +27,7 @@ use plato_core::view::{View, Event, ViewId, EntryId, AppCmd, EntryKind};
 use plato_core::view::{process_render_queue, wait_for_all, handle_event, RenderQueue, RenderData};
 use plato_core::view::home::Home;
 use plato_core::view::reader::Reader;
-use plato_core::view::notification::Notification;
+use plato_core::view::notification;
 use plato_core::view::dialog::Dialog;
 use plato_core::view::frontlight::FrontlightWindow;
 use plato_core::view::menu::{Menu, MenuKind};
@@ -668,16 +668,14 @@ fn main() -> Result<(), Error> {
                         Err(e) => format!("Couldn't take screenshot: {}).", e),
                         Ok(_) => format!("Saved {}.", name),
                     };
-                    let notif = Notification::new(msg, &tx, &mut rq, &mut context);
-                    view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                    context.notices.push(msg);
                 },
                 Event::Notify(msg) => {
                     if sleep.stage().is_some() {
                         eprintln!("Not shown over the sleep screen: {msg}");
                         continue;
                     }
-                    let notif = Notification::new(msg, &tx, &mut rq, &mut context);
-                    view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                    context.notices.push(msg);
                 },
                 Event::Device(DeviceEvent::NetUp) => {
                     // Held by a script, of no use this far asleep, or switched off before the simulated
@@ -734,8 +732,7 @@ fn main() -> Result<(), Error> {
                     }
                 },
                 Event::Select(EntryId::ConnectUsb) => {
-                    let notif = Notification::new("USB sharing is available on the Kobo.".to_string(), &tx, &mut rq, &mut context);
-                    view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                    context.notices.push("USB sharing is available on the Kobo.".to_string());
                 },
                 Event::Select(EntryId::Restart) => {
                     restart = true;
@@ -751,6 +748,7 @@ fn main() -> Result<(), Error> {
         }
 
         plato_core::reader_hub::ui::show_question(view.as_mut(), &mut rq, &mut context);
+        notification::update(view.as_mut(), &tx, &mut rq, &mut context);
         process_render_queue(view.as_ref(), &mut rq, &mut context, &mut updating);
 
         while let Some(ce) = bus.pop_front() {

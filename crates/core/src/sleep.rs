@@ -12,6 +12,7 @@ use crate::helpers::save_toml;
 use crate::reader_hub::ui as reader_hub;
 use crate::reader_hub::worker::StatusLine;
 use crate::settings::{IntermKind, SETTINGS_PATH};
+use crate::view::notification;
 use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::common::locate;
 use crate::view::intermission::Intermission;
@@ -105,6 +106,7 @@ impl Sleep {
             }
         }
         view.handle_event(&Event::Suspend, hub, bus, rq, context);
+        notification::dismiss(view, context);
         let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, context);
         rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
         self.enter(Stage::Preparing, PREPARE_SUSPEND_WAIT_DELAY, hub);

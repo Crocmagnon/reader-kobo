@@ -1,179 +1,163 @@
 use std::thread;
-use std::time::Duration;
+use std::time::Instant;
 use crate::device::CURRENT_DEVICE;
 use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::geom::{Rectangle, CornerSpec, BorderSpec};
-use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
+use crate::geom::Rectangle;
+use crate::font::{Font, Fonts, RenderPlan, font_from_style, NORMAL_STYLE};
 use crate::color::{BLACK, WHITE, TEXT_NORMAL};
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, ViewId};
-use super::{SMALL_BAR_HEIGHT, THICKNESS_LARGE, BORDER_RADIUS_MEDIUM};
-use crate::gesture::GestureEvent;
-use crate::input::DeviceEvent;
+use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, THICKNESS_LARGE};
+use super::common::locate;
+use super::intermission::Intermission;
+use crate::notices::{DURATION, SHORT_DURATION};
 use crate::unit::scale_by_dpi;
 use crate::context::Context;
 
-const NOTIFICATION_CLOSE_DELAY: Duration = Duration::from_secs(4);
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum Band {
+    Top,
+    Bottom,
+}
 
+/// A thin banner across the screen. It never captures a touch or a gesture.
 pub struct Notification {
     id: Id,
     rect: Rectangle,
     children: Vec<Box<dyn View>>,
     text: String,
-    max_width: i32,
-    index: u8,
-    view_id: ViewId,
+    edge: Band,
+}
+
+/// Three x-heights high, black line included.
+fn banner_rect((width, height): (u32, u32), x_height: i32, edge: Band) -> Rectangle {
+    let (width, height) = (width as i32, height as i32);
+    match edge {
+        Band::Top => rect![0, 0, width, 3 * x_height],
+        Band::Bottom => rect![0, height - 3 * x_height, width, height],
+    }
+}
+
+/// One line, cut by "…" one em short of each side.
+fn text_plan(font: &mut Font, text: &str, banner_width: i32) -> RenderPlan {
+    let max_width = banner_width - 2 * font.em() as i32;
+    font.plan(text, Some(max_width), None)
+}
+
+fn layout(edge: Band, context: &mut Context) -> Rectangle {
+    let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
+    banner_rect(context.display.dims, font.x_heights.0 as i32, edge)
 }
 
 impl Notification {
-    pub fn new(text: String, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Notification {
-        let id = ID_FEEDER.next();
-        let view_id = ViewId::MessageNotif(id);
-        let hub2 = hub.clone();
-        let index = context.notification_index;
-
-        thread::spawn(move || {
-            thread::sleep(NOTIFICATION_CLOSE_DELAY);
-            hub2.send(Event::Close(view_id)).ok();
-        });
-
-        let dpi = CURRENT_DEVICE.dpi;
-        let (width, _) = context.display.dims;
-        let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
-
-        let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi);
-        let x_height = font.x_heights.0 as i32;
-        let padding = font.em() as i32;
-
-        let max_message_width = width as i32 - 5 * padding;
-        let plan = font.plan(&text, Some(max_message_width), None);
-
-        let dialog_width = plan.width + 3 * padding;
-        let dialog_height = 7 * x_height;
-
-        let side = (index / 3) % 2;
-        let dx = if side == 0 {
-            width as i32 - dialog_width - padding
-        } else {
-            padding
-        };
-        let dy = small_height + padding + (index % 3) as i32 * (dialog_height + padding);
-
-        let rect = rect![dx, dy,
-                         dx + dialog_width, dy + dialog_height];
-
-        rq.add(RenderData::new(id, rect, UpdateMode::Gui));
-        context.notification_index = index.wrapping_add(1);
-
+    pub fn new(text: String, edge: Band, context: &mut Context) -> Notification {
         Notification {
-            id,
-            rect,
+            id: ID_FEEDER.next(),
+            rect: layout(edge, context),
             children: Vec::new(),
             text,
-            max_width: max_message_width,
-            index,
-            view_id,
+            edge,
         }
     }
 
-    pub fn new_light(text: String, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Notification {
-        let id = ID_FEEDER.next();
-        let view_id = ViewId::LightNotif(id);
-        let hub2 = hub.clone();
-
-        thread::spawn(move || {
-            thread::sleep(NOTIFICATION_CLOSE_DELAY);
-            hub2.send(Event::Close(view_id)).ok();
-        });
-
-        let (rect, max_width) = Self::light_layout(&text, context);
-
-        rq.add(RenderData::new(id, rect, UpdateMode::Gui));
-
-        Notification {
-            id,
-            rect,
-            children: Vec::new(),
-            text,
-            max_width,
-            index: 0,
-            view_id,
-        }
-    }
-
-    fn light_layout(text: &str, context: &mut Context) -> (Rectangle, i32) {
-        let dpi = CURRENT_DEVICE.dpi;
-        let (width, _) = context.display.dims;
-        let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
-        let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi);
-        let x_height = font.x_heights.0 as i32;
-        let padding = font.em() as i32;
-        let max_width = width as i32 - 5 * padding;
-        let plan = font.plan(text, Some(max_width), None);
-        let dialog_width = plan.width + 3 * padding;
-        let dx = (width as i32 - dialog_width) / 2;
-        let dy = small_height + padding;
-        (rect![dx, dy, dx + dialog_width, dy + 7 * x_height], max_width)
+    pub fn text(&self) -> &str {
+        &self.text
     }
 }
 
-impl View for Notification {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, _bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
-        match *evt {
-            Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => true,
-            Event::Gesture(GestureEvent::Swipe { start, .. }) if self.rect.includes(start) => true,
-            Event::Device(DeviceEvent::Finger { position, .. }) if self.rect.includes(position) => true,
-            _ => false,
+/// Called by the main loops before rendering: makes the banners of `view` match what is to be
+/// shown.
+pub fn update(view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+    // Nothing is drawn over an intermission, and what arrives meanwhile is stale afterwards.
+    if locate::<Intermission>(view).is_some() {
+        context.notices.clear();
+        return;
+    }
+    if context.notices.advance(Instant::now()) {
+        let hub = hub.clone();
+        // Only wakes the loop up: `advance` reads the time again.
+        thread::spawn(move || {
+            for delay in [SHORT_DURATION, DURATION - SHORT_DURATION] {
+                thread::sleep(delay);
+                hub.send(Event::NoticeTimer).ok();
+            }
+        });
+    }
+    let message = context.notices.message().map(str::to_string);
+    let level = context.notices.level().map(str::to_string);
+    sync(view, Band::Bottom, message, rq, context);
+    sync(view, Band::Top, level, rq, context);
+}
+
+fn sync(view: &mut dyn View, edge: Band, text: Option<String>, rq: &mut RenderQueue, context: &mut Context) {
+    let shown = view.children().iter().enumerate()
+                    .find_map(|(index, child)| {
+                        child.downcast_ref::<Notification>()
+                             .filter(|n| n.edge == edge)
+                             .map(|n| (index, n.rect, Some(n.text.as_str()) == text.as_deref()))
+                    });
+    let Some(text) = text else {
+        if let Some((index, rect, _)) = shown {
+            view.children_mut().remove(index);
+            rq.add(RenderData::expose(rect, UpdateMode::Gui));
         }
+        return;
+    };
+    let rect = layout(edge, context);
+    if shown.is_some_and(|(_, old, same_text)| same_text && old == rect) {
+        return;
+    }
+    let notification = Box::new(Notification::new(text, edge, context));
+    rq.add(RenderData::new(notification.id, rect, UpdateMode::Gui));
+    match shown {
+        // Replaced where it is: what was opened above it stays above.
+        Some((index, old, _)) => {
+            if old != rect {
+                rq.add(RenderData::expose(old, UpdateMode::Gui));
+            }
+            view.children_mut()[index] = notification;
+        },
+        None => view.children_mut().push(notification),
+    }
+}
+
+/// Before a sleep screen: empties the queue and takes the banners down.
+pub fn dismiss(view: &mut dyn View, context: &mut Context) {
+    context.notices.clear();
+    view.children_mut().retain(|child| !child.is::<Notification>());
+}
+
+impl View for Notification {
+    fn handle_event(&mut self, _evt: &Event, _hub: &Hub, _bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+        false
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
         let dpi = CURRENT_DEVICE.dpi;
-
-        let border_radius = scale_by_dpi(BORDER_RADIUS_MEDIUM, dpi) as i32;
-        let border_thickness = scale_by_dpi(THICKNESS_LARGE, dpi) as u16;
-
-        fb.draw_rounded_rectangle_with_border(&self.rect,
-                                              &CornerSpec::Uniform(border_radius),
-                                              &BorderSpec { thickness: border_thickness,
-                                                            color: BLACK },
-                                              &WHITE);
+        let thickness = scale_by_dpi(THICKNESS_LARGE, dpi) as i32;
+        // The black line is on the side of the page.
+        let (mut line, mut paper) = (self.rect, self.rect);
+        match self.edge {
+            Band::Top => {
+                line.min.y = line.max.y - thickness;
+                paper.max.y = line.min.y;
+            },
+            Band::Bottom => {
+                line.max.y = line.min.y + thickness;
+                paper.min.y = line.max.y;
+            },
+        }
+        fb.draw_rectangle(&paper, WHITE);
+        fb.draw_rectangle(&line, BLACK);
 
         let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
-        let plan = font.plan(&self.text, Some(self.max_width), None);
+        let plan = text_plan(font, &self.text, self.rect.width() as i32);
         let x_height = font.x_heights.0 as i32;
-
-        let dx = (self.rect.width() as i32 - plan.width) as i32 / 2;
-        let dy = (self.rect.height() as i32 - x_height) / 2;
-        let pt = pt!(self.rect.min.x + dx, self.rect.max.y - dy);
-
-        font.render(fb, TEXT_NORMAL[1], &plan, pt);
+        let dx = (paper.width() as i32 - plan.width) / 2;
+        let dy = (paper.height() as i32 - x_height) / 2;
+        font.render(fb, TEXT_NORMAL[1], &plan, pt!(paper.min.x + dx, paper.max.y - dy));
     }
 
     fn resize(&mut self, _rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, context: &mut Context) {
-        if matches!(self.view_id, ViewId::LightNotif(_)) {
-            (self.rect, self.max_width) = Self::light_layout(&self.text, context);
-            return;
-        }
-        let dpi = CURRENT_DEVICE.dpi;
-        let (width, height) = context.display.dims;
-        let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
-        let side = (self.index / 3) % 2;
-        let padding = if side == 0 {
-            height as i32 - self.rect.max.x
-        } else {
-            self.rect.min.x
-        };
-        let dialog_width = self.rect.width() as i32;
-        let dialog_height = self.rect.height() as i32;
-        let dx = if side == 0 {
-            width as i32 - dialog_width - padding
-        } else {
-            padding
-        };
-        let dy = small_height + padding + (self.index % 3) as i32 * (dialog_height + padding);
-        let rect = rect![dx, dy,
-                         dx + dialog_width, dy + dialog_height];
-        self.rect = rect;
+        self.rect = layout(self.edge, context);
     }
 
     fn rect(&self) -> &Rectangle {
@@ -195,8 +179,30 @@ impl View for Notification {
     fn id(&self) -> Id {
         self.id
     }
+}
 
-    fn view_id(&self) -> Option<ViewId> {
-        Some(self.view_id)
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::font::FontOpener;
+
+    #[test]
+    fn banners_span_an_edge_in_both_orientations() {
+        assert_eq!(banner_rect((1264, 1680), 21, Band::Bottom), rect![0, 1617, 1264, 1680]);
+        assert_eq!(banner_rect((1264, 1680), 21, Band::Top), rect![0, 0, 1264, 63]);
+        assert_eq!(banner_rect((1680, 1264), 21, Band::Bottom), rect![0, 1201, 1680, 1264]);
+        assert_eq!(banner_rect((1680, 1264), 21, Band::Top), rect![0, 0, 1680, 63]);
+    }
+
+    #[test]
+    fn a_long_text_is_cut_inside_the_banner() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/NotoSans-Regular.ttf");
+        let mut font = FontOpener::new().unwrap().open(path).unwrap();
+        font.set_size(NORMAL_STYLE.size, 300);
+        let short = text_plan(&mut font, "Wi-Fi", 1264);
+        assert_eq!(short.width, font.plan("Wi-Fi", None, None).width);
+        let long = "Synchronisation impossible ".repeat(20);
+        let cut = text_plan(&mut font, &long, 1264);
+        assert!(cut.width < 1264 && cut.width > 1000, "{}", cut.width);
     }
 }

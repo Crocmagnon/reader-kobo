@@ -48,7 +48,7 @@ use plato_core::view::home::Home;
 use plato_core::view::reader::Reader;
 use plato_core::view::dialog::Dialog;
 use plato_core::view::intermission::Intermission;
-use plato_core::view::notification::Notification;
+use plato_core::view::notification::{self, Band, Notification};
 use plato_core::device::{CURRENT_DEVICE, Orientation};
 #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::device::FrontlightKind;
@@ -541,9 +541,9 @@ pub fn run() -> Result<(), Error> {
     let mut updating = Vec::new();
     if startup_book.is_some() {
         let mut splash = plato_core::view::filler::Filler::new(context.fb.rect(), plato_core::color::WHITE);
-        splash.children_mut().push(Box::new(Notification::new(
-            "Resume reading...".to_string(), &tx, &mut rq, &mut context,
-        )));
+        let notif = Notification::new("Resume reading...".to_string(), Band::Bottom, &mut context);
+        rq.add(RenderData::new(notif.id(), *notif.rect(), UpdateMode::Gui));
+        splash.children_mut().push(Box::new(notif));
         process_render_queue(&splash, &mut rq, &mut context, &mut updating);
         wait_for_all(&mut updating, &mut context);
     }
@@ -652,6 +652,7 @@ pub fn run() -> Result<(), Error> {
                         if let Err(error) = save_toml(&context.settings, Path::new(SETTINGS_PATH)) {
                             eprintln!("Voyage sleep settings save failed: {error:#}");
                         }
+                        notification::dismiss(view.as_mut(), &mut context);
                         rq = RenderQueue::new();
                         bus.clear();
                         if plato_sleep {
@@ -877,9 +878,7 @@ pub fn run() -> Result<(), Error> {
                                                 .unwrap_or_default();
                             format!("Network is up ({}, {}).", ip, essid)
                         };
-                        let notif = Notification::new(message,
-                                                      &tx, &mut rq, &mut context);
-                        view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                        context.notices.push(message);
                         if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
                             view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
                         } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>()) {
@@ -995,9 +994,7 @@ pub fn run() -> Result<(), Error> {
                         exit_status = ExitStatus::PowerOff;
                         break;
                     } else if v < context.settings.battery.warn {
-                        let notif = Notification::new("The battery capacity is getting low.".to_string(),
-                                                      &tx, &mut rq, &mut context);
-                        view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                        context.notices.push("The battery capacity is getting low.".to_string());
                     }
                 }
             },
@@ -1434,8 +1431,7 @@ pub fn run() -> Result<(), Error> {
                     Err(e) => format!("{}", e),
                     Ok(_) => format!("Saved {}.", name),
                 };
-                let notif = Notification::new(msg, &tx, &mut rq, &mut context);
-                view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                context.notices.push(msg);
             },
             Event::ReaderHub(..) |
             Event::CheckFetcher(..) |
@@ -1454,8 +1450,7 @@ pub fn run() -> Result<(), Error> {
                     eprintln!("Not shown over the sleep screen: {msg}");
                     continue;
                 }
-                let notif = Notification::new(msg, &tx, &mut rq, &mut context);
-                view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                context.notices.push(msg);
             },
             Event::Select(EntryId::ConnectUsb) if VOYAGE => {
                 ask_voyage_usb(view.as_mut(), &mut rq, &mut context, true);
@@ -1494,6 +1489,7 @@ pub fn run() -> Result<(), Error> {
         #[cfg(feature = "page-profiling")]
         plato_core::tap_profile::point("event handled");
         reader_hub::show_question(view.as_mut(), &mut rq, &mut context);
+        notification::update(view.as_mut(), &tx, &mut rq, &mut context);
         process_render_queue(view.as_ref(), &mut rq, &mut context, &mut updating);
         if let Some(trial) = trial_timer.take() {
             thread::spawn(move || {

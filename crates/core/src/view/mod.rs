@@ -420,6 +420,8 @@ pub enum Event {
     RefreshBookPreview(PathBuf, Option<PathBuf>),
     Invalid(PathBuf),
     Notify(String),
+    /// A banner may have expired.
+    NoticeTimer,
     Page(CycleDir),
     ResultsPage(CycleDir),
     GoTo(usize),
@@ -597,8 +599,6 @@ pub enum ViewId {
     MarginCropper,
     TopBottomBars,
     TableOfContents,
-    MessageNotif(Id),
-    LightNotif(Id),
     SubMenu(u8),
     Scrubber,
     ThemeMenu,

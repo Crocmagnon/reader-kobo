@@ -16,7 +16,6 @@ use crate::metadata::{SimpleStatus, SortMethod};
 use crate::settings::{LibraryMode, LibrarySettings, Settings};
 use crate::view::dialog::Dialog;
 use crate::view::intermission::Intermission;
-use crate::view::notification::Notification;
 use crate::view::common::{locate, locate_by_id};
 use crate::view::reader::Reader;
 use crate::view::{EntryId, Event, Hub, RenderData, RenderQueue, View, ViewId};
@@ -185,14 +184,16 @@ pub enum Prompt {
 }
 
 impl Prompt {
-    pub fn into_view(self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Box<dyn View> {
+    pub fn show(self, view: &mut dyn View, rq: &mut RenderQueue, context: &mut Context) {
         match self {
-            Prompt::Notify(text) | Prompt::Restart(text) => Box::new(Notification::new(text, hub, rq, context)),
+            Prompt::Notify(text) => context.notices.push(text),
+            // Plato is about to restart: no time to take turns.
+            Prompt::Restart(text) => context.notices.replace_all(text),
             Prompt::Confirm(text) => {
                 let event = Some(Event::Select(EntryId::ReaderHubInstall));
                 let dialog = Dialog::new(ViewId::UpdateDialog, event, text, context);
                 rq.add(RenderData::new(dialog.id(), *dialog.rect(), UpdateMode::Gui));
-                Box::new(dialog)
+                view.children_mut().push(Box::new(dialog));
             }
         }
     }
@@ -267,8 +268,7 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
                 eprintln!("reader-hub: update: not shown while asleep: {prompt:?}");
                 return;
             }
-            let prompt = prompt.into_view(hub, rq, context);
-            view.children_mut().push(prompt);
+            prompt.show(view, rq, context);
         }
         Event::Select(EntryId::ReaderHubInstall) => install(context),
         Event::ReaderHub(Notice::Proposed(proposal)) => {
@@ -283,8 +283,7 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
             // The question tells enough.
             let asked = std::mem::take(&mut s.reader_sync) && s.pending.is_none() && s.shown.is_none();
             if asked && locate::<Intermission>(view).is_none() {
-                let notification = Notification::new(status.to_string(), hub, rq, context);
-                view.children_mut().push(Box::new(notification));
+                context.notices.push(status.to_string());
             }
         }
         _ => {}

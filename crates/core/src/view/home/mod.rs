@@ -1110,7 +1110,7 @@ impl Home {
         self.refresh_visibles(true, false, hub, rq, context);
     }
 
-    fn empty_trash(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+    fn empty_trash(&mut self, context: &mut Context) {
         let trash_path = context.library.home.join(TRASH_DIRNAME);
 
         let trash = Library::new(trash_path, LibraryMode::Database)
@@ -1135,8 +1135,7 @@ impl Home {
         }
         trash.flush();
         let message = format!("Removed {} book{}.", count, if count != 1 { "s" } else { "" });
-        let notif = Notification::new(message, hub, rq, context);
-        self.children.push(Box::new(notif) as Box<dyn View>);
+        context.notices.push(message);
     }
 
     fn rename(&mut self, path: &Path, file_name: &str, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Result<(), Error> {
@@ -1458,11 +1457,11 @@ impl View for Home {
                 if let Some((edge, up)) = edge_swipe(start, end, self.rect, band_width(), has_warmth()) {
                     let above: Vec<Rectangle> = self.children[self.shelf_index + 1..]
                         .iter()
-                        .filter(|c| !matches!(c.view_id(), Some(ViewId::LightNotif(_))))
+                        .filter(|c| !c.is::<Notification>())
                         .map(|c| *c.rect())
                         .collect();
                     if shelf_stroke(start, end, *self.children[self.shelf_index].rect(), &above) {
-                        let switched_on = adjust_light(edge, up, self.rect.height() as i32, &mut self.children, hub, rq, context);
+                        let switched_on = adjust_light(edge, up, self.rect.height() as i32, context);
                         if switched_on {
                             self.update_frontlight_icon(rq, context);
                         }
@@ -1694,9 +1693,7 @@ impl View for Home {
                     }
                     self.refresh_visibles(true, true, hub, rq, context);
                 } else {
-                    let notif = Notification::new("Invalid search query.".to_string(),
-                                                  hub, rq, context);
-                    self.children.push(Box::new(notif) as Box<dyn View>);
+                    context.notices.push("Invalid search query.".to_string());
                 }
                 true
             },
@@ -1731,7 +1728,7 @@ impl View for Home {
                 true
             },
             Event::Select(EntryId::EmptyTrash) => {
-                self.empty_trash(hub, rq, context);
+                self.empty_trash(context);
                 true
             },
             Event::Select(EntryId::Rename(ref path)) => {
@@ -1860,8 +1857,7 @@ impl View for Home {
                     if let Ok(exit_status) = fetcher.process.wait() {
                         if !exit_status.success() {
                             let msg = format!("{}: abnormal process termination.", fetcher.path.display());
-                            let notif = Notification::new(msg, hub, rq, context);
-                            self.children.push(Box::new(notif) as Box<dyn View>);
+                            context.notices.push(msg);
                         }
                     }
                 }

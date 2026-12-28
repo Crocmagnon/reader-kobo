@@ -55,8 +55,8 @@
 - `transfer_notifications` déplace les deux bandeaux et les redimensionne ; l'exception de la lumière disparaît.
 - `fall_asleep` appelle `notices.clear()` et retire les `Notification` de la vue avant de poser l'écran de veille.
 
-- [ ] Tests, vus en échec d'abord : le rectangle des deux bandeaux en portrait et en paysage ; un toucher ou un balayage dans le bandeau n'est pas capturé ; texte trop long coupé, sans déborder. Si un `Context` de test n'existe pas, tester des fonctions pures (rectangle, texte) et laisser `update` aux scénarios : le dire dans la PR.
-- [ ] Implémenter ; `grep` ne trouve plus de `Notification::new` hors de `notification.rs` et du démarrage ; `cargo test --workspace` vert, commit.
+- [x] Tests, vus en échec d'abord : le rectangle des deux bandeaux en portrait et en paysage ; un toucher ou un balayage dans le bandeau n'est pas capturé ; texte trop long coupé, sans déborder. Si un `Context` de test n'existe pas, tester des fonctions pures (rectangle, texte) et laisser `update` aux scénarios : le dire dans la PR.
+- [x] Implémenter ; `grep` ne trouve plus de `Notification::new` hors de `notification.rs` et du démarrage ; `cargo test --workspace` vert, commit.
 
 ### Tâche 3 : Wi-Fi, émulateur, documentation
 
