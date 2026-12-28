@@ -116,6 +116,13 @@ def back_home():
     shot("home")
 
 
+def close_book():
+    """Back home, returning once the sync that closing a book starts has ended."""
+    before = last_sync()
+    back_home()
+    wait(lambda: last_sync() not in (None, before), "the sync after closing the book")
+
+
 def synced_status():
     status = state()["status"] or ""
     return "Synchronisé à " in status or status.startswith("màj · Synchro ")  # update offered
@@ -231,6 +238,20 @@ def open_bookmarks():
     shot("bookmarks")
 
 
+def received_position_kept():
+    open_book(KEEPER)
+    forward()
+    close_book()
+    move_elsewhere(KEEPER, 0.55)
+    rev = adopted_rev(KEEPER)
+    sync_from_menu()
+    received = adopted_rev(KEEPER)
+    assert received != rev, f"the position written elsewhere was not adopted: still revision {rev}"
+    open_book(KEEPER)
+    close_book()
+    assert adopted_rev(KEEPER) == received, f"sent back: revision {received} → {adopted_rev(KEEPER)}"
+
+
 def bookmarks_keep_the_book_open():
     open_book(KEEPER)
     book = state()["path"]
@@ -245,9 +266,7 @@ def bookmarks_keep_the_book_open():
     shot("book-again")
     assert adopted_rev(KEEPER) == rev, f"adopted revision {rev} → {adopted_rev(KEEPER)} with the book on screen"
     assert last_sync() == synced, f"synced with the book on screen: {last_sync()}"
-    before = last_sync()
-    back_home()
-    wait(lambda: last_sync() not in (None, before), "the sync after closing the book")
+    close_book()
 
 
 def mark_new_from_menu():
@@ -320,7 +339,7 @@ def answers(url):
         return False
 
 
-SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu,
+SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, archived_elsewhere, added_elsewhere, offline]
 
 
