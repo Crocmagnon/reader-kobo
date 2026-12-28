@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 use crate::context::Context;
 use crate::framebuffer::UpdateMode;
+use crate::input::DeviceEvent;
 use crate::helpers::save_toml;
 use crate::reader_hub::ui as reader_hub;
 use crate::settings::{IntermKind, SETTINGS_PATH};
@@ -29,10 +30,23 @@ pub enum Stage {
     Suspending,
 }
 
+/// Whom a `NetUp` reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetUp {
+    Nobody,
+    /// The sync worker only: the views learn it at the wake-up.
+    Worker,
+    /// The sync worker and the views.
+    Views,
+}
+
 #[derive(Default)]
 pub struct Sleep {
     /// Dropping the receiver cancels the stage's timer.
     current: Option<(Stage, Receiver<()>)>,
+    /// A `NetUp` the views haven't got, heard under the sleep screen: a view waiting for the
+    /// network would act over it.
+    held_net_up: bool,
 }
 
 impl Sleep {
@@ -54,6 +68,30 @@ impl Sleep {
             Some(Stage::Preparing) => book_open,
             Some(Stage::Suspending) => false,
         }
+    }
+
+    /// Whom a `NetUp` heard now reaches; `online`: the connection was already known.
+    pub fn net_up_reach(&mut self, online: bool) -> NetUp {
+        // A held one is known already, and the views still miss it.
+        if online && (self.stage().is_some() || !self.held_net_up) {
+            return NetUp::Nobody;
+        }
+        self.held_net_up = self.stage().is_some();
+        if self.held_net_up { NetUp::Worker } else { NetUp::Views }
+    }
+
+    /// At a wake-up: sends a held `NetUp` again, unless its connection is gone.
+    fn replay_net_up(&mut self, online: bool, hub: &Hub) {
+        self.held_net_up &= online;
+        if self.held_net_up {
+            eprintln!("reader-hub: sleep: replaying NetUp");
+            hub.send(Event::Device(DeviceEvent::NetUp)).ok();
+        }
+    }
+
+    /// Whether going to sleep has turned the light off: its levels must not be read then.
+    pub fn light_is_off(&self) -> bool {
+        matches!(self.stage(), Some(Stage::Syncing(_) | Stage::Suspending))
     }
 
     /// Shows the sleep screen; `PrepareSuspend` follows. `history`: the views under `view`.
@@ -153,12 +191,17 @@ impl Sleep {
         }
         hub.send(Event::ClockTick).ok();
         hub.send(Event::BatteryTick).ok();
+        self.replay_net_up(context.online, hub);
         action
     }
 
     fn enter(&mut self, stage: Stage, delay: Duration, hub: &Hub) {
         let (tx, rx) = mpsc::channel();
         let hub = hub.clone();
+        // A new sleep, or the radio switched off.
+        if !matches!(stage, Stage::Syncing(_)) {
+            self.held_net_up = false;
+        }
         self.current = Some((stage, rx));
         thread::spawn(move || {
             thread::sleep(delay);
@@ -226,6 +269,64 @@ mod tests {
         assert!(!sleep.awaits(2), "over after the limit");
         sleep = Sleep::default();
         assert!(!sleep.awaits(2), "woken up");
+    }
+
+    fn replayed(events: &mpsc::Receiver<Event>) -> bool {
+        matches!(events.try_recv(), Ok(Event::Device(DeviceEvent::NetUp)))
+    }
+
+    #[test]
+    fn a_net_up_heard_under_the_sleep_screen_reaches_the_views_at_wake_up() {
+        for stages in [&[Stage::Preparing][..], &[Stage::Syncing(1)], &[Stage::Preparing, Stage::Syncing(1)]] {
+            let (hub, events) = mpsc::channel();
+            let mut sleep = Sleep::default();
+            sleep.enter(stages[0], LONG, &hub);
+            assert_eq!(sleep.net_up_reach(false), NetUp::Worker, "{stages:?}");
+            assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "both udhcpc and the poll report it");
+            for &stage in &stages[1..] {
+                sleep.enter(stage, LONG, &hub);
+            }
+            sleep.current = None; // woken up
+            sleep.replay_net_up(true, &hub);
+            assert!(replayed(&events), "{stages:?}");
+            // The replay finds the connection known, and reaches the views all the same, once.
+            assert_eq!(sleep.net_up_reach(true), NetUp::Views, "{stages:?}");
+            assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "{stages:?}");
+        }
+    }
+
+    #[test]
+    fn a_held_net_up_does_not_outlive_its_connection_or_its_sleep() {
+        let (hub, events) = mpsc::channel();
+        let mut sleep = Sleep::default();
+        assert_eq!(sleep.net_up_reach(false), NetUp::Views, "awake");
+        assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "awake, known");
+        for (stage, what) in [(Stage::Suspending, "the radio is cut"), (Stage::Preparing, "another sleep")] {
+            sleep.enter(Stage::Syncing(1), LONG, &hub);
+            assert_eq!(sleep.net_up_reach(false), NetUp::Worker);
+            sleep.enter(stage, LONG, &hub);
+            sleep.current = None;
+            sleep.replay_net_up(true, &hub);
+            assert!(!replayed(&events), "{what}");
+            assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "{what}");
+        }
+        sleep.enter(Stage::Syncing(2), LONG, &hub);
+        assert_eq!(sleep.net_up_reach(false), NetUp::Worker);
+        sleep.current = None;
+        sleep.replay_net_up(false, &hub);
+        assert!(!replayed(&events), "the connection was lost before the wake-up");
+        assert_eq!(sleep.net_up_reach(true), NetUp::Nobody);
+    }
+
+    #[test]
+    fn the_light_is_off_from_the_sync_to_the_wake_up() {
+        let (hub, _events) = mpsc::channel();
+        let mut sleep = Sleep::default();
+        assert!(!sleep.light_is_off(), "awake");
+        for (stage, off) in [(Stage::Preparing, false), (Stage::Syncing(1), true), (Stage::Suspending, true)] {
+            sleep.enter(stage, LONG, &hub);
+            assert_eq!(sleep.light_is_off(), off, "{stage:?}");
+        }
     }
 
     #[test]

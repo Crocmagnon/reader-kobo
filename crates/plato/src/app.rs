@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{self, Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
-use plato_core::sleep::{Sleep, Stage, SUSPEND_WAIT_DELAY};
+use plato_core::sleep::{NetUp, Sleep, Stage, SUSPEND_WAIT_DELAY};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -857,33 +857,31 @@ pub fn run() -> Result<(), Error> {
                         }
                         wifi_events::net_up(&mut context);
                         // Both udhcpc and the Wi-Fi poll report the connection.
-                        if context.online {
+                        let reach = sleep.net_up_reach(context.online);
+                        if reach == NetUp::Nobody {
                             continue;
                         }
-                        // Under the sleep screen, the views learn it, but nothing is drawn.
-                        let asleep = sleep.stage().is_some();
                         context.online = true;
                         reader_hub::net_up(&context);
-                        if !asleep {
-                            let message = if VOYAGE {
-                                "Connected to Wi-Fi.".to_string()
-                            } else {
-                                let ip = Command::new("scripts/ip.sh").output()
-                                                 .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                                                 .unwrap_or_default();
-                                let essid = Command::new("scripts/essid.sh").output()
-                                                    .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                                                    .unwrap_or_default();
-                                format!("Network is up ({}, {}).", ip, essid)
-                            };
-                            let notif = Notification::new(message,
-                                                          &tx, &mut rq, &mut context);
-                            view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                        if reach == NetUp::Worker {
+                            continue;
                         }
-                        let mut scratch = RenderQueue::new();
-                        let rq = if asleep { &mut scratch } else { &mut rq };
+                        let message = if VOYAGE {
+                            "Connected to Wi-Fi.".to_string()
+                        } else {
+                            let ip = Command::new("scripts/ip.sh").output()
+                                             .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+                                             .unwrap_or_default();
+                            let essid = Command::new("scripts/essid.sh").output()
+                                                .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+                                                .unwrap_or_default();
+                            format!("Network is up ({}, {}).", ip, essid)
+                        };
+                        let notif = Notification::new(message,
+                                                      &tx, &mut rq, &mut context);
+                        view.children_mut().push(Box::new(notif) as Box<dyn View>);
                         if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
-                            view.handle_event(&evt, &tx, &mut bus, rq, &mut context);
+                            view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
                         } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>()) {
                             let (tx, _rx) = mpsc::channel();
                             entry.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
@@ -1163,8 +1161,8 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             Event::ToggleFrontlight => {
-                // The light is off for the sleep sync: toggling would save that as its levels.
-                if matches!(sleep.stage(), Some(Stage::Syncing(_))) {
+                // Toggling a light that going to sleep turned off would save that as its levels.
+                if sleep.light_is_off() {
                     continue;
                 }
                 context.set_frontlight(!context.settings.frontlight);
@@ -1451,8 +1449,8 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             Event::Notify(msg) => {
-                // A connection made for the sleep sync may set a fetcher off.
-                if matches!(sleep.stage(), Some(Stage::Syncing(_))) {
+                // It would draw over the sleep screen.
+                if sleep.stage().is_some() {
                     eprintln!("Not shown over the sleep screen: {msg}");
                     continue;
                 }
@@ -1529,8 +1527,8 @@ pub fn run() -> Result<(), Error> {
         context.fb.set_rotation(initial_rotation).ok();
     }
 
-    // Past `Preparing`, the light is off: the levels saved when going to sleep stay.
-    if matches!(sleep.stage(), None | Some(Stage::Preparing)) {
+    // Off for a sleep, the light keeps the levels saved when going to sleep.
+    if !sleep.light_is_off() {
         if context.settings.frontlight {
             context.settings.frontlight_levels = context.frontlight.levels();
         }

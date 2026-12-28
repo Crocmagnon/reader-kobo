@@ -10,7 +10,7 @@ use std::os::unix::process::CommandExt;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
-use plato_core::sleep::{Sleep, Stage};
+use plato_core::sleep::{NetUp, Sleep, Stage};
 use plato_core::anyhow::{Error, Context as ResultExt};
 use plato_core::chrono::Local;
 use sdl2::event::Event as SdlEvent;
@@ -671,34 +671,37 @@ fn main() -> Result<(), Error> {
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },
                 Event::Notify(msg) => {
-                    if matches!(sleep.stage(), Some(Stage::Syncing(_))) {
+                    if sleep.stage().is_some() {
+                        eprintln!("Not shown over the sleep screen: {msg}");
                         continue;
                     }
                     let notif = Notification::new(msg, &tx, &mut rq, &mut context);
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },
                 Event::Device(DeviceEvent::NetUp) => {
-                    // Held by a script, asleep, switched off before the simulated connection, or
-                    // already connected.
+                    // Held by a script, of no use this far asleep, or switched off before the simulated
+                    // connection.
                     let heard = sleep.hears_net_up(plato_core::reader_hub::ui::book_open(&context));
-                    if netup_held || !heard || context.wifi.radio() == Radio::Off || context.online {
+                    if netup_held || !heard || context.wifi.radio() == Radio::Off {
                         continue;
                     }
                     wifi_events::net_up(&mut context);
+                    let reach = sleep.net_up_reach(context.online);
+                    if reach == NetUp::Nobody {
+                        continue;
+                    }
                     context.online = true;
                     plato_core::reader_hub::ui::net_up(&context);
+                    if reach == NetUp::Worker {
+                        continue;
+                    }
                     if !view.is::<Home>() {
                         if let Some(home) = history.get_mut(0).filter(|view| view.is::<Home>()) {
                             let (tx, _rx) = mpsc::channel();
                             home.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
                         }
                     }
-                    if sleep.stage().is_some() {
-                        // Past the sleep screen, which would capture the event, and without drawing.
-                        view.handle_event(&evt, &tx, &mut bus, &mut RenderQueue::new(), &mut context);
-                    } else {
-                        handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
-                    }
+                    handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
                 },
                 Event::RequestNetwork(..) | Event::WifiPoll | Event::Select(EntryId::SetWifiMode(..)) |
                 Event::ReaderHub(plato_core::reader_hub::worker::Notice::WantWifi { .. }) => {
@@ -766,8 +769,8 @@ fn main() -> Result<(), Error> {
         }
     }
 
-    // Past `Preparing`, the light is off: the levels saved when going to sleep stay.
-    if context.settings.frontlight && matches!(sleep.stage(), None | Some(Stage::Preparing)) {
+    // Off for a sleep, the light keeps the levels saved when going to sleep.
+    if context.settings.frontlight && !sleep.light_is_off() {
         context.settings.frontlight_levels = context.frontlight.levels();
     }
 
