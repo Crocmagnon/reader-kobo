@@ -464,7 +464,8 @@ fn main() -> Result<(), Error> {
                         asleep = false;
                         let action = sleep.wake(view.as_mut(), &tx, &mut rq, &mut context);
                         apply_wifi(action, "wake-up", &mut context, &tx);
-                    } else {
+                    // Shift+P's power off screen, if Shift is released before P, ends up here.
+                    } else if locate::<Intermission>(view.as_ref()).is_none() {
                         sleep.fall_asleep(view.as_mut(), &tx, &mut bus, &mut rq, &mut context);
                     }
                 },
@@ -699,6 +700,9 @@ fn main() -> Result<(), Error> {
                     }
                 },
                 Event::Device(DeviceEvent::RotateScreen(n)) => {
+                    if sleep.stage().is_some() {
+                        continue;
+                    }
                     if locate_by_id(view.as_ref(), ViewId::ImageViewer).is_some() {
                         if view.might_rotate() {
                             handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
