@@ -13,7 +13,7 @@ Les notifications s'affichent dans un cadre par-dessus le livre, s'empilent et b
 
 ## Ce qu'on voit
 
-Un bandeau blanc sur toute la largeur, haut de trois hauteurs de « x » (63 px sur les Libra, 5 mm), avec un trait noir du côté de la page et le texte centré.
+Un bandeau blanc sur toute la largeur, haut de trois hauteurs de « x » (63 px sur les Libra, 5 mm), avec un trait noir du côté de la page et le texte centré. Là où une barre longe ce bord (accueil, menus de lecture, dictionnaire…), le bandeau prend exactement sa place : plus fin, il couperait son texte en deux (demande de Gabriel, sur capture).
 
 - **Messages : en bas.** Un à la fois, dans l'ordre d'arrivée. Un message reste 4 s, ou 2 s si un autre attend : aucun n'en recouvre un autre. Un message identique à celui affiché ou à un message en attente n'est pas ajouté.
 - **Lumière et chaleur : en haut** (demande de Gabriel). Tout de suite, 4 s, la nouvelle valeur remplace l'ancienne. Les deux bandeaux sont indépendants : un réglage n'interrompt pas un message.

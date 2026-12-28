@@ -5,7 +5,7 @@ use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::Rectangle;
 use crate::font::{Font, Fonts, RenderPlan, font_from_style, NORMAL_STYLE};
 use crate::color::{BLACK, WHITE, TEXT_NORMAL};
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, THICKNESS_LARGE};
+use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, SMALL_BAR_HEIGHT, THICKNESS_LARGE};
 use super::common::locate;
 use super::intermission::Intermission;
 use crate::notices::{DURATION, SHORT_DURATION};
@@ -18,13 +18,15 @@ pub enum Band {
     Bottom,
 }
 
-/// A thin banner across the screen. It never captures a touch or a gesture.
+/// A thin banner across the screen, or over the whole bar along that edge if there is one. It
+/// never captures a touch or a gesture.
 pub struct Notification {
     id: Id,
     rect: Rectangle,
     children: Vec<Box<dyn View>>,
     text: String,
     edge: Band,
+    over_bar: bool,
 }
 
 /// Three x-heights high, black line included.
@@ -34,6 +36,21 @@ fn banner_rect((width, height): (u32, u32), x_height: i32, edge: Band) -> Rectan
         Band::Top => rect![0, 0, width, 3 * x_height],
         Band::Bottom => rect![0, height - 3 * x_height, width, height],
     }
+}
+
+/// The bar of `view` along that edge, told by its shape: each view has its own type of bar.
+fn bar_rect(view: &dyn View, (width, height): (u32, u32), max_height: i32, edge: Band) -> Option<Rectangle> {
+    let (width, height) = (width as i32, height as i32);
+    view.children().iter()
+        .filter(|child| !child.is::<Notification>())
+        .map(|child| *child.rect())
+        .find(|rect| {
+            let at_edge = match edge {
+                Band::Top => rect.min.y == 0,
+                Band::Bottom => rect.max.y == height,
+            };
+            at_edge && rect.min.x == 0 && rect.max.x == width && rect.height() as i32 <= max_height
+        })
 }
 
 /// One line, cut by "…" one em short of each side.
@@ -62,6 +79,7 @@ impl Notification {
             children: Vec::new(),
             text,
             edge,
+            over_bar: false,
         }
     }
 
@@ -112,11 +130,15 @@ fn sync(view: &mut dyn View, edge: Band, text: Option<String>, rq: &mut RenderQu
         }
         return;
     };
-    let rect = layout(edge, context);
+    let max_height = scale_by_dpi(SMALL_BAR_HEIGHT, CURRENT_DEVICE.dpi) as i32;
+    let bar = bar_rect(view, context.display.dims, max_height, edge);
+    let rect = bar.unwrap_or_else(|| layout(edge, context));
     if shown.is_some_and(|(_, old, same_text)| same_text && old == rect) {
         return;
     }
-    let notification = Box::new(Notification::new(text, edge, context));
+    let mut notification = Box::new(Notification::new(text, edge, context));
+    notification.rect = rect;
+    notification.over_bar = bar.is_some();
     rq.add(RenderData::new(notification.id, rect, UpdateMode::Gui));
     match shown {
         // Replaced where it is: what was opened above it stays above.
@@ -143,8 +165,8 @@ impl View for Notification {
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
         let dpi = CURRENT_DEVICE.dpi;
-        let thickness = scale_by_dpi(THICKNESS_LARGE, dpi) as i32;
-        // The black line is on the side of the page.
+        // The black line is on the side of the page. A bar has its own.
+        let thickness = if self.over_bar { 0 } else { scale_by_dpi(THICKNESS_LARGE, dpi) as i32 };
         let (mut line, mut paper) = (self.rect, self.rect);
         match self.edge {
             Band::Top => {
@@ -169,6 +191,7 @@ impl View for Notification {
 
     fn resize(&mut self, _rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, context: &mut Context) {
         self.rect = layout(self.edge, context);
+        self.over_bar = false;
     }
 
     fn rect(&self) -> &Rectangle {
@@ -196,6 +219,7 @@ impl View for Notification {
 mod tests {
     use super::*;
     use crate::font::FontOpener;
+    use crate::view::filler::Filler;
 
     #[test]
     fn banners_span_an_edge_in_both_orientations() {
@@ -203,6 +227,24 @@ mod tests {
         assert_eq!(banner_rect((1264, 1680), 21, Band::Top), rect![0, 0, 1264, 63]);
         assert_eq!(banner_rect((1680, 1264), 21, Band::Bottom), rect![0, 1201, 1680, 1264]);
         assert_eq!(banner_rect((1680, 1264), 21, Band::Top), rect![0, 0, 1680, 63]);
+    }
+
+    #[test]
+    fn a_banner_covers_the_whole_bar_of_its_edge() {
+        let (dims, full) = ((1264, 1680), rect![0, 0, 1264, 1680]);
+        let bars = [rect![0, 0, 1264, 110], rect![0, 1570, 1264, 1680]];
+        let mut view = Filler::new(full, WHITE);
+        let find = |view: &Filler, edge| bar_rect(view, dims, 111, edge);
+        for rect in [full, rect![0, 1200, 1264, 1680], rect![0, 1600, 600, 1680], rect![0, 1568, 1264, 1570]] {
+            view.children_mut().push(Box::new(Filler::new(rect, WHITE)));
+        }
+        assert_eq!(find(&view, Band::Top), None);
+        assert_eq!(find(&view, Band::Bottom), None);
+        for rect in bars {
+            view.children_mut().push(Box::new(Filler::new(rect, WHITE)));
+        }
+        assert_eq!(find(&view, Band::Top), Some(bars[0]));
+        assert_eq!(find(&view, Band::Bottom), Some(bars[1]));
     }
 
     #[test]
