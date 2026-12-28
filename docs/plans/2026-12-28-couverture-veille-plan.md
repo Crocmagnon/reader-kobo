@@ -85,21 +85,21 @@
 - Consumes: `image_pixmap`, `Message::Image`, `image_rotation` of task 1.
 - Produces: `Pixmap::stretched(&self, width: u32, height: u32) -> Pixmap` (linear interpolation, any number of samples); `pub const COVER_FILL_SPECIAL_PATH: &str = "cover-fill:"`; `Message::Image { path: PathBuf, fill: bool }`; `image_pixmap(path, rect, rotation, fill: bool, samples)`; `const MAX_STRETCH: f32 = 1.25`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
   `image.rs`: `stretching_keeps_edges_and_channels`: a 2×1, 3-sample pixmap `[0, 100, 200, 90, 10, 110]` stretched to 4×2 is 4×2, each row starts with `0, 100, 200` and ends with `90, 10, 110`, each channel goes from one end to the other without leaving its range; stretched to its own size, the data is unchanged; a uniform pixmap stays uniform.
 
   `intermission.rs`: `a_filled_cover_has_the_exact_size_of_the_screen`: on `rect![0, 0, 300, 400]` (ratio 0.75), PNGs of 185×300 (0.617, stretch 1.22), 240×300 (0.8) and 225×300 give exactly 300×400 with `fill`; so does the 185×300 one on `rect![0, 0, 400, 300]` in landscape, as 400×300. `a_cover_too_far_from_the_screen_stays_whole`: with `fill`, 300×300 (1.33) and 100×300 keep their proportions and one side of the screen. `without_fill_nothing_is_distorted`: 185×300 without `fill` keeps its ratio within one pixel.
 
-- [ ] **Step 2: Run them**: they fail on the missing names.
+- [x] **Step 2: Run them**: they fail on the missing names.
 
-- [ ] **Step 3: Implement.** In `image_pixmap`, with `fill`, after `preview_pixmap` and before `turned`: stretch factor from `preview_dims` and the (swapped) rect; at most `MAX_STRETCH`, `stretched` to the exact rect. Log the choice in one line (image size, turned or not, stretch factor, whole or filled). `Intermission::new` maps `COVER_FILL_SPECIAL_PATH` to the book `cover:` picks, sharing its query.
+- [x] **Step 3: Implement.** In `image_pixmap`, with `fill`, after `preview_pixmap` and before `turned`: stretch factor from `preview_dims` and the (swapped) rect; at most `MAX_STRETCH`, `stretched` to the exact rect. Log the choice in one line (image size, turned or not, stretch factor, whole or filled). `Intermission::new` maps `COVER_FILL_SPECIAL_PATH` to the book `cover:` picks, sharing its query.
 
-- [ ] **Step 4: Run** `nice cargo test --workspace --locked -j 4`: all pass, no new warning.
+- [x] **Step 4: Run** `nice cargo test --workspace --locked -j 4`: all pass, no new warning.
 
-- [ ] **Step 5: Look at it.** With a throwaway test, not committed, save as PNG what `Intermission::render` draws on a 1264×1680 and a 1680×1264 `Pixmap` for real EPUBs of `~/pCloudSync/Lecture/calibre-library` (read only): Little Brother, La Huitième Couleur, Bikepunk. Put the PNGs in the workspace directory given in the dispatch and look at them: full screen, upright, no line at the edges.
+- [x] **Step 5: Look at it.** With a throwaway test, not committed, save as PNG what `Intermission::render` draws on a 1264×1680 and a 1680×1264 `Pixmap` for real EPUBs of `~/pCloudSync/Lecture/calibre-library` (read only): Little Brother, La Huitième Couleur, Bikepunk. Put the PNGs in the workspace directory given in the dispatch and look at them: full screen, upright, no line at the edges.
 
-- [ ] **Step 6: Document** the value in `contrib/Settings-sample.toml` (possible values of `[intermissions]`), the README line of task 1, and a dated note at the top of the study saying `cover-fill:` and the orientation exist. Commit, push.
+- [x] **Step 6: Document** the value in `contrib/Settings-sample.toml` (possible values of `[intermissions]`), the README line of task 1, and a dated note at the top of the study saying `cover-fill:` and the orientation exist. Commit, push.
 
 ### After the tasks (main session)
 
