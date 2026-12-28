@@ -108,7 +108,7 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
   - Y aller : la position reçue devient aussi la position locale connue.
   - Rester ici : la position locale connue est oubliée, si bien que l'enregistrement suivant remet la page courante en file, avec la nouvelle base. Le serveur l'accepte alors même si elle est moins avancée. C'est ce que prévoit la conception de reader-hub (« the reader declined the jump »).
 - Une réponse donnée pendant une passe attend la fin de celle-ci, comme toute commande au worker.
-- Un livre ouvert à l'arrivée de la réponse du serveur reste traité comme ouvert jusqu'à la fin de la passe, même s'il est fermé pendant les téléchargements. Sinon la passe appliquerait la position reçue par-dessus la page enregistrée à la fermeture, et une réponse déjà donnée serait annulée. La synchro de fermeture, qui suit, tranche.
+- Un livre ouvert à l'envoi de la demande ou à l'arrivée de la réponse du serveur reste traité comme ouvert jusqu'à la fin de la passe, même s'il est fermé pendant la requête ou les téléchargements. Sinon la passe appliquerait la position reçue par-dessus la page enregistrée à la fermeture, et une réponse déjà donnée serait annulée. La synchro de fermeture, qui suit, tranche.
 
 ### Worker (`reader_hub/worker.rs`)
 
@@ -163,6 +163,7 @@ Essais sur la H₂O et la Colour :
 ## Plus tard
 
 - Si tu recules sur une liseuse et tournes une page sur l'autre avant de synchroniser, la position la plus avancée gagne sans question (règle du serveur).
+- Recentrer la question si on tourne la liseuse pendant qu'elle est affichée (les boîtes de dialogue ne le font pas aujourd'hui).
 - Synchro au réveil, ou à intervalle pendant la lecture.
 - Synchro de veille depuis l'accueil.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
