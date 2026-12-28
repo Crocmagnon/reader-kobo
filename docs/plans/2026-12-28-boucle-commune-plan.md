@@ -14,7 +14,7 @@
 - `app.rs` reste à sa place, dans le même ordre : seulement des appels remplacés, pour les fusions depuis `thataboy/plato`. Aucun `if` sur l'émulateur.
 - Voyage (`cfg(all(target_arch = "arm", target_env = "musl"))` et `VOYAGE`) : ses blocs ne bougent pas.
 - Un défaut existant de la boucle de la Kobo se rapporte ; il ne se corrige pas ici.
-- L'émulateur n'exécute aucun script de `scripts/` et n'écrit aucun fichier de `/tmp` lu par le lanceur de la Kobo.
+- L'émulateur n'exécute aucun script de `scripts/` qui agit sur la machine (« System Info » lance `ip.sh`, en lecture seule, depuis `plato_core`, comme avant) et n'écrit aucun fichier de `/tmp` lu par le lanceur de la Kobo.
 - Durée de la suite e2e (local) et du job `e2e` (CI) : mesurée et rapportée, elle ne bloque rien (Gabriel, 2026-12-28). Repères avant ce travail : 194 s et 353 s.
 - Ne jamais committer `state.md`, `Settings.toml`, `.thumbnail-cache/`.
 
@@ -98,7 +98,7 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 **Utilise :** `Platform`, `run`, `ExitStatus` (tâche 1).
 
 **Décisions :**
-- `next_event` boucle : répondre aux requêtes de `control`, lire SDL, puis `events.recv_timeout(20 ms)`. Une seule `EventPump`, gardée dans la structure.
+- `next_event` boucle : lire SDL, rendre un événement déjà en file, sinon répondre aux requêtes de `control`, puis `events.recv_timeout(20 ms)`. Répondre avant d'avoir vidé la file donnerait un `state` en retard (`new_version_while_open` échoue). Une seule `EventPump`, gardée dans la structure.
 - `netup_held` et `asleep` sont des champs. Un `NetUp` est écarté si `netup_held` ou si la radio est `Off`. `asleep` passe à vrai dans `suspend` et à faux dès que `stage` n'est plus `Suspending`. `state` garde les mêmes valeurs de `sleep`.
 - `suspend` rend la main aussitôt, `resume` ne fait rien. La boucle redemande la suspension toutes les 15 s, sans effet visible.
 - `start_inputs` lance `gesture_events` et `control::start`, et rend `None`. Le fil qui transmet les gestes à `hub` envoie `DeviceEvent::UserActivity` après chacun.
@@ -107,10 +107,10 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 - Maj+S, Maj+P et Maj+C sont retirés. Les autres touches ne changent pas.
 - `ExitStatus::Restart` : la plateforme SDL est détruite, puis `exec`, comme aujourd'hui. Les autres valeurs : fin normale.
 
-- [ ] Écrire la plateforme et supprimer l'ancienne boucle. `cargo test --workspace --locked` vert, sans avertissement nouveau.
-- [ ] Essai : `auto-suspend = 1.0` dans `Settings.toml`, un toucher toutes les 20 s pendant 3 min → `sleep` reste `null` ; sans toucher pendant 3 min → l'émulateur s'endort.
-- [ ] Essai : `tools/emu button power 3000` → le processus s'arrête, et `/tmp/power_off` n'existe pas.
-- [ ] Commit.
+- [x] Écrire la plateforme et supprimer l'ancienne boucle. `cargo test --workspace --locked` vert, sans avertissement nouveau.
+- [x] Essai : `auto-suspend = 1.0` dans `Settings.toml`, un toucher toutes les 20 s pendant 3 min → `sleep` reste `null` ; sans toucher pendant 3 min → l'émulateur s'endort.
+- [x] Essai : `tools/emu button power 3000` → le processus s'arrête, et `/tmp/power_off` n'existe pas.
+- [x] Commit.
 
 ### Tâche 4 : les scénarios
 

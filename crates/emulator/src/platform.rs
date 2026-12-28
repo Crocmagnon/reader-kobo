@@ -27,7 +27,7 @@ use crate::canvas::FBCanvas;
 use crate::control;
 
 /// The Kobo's main loop in an SDL window, driven by the keyboard, the mouse and `tools/emu`.
-/// Nothing of the machine it runs on is touched: the radio and the sleep are simulated.
+/// The radio and the sleep are simulated.
 pub struct EmulatorPlatform {
     video: VideoSubsystem,
     event_pump: EventPump,
