@@ -646,14 +646,21 @@ def radio_off():
         assert wake_up()["radio"] == "off", state()
 
 
-def turn_a_page():
-    """Turns to another page of the open Keeper, back if it can; returns reader-hub's revision
-    from before."""
-    rev, page = hub_rev(KEEPER), state()["page"]
+def other_page():
+    """Turns to another page of the open book, back if it can; returns that page. A page is an
+    offset in the book, not 0 for the first one."""
+    page = state()["page"]
     emu("button", "backward")
     pause()
     if state()["page"] == page:
         forward()
+    return state()["page"]
+
+
+def turn_a_page():
+    """Turns to another page of the open Keeper; returns reader-hub's revision from before."""
+    rev = hub_rev(KEEPER)
+    other_page()
     return rev
 
 
@@ -759,9 +766,7 @@ def wake_during_the_sleep_sync():
         assert not s["sleep_screen"] and s["light"] == light > 0, s
     finally:
         os.kill(pid, signal.SIGCONT)
-    page = state()["page"]
-    emu("button", "forward" if page == 0 else "backward")
-    wait(lambda: state()["page"] != page, "a page turned")
+    other_page()
     wait(lambda: last_sync() not in (None, before), "the sleep sync to end")
     assert last_sync()[1] == "Ok", last_sync()
     assert hub_rev(KEEPER) > rev, "the page was not sent"
@@ -801,8 +806,7 @@ def question_after_waking():
     s = wake_up()
     assert s["page"] == page and s["question"] is None, s
     wait(lambda: state()["radio"] == "on", "the radio on", 10)
-    emu("button", "forward" if page == 0 else "backward")
-    turned = wait(lambda: (p := state()["page"]) != page and [p], "a page turned while waiting for Wi-Fi")[0]
+    turned = other_page()
     start_hub()
     emu("netup", "release")
     q = question()

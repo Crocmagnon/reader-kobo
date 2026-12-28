@@ -108,8 +108,8 @@ pub enum Notice {
     /// A reply was adopted: Plato applies the plan and refreshes from the manifest.
     Applied(NativePlan, Reply),
     Update(UpdateNotice),
-    /// Another device moved the open document: sent by a manual or sleep sync, before its
-    /// downloads.
+    /// Another device moved the open document: sent by a manual sync, before its downloads,
+    /// or by a sleep or wake-up sync.
     Proposed(Proposal),
     /// The last status of a manual sync, however it ended: after `Applied`, before the check
     /// for an update.
