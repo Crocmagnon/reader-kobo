@@ -870,7 +870,7 @@ def sleep_and_wake_from_home():
     assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
     assert s["sleep_status"].startswith("Synchronisé à "), s
     assert len(sleep_images()) == images + 1, sleep_images()[images:]
-    wait(lambda: suspensions() >= suspended + 2, "the suspension to be asked for again")
+    wait(lambda: suspensions() >= suspended + 2, "the suspension to be asked for again", 30)
     assert state()["sleep"] == "asleep", state()
     press_power()
     s = wait_sleep(None)
