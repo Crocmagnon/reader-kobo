@@ -17,9 +17,9 @@ Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
 One run, about 8 min with the emulator already built:
 
 1. `dev/stack/up.sh`: articles, Readeck and reader-hub on free local ports.
-2. `target/e2e/Settings.toml` with only the `[reader-hub]` section, its library in
-   `target/e2e/library/` (emptied first). `Settings.toml` at the root becomes a link to it; an
-   existing one is kept in `target/e2e/Settings.toml.orig` and put back at the end.
+2. `target/e2e/Settings.toml` with only the `[reader-hub]` section and `cover-fill:` as
+   the sleep image, its library in `target/e2e/library/` (emptied first). `Settings.toml` at the
+   root becomes a link to it; an existing one is kept in `target/e2e/Settings.toml.orig` and put back at the end.
 3. `tools/emu-start.sh`, then the scenarios, a screenshot after each step in
    `target/e2e/shots/<scenario>/`.
 4. The emulator and the stack are stopped, `Settings.toml` restored. The first failed assertion
@@ -27,7 +27,8 @@ One run, about 8 min with the emulator already built:
 
 Assertions read `tools/emu state` (the current view, its titles or document page, the status
 line), the client's state file (`.reader-hub-state.json`: when the last sync happened, how it
-ended and what was adopted) and Readeck's API. Never pixels. Waits are bounded polls; the only
+ended and what was adopted), Readeck's API and the emulator's log (`target/emu.log`: how the
+sleep image was drawn). Never pixels. Waits are bounded polls; the only
 fixed pauses are 0.5 s to let a menu open or close, since menus are not in `state`, and 3 s where
 a scenario proves that nothing happens, 2 s for a rotation, 5 s to prove that a woken device
 stays awake (30 s where the timers of the sleep it woke from must have been cancelled). Taps use fixed coordinates of the Kobo Libra H2O home and
@@ -65,6 +66,7 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `question_on_wake` | Another e-reader's position, received by the sleep sync: no question under the sleep screen; at wake-up it is asked, the page not moved. |
 | `question_after_waking` | Another e-reader's position, written while the emulator sleeps: waking syncs, switching the radio on; a page turns meanwhile, then the question is asked, the page not moved. |
 | `sleep_under_the_dictionary` | With the dictionary over the book after a page turned, the sleep sync sends that page. |
+| `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |
 
 ## `tools/emu state`
 
