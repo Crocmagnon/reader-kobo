@@ -10,6 +10,7 @@ use std::os::unix::process::CommandExt;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
+use plato_core::sleep::{Sleep, Stage};
 use plato_core::anyhow::{Error, Context as ResultExt};
 use plato_core::chrono::Local;
 use sdl2::event::Event as SdlEvent;
@@ -320,11 +321,33 @@ fn main() -> Result<(), Error> {
                                                         context.fb.rect().height());
 
     let mut bus = VecDeque::with_capacity(4);
+    let mut sleep = Sleep::default();
+    // `Suspend` was received: there is no hardware to suspend.
+    let mut asleep = false;
+    let mut netup_held = false;
 
     'outer: loop {
         if let Some(queries) = queries.as_ref() {
             while let Ok((query, reply)) = queries.try_recv() {
-                reply.send(control::answer(query, view.as_ref(), &mut context)).ok();
+                let answer = match query {
+                    control::Query::NetUp { hold } => {
+                        netup_held = hold;
+                        if !hold && context.wifi.radio() != Radio::Off {
+                            tx.send(Event::Device(DeviceEvent::NetUp)).ok();
+                        }
+                        Ok(String::new())
+                    },
+                    query => {
+                        let sleeping = match sleep.stage() {
+                            _ if asleep => Some("asleep"),
+                            Some(Stage::Preparing) => Some("preparing"),
+                            Some(Stage::Suspending) => Some("suspending"),
+                            None => None,
+                        };
+                        control::answer(query, view.as_ref(), sleeping, &mut context)
+                    },
+                };
+                reply.send(answer).ok();
             }
         }
         let mut event_pump = sdl_context.event_pump().unwrap();
@@ -436,6 +459,26 @@ fn main() -> Result<(), Error> {
         while let Ok(evt) = rx.recv_timeout(Duration::from_millis(20)) {
             plato_core::reader_hub::ui::on_app_event(&evt, view.as_mut(), &tx, &mut rq, &mut context);
             match evt {
+                Event::Device(DeviceEvent::Button { code: ButtonCode::Power, status: ButtonStatus::Released, .. }) => {
+                    if sleep.stage().is_some() {
+                        asleep = false;
+                        let action = sleep.wake(view.as_mut(), &tx, &mut rq, &mut context);
+                        apply_wifi(action, "wake-up", &mut context, &tx);
+                    } else {
+                        sleep.fall_asleep(view.as_mut(), &tx, &mut bus, &mut rq, &mut context);
+                    }
+                },
+                Event::PrepareSuspend => {
+                    wait_for_all(&mut updating, &mut context);
+                    let action = sleep.prepare(&tx, &mut context);
+                    apply_wifi(action, "suspend", &mut context, &tx);
+                },
+                Event::Suspend => {
+                    if sleep.stage() == Some(Stage::Suspending) {
+                        asleep = true;
+                        println!("Asleep.");
+                    }
+                },
                 Event::Open(info) => {
                     let rotation = context.display.rotation;
                     if let Some(n) = info.reader.as_ref()
@@ -622,8 +665,9 @@ fn main() -> Result<(), Error> {
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },
                 Event::Device(DeviceEvent::NetUp) => {
-                    // Switched off before the simulated connection, or already connected.
-                    if context.wifi.radio() == Radio::Off || context.online {
+                    // Held by a script, asleep, switched off before the simulated connection, or
+                    // already connected.
+                    if netup_held || sleep.stage().is_some() || context.wifi.radio() == Radio::Off || context.online {
                         continue;
                     }
                     wifi_events::net_up(&mut context);
@@ -700,7 +744,8 @@ fn main() -> Result<(), Error> {
         }
     }
 
-    if context.settings.frontlight {
+    // Suspending, the light is off: the levels saved when going to sleep stay.
+    if context.settings.frontlight && sleep.stage() != Some(Stage::Suspending) {
         context.settings.frontlight_levels = context.frontlight.levels();
     }
 

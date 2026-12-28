@@ -546,25 +546,80 @@ def new_version_while_open():
     close_book()
 
 
-def offline():
+def stop_hub():
     env = stack.read_env()
-    titles = state()["titles"]
     os.kill(int(env["READER_HUB_PID"]), signal.SIGTERM)
     wait(lambda: not answers(env["READER_HUB_URL"]), "reader-hub to stop")
-    sync_from_menu()
-    s = state()
-    assert s["status"] == "Serveur injoignable", s
-    assert s["titles"] == titles, s
+
+
+def start_hub():
     run = STACK / "run"
     with open(run / "reader_hub.log", "a") as log:
         hub = subprocess.Popen([run / "reader-hub", "serve"], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                                env={**os.environ, "READER_HUB_CONFIG": str(run / "config.json")})
     with open(run / "env", "a") as f:  # for down.sh
         f.write(f"READER_HUB_PID={hub.pid}\n")
-    wait(lambda: answers(env["READER_HUB_URL"]), "reader-hub to restart")
+    wait(lambda: answers(stack.read_env()["READER_HUB_URL"]), "reader-hub to restart")
+
+
+def offline():
+    titles = state()["titles"]
+    stop_hub()
+    sync_from_menu()
+    s = state()
+    assert s["status"] == "Serveur injoignable", s
+    assert s["titles"] == titles, s
+    start_hub()
     sync_from_menu()
     assert synced_status(), state()
     assert state()["titles"] == titles, state()
+
+
+def press_power():
+    emu("button", "power")
+
+
+def wait_sleep(stage, timeout=20):
+    """The state, once `sleep` reads `stage` (None: awake)."""
+    return wait(lambda: (s := state())["sleep"] == stage and s, f"sleep to be {stage}", timeout)
+
+
+def sleep_and_wake_from_home():
+    # The emulator starts with the radio off: a sync that finds reader-hub down switches it on.
+    stop_hub()
+    sync_from_menu()
+    start_hub()
+    s = state()
+    assert s["radio"] != "off" and s["light"] > 0 and s["sleep"] is None, s
+    press_power()
+    s = wait_sleep("preparing")
+    assert s["sleep_screen"] and s["view"] == "home", s
+    shot("sleep-screen")
+    s = wait_sleep("suspending")
+    assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
+    suspending = time.monotonic()
+    wait_sleep("asleep", 30)
+    assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
+    press_power()
+    s = wait_sleep(None)
+    assert not s["sleep_screen"] and s["light"] > 0, s
+    pause()
+    shot("awake")
+    open_book(KEEPER)
+    close_book()
+
+
+def wake_while_preparing():
+    press_power()
+    s = wait_sleep("preparing")
+    assert s["sleep_screen"], s
+    press_power()
+    s = wait_sleep(None)
+    assert not s["sleep_screen"], s
+    time.sleep(5)  # past the 3 s after which it would have gone on
+    s = state()
+    assert s["sleep"] is None and not s["sleep_screen"] and s["light"] > 0, s
+    shot("still-awake")
 
 
 def answers(url):
@@ -577,7 +632,7 @@ def answers(url):
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
-             new_version_while_open, offline]
+             new_version_while_open, offline, sleep_and_wake_from_home, wake_while_preparing]
 
 
 # --- Setup and teardown.
