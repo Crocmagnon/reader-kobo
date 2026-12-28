@@ -34,7 +34,7 @@ La boucle principale reçoit chaque événement (toucher, bouton, fin de synchro
 ## Fonctionnement
 
 ```text
-   crates/plato (bibliothèque)                 
+   crates/plato (bibliothèque)
    ┌──────────────────────────────┐
    │ app.rs : la boucle           │
    │   ne connaît que `Platform`  │
@@ -63,7 +63,7 @@ Pour répondre à `tools/emu`, l'attente de l'événement suivant reçoit aussi 
 
 La fin de l'appli est traitée par chaque binaire, d'après ce que rend `run` : la Kobo écrit les fichiers que lit son lanceur, l'émulateur se relance pour « Redémarrer » et s'arrête dans les autres cas. L'extinction de l'éclairage avant un partage USB reste dans `run`, avant son retour.
 
-Les blocs du Voyage restent où ils sont, derrière leurs `cfg`. Seuls les blocs « pas Voyage » passent par `Platform`.
+Les blocs du Voyage restent où ils sont, derrière leurs `cfg`. Seuls les blocs « pas Voyage » passent par `Platform` ; le Voyage reçoit une version minimale, qui garde son comportement actuel.
 
 ### Points délicats dans l'émulateur
 
@@ -78,14 +78,18 @@ Les blocs du Voyage restent où ils sont, derrière leurs `cfg`. Seuls les blocs
 Il prend les comportements de la Kobo :
 
 - en quittant un livre, l'écran reprend l'orientation d'avant l'ouverture, au lieu de revenir toujours au portrait ;
-- au démarrage, il rouvre le livre qui était ouvert à la fermeture ;
+- au démarrage, il rouvre le livre qui était ouvert à la dernière sauvegarde des réglages (mise en veille ou arrêt normal) ;
 - le message « Wi-Fi connecté » s'affiche ;
 - l'affichage est mis à jour après chaque événement, et non après un lot ;
-- « Connexion USB » répond que le lanceur de la Kobo manque.
+- « Connexion USB » répond que le lanceur de la Kobo manque ;
+- le verrou d'orientation, l'ouverture d'un nouveau livre sur sa table des matières et le bouton de lumière ont un effet ;
+- l'orientation enregistrée d'un livre n'est reprise que si elle fait passer du portrait au paysage ou l'inverse.
 
-Les scénarios que cela dérange sont adaptés, sans retirer de vérification.
+Les scénarios que cela dérange sont adaptés, sans retirer de vérification. Un cas connu : `answer_survives_a_crash` tue l'émulateur puis le relance. Selon le scénario passé avant lui, le livre se rouvrira ou non ; il doit repartir de réglages neufs.
 
-Les raccourcis Maj+S, Maj+P et Maj+C, qui affichent les écrans de veille, d'extinction et de partage, disparaissent : ils modifient la vue hors de la boucle. P montre l'écran de veille et P maintenu celui d'extinction, juste avant l'arrêt. L'écran de partage ne se voit plus dans l'émulateur.
+L'affichage après chaque événement peut ralentir la suite, qui prend environ 3 min pour une limite de 3 min 30. La durée est mesurée dès que la seconde PR tourne.
+
+Les raccourcis Maj+S, Maj+P et Maj+C, qui affichent les écrans de veille, d'extinction et de partage, disparaissent : ils modifient la vue hors de la boucle. P montre toujours l'écran de veille. Les écrans d'extinction et de partage ne se voient plus dans l'émulateur : le premier n'apparaît qu'un instant, avant que la fenêtre se ferme.
 
 ## Livraison
 
