@@ -59,7 +59,9 @@ shots_dir, shot_n = None, 0
 # --- Driving the emulator.
 
 def emu(*args):
-    out = subprocess.run([ROOT / "tools/emu", *map(str, args)], capture_output=True, text=True).stdout.strip()
+    # Bounded: a frozen emulator fails the scenario instead of blocking the run.
+    out = subprocess.run([ROOT / "tools/emu", *map(str, args)], capture_output=True, text=True,
+                         timeout=30).stdout.strip()
     if not out.startswith("ok"):
         raise RuntimeError(f"tools/emu {' '.join(map(str, args))}: {out}")
     return out[3:]
@@ -1200,12 +1202,15 @@ def start_stack():
         raise RuntimeError(f"up.sh failed:\n{log.read_text()}")
 
 
-def check_first_sync():
-    """Fails the startup with what tells why, should the list be empty after the first sync."""
-    listed = state()
-    if KEEPER not in listed.get("titles", []):
+def wait_first_sync():
+    """Until the emulator lists the articles. The status line and the list are updated in order by
+    its main loop; the state file is written by the sync thread, sometimes before the list is
+    filled."""
+    try:
+        wait(synced_status, "the client's first sync")
+    except TimeoutError as e:
         log = (WORK / "emu.log").read_text()[-4000:]
-        raise RuntimeError(f"the articles are not listed after the first sync {last_sync()}: {listed}\n{log}")
+        raise RuntimeError(f"no first sync; last sync: {last_sync()}, state: {state()}\n{log}") from e
 
 
 def run_scenario(scenario):
@@ -1240,8 +1245,7 @@ def worker(keep):
             start_stack()
             write_settings()
             start_emulator()
-            wait(last_sync, "the client's first sync")  # every scenario starts from a synced list
-            check_first_sync()
+            wait_first_sync()  # every scenario starts from a synced list
         except Exception:
             send({"name": f"worker {WORK.name}", "trace": traceback.format_exc()})
             return
@@ -1283,7 +1287,8 @@ def dispatch(workers, queue, failures):
                     running.pop(w, None)
                     if result["trace"]:
                         print(f"{result['name']} ... {result.get('notes', '')}FAILED", flush=True)
-                        failures.append((result["name"], result["trace"]))
+                        log = E2E / str(workers.index(w) + 1) / "emu.log"
+                        failures.append((f"{result['name']} (emulator's log: {log})", result["trace"]))
                     else:
                         print(f"{result['name']} ... {result['notes']}ok ({result['seconds']:.1f} s)", flush=True)
                 try:
