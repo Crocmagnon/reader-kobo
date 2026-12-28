@@ -2,6 +2,10 @@
 
 Status: study, waiting for Gabriel's choice. Date: 2026-12-03.
 
+Update 2026-12-28: images now show in their own orientation, and `cover-fill:` stretches the cover
+over the whole screen (`2026-12-28-couverture-veille-design.md`). What follows describes Plato
+before these changes.
+
 Question: can reader-kobo's sleep screen be changed?
 
 ## Verdict

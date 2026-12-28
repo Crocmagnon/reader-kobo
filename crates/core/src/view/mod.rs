@@ -49,6 +49,7 @@ pub mod wikipedia;
 pub mod calculator;
 pub mod sketch;
 pub mod touch_events;
+pub mod turn;
 pub mod rotation_values;
 
 use std::ops::{Deref, DerefMut};
