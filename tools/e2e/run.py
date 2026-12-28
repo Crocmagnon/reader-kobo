@@ -646,14 +646,21 @@ def radio_off():
         assert wake_up()["radio"] == "off", state()
 
 
-def turn_a_page():
-    """Turns to another page of the open Keeper, back if it can; returns reader-hub's revision
-    from before."""
-    rev, page = hub_rev(KEEPER), state()["page"]
+def other_page():
+    """Turns to another page of the open book, back if it can; returns that page. A page is an
+    offset in the book, not 0 for the first one."""
+    page = state()["page"]
     emu("button", "backward")
     pause()
     if state()["page"] == page:
         forward()
+    return state()["page"]
+
+
+def turn_a_page():
+    """Turns to another page of the open Keeper; returns reader-hub's revision from before."""
+    rev = hub_rev(KEEPER)
+    other_page()
     return rev
 
 
@@ -759,9 +766,7 @@ def wake_during_the_sleep_sync():
         assert not s["sleep_screen"] and s["light"] == light > 0, s
     finally:
         os.kill(pid, signal.SIGCONT)
-    page = state()["page"]
-    emu("button", "forward" if page == 0 else "backward")
-    wait(lambda: state()["page"] != page, "a page turned")
+    other_page()
     wait(lambda: last_sync() not in (None, before), "the sleep sync to end")
     assert last_sync()[1] == "Ok", last_sync()
     assert hub_rev(KEEPER) > rev, "the page was not sent"
@@ -786,6 +791,26 @@ def question_on_wake():
     wake_up()
     q = question()
     assert state()["page"] == here, state()
+    answer(q["stay"])
+    close_book()
+
+
+def question_after_waking():
+    keeper_turned()
+    press_power()
+    wait_sleep("suspending", 30)
+    move_elsewhere(KEEPER, 0.9)  # read on another e-reader while this one sleeps
+    stop_hub()
+    emu("netup", "hold")
+    page = state()["page"]
+    s = wake_up()
+    assert s["page"] == page and s["question"] is None, s
+    wait(lambda: state()["radio"] == "on", "the radio on", 10)
+    turned = other_page()
+    start_hub()
+    emu("netup", "release")
+    q = question()
+    assert state()["page"] == turned, state()
     answer(q["stay"])
     close_book()
 
@@ -818,7 +843,8 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
              new_version_while_open, offline, sleep_and_wake_from_home, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
-             wake_during_the_sleep_sync, question_on_wake, sleep_under_the_dictionary]
+             wake_during_the_sleep_sync, question_on_wake, question_after_waking,
+             sleep_under_the_dictionary]
 
 
 # --- Setup and teardown.

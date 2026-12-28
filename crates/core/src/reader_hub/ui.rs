@@ -45,7 +45,7 @@ pub struct Session {
     shown: Option<Proposal>,
     /// Document and revision of the last answer, a silent adoption included.
     answered: Option<(String, i64)>,
-    /// The number of the last sleep sync.
+    /// The number of the last sync started by going to sleep or waking up.
     sleeps: u32,
 }
 
@@ -210,8 +210,23 @@ pub fn update_selected(context: &Context) {
 
 impl Session {
     fn suspending(&mut self, library: &Library, may_ask_wifi: bool) -> Option<u32> {
-        if self.library_path != library.home || self.open.lock().unwrap().is_none() {
+        let seq = self.light_sync(library, may_ask_wifi);
+        if seq.is_none() {
             self.tx.send(Command::Interrupt).ok();
+        }
+        seq
+    }
+
+    fn waking(&mut self, library: &Library, may_ask_wifi: bool) {
+        if let Some(seq) = self.light_sync(library, may_ask_wifi) {
+            eprintln!("reader-hub: woken with a book open: starting sync {seq}");
+        }
+    }
+
+    /// With a reader-hub book open, records its state and starts a sync without downloads: its
+    /// number.
+    fn light_sync(&mut self, library: &Library, may_ask_wifi: bool) -> Option<u32> {
+        if self.library_path != library.home || self.open.lock().unwrap().is_none() {
             return None;
         }
         self.sleeps += 1;
@@ -447,6 +462,15 @@ pub fn suspending(context: &mut Context) -> Option<u32> {
     context.reader_hub.as_mut()?.suspending(&context.library, may_ask_wifi)
 }
 
+/// The device woke up after its radio was switched off. With a reader-hub book open, syncs it as
+/// before a sleep, for a position another device sent meanwhile. Nothing waits for its end.
+pub fn waking(context: &mut Context) {
+    let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
+    if let Some(s) = context.reader_hub.as_mut() {
+        s.waking(&context.library, may_ask_wifi);
+    }
+}
+
 /// The sleep sync ran out of time: the worker stops waiting for Wi-Fi.
 pub fn sleep_limit(context: &Context) {
     if let Some(s) = &context.reader_hub {
@@ -652,6 +676,25 @@ mod tests {
         assert_eq!(s.suspending(&library, true), None);
         assert_eq!(rx.try_recv(), Ok(Command::Interrupt));
         assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
+    fn waking_with_a_book_open_starts_the_next_light_sync() {
+        let dir = crate::reader_hub::test_support::TempDir::new("wake-sync");
+        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut s = synced_session(tx, &library);
+        s.waking(&library, true);
+        assert!(rx.try_recv().is_err(), "no book open");
+        *s.open.lock().unwrap() = Some("doc".to_string());
+        s.suspending(&library, true);
+        assert_eq!(rx.try_iter().last(), Some(Command::Sleep { seq: 1, may_ask_wifi: true }));
+        s.waking(&library, false);
+        // Its own number: its end must not be taken for that of a later sleep sync.
+        assert_eq!(rx.try_iter().last(), Some(Command::Sleep { seq: 2, may_ask_wifi: false }));
+        s.library_path = PathBuf::new();
+        s.waking(&library, true);
+        assert!(rx.try_recv().is_err(), "another library selected");
     }
 
     #[test]

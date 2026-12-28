@@ -12,10 +12,11 @@ Passer d'une liseuse à l'autre sans fermer son livre. Aujourd'hui, la position 
 - Si une position venue d'ailleurs arrive, montrer où elle mène (chapitre, page, pourcentage) et demander avant de bouger.
 - Continuer à lire pendant la synchro.
 - Synchroniser aussi à la mise en veille, livre ouvert, sans retenir la veille plus de 20 s.
+- Synchroniser au réveil, livre ouvert (ajouté le 2026-12-28, à la demande de Gabriel après les essais de la veille).
 
 ## Non-objectifs
 
-- Synchro automatique pendant la lecture, ou au réveil.
+- Synchro automatique pendant la lecture.
 - Synchro à la mise en veille depuis l'accueil : rien ne change.
 - Mise en veille du Kindle Voyage, qui a son propre chemin : rien ne change. La synchro à la main y fonctionne.
 - Changer le serveur ou ses règles. reader-xteink a sa propre issue (#86).
@@ -59,14 +60,14 @@ Le menu principal du lecteur commence par « Synchroniser » quand le livre ouve
 
 - **Y aller** : le livre va à la position reçue. L'ancienne page entre dans l'historique de navigation, on peut donc y revenir.
 - **Rester ici** : la page courante devient la référence. Elle part à la synchro suivante (à la main, à la veille ou à la fermeture) et remplace la position reçue, même si elle est moins avancée.
-- **Toucher à côté** : la question se ferme et le livre reste à sa page, mais rien n'est décidé. À la prochaine synchro manuelle ou de veille :
+- **Toucher à côté** : la question se ferme et le livre reste à sa page, mais rien n'est décidé. À la prochaine synchro manuelle, de veille ou de réveil :
   - si tu as tourné des pages et dépassé la position reçue, ta page l'emporte sans question ;
   - sinon, la question revient.
 - **Fermer le livre sans répondre** : comme aujourd'hui, la synchro de fermeture tranche. Si tu as tourné des pages, la position la plus avancée gagne ; sinon, c'est la position reçue. Quand la position reçue gagne, le livre s'y rouvrira.
 
 ### Quand la question apparaît
 
-- Après une synchro manuelle ou de veille seulement. Les synchros automatiques qui peuvent déjà tourner pendant la lecture (« Ajouter à Readeck », retour du réseau après une pause) restent muettes. *(Choix de conception : ne pas interrompre une lecture que personne n'a interrompue.)*
+- Après une synchro manuelle, de veille ou de réveil seulement. Les synchros automatiques qui peuvent déjà tourner pendant la lecture (« Ajouter à Readeck », retour du réseau après une pause) restent muettes. *(Choix de conception : ne pas interrompre une lecture que personne n'a interrompue.)*
 - Dès la réponse du serveur, sans attendre les téléchargements.
 - Si elle arrive sous l'écran de veille, ou pendant qu'autre chose est affiché par-dessus le livre (dictionnaire…), elle attend que le livre soit de nouveau à l'écran. Rien ne se dessine sur l'écran de veille.
 - Pas de question si la position reçue tombe sur la page affichée : elle est adoptée en silence.
@@ -88,6 +89,16 @@ L'écran de veille s'affiche tout de suite et l'éclairage s'éteint au même mo
 | Réveil pendant la synchro | la lecture reprend aussitôt, la synchro finit en arrière-plan |
 
 Une synchro déjà en cours au moment de la veille n'est plus coupée si un livre reader-hub est ouvert : elle dispose des mêmes 20 s.
+
+## Au réveil
+
+Avec un livre reader-hub ouvert, un réveil lance la même passe que la mise en veille : positions et statuts, sans téléchargement ni recherche de mise à jour. Elle rattrape ce qui a été lu sur l'autre liseuse pendant la veille. La lecture reprend tout de suite ; si une autre page a été reçue, la question s'affiche quand la réponse arrive, 6 à 8 s après un réveil radio éteinte.
+
+- Wi-Fi « Éteint » ou synchros en pause : la radio ne s'allume pas.
+- Réveil avant que la radio soit coupée (synchro de veille encore en cours, ou pas commencée) : pas de seconde synchro.
+- Nouvelle veille pendant cette synchro : elle suit les règles de la mise en veille, avec ses 20 s.
+
+Contrepartie acceptée par Gabriel : le Wi-Fi s'allume à chaque réveil, et la question peut arriver alors que la lecture a repris. En mode « Autorisé », la radio reste allumée après la synchro jusqu'à `wifi-idle-off` minutes sans usage (3 par défaut), ou jusqu'à la veille suivante.
 
 ## Pourquoi 20 s
 
@@ -144,10 +155,11 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
 
 ## Livraison
 
-Deux PR, chacune utile seule et essayée sur les deux liseuses avant d'être fusionnée :
+Trois PR, chacune utile seule et essayée sur les deux liseuses avant d'être fusionnée :
 
 1. **Synchro à la main et question.**
 2. **Synchro de mise en veille.**
+3. **Synchro au réveil.**
 
 ## Ce qui montre que ça marche
 
@@ -170,7 +182,9 @@ Essais sur la H₂O et la Colour :
 - Plato arrêté entre l'adoption d'une position avec une nouvelle version du fichier et l'écriture de la bibliothèque : des pages lues ensuite peuvent être perdues si une position plus récente arrive à la fermeture, et une page immobile peut remplacer la position adoptée. Déjà le cas avant cette conception. *(Accepté par Gabriel le 2026-12-28.)*
 - Ancienne version d'un livre abîmée sur la liseuse : la page immobile peut être renvoyée. Reprendre la version de la position connue quand son début correspond au nom du fichier, et ne calculer le sha256 qu'à défaut, réglerait l'essentiel ; ce calcul relit aujourd'hui le fichier entier à chaque synchro tant que la nouvelle version n'est pas adoptée.
 - Fermer le livre sous la question n'écrit pas de trace « closed without an answer ».
-- Synchro au réveil, ou à intervalle pendant la lecture.
+- Synchro à intervalle pendant la lecture.
+- Une veille loin de tout réseau met les synchros automatiques en pause : au réveil suivant, même revenu à portée, rien n'est tenté avant une synchro à la main ou une connexion.
+- Limite de 20 s atteinte pendant une requête, puis réveil avant la réponse : si celle-ci arrive et déplace un autre livre que celui ouvert, l'ancienne page de cet autre livre peut écraser la position reçue. Très improbable, la radio étant coupée à la limite ; même mécanisme, antérieur, quand on ferme un livre ou synchronise à la main pendant une passe.
 - Synchro de veille depuis l'accueil.
 - Deux fichiers de même taille écrits dans la même seconde ont la même empreinte : le second remplace le premier dans la bibliothèque, et ils partageraient leur position. Déjà le cas avant cette conception.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.

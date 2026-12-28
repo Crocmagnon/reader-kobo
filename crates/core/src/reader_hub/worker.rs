@@ -67,8 +67,8 @@ pub enum Command {
     /// The device is going to sleep: a Wi-Fi wait, running or about to start, ends at once,
     /// without pausing. Nothing otherwise.
     Interrupt,
-    /// The device is going to sleep with a book open: a light sync (no download, no update
-    /// check), always answered by `Notice::SleepDone(seq)`. `may_ask_wifi` as in `Sync`.
+    /// The device is going to sleep, or woke up, with a book open: a light sync (no download, no
+    /// update check), always answered by `Notice::SleepDone(seq)`. `may_ask_wifi` as in `Sync`.
     Sleep { seq: u32, may_ask_wifi: bool },
     /// The time given to the sleep sync ran out, at `at`: ends a Wi-Fi wait, as a failure if
     /// the wait had started by then, as `Interrupt` otherwise. A sleep sync still queued won't
@@ -108,8 +108,8 @@ pub enum Notice {
     /// A reply was adopted: Plato applies the plan and refreshes from the manifest.
     Applied(NativePlan, Reply),
     Update(UpdateNotice),
-    /// Another device moved the open document: sent by a manual or sleep sync, before its
-    /// downloads.
+    /// Another device moved the open document: sent by a manual sync, before its downloads,
+    /// or by a sleep or wake-up sync.
     Proposed(Proposal),
     /// The last status of a manual sync, however it ended: after `Applied`, before the check
     /// for an update.

@@ -180,9 +180,10 @@ impl Sleep {
             context.frontlight.set_warmth(levels.warmth);
             context.frontlight.set_intensity(levels.intensity);
         }
-        // `Syncing` has not switched the radio off.
+        // `Syncing` has not switched the radio off, and its sync goes on.
         if stage == Stage::Suspending {
             action = context.wifi.resume(Instant::now());
+            reader_hub::waking(context);
         }
         if let Some(index) = locate::<Intermission>(view) {
             let rect = *view.child(index).rect();
