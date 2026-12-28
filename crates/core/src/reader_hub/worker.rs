@@ -11,7 +11,7 @@ use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, record_local, record_save};
 use super::domain::types::{
     Batch, Candidate, Choice, ClientState, LocalDoc, LocalStatus, NativeDoc, NativePlan, Position,
-    Reply, SaveRequest, SyncOutcome, SyncResult,
+    Reply, SaveRequest, SyncOutcome, SyncResult, Update,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
 use crate::document::epub::EpubDocument;
@@ -76,6 +76,8 @@ pub enum Command {
     Update { install: Option<Offer>, may_ask_wifi: bool },
     /// The reader's answer to a `Notice::Proposed`.
     Answer(Proposal, Choice),
+    /// A `Notice::Proposed` on the displayed page, adopted without asking.
+    Adopt(Proposal),
 }
 
 /// A position received for the open document.
@@ -388,7 +390,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
             }
             Command::Interrupt => {}
-            Command::Answer(proposal, choice) => self.answer(proposal, choice),
+            Command::Answer(proposal, choice) => self.answer(proposal, choice, &format!("{choice:?}")),
+            Command::Adopt(proposal) => self.answer(proposal, Choice::Go, "on the displayed page, adopted"),
             Command::Snapshot(docs) => {
                 let docs: Vec<LocalDoc> = docs.iter().map(|d| self.local_doc(d)).collect();
                 record_local(&mut self.state, &docs);
@@ -410,10 +413,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         None
     }
 
-    fn answer(&mut self, Proposal { candidate: c, offset }: Proposal, choice: Choice) {
+    fn answer(&mut self, Proposal { candidate: c, offset }: Proposal, choice: Choice, how: &str) {
         let taken = answer(&mut self.state, &c, choice);
         eprintln!(
-            "reader-hub: position received for {}: {choice:?} at revision {}{}",
+            "reader-hub: position received for {}: {how} at revision {}{}",
             c.id,
             c.position_rev,
             if taken { "" } else { ", ignored" },
@@ -706,6 +709,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 .map(|(url, id)| SaveRequest { id: id.clone(), url: url.clone() })
                 .collect(),
         };
+        eprintln!("reader-hub: {}", describe(&batch.updates));
         let mut reply = match self.hub.sync(&batch) {
             Ok(r) => r,
             Err(HubError::NoNetwork) => return None,
@@ -873,6 +877,21 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             eprintln!("reader-hub: can't save the state: {}", e);
         }
     }
+}
+
+/// A batch in the log: never its links.
+fn describe(updates: &[Update]) -> String {
+    let positions: String = updates
+        .iter()
+        .filter_map(|u| {
+            let p = u.position.as_ref()?;
+            Some(format!(
+                ", {} at spine {} fraction {:.4} of {:.12} on revision {}",
+                u.document_id, p.spine, p.fraction, p.file, u.base_rev,
+            ))
+        })
+        .collect();
+    format!("sending {} updates{positions}", updates.len())
 }
 
 /// The version of the file of `id` whose name starts with `start`: the sha256 of its content.

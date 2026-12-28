@@ -269,7 +269,13 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
     let Some(reader) = view.downcast_mut::<Reader>().filter(|r| !r.is_ephemeral()) else { return };
     let Some(s) = context.reader_hub.as_mut() else { return };
     if dialog.is_none() {
-        s.shown = None;
+        // An answer takes `shown` before the box closes.
+        if let Some(p) = s.shown.take() {
+            eprintln!(
+                "reader-hub: position question for {} at revision {} closed without an answer",
+                p.candidate.id, p.candidate.position_rev,
+            );
+        }
     }
     if !reader.shows_book() {
         return;
@@ -305,9 +311,15 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
         if let Some(reader) = view.downcast_mut::<Reader>() {
             reader.keep_received(proposal.offset, context);
         }
-        send_answer(context, proposal, Choice::Go);
+        if let Some(s) = &context.reader_hub {
+            s.tx.send(Command::Adopt(proposal)).ok();
+        }
         return;
     }
+    eprintln!(
+        "reader-hub: position question shown for {} at revision {}",
+        proposal.candidate.id, proposal.candidate.position_rev,
+    );
     s.shown = Some(proposal);
     let lines = vec![
         "Position plus récente trouvée".to_string(),
