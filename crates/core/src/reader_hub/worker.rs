@@ -17,10 +17,11 @@ use super::domain::update::{worth_offering, Offer, UpdateError};
 use crate::document::epub::EpubDocument;
 use crate::document::Document;
 use crate::settings::ReaderHubSettings;
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -814,15 +815,20 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     /// `d` with a protocol position.
     fn local_doc(&mut self, d: &NativeDoc) -> LocalDoc {
         let known = self.state.docs.get(&d.id).and_then(|s| s.local.position.as_ref());
-        let server = self
-            .state
-            .manifest
-            .as_ref()
-            .and_then(|m| m.documents.iter().find(|s| s.id == d.id))
-            .map(|s| &s.state.position);
+        let listed = self.state.manifest.as_ref().and_then(|m| m.documents.iter().find(|s| s.id == d.id));
+        let old = listed.is_some_and(|s| s.file != d.version);
+        let version = if old { whole_version(&self.dir, &d.id, &d.version) } else { d.version.clone() };
+        let server = listed.map(|s| &s.state.position);
         let position = match (d.status, d.offset) {
+            // The library is behind a position already known in the new version: its page is
+            // not one the reader turned to.
+            (LocalStatus::Reading, Some(_))
+                if old && known.is_some_and(|k| listed.is_some_and(|s| s.file == k.file)) =>
+            {
+                known.cloned()
+            }
             (LocalStatus::Reading, Some(offset)) => {
-                self.positions.to_protocol(&d.id, &d.version, offset, known, server)
+                self.positions.to_protocol(&d.id, &version, offset, known, server)
             }
             _ => None,
         };
@@ -854,6 +860,16 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         if let Err(e) = self.store.save(&self.state) {
             eprintln!("reader-hub: can't save the state: {}", e);
         }
+    }
+}
+
+/// The version of the file of `id` whose name starts with `start`: the sha256 of its content.
+fn whole_version(dir: &Path, id: &str, start: &str) -> String {
+    let hash = fs::read(dir.join(file_name(id, start)))
+        .map(|bytes| Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>());
+    match hash {
+        Ok(h) if h.starts_with(start) => h,
+        _ => start.to_string(),
     }
 }
 
@@ -944,6 +960,10 @@ impl Positions {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::Library;
+    use crate::metadata::ReaderInfo;
+    use crate::reader_hub::adapters::plato;
+    use crate::settings::LibraryMode;
     use crate::reader_hub::domain::fixtures::*;
     use crate::reader_hub::adapters::package::tests::{good_files, package};
     use crate::reader_hub::domain::ports::{Downloaded, HubError};
@@ -2155,6 +2175,248 @@ mod tests {
         assert_eq!(positions, [Some(article_at(turned))]);
         // Not fetched while the book counts as open, then by the pass that follows.
         assert_eq!(*hub.fetched.lock().unwrap(), [(2, "v2".to_string())]);
+    }
+
+    /// The version of `ARTICLE`, as reader-hub names it: the sha256 of the file.
+    fn article_version() -> String {
+        sha2::Sha256::digest(fs::read(ARTICLE).unwrap()).iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// The protocol position of `offset` in `ARTICLE`, as version `version`.
+    fn position_in(version: &str, offset: usize) -> Position {
+        Position { file: version.into(), ..article_at(offset) }
+    }
+
+    /// Doc "d" as reader-hub lists it in version `file`, its position `position`.
+    fn listed(file: &str, rev: i64, write: &str, position: Position) -> Reply {
+        let mut state = server_state(1, "reading", 0.0, rev, write);
+        state.position = position;
+        let mut d = doc("d", state);
+        d.file = file.into();
+        manifest(vec![d])
+    }
+
+    /// Plato beside a rig: its library in the rig's directory, holding "d" in the version of
+    /// `ARTICLE` read at 10 %, and the manifest its session knows.
+    struct Plato {
+        lib: Library,
+        manifest: Reply,
+        v1: String,
+    }
+
+    impl Plato {
+        /// The rig adopted that page at revision 3.
+        fn rig(name: &str, hub: FakeHub) -> (Rig, Plato) {
+            let v1 = article_version();
+            let read = position_in(&v1, offset_of(&pos(0.1)));
+            let known = listed(&v1, 3, "w0", read.clone());
+            let mut state = read_at(read);
+            state.manifest = Some(known.clone());
+            let r = rig(name, state, WIFI_WAIT, hub);
+            fs::copy(ARTICLE, r.dir.join(file_name("d", &v1))).unwrap();
+            let lib = Library::new(&r.dir, LibraryMode::Database).unwrap();
+            let mut p = Plato { lib, manifest: known.clone(), v1 };
+            p.apply(&NativePlan::default(), known, false);
+            p.read(&pos(0.1));
+            (r, p)
+        }
+
+        fn apply(&mut self, plan: &NativePlan, manifest: Reply, open: bool) {
+            plato::apply(&mut self.lib, plan, &manifest, open.then_some("d"));
+            self.manifest = manifest;
+        }
+
+        /// The path of the version of "d" the library holds.
+        fn path(&self) -> PathBuf {
+            let paths: Vec<_> = self.lib.db.values().map(|i| i.file.path.clone()).collect();
+            assert_eq!(paths.len(), 1, "{paths:?}");
+            paths[0].clone()
+        }
+
+        fn reader(&self) -> Option<ReaderInfo> {
+            self.lib.db.values().next().unwrap().reader.clone()
+        }
+
+        fn set_reader(&mut self, reader: ReaderInfo) {
+            let path = self.path();
+            self.lib.sync_reader_info(path, &reader);
+        }
+
+        fn read(&mut self, at: &Position) {
+            self.set_reader(ReaderInfo { current_page: offset_of(at), ..ReaderInfo::default() });
+        }
+
+        fn snapshot(&self) -> Command {
+            Command::Snapshot(plato::local_docs(&self.lib, &self.manifest))
+        }
+
+        /// A pass answered by `reply`, the library applying it; returns the batch sent.
+        fn sync(&mut self, r: &Rig, reply: Reply, open: bool) -> Batch {
+            if open {
+                open_d(r);
+            } else {
+                close(r);
+            }
+            r.hub.replies.lock().unwrap().push_back(Ok(reply));
+            r.send(self.snapshot());
+            r.send(MANUAL);
+            loop {
+                match r.notices.recv_timeout(Duration::from_secs(5)).expect("a reply applied") {
+                    // The ticker would keep the wait alive forever.
+                    Notice::Status(StatusLine::Unreachable) => panic!("unreachable"),
+                    Notice::Proposed(p) => panic!("proposed: {p:?}"),
+                    Notice::Applied(plan, manifest) => {
+                        self.apply(&plan, manifest, open);
+                        return r.hub.sent.lock().unwrap().last().unwrap().clone();
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    fn positions(batch: &Batch) -> Vec<Option<Position>> {
+        batch.updates.iter().map(|u| u.position.clone()).collect()
+    }
+
+    /// A new version is announced while the old one is on screen: its pages keep being sent,
+    /// and the last one is found again in the new version.
+    fn pages_read_over_a_new_version(name: &str, foreign: bool) {
+        let (r, mut p) = Plato::rig(name, FakeHub::default());
+        let v1 = p.v1.clone();
+        let other = position_in("v2", offset_of(&pos(0.2)));
+        let announced = match foreign {
+            true => listed("v2", 4, "other", other),
+            false => listed("v2", 3, "w0", position_in("v2", offset_of(&pos(0.1)))),
+        };
+        assert!(p.sync(&r, announced.clone(), true).updates.is_empty());
+
+        p.read(&pos(0.6));
+        let turned = offset_of(&pos(0.6));
+        r.hub.replies.lock().unwrap().push_back(Ok(announced));
+        r.send(p.snapshot());
+        r.send(MANUAL);
+        let sent = loop {
+            if let Notice::Applied(plan, manifest) = r.notices.recv_timeout(Duration::from_secs(5)).unwrap() {
+                p.apply(&plan, manifest, true);
+                break r.hub.sent.lock().unwrap().last().unwrap().clone();
+            }
+        };
+        assert_eq!(positions(&sent), [Some(position_in(&v1, turned))]);
+
+        // reader-hub keeps our page, the most advanced, converted into the new version.
+        let rev = if foreign { 5 } else { 4 };
+        let kept = listed("v2", rev, &sent.updates[0].id, position_in("v2", turned));
+        assert!(p.sync(&r, kept, false).updates.is_empty());
+        assert_eq!(p.path(), Path::new("d-v2.epub"));
+        assert_eq!(p.reader().unwrap().current_page, turned);
+    }
+
+    #[test]
+    fn pages_read_over_a_new_version_are_sent() {
+        pages_read_over_a_new_version("new-version", false);
+    }
+
+    #[test]
+    fn pages_read_over_a_new_version_beat_a_position_received_with_it() {
+        pages_read_over_a_new_version("new-version-foreign", true);
+    }
+
+    #[test]
+    fn an_unmoved_old_version_sends_nothing() {
+        let (r, mut p) = Plato::rig("old-unmoved", FakeHub::default());
+        let v1 = p.v1.clone();
+        let foreign = listed("v2", 4, "other", position_in("v2", offset_of(&pos(0.2))));
+        // Announced, then seen again: the position received is left pending.
+        for _ in 0..3 {
+            assert!(p.sync(&r, foreign.clone(), true).updates.is_empty());
+        }
+        assert_eq!(r.store.lock().unwrap().docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+
+        // A page turned, then acknowledged: reader-hub converted it, and it is adopted.
+        p.read(&pos(0.6));
+        r.send(p.snapshot());
+        let write = (0..1000)
+            .find_map(|_| {
+                std::thread::sleep(Duration::from_millis(5));
+                r.store.lock().unwrap().queue.first().map(|u| u.id.clone())
+            })
+            .expect("a page queued");
+        let translated = position_in("v2", offset_of(&pos(0.6)) + 1);
+        let ack = listed("v2", 5, &write, translated.clone());
+        assert_eq!(positions(&p.sync(&r, ack.clone(), true)), [Some(position_in(&v1, offset_of(&pos(0.6))))]);
+        assert_eq!(r.store.lock().unwrap().docs["d"].adopted.as_ref().unwrap().position, translated);
+        assert!(p.sync(&r, ack, true).updates.is_empty());
+    }
+
+    /// The new version's position was adopted but never reached the library (Plato stopped in
+    /// between): the old page is not read as a page turned.
+    #[test]
+    fn a_position_known_in_the_new_version_is_not_answered_by_the_old_page() {
+        let (r, mut p) = Plato::rig("old-known-newer", FakeHub::default());
+        let known = position_in("v2", offset_of(&pos(0.7)));
+        let (_, mut state, ..) = r.finish();
+        let d = state.docs.get_mut("d").unwrap();
+        d.adopted.as_mut().unwrap().position = known.clone();
+        d.local.position = Some(known.clone());
+        state.manifest = Some(listed("v2", 3, "w0", known.clone()));
+        p.manifest = state.manifest.clone().unwrap();
+        let r = rig("old-known-newer-after", state, WIFI_WAIT, FakeHub::default());
+        fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
+        r.send(p.snapshot());
+        let (_, state, ..) = r.finish();
+        assert!(state.queue.is_empty(), "{:?}", state.queue);
+        assert_eq!(state.docs["d"].local.position, Some(known));
+    }
+
+    #[test]
+    fn a_closed_book_whose_new_version_failed_to_download_keeps_its_page() {
+        let hub = FakeHub::default();
+        hub.cut.lock().unwrap().insert("v2".into());
+        let (r, mut p) = Plato::rig("old-download-failed", hub);
+        let v1 = p.v1.clone();
+        let foreign = listed("v2", 4, "other", position_in("v2", offset_of(&pos(0.2))));
+        assert!(p.sync(&r, foreign.clone(), false).updates.is_empty());
+        assert_eq!(p.path(), PathBuf::from(file_name("d", &v1)));
+
+        // Still the old version, and unmoved: nothing to send, the page stays.
+        r.hub.cut.lock().unwrap().insert("v2".into());
+        assert!(p.sync(&r, foreign.clone(), false).updates.is_empty());
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.1)));
+
+        p.read(&pos(0.6));
+        r.hub.cut.lock().unwrap().insert("v2".into());
+        let sent = p.sync(&r, foreign, false);
+        assert_eq!(positions(&sent), [Some(position_in(&v1, offset_of(&pos(0.6))))]);
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.6)));
+    }
+
+    #[test]
+    fn the_status_of_an_old_version_is_not_a_gesture() {
+        let finished = ReaderInfo { finished: true, ..ReaderInfo::default() };
+        for (name, status, reader, local) in [
+            ("old-finished", "read", Some(finished), LocalStatus::Finished),
+            ("old-new", "unread", None, LocalStatus::New),
+        ] {
+            let (r, mut p) = Plato::rig(name, FakeHub::default());
+            let mut state = r.store.lock().unwrap().clone();
+            r.finish();
+            let d = state.docs.get_mut("d").unwrap();
+            d.local = crate::reader_hub::domain::types::LocalSnapshot { status: local, position: None };
+            d.adopted.as_mut().unwrap().status = status.into();
+            let r = rig(&format!("{name}-after"), state, WIFI_WAIT, FakeHub::default());
+            fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
+            match reader {
+                Some(reader) => p.set_reader(reader),
+                None => p.lib.db.values_mut().for_each(|i| i.reader = None),
+            }
+            let mut newer = listed("v2", 3, "w0", position_in("v2", 0));
+            newer.documents[0].state.status = status.into();
+            for _ in 0..2 {
+                let sent = p.sync(&r, newer.clone(), true);
+                assert!(sent.updates.is_empty(), "{name}: {:?}", sent.updates);
+            }
+        }
     }
 
     #[test]
