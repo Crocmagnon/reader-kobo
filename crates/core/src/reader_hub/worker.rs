@@ -72,8 +72,7 @@ pub enum Command {
     Sleep { seq: u32, may_ask_wifi: bool },
     /// The time given to the sleep sync ran out, at `at`: ends a Wi-Fi wait, as a failure if
     /// the wait had started by then, as `Interrupt` otherwise. A sleep sync still queued won't
-    /// wait for Wi-Fi, unless another command asks for a sync or changes the mode after this
-    /// one. Nothing otherwise.
+    /// wait for Wi-Fi, unless another command asks for a sync after this one. Nothing otherwise.
     Expire { at: Instant },
     /// Plato's current view of the reader-hub documents.
     Snapshot(Vec<NativeDoc>),
@@ -370,7 +369,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                             Some(ask),
                             Command::Sync { .. }
                             | Command::Update { .. }
-                            | Command::ModeChanged { .. }
+                            | Command::ModeChanged { may_ask_wifi: true }
                             | Command::Sleep { .. },
                         ) => ask.expired = false,
                         _ => {}
@@ -480,11 +479,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let mut interrupted = false;
         let (result, error) = match self.post(ask) {
             Some(done) => done,
+            None if !ask.manual && !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
             None if ask.expired => {
                 interrupted = true;
                 self.finish_interrupted()
             }
-            None if !ask.manual && !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
             None => {
                 asked = true;
                 // Before anything shows the wait: an `Expire` sent from then on is during it.
@@ -3259,9 +3258,16 @@ mod tests {
 
     #[test]
     fn a_sleep_sync_expired_in_the_queue_does_not_wait_for_wifi() {
-        let cases = [("expired-unreachable", Err(HubError::Unreachable)), ("expired-ok", Ok(fixture()))];
-        for (name, first) in cases {
-            let (r, _entered) = behind_a_request(name, first, &[sleep(1), Command::Expire { at: Instant::now() }]);
+        let expire = Command::Expire { at: Instant::now() };
+        let mode_off = Command::ModeChanged { may_ask_wifi: false };
+        let cases = [
+            ("expired-unreachable", Err(HubError::Unreachable), vec![sleep(1), expire.clone()]),
+            ("expired-ok", Ok(fixture()), vec![sleep(1), expire.clone()]),
+            // Switching Wi-Fi off gives the sleep sync no new time.
+            ("expired-mode-off", Ok(fixture()), vec![sleep(1), expire, mode_off]),
+        ];
+        for (name, first, queued_meanwhile) in cases {
+            let (r, _entered) = behind_a_request(name, first, &queued_meanwhile);
             let mut notices = vec![];
             wait_slept(&r, &mut notices);
             assert!(!asked_wifi(&notices), "{name}: {notices:?}");
@@ -3275,12 +3281,21 @@ mod tests {
     }
 
     #[test]
+    fn a_sleep_sync_expired_in_the_queue_with_wifi_off_says_so() {
+        let off = Command::Sleep { seq: 1, may_ask_wifi: false };
+        let (r, _entered) = behind_a_request("expired-wifi-off", Ok(fixture()), &[off, Command::Expire { at: Instant::now() }]);
+        let mut notices = vec![];
+        wait_slept(&r, &mut notices);
+        assert!(!asked_wifi(&notices), "{notices:?}");
+        assert!(matches!(statuses(&notices).last(), Some(StatusLine::WifiOff(_))), "{notices:?}");
+    }
+
+    #[test]
     fn a_request_after_the_expiry_waits_for_wifi() {
         let expire = Command::Expire { at: Instant::now() };
         let cases = [
             ("renewed-sync", AUTO, 1),
             ("renewed-sleep", sleep(2), 2),
-            ("renewed-mode-off", Command::ModeChanged { may_ask_wifi: false }, 1),
         ];
         for (name, after, seq) in cases {
             let (r, _entered) = behind_a_request(name, Ok(fixture()), &[sleep(1), expire.clone(), after]);
