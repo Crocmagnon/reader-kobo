@@ -249,6 +249,7 @@ def received_position_kept():
     assert received != rev, f"the position written elsewhere was not adopted: still revision {rev}"
     open_book(KEEPER)
     close_book()
+    assert last_sync()[1] == "Ok", last_sync()  # a failed sync would leave the revision too
     assert adopted_rev(KEEPER) == received, f"sent back: revision {received} → {adopted_rev(KEEPER)}"
 
 

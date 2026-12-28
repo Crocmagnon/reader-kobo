@@ -28,7 +28,9 @@ fn layout(display: (u32, u32), padding: i32, button_height: i32, text_width: i32
     // A lone line is as high as a button; several are set closer together.
     let line_height = if lines == 1 { button_height } else { 3 * button_height / 4 };
 
-    let dialog_width = text_width.max(width / 2) + 3 * padding;
+    // Two buttons side by side, with a padding between them.
+    let buttons_width = if two_buttons { (2 * button_width + 5 * padding).min(width) } else { 0 };
+    let dialog_width = (text_width.max(width / 2) + 3 * padding).max(buttons_width);
     let dialog_height = lines as i32 * line_height + button_height + 3 * padding;
 
     let dx = (width - dialog_width) / 2;
@@ -268,6 +270,15 @@ mod tests {
         assert_eq!(layout.rect, rect![247, 683, 1017, 997]);
         assert_eq!(layout.lines, [rect![293, 729, 971, 817]]);
         assert_eq!(layout.buttons, [rect![293, 863, 539, 951], rect![725, 863, 971, 951]]);
+    }
+
+    #[test]
+    fn long_button_labels_widen_the_narrowest_dialog() {
+        // The widest labels `measure` allows: a quarter of the screen, plus the padding.
+        let layout = layout((1264, 1680), PADDING, BUTTON_HEIGHT, 300, 1264 / 4 + PADDING, 3, true);
+        let [cancel, validate] = layout.buttons[..] else { panic!("{:?}", layout.buttons) };
+        assert!(cancel.max.x < validate.min.x, "{cancel:?} overlaps {validate:?}");
+        assert!(rect![0, 0, 1264, 1680].contains(&layout.rect), "{:?}", layout.rect);
     }
 
     #[test]
