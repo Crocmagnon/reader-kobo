@@ -14,7 +14,7 @@ Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
 `python3`). The reader-hub clone is `$READER_HUB_DIR`, by default
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stack runs as it is in that clone.
 
-One run, about 45 s:
+One run, about 1 min 40 s with the emulator already built:
 
 1. `dev/stack/up.sh`: articles, Readeck and reader-hub on free local ports.
 2. `target/e2e/Settings.toml` with only the `[reader-hub]` section, its library in
