@@ -21,6 +21,7 @@ use crate::library::Library;
 use crate::font::Fonts;
 use crate::rtc::Rtc;
 use crate::wifi::{Radio, WifiManager};
+use crate::notices::Notices;
 
 const KEYBOARD_LAYOUTS_DIRNAME: &str = "keyboard-layouts";
 const DICTIONARIES_DIRNAME: &str = "dictionaries";
@@ -41,6 +42,7 @@ pub struct Context {
     pub battery: Box<dyn Battery>,
     pub lightsensor: Box<dyn LightSensor>,
     pub notification_index: u8,
+    pub notices: Notices,
     pub kb_rect: Rectangle,
     pub rng: Xoroshiro128Plus,
     pub plugged: bool,
@@ -66,7 +68,7 @@ impl Context {
                   keyboard_layouts: BTreeMap::new(), input_history: FxHashMap::default(),
                   battery, frontlight, lightsensor, notification_index: 0,
                   kb_rect: Rectangle::default(), rng, plugged: false, covered: false,
-                  shared: false, online, wifi, reader_hub: None }
+                  shared: false, online, wifi, reader_hub: None, notices: Notices::default() }
     }
 
     pub fn batch_import(&mut self) {

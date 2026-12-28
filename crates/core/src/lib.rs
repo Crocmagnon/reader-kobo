@@ -24,6 +24,7 @@ pub mod wifi_events;
 pub mod reader_hub;
 pub mod font;
 pub mod context;
+pub mod notices;
 pub mod gesture;
 #[cfg(feature = "page-profiling")]
 pub mod tap_profile;

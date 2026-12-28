@@ -34,8 +34,8 @@
 - `message(&self) -> Option<&str>`, `level(&self) -> Option<&str>` : ce qui est affiché ;
 - `clear(&mut self)` : vide tout, écrit dans le journal les messages jamais affichés.
 
-- [ ] Tests avec des `Instant` calculés, vus en échec d'abord : un message seul part à 4 s, pas à 3,9 s ; trois ensemble changent à 2 s et 4 s, fin à 8 s ; un second arrivé à 1 s attend 2 s, arrivé à 3 s s'affiche aussitôt ; un doublon du message affiché ou en attente est ignoré ; un niveau remplace le précédent, repart pour 4 s et ne change pas `message()` ; `replace_all` ; `clear`.
-- [ ] Implémenter, `cargo test -p plato-core notices` vert, commit.
+- [x] Tests avec des `Instant` calculés, vus en échec d'abord : un message seul part à 4 s, pas à 3,9 s ; trois ensemble changent à 2 s et 4 s, fin à 8 s ; un second arrivé à 1 s attend 2 s, arrivé à 3 s s'affiche aussitôt ; un doublon du message affiché ou en attente est ignoré ; un niveau remplace le précédent, repart pour 4 s et ne change pas `message()` ; `replace_all` ; `clear`.
+- [x] Implémenter, `cargo test -p plato-core notices` vert, commit.
 
 ### Tâche 2 : les bandeaux, à la place des cadres
 
