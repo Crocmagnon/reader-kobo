@@ -40,13 +40,13 @@ Accepted: a port picked free by one stack can be taken by another before it is u
 **Interfaces:**
 - Produces: environment variable `STACK_RUN`, the stack's directory, by default `dev/stack/run`; a relative path is taken from the current directory. Read by the three scripts, by `stack.py` at import. `up.sh` creates it and still refuses to start if it exists. Everything of one stack is in it, except the shared `dev/stack/.cache/`.
 
-- [ ] **Step 1: Show the problem.** `STACK_RUN=<scratch>/a dev/stack/up.sh` writes to `dev/stack/run` instead.
-- [ ] **Step 2: `STACK_RUN` in `up.sh` and `stack.py`** (both `ENV_FILE` and the `hub-state` database path).
-- [ ] **Step 3: Containers.** Their label becomes `stack=<the stack's directory>/`, and `down.sh` filters on it. Its `ours` check accepts a command line naming `dev/stack/` or the stack's directory.
-- [ ] **Step 4: Safe removal.** `up.sh` creates an empty `env` right after the directory; `down.sh` exits non-zero without removing anything if the directory exists without an `env` file.
-- [ ] **Step 5: Simultaneous first downloads.** Each `up.sh` downloads Readeck and Miniflux to a `.part` name of its own, then `mv`.
-- [ ] **Step 6: Check for real.** Start `a` and `b` at the same time, with an empty `.cache`. Both come up, `STACK_RUN=…/a stack.py hub count` and the same for `b` print the expected count. Stop `a`: no process or container of `a` is left, `b` still answers, and `hub count` works. Stop `b`. Then once without `STACK_RUN`, in this worktree. Then `STACK_RUN` on a directory holding one file: `down.sh` refuses, the file is still there.
-- [ ] **Step 7: README**, commit, draft PR with what was checked.
+- [x] **Step 1: Show the problem.** `STACK_RUN=<scratch>/a dev/stack/up.sh` writes to `dev/stack/run` instead.
+- [x] **Step 2: `STACK_RUN` in `up.sh` and `stack.py`** (both `ENV_FILE` and the `hub-state` database path).
+- [x] **Step 3: Containers.** Their label becomes `stack=<the stack's directory>/`, and `down.sh` filters on it. Its `ours` check accepts a command line naming `dev/stack/` or the stack's directory.
+- [x] **Step 4: Safe removal.** `up.sh` creates an empty `env` right after the directory; `down.sh` exits non-zero without removing anything if the directory exists without an `env` file.
+- [x] **Step 5: Simultaneous first downloads.** Each `up.sh` downloads Readeck and Miniflux to a `.part` name of its own, then `mv`.
+- [x] **Step 6: Check for real.** Start `a` and `b` at the same time, with an empty `.cache`. Both come up, `STACK_RUN=…/a stack.py hub count` and the same for `b` print the expected count. Stop `a`: no process or container of `a` is left, `b` still answers, and `hub count` works. Stop `b`. Then once without `STACK_RUN`, in this worktree. Then `STACK_RUN` on a directory holding one file: `down.sh` refuses, the file is still there.
+- [x] **Step 7: README**, commit, draft PR with what was checked.
 
 ### Task 2: reader-kobo, scenarios spread over 4 workers
 
