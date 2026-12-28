@@ -267,9 +267,9 @@ Décisions :
 - Une radio éteinte ne coupe pas le vrai réseau de la machine : pour simuler l'absence de Wi-Fi, un scénario arrête reader-hub (connexion refusée, lue comme « pas de réseau ») et retient la connexion simulée.
 - `tools/emu state` gagne `sleep` (`null`, `"preparing"`, `"suspending"`, `"asleep"`), `sleep_screen` (l'`Intermission` est affichée : `view` rend `home` ou `reader` même dessous), `light` (intensité courante) et `radio`. Nouvelle commande `netup hold|release` : `hold` retient le `NetUp` simulé, `release` l'envoie si la radio est allumée.
 
-- [ ] **Step 1: écrire les tests qui échouent.** Dans `sleep.rs`, sur la partie testable sans `Context` (étape et minuterie) : une étape remplace l'autre ; une minuterie annulée n'envoie rien ; un évènement en retard est ignoré. Scénarios : `sleep_and_wake_from_home` (radio d'abord allumée et vérifiée, car l'émulateur démarre radio éteinte : reader-hub arrêté, « Synchroniser », reader-hub relancé ; bouton : `sleep_screen`, éclairage à 0 et radio coupée à l'étape `suspending`, `asleep` 15 s après ; bouton : plus de `sleep_screen`, éclairage revenu, un livre s'ouvre) ; `wake_while_preparing` (réveil avant 3 s : plus de `sleep_screen`, toujours éveillée 5 s plus tard).
-- [ ] **Step 2: vérifier l'échec.** **Step 3: implémenter.** Deux commits : la veille déplacée dans `plato_core`, puis l'émulateur et ses scénarios.
-- [ ] **Step 4: vérifier** : `cargo test --workspace --locked`, `tools/e2e/run.py` en entier, build Kobo avec `tools/kobo-build.sh`.
+- [x] **Step 1: écrire les tests qui échouent.** Dans `sleep.rs`, sur la partie testable sans `Context` (étape et minuterie) : une étape remplace l'autre ; une minuterie annulée n'envoie rien ; un évènement en retard est ignoré. Scénarios : `sleep_and_wake_from_home` (radio d'abord allumée et vérifiée, car l'émulateur démarre radio éteinte : reader-hub arrêté, « Synchroniser », reader-hub relancé ; bouton : `sleep_screen`, éclairage à 0 et radio coupée à l'étape `suspending`, `asleep` 15 s après ; bouton : plus de `sleep_screen`, éclairage revenu, un livre s'ouvre) ; `wake_while_preparing` (réveil avant 3 s : plus de `sleep_screen`, toujours éveillée 5 s plus tard).
+- [x] **Step 2: vérifier l'échec.** **Step 3: implémenter.** Deux commits : la veille déplacée dans `plato_core`, puis l'émulateur et ses scénarios.
+- [x] **Step 4: vérifier** : `cargo test --workspace --locked`, `tools/e2e/run.py` en entier, build Kobo avec `tools/kobo-build.sh`.
 
 ### Task 9: synchro à la mise en veille
 
@@ -331,5 +331,13 @@ Les scénarios couvrent l'enchaînement. Restent propres aux liseuses : le vrai 
   - veille avec le dictionnaire par-dessus le livre : la page courante arrive ;
   - Colour en charge : une seule synchro par mise en veille ;
   - bouton, étui et inactivité ;
-  - veille ordinaire depuis l'accueil, et réveil, sur les deux : la tâche 8 a déplacé ce code.
+  - veille ordinaire depuis l'accueil, sur les deux, car la tâche 8 a déplacé ce code :
+    - bouton, plus de 20 s, réveil : éclairage (intensité et chaleur) revenu, une page se tourne ;
+    - bouton deux fois en moins de 3 s : elle reste éveillée ;
+    - réveil entre 3 et 18 s : éclairage revenu, toujours éveillée 30 s après ;
+    - étui fermé puis rouvert ; inactivité ;
+    - Wi-Fi « toujours » : coupé à la veille, reconnecté au réveil ; à la demande : reste éteint ;
+    - sur secteur : la Colour trace « Not suspending while charging » puis s'endort au débranchement ; la H₂O endormie, étui ouvert, se réveille au débranchement ;
+    - branchée à un ordinateur pendant la veille : réveil, partage USB, retour normal ;
+    - appui long pendant la veille : extinction, éclairage correct au démarrage suivant.
 - [ ] Fusionner selon `CLAUDE.md` après l'essai réussi.
