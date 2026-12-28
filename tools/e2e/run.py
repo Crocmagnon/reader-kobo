@@ -180,7 +180,11 @@ def tap_reader_sync(bars=False):
 
 def question():
     """The position question, once shown."""
-    q = wait(lambda: state()["question"], "the question")
+    try:
+        q = wait(lambda: state()["question"], "the question")
+    except TimeoutError as e:
+        raise RuntimeError(f"no question; last sync: {last_sync()}, state: {state()}, "
+                           f"Keeper adopted: {hub_doc(KEEPER)[1]}, on reader-hub: {hub_state(KEEPER)}") from e
     pause()
     shot("question")
     return q
@@ -1009,9 +1013,14 @@ def notifications_take_turns():
         page = state()["page"]
         emu("button", "backward")
         pause()
-    tap_reader_sync()
-    wait_message("Synchronisation…")
-    shot("over-the-bar")
+    pid = hub_pid()
+    os.kill(pid, signal.SIGSTOP)  # else the sync may end before its message is seen
+    try:
+        tap_reader_sync()
+        wait_message("Synchronisation…")
+        shot("over-the-bar")
+    finally:
+        os.kill(pid, signal.SIGCONT)
     emu("tap", *PAGE_CENTER)  # hides the bars
     wait_message("Synchronisé à ")
     shot("one-banner")
@@ -1105,7 +1114,8 @@ def write_settings(other_library=None):
 
 
 def start_emulator():
-    subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                   timeout=60)
 
 
 def stop_emulator(work):
