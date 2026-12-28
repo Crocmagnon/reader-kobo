@@ -320,6 +320,7 @@ impl Library {
                             .unwrap_or(path);
             let md = entry.metadata().unwrap();
             let fp = md.fingerprint(self.fat32_epoch).unwrap();
+            let fp = self.distinct_fingerprint(relat, fp);
 
             // The fp is know: update the path if it changed.
             if self.db.contains_key(&fp) {
@@ -355,13 +356,9 @@ impl Library {
                 let fp2 = self.fat32_epoch.checked_add(Duration::from_secs(1))
                               .and_then(|epoch| md.fingerprint(epoch).ok()).unwrap_or(fp);
 
-                let nfp = if fp1 != fp && self.db.contains_key(&fp1) {
-                    Some(fp1)
-                } else if fp2 != fp && self.db.contains_key(&fp2) {
-                    Some(fp2)
-                } else {
-                    None
-                };
+                let nfp = [fp1, fp2].into_iter().find(|nfp| {
+                    *nfp != fp && self.db.contains_key(nfp) && !self.is_held_by_another(*nfp, relat)
+                });
 
                 // On a FAT32 file system, the modification time has a two-second precision.
                 // This might be the reason why the modification time of a file can sometimes
@@ -450,10 +447,53 @@ impl Library {
         }
     }
 
+    /// Whether `fp` is the fingerprint of a file still on disk at another path than `relat`.
+    fn is_held_by_another(&self, fp: Fp, relat: &Path) -> bool {
+        self.db.get(&fp).is_some_and(|info| {
+            info.file.path != relat
+                && self.home.join(&info.file.path).metadata()
+                       .and_then(|md| md.fingerprint(self.fat32_epoch))
+                       .is_ok_and(|held| held == fp)
+        })
+    }
+
+    /// The fingerprint of the file at `relat`, `fp`, unless another file has the same one: two
+    /// files of the same size written in the same second. The file's modification time is then
+    /// moved forward until its fingerprint is its own.
+    fn distinct_fingerprint(&self, relat: &Path, fp: Fp) -> Fp {
+        let mut current = fp;
+        while self.is_held_by_another(current, relat) {
+            match self.postpone(relat) {
+                Ok(next) if next != current => current = next,
+                result => {
+                    eprintln!("Can't tell {} from {}, both {}: {:?}.",
+                              relat.display(), self.db[&current].file.path.display(), current, result);
+                    return current;
+                },
+            }
+        }
+        if current != fp {
+            println!("Same fingerprint for {} and {}: {} → {} for the former.",
+                     relat.display(), self.db[&fp].file.path.display(), fp, current);
+        }
+        current
+    }
+
+    /// Moves the modification time of the file at `relat` forward by the precision of FAT32, and
+    /// returns its new fingerprint.
+    fn postpone(&self, relat: &Path) -> Result<Fp, IoError> {
+        let file = File::open(self.home.join(relat))?;
+        file.set_modified(file.metadata()?.modified()? + Duration::from_secs(2))?;
+        file.metadata()?.fingerprint(self.fat32_epoch)
+    }
+
     pub fn add_document(&mut self, info: Info) {
         let path = self.home.join(&info.file.path);
         let md = path.metadata().unwrap();
-        let fp = md.fingerprint(self.fat32_epoch).unwrap();
+        let mut fp = md.fingerprint(self.fat32_epoch).unwrap();
+        if self.mode == LibraryMode::Database {
+            fp = self.distinct_fingerprint(&info.file.path, fp);
+        }
 
         if info.reader.is_some() {
             self.modified_reading_states.insert(fp);
@@ -1053,5 +1093,94 @@ mod tests {
         lib.sort(SortMethod::Rank, false);
         let (files, _) = lib.list(lib.home.join("R"), None, false);
         assert_eq!(names(&files), ["a", "b", "c"]);
+    }
+
+    /// Two files of the same size, last modified in the same second.
+    fn twins(home: &TempDir) -> SystemTime {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        for (name, content) in [("a.epub", "first"), ("b.epub", "other")] {
+            write_at(home, name, content, time);
+        }
+        time
+    }
+
+    fn write_at(home: &TempDir, name: &str, content: &str, time: SystemTime) {
+        let path = home.join(name);
+        fs::write(&path, content).unwrap();
+        File::open(&path).unwrap().set_modified(time).unwrap();
+    }
+
+    fn info(name: &str) -> Info {
+        let mut info = Info { title: name.into(), .. Default::default() };
+        info.file.path = name.into();
+        info
+    }
+
+    fn title(lib: &Library, path: &str) -> Option<String> {
+        lib.paths.get(Path::new(path)).and_then(|fp| lib.db.get(fp)).map(|i| i.title.clone())
+    }
+
+    fn sorted_names(lib: &Library) -> Vec<String> {
+        let mut names = names(&lib.list(&lib.home, None, false).0);
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn same_size_and_second_are_added_apart() {
+        let (home, mut lib) = library("twins-add", &[]);
+        twins(&home);
+        lib.add_document(info("a.epub"));
+        lib.add_document(info("b.epub"));
+        assert_eq!(title(&lib, "a.epub").as_deref(), Some("a.epub"));
+        assert_eq!(title(&lib, "b.epub").as_deref(), Some("b.epub"));
+
+        // Each keeps its own reading state, and an import finds nothing to change.
+        lib.sync_reader_info("a.epub", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        lib.import(&ImportSettings::default());
+        assert!(!lib.has_db_changed);
+        let lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let page = |path: &str| lib.db[&lib.paths[Path::new(path)]].reader.as_ref().map(|r| r.current_page);
+        assert_eq!((page("a.epub"), page("b.epub")), (Some(7), None));
+    }
+
+    #[test]
+    fn same_size_and_second_are_imported_apart() {
+        let (home, mut lib) = library("twins-import", &[]);
+        twins(&home);
+        lib.import(&ImportSettings::default());
+        assert_eq!(sorted_names(&lib), ["a.epub", "b.epub"]);
+        lib.has_db_changed = false;
+        lib.import(&ImportSettings::default());
+        assert!(!lib.has_db_changed);
+        assert_eq!(sorted_names(&lib), ["a.epub", "b.epub"]);
+    }
+
+    #[test]
+    fn same_size_one_second_apart_are_imported_apart() {
+        let (home, mut lib) = library("twins-drift", &[]);
+        let time = twins(&home);
+        write_at(&home, "b.epub", "other", time + Duration::from_secs(1));
+        lib.import(&ImportSettings::default());
+        assert_eq!(sorted_names(&lib), ["a.epub", "b.epub"]);
+    }
+
+    #[test]
+    fn moved_file_keeps_its_entry() {
+        let (home, mut lib) = library("moved", &[]);
+        let time = twins(&home);
+        fs::remove_file(home.join("b.epub")).unwrap();
+        lib.add_document(info("a.epub"));
+        fs::rename(home.join("a.epub"), home.join("c.epub")).unwrap();
+        lib.import(&ImportSettings::default());
+        assert_eq!(title(&lib, "c.epub").as_deref(), Some("a.epub"));
+
+        // Moved within another operating system: its date drifts by one second.
+        fs::remove_file(home.join("c.epub")).unwrap();
+        write_at(&home, "d.epub", "first", time + Duration::from_secs(1));
+        lib.import(&ImportSettings::default());
+        assert_eq!(title(&lib, "d.epub").as_deref(), Some("a.epub"));
+        assert_eq!(lib.db.len(), 1);
     }
 }
