@@ -47,6 +47,34 @@ impl Pixmap {
         }
     }
 
+    /// Resampled to `width` × `height`, whatever the proportions.
+    pub fn stretched(&self, width: u32, height: u32) -> Pixmap {
+        // For each destination index, the two source indices around it and the weight,
+        // out of 256, of the second.
+        let taps = |from: u32, to: u32| -> Vec<(usize, usize, u32)> {
+            let last = (from - 1) as f32;
+            (0..to).map(|i| {
+                let at = ((i as f32 + 0.5) * from as f32 / to as f32 - 0.5).clamp(0.0, last);
+                let first = at as usize;
+                (first, (first + 1).min(last as usize), (256.0 * (at - first as f32)) as u32)
+            }).collect()
+        };
+        let columns = taps(self.width, width);
+        let s = self.samples;
+        let stride = s * self.width as usize;
+        let mut data = Vec::with_capacity(s * (width * height) as usize);
+        for (top, bottom, wy) in taps(self.height, height) {
+            let (top, bottom) = (&self.data[top * stride..], &self.data[bottom * stride..]);
+            for &(left, right, wx) in &columns {
+                for c in 0..s {
+                    let mix = |row: &[u8]| row[left * s + c] as u32 * (256 - wx) + row[right * s + c] as u32 * wx;
+                    data.push(((mix(top) * (256 - wy) + mix(bottom) * wy + (1 << 15)) >> 16) as u8);
+                }
+            }
+        }
+        Pixmap { width, height, samples: s, data }
+    }
+
     pub fn data(&self) -> &[u8] {
         &self.data
     }
@@ -263,5 +291,35 @@ mod row_copy_tests {
                 assert_eq!(actual.data, expected.data);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod stretch_tests {
+    use super::*;
+
+    #[test]
+    fn stretching_keeps_edges_and_channels() {
+        let (left, right) = ([0, 100, 200], [90, 10, 110]);
+        let pixmap = Pixmap { width: 2, height: 1, samples: 3, data: [left, right].concat() };
+
+        let p = pixmap.stretched(4, 2);
+        assert_eq!((p.width, p.height, p.samples, p.data.len()), (4, 2, 3, 24));
+        for row in p.data.chunks(12) {
+            assert_eq!(row[..3], left);
+            assert_eq!(row[9..], right);
+            for c in 0..3 {
+                let values: Vec<u8> = row.iter().skip(c).step_by(3).copied().collect();
+                let rising = left[c] < right[c];
+                assert!(values.windows(2).all(|v| if rising { v[0] <= v[1] } else { v[0] >= v[1] }),
+                        "channel {} {:?}", c, values);
+                assert!(values[0] != values[1] || values[2] != values[3], "channel {} {:?}", c, values);
+            }
+        }
+
+        assert_eq!(pixmap.stretched(2, 1).data, pixmap.data);
+
+        let uniform = Pixmap { width: 3, height: 3, samples: 1, data: vec![137; 9] };
+        assert_eq!(uniform.stretched(7, 5).data, vec![137; 35]);
     }
 }

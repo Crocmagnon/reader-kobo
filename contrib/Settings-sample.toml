@@ -98,7 +98,9 @@ name = "KePub"
 path = "/mnt/onboard/.kobo/kepub"
 
 # Defines the images displayed when entering an intermission.
-# Possible values: "logo:", "cover:", "/path/to/image/file".
+# Possible values: "logo:", "cover:", "cover-fill:", "/path/to/image/file".
+# "cover-fill:" is the cover of "cover:", stretched over the whole screen if its
+# proportions allow it, instead of kept whole between white bars.
 # If a relative file path is given, it will be relative to
 # the installation directory.
 [intermissions]

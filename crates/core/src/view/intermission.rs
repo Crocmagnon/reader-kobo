@@ -6,7 +6,7 @@ use crate::font::{Fonts, font_from_style, DISPLAY_STYLE};
 use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue};
 use super::turn::{Turn, turned};
 use crate::framebuffer::{Framebuffer, Pixmap};
-use crate::settings::{IntermKind, LOGO_SPECIAL_PATH, COVER_SPECIAL_PATH};
+use crate::settings::{IntermKind, LOGO_SPECIAL_PATH, COVER_SPECIAL_PATH, COVER_FILL_SPECIAL_PATH};
 use crate::metadata::{SortMethod, BookQuery, sort};
 use crate::color::{TEXT_NORMAL, TEXT_INVERTED_HARD};
 use crate::context::Context;
@@ -41,7 +41,7 @@ pub struct Intermission {
 
 pub enum Message {
     Text(String),
-    Image(PathBuf),
+    Image { path: PathBuf, fill: bool },
 }
 
 fn is_hidden(entry: &DirEntry) -> bool {
@@ -56,7 +56,7 @@ impl Intermission {
         let path = &context.settings.intermissions[kind];
         let message = match path.to_str() {
             Some(LOGO_SPECIAL_PATH) => Message::Text(kind.text().to_string()),
-            Some(COVER_SPECIAL_PATH) => {
+            Some(special @ (COVER_SPECIAL_PATH | COVER_FILL_SPECIAL_PATH)) => {
                 let query = BookQuery {
                     reading: Some(true),
                     .. Default::default()
@@ -64,7 +64,10 @@ impl Intermission {
                 let (mut files, _) = context.library.list(&context.library.home, Some(&query), false);
                 sort(&mut files, SortMethod::Opened, true);
                 if !files.is_empty() {
-                    Message::Image(context.library.home.join(&files[0].file.path))
+                    Message::Image {
+                        path: context.library.home.join(&files[0].file.path),
+                        fill: special == COVER_FILL_SPECIAL_PATH,
+                    }
                 } else {
                     Message::Text(kind.text().to_string())
                 }
@@ -97,12 +100,12 @@ impl Intermission {
                                     (v[j], v[i]) = (v[i], v[j]);
                                 }
                             }
-                            Message::Image(images[v.pop().unwrap()].clone())
+                            Message::Image { path: images[v.pop().unwrap()].clone(), fill: false }
                         } else {
                             Message::Text(kind.text().to_string())
                         }
                     } else {
-                        Message::Image(path.clone())
+                        Message::Image { path: path.clone(), fill: false }
                     }
                 } else {
                     Message::Text(kind.text().to_string())
@@ -158,17 +161,32 @@ fn image_rotation(device: &Device, current: i8, (width, height): (f32, f32)) -> 
     }
 }
 
+/// How far from its proportions a filled image may be stretched: beyond, it stays whole.
+const MAX_STRETCH: f32 = 1.25;
+
 /// The image or book cover at `path`, as large as `rect` allows once in its own
-/// orientation, and turned to be drawn on a display at `rotation`.
-fn image_pixmap(path: &Path, rect: Rectangle, rotation: i8, samples: usize) -> Option<Pixmap> {
+/// orientation, and turned to be drawn on a display at `rotation`. With `fill`, stretched
+/// to all of `rect` if that takes no more than `MAX_STRETCH`.
+fn image_pixmap(path: &Path, rect: Rectangle, rotation: i8, fill: bool, samples: usize) -> Option<Pixmap> {
     let mut doc = open(path)?;
-    let target = image_rotation(&CURRENT_DEVICE, rotation, doc.preview_dims()?);
+    let dims = doc.preview_dims()?;
+    let target = image_rotation(&CURRENT_DEVICE, rotation, dims);
     let turn = Turn::between(&CURRENT_DEVICE, target, rotation);
     let (mut width, mut height) = (rect.width() as f32, rect.height() as f32);
     if turn.swaps() {
         (width, height) = (height, width);
     }
-    let pixmap = doc.preview_pixmap(width, height, samples)?;
+    let mut pixmap = doc.preview_pixmap(width, height, samples)?;
+    // The larger of the two scales over the smaller, cross-multiplied to stay exact at the limit.
+    let (across, down) = (width * dims.1, height * dims.0);
+    let stretch = across.max(down) / across.min(down);
+    let filled = fill && stretch <= MAX_STRETCH;
+    if filled {
+        pixmap = pixmap.stretched(width as u32, height as u32);
+    }
+    println!("Sleep image {}: {}×{}, {}, stretch {:.2}, {}.", path.display(), dims.0, dims.1,
+             if target == rotation { "not turned" } else { "turned" }, stretch,
+             if filled { "filled" } else { "whole" });
     Some(if target == rotation { pixmap } else { turned(&pixmap, turn) })
 }
 
@@ -229,8 +247,8 @@ impl View for Intermission {
                     }
                 }
             },
-            Message::Image(ref path) => {
-                if let Some(pixmap) = image_pixmap(path, self.rect, self.rotation,
+            Message::Image { ref path, fill } => {
+                if let Some(pixmap) = image_pixmap(path, self.rect, self.rotation, fill,
                                                    CURRENT_DEVICE.color_samples()) {
                     let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
                     let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
@@ -275,6 +293,7 @@ impl View for Intermission {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use crate::gesture::GestureEvent;
     use crate::reader_hub::worker::{Notice, StatusLine};
 
@@ -346,19 +365,63 @@ mod tests {
                 .map(|(x, y)| pixmap.get_pixel(x * w / 4, y * h / 4).gray())
         };
 
-        let pixmap = image_pixmap(&path, rect![0, 0, 400, 300], landscape, 1).unwrap();
+        let pixmap = image_pixmap(&path, rect![0, 0, 400, 300], landscape, false, 1).unwrap();
         assert_eq!(pixmap.width, 400);
         assert!((266..=268).contains(&pixmap.height), "height {}", pixmap.height);
         let expected = turned(&quadrants, Turn::between(&CURRENT_DEVICE, portrait, landscape));
         assert_ne!(expected.data, quadrants.data);
         assert_eq!(greys(&pixmap).to_vec(), expected.data);
 
-        let pixmap = image_pixmap(&path, rect![0, 0, 300, 400], portrait, 1).unwrap();
+        let pixmap = image_pixmap(&path, rect![0, 0, 300, 400], portrait, false, 1).unwrap();
         assert!((266..=268).contains(&pixmap.width), "width {}", pixmap.width);
         assert_eq!(pixmap.height, 400);
         assert_eq!(greys(&pixmap).to_vec(), quadrants.data);
 
         std::fs::remove_file(path).unwrap();
+    }
+
+    /// The size `image_pixmap` gives a plain grey PNG of `width` × `height`.
+    fn drawn_size(width: u32, height: u32, rect: Rectangle, rotation: i8, fill: bool) -> (u32, u32) {
+        static COUNT: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!("plato-fill-{}-{}.png", std::process::id(),
+                                                     COUNT.fetch_add(1, Ordering::Relaxed)));
+        let pixmap = Pixmap { width, height, samples: 1, data: vec![128; (width * height) as usize] };
+        pixmap.save(path.to_str().unwrap()).unwrap();
+        let drawn = image_pixmap(&path, rect, rotation, fill, 1).unwrap();
+        std::fs::remove_file(path).unwrap();
+        (drawn.width, drawn.height)
+    }
+
+    #[test]
+    fn a_filled_cover_has_the_exact_size_of_the_screen() {
+        let portrait = CURRENT_DEVICE.startup_rotation();
+        let landscape = CURRENT_DEVICE.from_canonical(1);
+        let screen = rect![0, 0, 300, 400];
+        // 240×256 is at the limit: 1.25.
+        for (width, height) in [(185, 300), (240, 300), (225, 300), (240, 256)] {
+            assert_eq!(drawn_size(width, height, screen, portrait, true), (300, 400), "{}×{}", width, height);
+        }
+        assert_eq!(drawn_size(185, 300, rect![0, 0, 400, 300], landscape, true), (400, 300));
+    }
+
+    #[test]
+    fn a_cover_too_far_from_the_screen_stays_whole() {
+        let portrait = CURRENT_DEVICE.startup_rotation();
+        let screen = rect![0, 0, 300, 400];
+        let (width, height) = drawn_size(300, 300, screen, portrait, true);
+        assert_eq!(width, 300);
+        assert!((299..=301).contains(&height), "height {}", height);
+        let (width, height) = drawn_size(100, 300, screen, portrait, true);
+        assert_eq!(height, 400);
+        assert!((133..=134).contains(&width), "width {}", width);
+    }
+
+    #[test]
+    fn without_fill_nothing_is_distorted() {
+        let portrait = CURRENT_DEVICE.startup_rotation();
+        let (width, height) = drawn_size(185, 300, rect![0, 0, 300, 400], portrait, false);
+        assert_eq!(height, 400);
+        assert!((246..=248).contains(&width), "width {}", width);
     }
 
     #[test]

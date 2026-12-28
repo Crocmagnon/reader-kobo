@@ -26,6 +26,7 @@ pub const INTERNAL_CARD_ROOT: &str = "/mnt/onboard";
 pub const EXTERNAL_CARD_ROOT: &str = "/mnt/sd";
 pub const LOGO_SPECIAL_PATH: &str = "logo:";
 pub const COVER_SPECIAL_PATH: &str = "cover:";
+pub const COVER_FILL_SPECIAL_PATH: &str = "cover-fill:";
 // Default font size in points.
 pub const DEFAULT_FONT_SIZE: f32 = 11.0;
 // Default margin width in millimeters.
