@@ -1,6 +1,6 @@
 # Une seule boucle principale pour la Kobo et l'émulateur
 
-Date : 2026-12-28 · Statut : à approuver par Gabriel · Issue : [146](https://github.com/Crocmagnon/reader-kobo/issues/146)
+Date : 2026-12-28 · Statut : approuvée par Gabriel le 2026-12-28 · Issue : [146](https://github.com/Crocmagnon/reader-kobo/issues/146)
 
 ## Intention
 
@@ -113,6 +113,7 @@ La première n'est donnée à essayer qu'une fois la suite verte sur la seconde 
 
 ## Plus tard
 
+- Tester la boucle en Rust, sans fenêtre, avec une `Platform` de test (écran en mémoire, liste d'événements), en commençant par l'étui, la charge et la batterie faible. Les scénarios restent pour la synchro avec les vrais serveurs.
 - Simuler l'étui, la charge, une batterie faible, le partage USB : une commande `tools/emu` et un scénario chacun, au besoin.
 - Simuler le gel de l'appareil pendant la suspension : dans l'émulateur, les minuteurs continuent.
 - Vérifier dans l'émulateur l'inversion des boutons et des couleurs, le tramage et le monochrome, qu'il ignore déjà aujourd'hui.
