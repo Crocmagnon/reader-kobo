@@ -71,7 +71,9 @@ pub enum Command {
     /// check), always answered by `Notice::SleepDone(seq)`. `may_ask_wifi` as in `Sync`.
     Sleep { seq: u32, may_ask_wifi: bool },
     /// The time given to the sleep sync ran out, at `at`: ends a Wi-Fi wait, as a failure if
-    /// the wait had started by then, as `Interrupt` otherwise. Nothing outside a wait.
+    /// the wait had started by then, as `Interrupt` otherwise. A sleep sync still queued won't
+    /// wait for Wi-Fi, unless another command asks for a sync or changes the mode after this
+    /// one. Nothing otherwise.
     Expire { at: Instant },
     /// Plato's current view of the reader-hub documents.
     Snapshot(Vec<NativeDoc>),
@@ -361,6 +363,18 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 // Syncs received meanwhile coalesce into one more pass.
                 next = None;
                 while let Ok(cmd) = self.rx.try_recv() {
+                    match (&mut next, &cmd) {
+                        (Some(ask), Command::Expire { .. }) => ask.expired = ask.sleep.is_some(),
+                        // The reader woke the device, or a new sleep sync has its own time.
+                        (
+                            Some(ask),
+                            Command::Sync { .. }
+                            | Command::Update { .. }
+                            | Command::ModeChanged { .. }
+                            | Command::Sleep { .. },
+                        ) => ask.expired = false,
+                        _ => {}
+                    }
                     next = merge(next, self.handle(cmd));
                 }
             }
@@ -380,11 +394,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 (self.notify)(Notice::Status(StatusLine::Paused(self.queued())));
             }
             Command::Sleep { seq, may_ask_wifi } if self.updates.restarting || (may_ask_wifi && self.paused) => {
+                let why = if self.updates.restarting { "restarting" } else { "paused" };
+                eprintln!("reader-hub: sleep sync not started: {why}");
                 (self.notify)(Notice::SleepDone(seq));
             }
             Command::Sleep { seq, may_ask_wifi } => {
                 self.paused = false;
-                return Some(Ask { manual: false, may_ask_wifi, sleep: Some(seq), light: true });
+                return Some(Ask { manual: false, may_ask_wifi, sleep: Some(seq), light: true, expired: false });
             }
             // With Wi-Fi off there is no pause: the sync only tries the request.
             Command::Sync { manual, may_ask_wifi } => {
@@ -464,6 +480,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let mut interrupted = false;
         let (result, error) = match self.post(ask) {
             Some(done) => done,
+            None if ask.expired => {
+                interrupted = true;
+                self.finish_interrupted()
+            }
             None if !ask.manual && !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
             None => {
                 asked = true;
@@ -483,11 +503,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                         }
                     }
                     WaitEnd::GaveUp => self.finish_offline(ask, None),
-                    // Stored as Offline: older builds can't read a new result in the state file.
                     WaitEnd::Interrupted => {
                         interrupted = true;
-                        self.finish(SyncResult::Offline, StatusLine::Interrupted(self.queued()));
-                        (SyncResult::Offline, None)
+                        self.finish_interrupted()
                     }
                 }
             }
@@ -681,6 +699,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         (SyncResult::Offline, error)
     }
 
+    /// No network and no wait for it: no pause.
+    fn finish_interrupted(&mut self) -> (SyncResult, Option<HubError>) {
+        // Stored as Offline: older builds can't read a new result in the state file.
+        self.finish(SyncResult::Offline, StatusLine::Interrupted(self.queued()));
+        (SyncResult::Offline, None)
+    }
+
     /// Waits for `NetUp` since `start`, handling the other commands; a pass has not started yet.
     /// The mode changes and the syncs asked for meanwhile update `ask`.
     fn wait_for_wifi(&mut self, ask: &mut Ask, start: Instant) -> WaitEnd {
@@ -688,7 +713,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             let received = self.rx.recv_timeout(left);
-            if matches!(received, Ok(Command::Sync { .. } | Command::Update { .. })) {
+            if matches!(
+                received,
+                Ok(Command::Sync { .. } | Command::Update { .. } | Command::ModeChanged { may_ask_wifi: true })
+            ) {
                 ask.light = false;
             }
             match received {
@@ -963,11 +991,13 @@ struct Ask {
     sleep: Option<u32>,
     /// Only sleep syncs asked: no download, no update check.
     light: bool,
+    /// The sleep sync's time ran out while it was queued: without network, no Wi-Fi.
+    expired: bool,
 }
 
 impl Ask {
     fn full(manual: bool, may_ask_wifi: bool) -> Ask {
-        Ask { manual, may_ask_wifi, sleep: None, light: false }
+        Ask { manual, may_ask_wifi, sleep: None, light: false, expired: false }
     }
 }
 
@@ -978,6 +1008,7 @@ fn merge(a: Option<Ask>, b: Option<Ask>) -> Option<Ask> {
             may_ask_wifi: a.may_ask_wifi || b.may_ask_wifi,
             sleep: a.sleep.max(b.sleep),
             light: a.light && b.light,
+            expired: a.expired,
         }),
         (a, b) => a.or(b),
     }
@@ -3096,9 +3127,11 @@ mod tests {
         );
     }
 
+    const MODE_ON: Command = Command::ModeChanged { may_ask_wifi: true };
+
     #[test]
     fn full_sync_during_a_sleep_wifi_wait_downloads() {
-        for (name, full) in [("wait-auto", AUTO), ("wait-manual", MANUAL), ("wait-update", UPDATE)] {
+        for (name, full) in [("wait-auto", AUTO), ("wait-manual", MANUAL), ("wait-update", UPDATE), ("wait-mode", MODE_ON)] {
             let r = rig(name, queued(), WIFI_WAIT, offline_hub());
             r.send(sleep(1));
             wait_for(&r, StatusLine::Connecting(None));
@@ -3158,16 +3191,30 @@ mod tests {
         assert_eq!(notices.last(), Some(&Notice::SleepDone(1)));
     }
 
+    /// The end of a sleep sync that waited for Wi-Fi.
+    fn assert_ends_after_the_wifi(notices: &[Notice]) {
+        assert_eq!(
+            notices[notices.len() - 2..],
+            [Notice::WantWifi { on: false, manual: false }, Notice::SleepDone(1)],
+            "{notices:?}"
+        );
+        assert_eq!(sleep_ends(notices), [1]);
+    }
+
     #[test]
     fn expire_during_the_wait_pauses() {
         let r = rig("expire-wait", queued(), WIFI_WAIT, offline_hub());
         r.send(sleep(1));
         wait_for(&r, StatusLine::Connecting(None));
         r.send(Command::Expire { at: Instant::now() });
-        wait_for(&r, StatusLine::Paused(1));
+        let mut notices = vec![];
+        wait_slept(&r, &mut notices);
+        assert!(statuses(&notices).contains(&StatusLine::Paused(1)), "{notices:?}");
+        assert_ends_after_the_wifi(&notices);
         r.send(AUTO);
         wait_for(&r, StatusLine::Paused(1));
         assert_eq!(sent(&r), 1);
+        assert_eq!(sleep_ends(&r.finish().0), [0; 0]);
     }
 
     #[test]
@@ -3179,11 +3226,69 @@ mod tests {
         wait_request(&entered);
         r.send(Command::Expire { at: Instant::now() });
         drop(release);
-        wait_for(&r, StatusLine::Interrupted(1));
+        let mut notices = vec![];
+        wait_slept(&r, &mut notices);
+        assert!(statuses(&notices).contains(&StatusLine::Interrupted(1)), "{notices:?}");
+        assert_ends_after_the_wifi(&notices);
         r.send(AUTO);
-        let (notices, _, hub, _dir) = r.finish();
+        let (rest, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
-        assert_eq!(statuses(&notices).last(), Some(&synced()));
+        assert_eq!(statuses(&rest).last(), Some(&synced()));
+        assert_eq!(sleep_ends(&rest), [0; 0]);
+    }
+
+    /// An automatic sync whose request is held while `queued_meanwhile` are sent, then ends with
+    /// `first`; the next request finds no network.
+    /// The receiver is the gate's: the hub needs it as long as it serves requests.
+    fn behind_a_request(
+        name: &str,
+        first: Result<Reply, HubError>,
+        queued_meanwhile: &[Command],
+    ) -> (Rig, Receiver<()>) {
+        let (hub, entered, release) = gated();
+        hub.replies.lock().unwrap().extend([first, Err(HubError::NoNetwork)]);
+        let r = rig(name, queued(), WIFI_WAIT, hub);
+        r.send(AUTO);
+        wait_request(&entered);
+        for c in queued_meanwhile {
+            r.send(c.clone());
+        }
+        drop(release);
+        (r, entered)
+    }
+
+    #[test]
+    fn a_sleep_sync_expired_in_the_queue_does_not_wait_for_wifi() {
+        let cases = [("expired-unreachable", Err(HubError::Unreachable)), ("expired-ok", Ok(fixture()))];
+        for (name, first) in cases {
+            let (r, _entered) = behind_a_request(name, first, &[sleep(1), Command::Expire { at: Instant::now() }]);
+            let mut notices = vec![];
+            wait_slept(&r, &mut notices);
+            assert!(!asked_wifi(&notices), "{name}: {notices:?}");
+            assert!(matches!(statuses(&notices).last(), Some(StatusLine::Interrupted(_))), "{name}: {notices:?}");
+            // Not paused.
+            r.send(AUTO);
+            let (rest, _, hub, _dir) = r.finish();
+            assert_eq!(hub.sent.lock().unwrap().len(), 3, "{name}");
+            assert_eq!(sleep_ends(&rest), [0; 0], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_request_after_the_expiry_waits_for_wifi() {
+        let expire = Command::Expire { at: Instant::now() };
+        let cases = [
+            ("renewed-sync", AUTO, 1),
+            ("renewed-sleep", sleep(2), 2),
+            ("renewed-mode-off", Command::ModeChanged { may_ask_wifi: false }, 1),
+        ];
+        for (name, after, seq) in cases {
+            let (r, _entered) = behind_a_request(name, Ok(fixture()), &[sleep(1), expire.clone(), after]);
+            wait_for(&r, StatusLine::Connecting(None));
+            r.send(NET_UP);
+            let (notices, ..) = r.finish();
+            assert_eq!(sleep_ends(&notices), [seq], "{name}");
+        }
     }
 
     #[test]
