@@ -75,17 +75,17 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 - `run` rend la main après la sauvegarde des réglages et, pour `Share`, l'extinction de l'éclairage. `main.rs` écrit ensuite les fichiers de sortie (`plato_usb_share`, `plato_restart`, `reboot`, `power_off`, `PLATO_VOYAGE_USB_REQUEST`), avec les mêmes messages d'erreur et les mêmes erreurs ignorées qu'aujourd'hui.
 - « Went to sleep » et « Woke up » restent dans la boucle : « Went to sleep », `platform.suspend()`, « Woke up », puis `platform.resume()`, l'ordre d'aujourd'hui autour de `suspend.sh` et `resume.sh`.
 
-- [ ] Relever `cargo test --workspace` et ses avertissements avant tout changement.
-- [ ] Déplacer le code. `git diff --color-moved=dimmed-zebra` : ce qui n'est pas déplacé se limite aux décisions ci-dessus.
-- [ ] `cargo test --workspace --locked` : même nombre de tests, verts, aucun avertissement nouveau.
-- [ ] `tools/e2e/run.py` vert : l'émulateur n'a pas changé.
-- [ ] Commit.
+- [x] Relever `cargo test --workspace` et ses avertissements avant tout changement.
+- [x] Déplacer le code. `git diff --color-moved=dimmed-zebra` : ce qui n'est pas déplacé se limite aux décisions ci-dessus.
+- [x] `cargo test --workspace --locked` : même nombre de tests, verts, aucun avertissement nouveau.
+- [x] `tools/e2e/run.py` vert : l'émulateur n'a pas changé.
+- [x] Commit.
 
 ### Tâche 2 : compilation pour les liseuses
 
-- [ ] `tools/kobo-build.sh` réussit et `python3 tools/release_check.py` accepte le résultat (arguments : ceux de `reader-kobo-release.yml`).
-- [ ] Voyage : `rustup target add armv7-unknown-linux-musleabihf` puis `cargo check -p plato --target armv7-unknown-linux-musleabihf`, d'abord sur `main` pour savoir si la vérification marche sur ce poste. Si elle ne marche pas sur `main` non plus, relire les `cfg` à la main et l'écrire dans la PR. Ne pas installer Zig.
-- [ ] PR en brouillon. Elle n'est installée sur les liseuses qu'une fois la PR 2 verte.
+- [x] `tools/kobo-build.sh` réussit et `python3 tools/release_check.py` accepte le résultat (arguments : ceux de `reader-kobo-release.yml`).
+- [x] Voyage : `rustup target add armv7-unknown-linux-musleabihf` puis `cargo check -p plato --target armv7-unknown-linux-musleabihf`, avec un dossier vide pour `PLATO_KINDLE_NATIVE` et le compilateur C de la Kobo pour les dépendances : types vérifiés, pas d'édition de liens. Ne pas installer Zig.
+- [x] PR en brouillon. Elle n'est installée sur les liseuses qu'une fois la PR 2 verte.
 
 ## PR 2 : l'émulateur sur la boucle commune
 

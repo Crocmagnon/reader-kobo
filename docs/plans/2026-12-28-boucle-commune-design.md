@@ -104,7 +104,7 @@ La première n'est donnée à essayer qu'une fois la suite verte sur la seconde 
 
 - **Automatique** : `cargo test --workspace` et la suite e2e sur les deux PR ; compilation pour Kobo (`tools/kobo-build.sh`) et, si l'outillage le permet, pour le Voyage (`tools/kindle-build`), sinon le rapport le dit.
 - **Preuve que les scénarios voient la boucle de la Kobo** : un défaut introduit exprès dans `app.rs` fait échouer un scénario, puis est retiré.
-- **Sur la Libra Colour et la H₂O, avant de fusionner la première PR** : démarrer, lire, tourner l'écran, régler l'éclairage, synchroniser en Wi-Fi, endormir et réveiller (bouton, étui), brancher et débrancher, partager en USB, redémarrer, éteindre. Endormir la Libra Colour pendant la charge.
+- **Sur la Libra Colour et la H₂O, avant de fusionner la première PR** : démarrer, lire, tourner l'écran, régler l'éclairage, synchroniser en Wi-Fi, endormir et réveiller (bouton, étui), brancher et débrancher, partager en USB, redémarrer, éteindre. Partager, redémarrer et éteindre aussi avec un livre ouvert : les fichiers que lit le lanceur sont écrits après la fermeture du livre. Endormir la Libra Colour pendant la charge.
 
 ## Conséquences
 
