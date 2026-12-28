@@ -6,7 +6,8 @@
 //! - `tap X Y`
 //! - `hold X Y [MS]` (long press, default 1500 ms)
 //! - `swipe X1 Y1 X2 Y2 [MS]` (default 300 ms)
-//! - `button forward|backward|power|light|home [MS]` (press then release)
+//! - `button forward|backward|power|light|home [MS]` (press then release; a long press on `power`
+//!   quits the emulator, as it powers the e-reader off)
 //! - `shot PATH` (saves the framebuffer as PNG)
 //! - `netup hold|release` (`hold` retains the simulated connection; `release` reports it if the
 //!   radio is on)

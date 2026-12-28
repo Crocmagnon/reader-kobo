@@ -28,4 +28,4 @@ Un essai sur liseuse n'est demandé que si la PR change ce qui y est installé e
 
 - Un défaut visible seulement sur la Kobo, dans une PR qui n'y touche pas en apparence, ne sera vu qu'à l'usage.
 - Le partage dépend de ce que l'émulateur exécute : si la boucle principale devient commune, la liste de `CLAUDE.md` se réduit.
-- 2026-12-29 (#152) : l'émulateur exécute la boucle principale de la Kobo. De `crates/plato`, il ne reste à essayer sur liseuse que `kobo.rs`, `main.rs` et les cas de la boucle que l'émulateur ne déclenche pas : étui, charge, batterie, partage USB, horloge de réveil.
+- 2026-12-29 (#152) : l'émulateur exécute la boucle principale de la Kobo. De `crates/plato`, il ne reste à essayer sur liseuse que `kobo.rs`, `main.rs` et les cas de la boucle que l'émulateur ne déclenche pas : étui, charge, batterie, partage USB, horloge de réveil, gestes à deux doigts, sens des boutons, retour du monochrome, du tramage et de l'inversion.

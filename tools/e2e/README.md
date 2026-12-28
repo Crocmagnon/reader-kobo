@@ -120,7 +120,7 @@ banners in sight, or null. `question` is null, or the reader-hub position questi
 `light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).
 `sleep` is null, `preparing`, `syncing` (the sleep sync),
 `suspending` or `asleep`: `button power` puts the emulator to sleep
-and wakes it as on the e-reader, but it never suspends. `sleep_screen`: the sleep screen is shown,
+and wakes it as on the e-reader, but it never suspends; a long press quits it. `sleep_screen`: the sleep screen is shown,
 over the view reported. `sleep_status`: the text of the banner along its bottom, or null.
 
 The simulated radio switched off leaves the machine's network on. For a scenario without Wi-Fi,
