@@ -577,4 +577,38 @@ mod tests {
         let plan = adopt(&mut s, &[], m, &held, &["d", "e"]);
         assert_eq!(plan, Plan::default());
     }
+
+    #[test]
+    fn answering_twice_does_nothing() {
+        let mut s = reading();
+        let c = found(&s, &foreign(0.5)).unwrap();
+        assert!(answer(&mut s, &c, Choice::Stay));
+        let before = s.clone();
+        assert!(!answer(&mut s, &c, Choice::Go));
+        assert_eq!(s, before);
+    }
+
+    #[test]
+    fn answer_drops_only_the_positions_of_its_document() {
+        let mut s = reading();
+        let other = s.docs["d"].clone();
+        s.docs.insert("e".into(), other);
+        record_local(&mut s, &local(LocalStatus::Finished, Some(0.3)));
+        let mut e = local(LocalStatus::Reading, Some(0.2));
+        e[0].id = "e".into();
+        record_local(&mut s, &e);
+        let c = candidate(&s, &ids(&s), &foreign(0.5), &held(), Some("d")).unwrap();
+        assert!(answer(&mut s, &c, Choice::Go));
+        let left: Vec<_> = s.queue.iter().map(|u| (u.document_id.as_str(), u.kind.clone())).collect();
+        assert_eq!(left, [("d", Kind::MarkRead), ("e", Kind::SetPosition)]);
+    }
+
+    #[test]
+    fn adopt_keeps_every_open_document_missing_from_the_reply() {
+        let mut s = reading();
+        let other = s.docs["d"].clone();
+        s.docs.insert("e".into(), other);
+        adopt(&mut s, &[], manifest(vec![]), &held(), &["d", "e"]);
+        assert_eq!(s.docs.keys().collect::<Vec<_>>(), ["d", "e"]);
+    }
 }
