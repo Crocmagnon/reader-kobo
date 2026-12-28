@@ -31,9 +31,9 @@
 
 **Produit :** `Notice::SleepDone(u32, StatusLine)`.
 
-- [ ] Étendre `sleep_done_in_every_case` : `slept-ok` donne `SyncedAt(_)`, `slept-unreachable` `Unreachable`, `slept-unauthorized` `Unauthorized`, `slept-given-up` `Paused(1)`, `slept-wifi-off` `WifiOff(1)`, `slept-interrupted` `Interrupted(1)`, `slept-paused` `Paused(1)`, `slept-restarting` `UpdateRestarting`. Le voir échouer (compilation).
-- [ ] Implémenter. Dans `sync`, l'état est `last_status`, pris une seule fois pour `ManualDone` et `SleepDone`, avant `after_sync`. S'il manquait, `Interrupted(self.queued())` : l'avis part toujours. Dans `handle`, `UpdateRestarting` ou `Paused(n)`.
-- [ ] `cargo test -p plato-core reader_hub` vert, commit.
+- [x] Étendre `sleep_done_in_every_case` : `slept-ok` donne `SyncedAt(_)`, `slept-unreachable` `Unreachable`, `slept-unauthorized` `Unauthorized`, `slept-given-up` `Paused(1)`, `slept-wifi-off` `WifiOff(1)`, `slept-interrupted` `Interrupted(1)`, `slept-paused` `Paused(1)`, `slept-restarting` `UpdateRestarting`. Le voir échouer (compilation).
+- [x] Implémenter. Dans `sync`, l'état est `last_status`, pris une seule fois pour `ManualDone` et `SleepDone`, avant `after_sync`. S'il manquait, `Interrupted(self.queued())` : l'avis part toujours. Dans `handle`, `UpdateRestarting` ou `Paused(n)`.
+- [x] `cargo test -p plato-core reader_hub` vert, commit.
 
 ### Tâche 2 : le bandeau
 
@@ -50,12 +50,12 @@
 - Le bandeau est composé droit dans un `Pixmap` large comme l'écran dans l'orientation de l'image, tourné par `turned`, puis dessiné. Son rectangle se place contre le bord où pointe le « bas » de l'image, d'après `Turn`.
 - Mode nuit : aucun traitement, l'inversion de l'écran s'applique.
 
-- [ ] Tests, vus en échec d'abord :
+- [x] Tests, vus en échec d'abord :
   - la place du bandeau pour les quatre rotations de `monza`, `storm` et `frost` : contre le bon bord, sur toute sa longueur, de la bonne épaisseur ; sans rotation, `rect![0, H - h, W, H]` ;
   - avec un bandeau, `render` (`view/mod.rs`) pour son seul identifiant ne dessine rien hors de son rectangle ;
   - un second `show_status` garde un seul enfant, le même rectangle, et change `status()` ;
   - un texte de 200 caractères laisse des marges blanches aux deux bouts.
-- [ ] Implémenter, `cargo test -p plato-core view` vert, commit.
+- [x] Implémenter, `cargo test -p plato-core view` vert, commit.
 
 ### Tâche 3 : brancher le bandeau sur la veille
 
@@ -65,11 +65,12 @@
 
 **Produit :** `prepare`, `sync_over` (avec l'état final) et `sync_limit` reçoivent aussi `view: &mut dyn View` et `rq: &mut RenderQueue` ; `state` de l'émulateur gagne `sleep_status`, le texte du bandeau ou `null`.
 
-- [ ] Test unitaire dans `sleep.rs`, si la construction d'un `Context` de test existe déjà ; sinon les scénarios suffisent, le dire : une fin dont le numéro n'est pas attendu ne change pas le texte.
-- [ ] Implémenter : « Synchronisation… » en entrant dans `Syncing` ; l'état final dans `sync_over` ; « Synchronisation interrompue » dans `sync_limit`. Les deux derniers après le contrôle `awaits(seq)`.
-- [ ] Compléter les scénarios existants : `sleep_sends_the_page` finit sur « Synchronisé à … », encore là à `asleep` ; `sleep_syncs_once_connected` montre « Synchronisation… » pendant `syncing` ; `sleep_gives_up` finit sur « Synchronisation interrompue », puis « En pause · … » à la seconde veille ; `sleep_with_a_frozen_hub` finit sur « Synchronisation interrompue » ; `sleep_and_wake_from_home` a `sleep_status` à `null`. Mettre à jour `tools/e2e/README.md` et la documentation de `state`.
-- [ ] Une ligne dans la liste du `README.md`, près des écrans de veille.
-- [ ] `cargo test --workspace` vert, puis ces cinq scénarios et `wake_during_the_sleep_sync` ; captures avec une vraie couverture (`suspend = "cover-fill:"`), en portrait et en paysage, regardées. Commit.
+- [x] Test unitaire dans `sleep.rs`, si la construction d'un `Context` de test existe déjà ; sinon les scénarios suffisent, le dire : une fin dont le numéro n'est pas attendu ne change pas le texte.
+  Pas écrit : aucun `Context` de test n'existe ; `sleep_gives_up` vérifie qu'une fin tardive ne change rien.
+- [x] Implémenter : « Synchronisation… » en entrant dans `Syncing` ; l'état final dans `sync_over` ; « Synchronisation interrompue » dans `sync_limit`. Les deux derniers après le contrôle `awaits(seq)`.
+- [x] Compléter les scénarios existants : `sleep_sends_the_page` finit sur « Synchronisé à … », encore là à `asleep` ; `sleep_syncs_once_connected` montre « Synchronisation… » pendant `syncing` ; `sleep_gives_up` finit sur « Synchronisation interrompue », puis « En pause · … » à la seconde veille ; `sleep_with_a_frozen_hub` finit sur « Synchronisation interrompue » ; `sleep_and_wake_from_home` a `sleep_status` à `null`. Mettre à jour `tools/e2e/README.md` et la documentation de `state`.
+- [x] Une ligne dans la liste du `README.md`, près des écrans de veille.
+- [x] `cargo test --workspace` vert, puis ces cinq scénarios et `wake_during_the_sleep_sync` ; captures avec une vraie couverture (`suspend = "cover-fill:"`), en portrait et en paysage, regardées. Commit.
 
 ### Avant la fusion (session principale)
 
