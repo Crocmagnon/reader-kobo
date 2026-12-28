@@ -643,6 +643,11 @@ def sleep_and_wake_from_home():
 
 
 def sleep_during_a_full_sync():
+    sync_from_menu()
+    # A book already read here, and one only read elsewhere.
+    for title in (KEEPER, CLOCKMAKER):
+        move_elsewhere(title, 0.9)
+    written = {title: hub_state(title) for title in (KEEPER, CLOCKMAKER)}
     before, pid = last_sync(), hub_pid()
     os.kill(pid, signal.SIGSTOP)  # holds the sync
     try:
@@ -659,6 +664,8 @@ def sleep_during_a_full_sync():
     assert time.monotonic() - syncing < 18, "the 20 s limit, not the end of the sync"
     wait_sleep_status("Synchronisé à ")
     assert last_sync() not in (None, before) and last_sync()[1] == "Ok", last_sync()
+    for title, state_there in written.items():
+        assert hub_state(title) == state_there, f"{title}: the position written elsewhere was overwritten"
     shot("synced")
     wake_up()
 

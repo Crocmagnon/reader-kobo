@@ -11,6 +11,7 @@ Endormir la liseuse suffit pour que ses positions et statuts soient à jour, où
 - Toute mise en veille lance la passe légère du livre ouvert (positions et statuts, ni téléchargement ni recherche de mise à jour) : depuis l'accueil, un livre hors reader-hub, une autre bibliothèque ou une application.
 - Mêmes règles : 20 s au plus, radio jamais allumée en Wi-Fi « Éteint », rien n'est tenté quand les synchros automatiques sont en pause. Le bandeau de l'écran de veille (#137) vaut pour toutes ces veilles.
 - Une synchro complète déjà en cours n'est plus interrompue : elle dispose des 20 s, puis la radio est coupée.
+- Un relevé lu avant que la bibliothèque ait reçu la dernière réponse ne vaut pas pour les livres que cette réponse a déplacés : sinon leur ancienne page passerait pour un geste du lecteur et écraserait la position d'une autre liseuse. Les autres livres du relevé sont enregistrés. Vaut pour toute synchro, pas seulement la veille.
 - Une autre bibliothèque est sélectionnée : les positions envoyées sont lues dans celle de reader-hub, chargée depuis le disque, jamais dans celle affichée. Si elle ne se charge pas, la synchro part sans relevé, et une trace le dit.
 - Sous l'écran de veille, rien d'autre que lui n'est dessiné. Sinon, chaque étape de la synchro redessine la barre de l'accueil, donc la couverture par-dessus, rouverte à chaque fois. Le réveil redessine déjà tout.
 

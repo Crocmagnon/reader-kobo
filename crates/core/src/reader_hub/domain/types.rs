@@ -201,6 +201,8 @@ pub struct NativeDoc {
 /// A `Plan` as Plato applies it, its positions converted to native ones.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct NativePlan {
+    /// Counts the replies adopted since the worker started, from 1.
+    pub number: u32,
     pub apply_status: Vec<(String, LocalStatus)>,
     /// (document ID, byte offset, pages count)
     pub apply_position: Vec<(String, usize, usize)>,
