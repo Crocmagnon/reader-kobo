@@ -166,6 +166,9 @@ Essais sur la H₂O et la Colour :
 - Livre fermé à l'instant où un envoi se prépare, ou ouvert puis fermé entièrement pendant une même requête (30 s au plus) : l'ancienne page peut écraser la position reçue, ou la page tournée se perdre si la réponse apporte aussi une nouvelle version du fichier. *(Accepté par Gabriel le 2026-12-28 : il faut en plus une position ou une version nouvelle dans cette réponse.)*
 - Réponse du serveur perdue, puis retour d'une page en arrière : la question peut proposer une page venue de cette même liseuse. Aucune position perdue. *(Accepté par Gabriel le 2026-12-28 ; à réexaminer avec la synchro de mise en veille.)*
 - Après « Y aller » ou une adoption silencieuse, changer la taille du texte ou les marges sans tourner de page peut renvoyer une position en arrière d'environ une page au plus. *(Accepté par Gabriel le 2026-12-28.)*
+- Plato arrêté entre l'adoption d'une position avec une nouvelle version du fichier et l'écriture de la bibliothèque : des pages lues ensuite peuvent être perdues si une position plus récente arrive à la fermeture, et une page immobile peut remplacer la position adoptée. Déjà le cas avant cette conception. *(Accepté par Gabriel le 2026-12-28.)*
+- Ancienne version d'un livre abîmée sur la liseuse : la page immobile peut être renvoyée. Reprendre la version de la position connue quand son début correspond au nom du fichier, et ne calculer le sha256 qu'à défaut, réglerait l'essentiel ; ce calcul relit aujourd'hui le fichier entier à chaque synchro tant que la nouvelle version n'est pas adoptée.
+- Fermer le livre sous la question n'écrit pas de trace « closed without an answer ».
 - Synchro au réveil, ou à intervalle pendant la lecture.
 - Synchro de veille depuis l'accueil.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.

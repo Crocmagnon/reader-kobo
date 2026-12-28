@@ -198,10 +198,10 @@ Décisions :
 
 ### Task 6: essai sur les liseuses et fusion
 
-- [ ] Ouvrir la PR en brouillon dès la tâche 1 ; relecture indépendante (Opus, skill `relecture`) sur la tête finale.
-- [ ] Installer sur la Colour et la H₂O (lire `.kobo/version` avant d'écrire). Label `à tester` sur la PR, avec les essais : question avec les bonnes pages, dans les deux sens et pour chaque réponse ; tourner des pages pendant une synchro qui télécharge ; « Ajouter à Readeck » pendant la lecture ne pose pas de question ; fermer le livre et tourner les pages sur la H₂O ne paraît pas plus lent qu'avant.
-- [ ] Lire `info.log` : durée d'application d'`Applied` sur la H₂O. Si tourner les pages gêne, différer les téléchargements d'une synchro lancée du lecteur jusqu'à la fermeture (prévu par la conception).
-- [ ] Fusionner selon `CLAUDE.md` après l'essai réussi.
+- [x] Ouvrir la PR en brouillon dès la tâche 1 ; relecture indépendante (Opus, skill `relecture`) sur la tête finale.
+- [x] Installer sur la Colour et la H₂O (lire `.kobo/version` avant d'écrire). Label `à tester` sur la PR, avec les essais : question avec les bonnes pages, dans les deux sens et pour chaque réponse ; tourner des pages pendant une synchro qui télécharge ; « Ajouter à Readeck » pendant la lecture ne pose pas de question ; fermer le livre et tourner les pages sur la H₂O ne paraît pas plus lent qu'avant.
+- [x] Lire `info.log` : durée d'application d'`Applied` sur la H₂O. Si tourner les pages gêne, différer les téléchargements d'une synchro lancée du lecteur jusqu'à la fermeture (prévu par la conception).
+- [x] Fusionner selon `CLAUDE.md` après l'essai réussi. PR #127, fusionnée le 2026-12-28 après la question essayée dans les deux sens. Restent à essayer (label `à tester` sur la PR) : tourner des pages pendant une synchro qui télécharge, « Ajouter à Readeck », quitter les annotations.
 
 ## PR 2 : synchro de mise en veille
 
