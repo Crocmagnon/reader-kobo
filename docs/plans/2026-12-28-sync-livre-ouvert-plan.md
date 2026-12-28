@@ -131,13 +131,13 @@ def move_elsewhere(title, fraction): ...   # base_rev, cycle, file et spine lus 
 def adopted_rev(title): ...                # révision adoptée, lue dans .reader-hub-state.json
 ```
 
-- [ ] **Step 1: reproduire le bug existant** : scénario `bookmarks_keep_the_book_open`. Ouvrir Keeper, tourner une page, poser un signet, `move_elsewhere(KEEPER, 0.9)`, ouvrir puis quitter la liste des signets. Attendre 3 s : `adopted_rev` n'a pas changé et `last_sync()` non plus.
-- [ ] **Step 2: vérifier l'échec** : `tools/e2e/run.py bookmarks_keep_the_book_open`. Attendu : la révision adoptée a avancé, livre à l'écran. Noter la sortie dans la PR.
-- [ ] **Step 3: corriger** : dans les deux `Event::Back`, seul un `Reader` non éphémère appelle `reader_closed`. Relancer le scénario, PASS. Commit séparé : « Quitter les annotations ne ferme plus le livre pour la synchro ».
-- [ ] **Step 4: écrire les tests de `kept_position` qui échouent**, sur `contrib/unicode_test.epub` comme `relayout_position_tests` : offset au milieu de la page affichée → gardé ; page suivante ou précédente → `current` ; offset égal au début → lui-même.
-- [ ] **Step 5: implémenter** `kept_position` et `save_reading` ; `quit` arrête les tâches de fond puis appelle `save_reading`. « Ajouter à Readeck » appelle `save_reading` avant `save_link`.
-- [ ] **Step 6: vérifier** : `cargo test --workspace --locked` et `tools/e2e/run.py read_then_close finish_archives`, PASS.
-- [ ] **Step 7: commit** : « Enregistrer la page sans fermer, et garder la position reçue tant que la page n'est pas tournée ».
+- [x] **Step 1: reproduire le bug existant** : scénario `bookmarks_keep_the_book_open`. Ouvrir Keeper, tourner une page, poser un signet, `move_elsewhere(KEEPER, 0.9)`, ouvrir puis quitter la liste des signets. Attendre 3 s : `adopted_rev` n'a pas changé et `last_sync()` non plus.
+- [x] **Step 2: vérifier l'échec** : `tools/e2e/run.py bookmarks_keep_the_book_open`. Attendu : la révision adoptée a avancé, livre à l'écran. Noter la sortie dans la PR.
+- [x] **Step 3: corriger** : dans les deux `Event::Back`, seul un `Reader` non éphémère appelle `reader_closed`. Relancer le scénario, PASS. Commit séparé : « Quitter les annotations ne ferme plus le livre pour la synchro ».
+- [x] **Step 4: écrire les tests de `kept_position` qui échouent**, sur `contrib/unicode_test.epub` comme `relayout_position_tests` : offset au milieu de la page affichée → gardé ; page suivante ou précédente → `current` ; offset égal au début → lui-même.
+- [x] **Step 5: implémenter** `kept_position` et `save_reading` ; `quit` arrête les tâches de fond puis appelle `save_reading`. « Ajouter à Readeck » appelle `save_reading` avant `save_link`.
+- [x] **Step 6: vérifier** : `cargo test --workspace --locked` et `tools/e2e/run.py read_then_close finish_archives`, PASS.
+- [x] **Step 7: commit** : « Enregistrer la page sans fermer, et garder la position reçue tant que la page n'est pas tournée ».
 
 ### Task 4: boîte de dialogue à plusieurs lignes
 

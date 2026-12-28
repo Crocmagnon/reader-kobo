@@ -66,7 +66,7 @@ use crate::settings::{Theme, CssStyle, SETTINGS_PATH};
 use crate::helpers::save_toml;
 use crate::frontlight::LightLevels;
 use crate::gesture::GestureEvent;
-use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE, relayout_position};
+use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE, relayout_position, kept_position};
 use crate::document::{TocEntry, SimpleTocEntry, TocLocation, annotations_as_html, bookmarks_as_html};
 use crate::document::html::HtmlDocument;
 use crate::metadata::{Info, FileInfo, ReaderInfo, Annotation, TextAlign, ZoomMode, ScrollMode, PageScheme};
@@ -3902,12 +3902,25 @@ impl Reader {
             s.running.store(false, AtomicOrdering::Relaxed);
         }
 
+        self.save_reading(context);
+    }
+
+    /// Records the reading state in the library, the book staying open.
+    pub fn save_reading(&mut self, context: &mut Context) {
         if self.ephemeral {
             return;
         }
 
         if let Some(ref mut r) = self.info.reader {
-            r.current_page = self.current_page;
+            // The library's position, not `r`'s: a received one is only written there.
+            let saved = context.library.paths.get(&self.info.file.path)
+                               .and_then(|fp| context.library.db.get(fp))
+                               .and_then(|info| info.reader.as_ref())
+                               .map(|reader| reader.current_page);
+            r.current_page = match saved {
+                Some(saved) => kept_position(&mut **self.doc.lock().unwrap(), saved, self.current_page),
+                None => self.current_page,
+            };
             r.pages_count = self.pages_count;
             r.finished = self.finished;
             r.dithered = context.fb.dithered();
@@ -5363,6 +5376,8 @@ impl View for Reader {
                 true
             },
             Event::Select(EntryId::SaveToReadeck(ref url)) => {
+                // The link starts a sync, which reads the position from the library.
+                self.save_reading(context);
                 reader_hub::ui::save_link(context, url);
                 hub.send(Event::Notify("Lien gardé, envoi à la prochaine synchronisation".to_string())).ok();
                 true

@@ -27,9 +27,10 @@ One run, about 45 s:
 
 Assertions read `tools/emu state` (the current view, its titles or document page, the status
 line), the client's state file (`.reader-hub-state.json`: when the last sync happened, how it
-ended and what was adopted) and Readeck's API. Never pixels. Waits are bounded polls; the only fixed pause (0.5 s) lets
-a menu open or close, since menus are not in `state`. Taps use fixed coordinates of the Kobo
-Libra H2O home view (top of `run.py`).
+ended and what was adopted) and Readeck's API. Never pixels. Waits are bounded polls; the only
+fixed pauses are 0.5 s to let a menu open or close, since menus are not in `state`, and 3 s where
+a scenario proves that nothing happens. Taps use fixed coordinates of the Kobo Libra H2O home and
+reading views (top of `run.py`).
 
 ## Scenarios
 

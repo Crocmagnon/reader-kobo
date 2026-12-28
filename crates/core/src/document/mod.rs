@@ -53,6 +53,19 @@ pub fn relayout_position(doc: &mut dyn Document, current: usize,
     (new, Some((anchor, new)))
 }
 
+/// Position to record for the page at offset `current`: `saved`, the one already recorded,
+/// if it still falls on that page.
+///
+/// A position received from another device can point within a page, and must not be replaced
+/// by that page's start: it would then be sent back as a page turned here.
+pub fn kept_position(doc: &mut dyn Document, saved: usize, current: usize) -> usize {
+    if saved == current || doc.resolve_location(Location::Exact(saved)) == Some(current) {
+        saved
+    } else {
+        current
+    }
+}
+
 #[derive(Debug, Clone)]
 pub enum Location {
     Exact(usize),

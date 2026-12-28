@@ -2157,3 +2157,46 @@ mod relayout_position_tests {
         assert_eq!(portrait_offsets, vec![start; 6]);
     }
 }
+
+#[cfg(test)]
+mod kept_position_tests {
+    use super::*;
+    use crate::document::kept_position;
+
+    /// The test book, and the start of its third page.
+    fn book() -> (EpubDocument, usize) {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contrib/unicode_test.epub");
+        let mut doc = EpubDocument::new(path).unwrap();
+        doc.engine.load_test_fonts();
+        doc.layout(600, 800, 11.0, 300);
+        let mut current = doc.resolve_location(Location::Exact(0)).unwrap();
+        for _ in 0..2 {
+            current = doc.resolve_location(Location::Next(current)).unwrap();
+        }
+        (doc, current)
+    }
+
+    #[test]
+    fn a_position_within_the_displayed_page_is_kept() {
+        let (mut doc, current) = book();
+        let next = doc.resolve_location(Location::Next(current)).unwrap();
+        let middle = (current + next) / 2;
+        assert!(current < middle && middle < next);
+        assert_eq!(kept_position(&mut doc, middle, current), middle);
+    }
+
+    #[test]
+    fn a_position_on_another_page_gives_way_to_the_displayed_one() {
+        let (mut doc, current) = book();
+        let next = doc.resolve_location(Location::Next(current)).unwrap();
+        let previous = doc.resolve_location(Location::Previous(current)).unwrap();
+        assert_eq!(kept_position(&mut doc, next, current), current);
+        assert_eq!(kept_position(&mut doc, previous, current), current);
+    }
+
+    #[test]
+    fn the_start_of_the_displayed_page_stays() {
+        let (mut doc, current) = book();
+        assert_eq!(kept_position(&mut doc, current, current), current);
+    }
+}
