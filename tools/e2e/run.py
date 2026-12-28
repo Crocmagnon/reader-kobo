@@ -10,8 +10,8 @@ target/e2e/shots/<scenario>/. Everything is then stopped (--keep: one worker, le
 scenario is handed out after a failed one, and the exit is non-zero. Assertions read
 `tools/emu state`, the client's state file, Readeck's API and the emulator's log.
 """
-import collections, contextlib, fcntl, io, json, os, pathlib, re, selectors, shutil, signal, subprocess, sys
-import tempfile, time, traceback, urllib.parse, uuid
+import collections, contextlib, fcntl, http.server, io, json, os, pathlib, re, selectors, shutil, signal
+import subprocess, sys, tempfile, threading, time, traceback, urllib.error, urllib.parse, urllib.request, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E2E = ROOT / "target/e2e"
@@ -29,6 +29,7 @@ ORCHARD = "Notes from an Abandoned Orchard"
 KEEPER = "The Keeper of the Northern Light"
 CLOCKMAKER = "The Clockmaker's Apprentice"
 BOOK = "Three Stories"  # BookOrbit's: the three articles as chapters
+SECOND_BOOK = "The Orchard"  # BookOrbit's other one, one chapter
 
 # Framebuffer coordinates on the home view (1264×1680, thumbnail view).
 ROW_Y, ROW_H = 290, 170       # first shelf row, row height
@@ -41,6 +42,10 @@ PAGE_CENTER = (632, 840)      # shows the bars
 TOP_TITLE = (400, 52)         # in the top bar: opens the book's menu
 BOOKMARKS_ENTRY = (358, 368)  # "Bookmarks" in that menu
 BOOKMARK_CORNER = (1220, 40)  # top right: bookmarks the page
+ANNOTATIONS_ENTRY = BOOKMARKS_ENTRY  # "Annotations", above "Bookmarks" once there is a highlight
+WORD = (400, 600)             # a word of Keeper's second page
+HIGHLIGHT_ENTRY = (340, 676)  # "Highlight" in the menu of the word held
+REMOVE_HIGHLIGHT_ENTRY = (400, 676)  # "Remove Highlight" in the menu of a highlighted word
 MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
 READER_SYNC = (1022, 160)     # "Synchroniser" in that menu
 CHAPTER_LABEL = (400, 1622)   # in the bottom bar: opens the table of contents
@@ -51,6 +56,7 @@ DICTIONARY_ENTRY = (558, 999)     # in its submenu
 BACK_ARROW = (55, 52)             # top left of the dictionary
 BOTTOM_BANNER_RIGHT = (1200, 1650)  # in the south-east corner
 LEFT_EDGE_UP = (20, 1000, 20, 600)  # raises the frontlight
+SAVE_LINK_BUTTON = (632, 1550)  # "Ajouter à Readeck", under a tapped link's QR code
 PORTRAIT, LANDSCAPE = 0, 1        # the Libra H2O's rotations: the other way round on other models
 
 shots_dir, shot_n = None, 0
@@ -333,17 +339,34 @@ def set_bookmark():
     shot("bookmarked")
 
 
-def open_bookmarks():
-    book = state()["path"]
+def open_title_menu():
     emu("tap", *PAGE_CENTER)
     pause()
     shot("bars")
     emu("tap", *TOP_TITLE)
     pause()
     shot("title-menu")
-    emu("tap", *BOOKMARKS_ENTRY)
-    wait(lambda: state()["path"] != book, "the list of bookmarks")
-    shot("bookmarks")
+
+
+def open_and_leave_list(entry, name):
+    """A list of the book's title menu, a document of its own, then the book again."""
+    book = state()["path"]
+    open_title_menu()
+    emu("tap", *entry)
+    wait(lambda: state()["path"] != book, f"the list of {name}")
+    shot(name)
+    emu("button", "home")
+    wait(lambda: state()["path"] == book, "the book again")
+
+
+def word_menu(entry, name):
+    """Holds a finger on WORD, then taps `entry` of the menu that shows."""
+    emu("hold", *WORD)
+    pause()
+    shot(f"{name}-menu")
+    emu("tap", *entry)
+    pause()
+    shot(name)
 
 
 def received_position_kept():
@@ -368,13 +391,14 @@ def bookmarks_keep_the_book_open():
     set_bookmark()
     move_elsewhere(KEEPER, 0.9)
     rev, synced = adopted_rev(KEEPER), last_sync()
-    open_bookmarks()
-    emu("button", "home")
-    wait(lambda: state()["path"] == book, "the book again")
+    open_and_leave_list(BOOKMARKS_ENTRY, "bookmarks")
+    word_menu(HIGHLIGHT_ENTRY, "highlighted")
+    open_and_leave_list(ANNOTATIONS_ENTRY, "annotations")  # listed only with a highlight
     time.sleep(3)  # long enough for a sync, which must not happen
     shot("book-again")
     assert adopted_rev(KEEPER) == rev, f"adopted revision {rev} → {adopted_rev(KEEPER)} with the book on screen"
     assert last_sync() == synced, f"synced with the book on screen: {last_sync()}"
+    word_menu(REMOVE_HIGHLIGHT_ENTRY, "removed")  # it would move "Bookmarks" down in the menu
     close_book()
 
 
@@ -531,23 +555,29 @@ def added_elsewhere():
     raise AssertionError(f"the new bookmark is not listed: {state()}")
 
 
-def stack_book():
-    """The stack's BookOrbit book of three chapters, as reader-hub lists it."""
-    return next(d for d in stack.hub_sync()["documents"] if d["title"] == BOOK)
+def stack_book(title=BOOK):
+    """One of the stack's BookOrbit books, as reader-hub lists it."""
+    return next(d for d in stack.hub_sync()["documents"] if d["title"] == title)
+
+
+def replace_book(folder, title, author, lang, chapters):
+    """A new version of a BookOrbit book of the stack, then a rescan."""
+    env = stack.read_env()
+    new = WORK / "new-book.epub"
+    stack.epub(new, title, author, lang, chapters)
+    # Renamed into place: BookOrbit's scan misses a file rewritten where it is.
+    os.replace(new, RUN / f"books/{folder}/{folder}.epub")
+    stack.bookorbit_from_env(env).scan(env["BOOKORBIT_USER"], env["BOOKORBIT_PASSWORD"])
 
 
 def republish_book():
-    """A new version of that book: a paragraph added at its end, then a rescan."""
-    env = stack.read_env()
+    """A new version of that book: a paragraph added at its end."""
     articles = WORK / "new-version"
     subprocess.run(["rm", "-rf", articles], check=True)
     shutil.copytree(STACK / "articles", articles)
     chapters = sorted(articles.glob("*.html"))
     chapters[-1].write_text(chapters[-1].read_text().replace("</article>", "<p>One more line.</p></article>"))
-    # Renamed into place: BookOrbit's scan misses a file rewritten where it is.
-    stack.epub(articles / "book.epub", BOOK, "Reader Hub", "en", chapters)
-    os.replace(articles / "book.epub", RUN / "books/three-stories/three-stories.epub")
-    stack.bookorbit_from_env(env).scan(env["BOOKORBIT_USER"], env["BOOKORBIT_PASSWORD"])
+    replace_book("three-stories", BOOK, "Reader Hub", "en", chapters)
 
 
 def new_version_while_open():
@@ -574,6 +604,168 @@ def new_version_while_open():
     s = state()
     assert new[:12] in s["path"] and s["page"] == page, s
     close_book()
+
+
+def new_article(title):
+    """An article of that title on the stack's articles server, not in Readeck yet; its URL."""
+    name = f"e2e-{time.time_ns()}.html"
+    (RUN / "www" / name).write_text((RUN / "www/orchard.html").read_text().replace(ORCHARD, title))
+    return f"{stack.read_env()['ARTICLES_URL']}/{name}"
+
+
+def hub_lists(title):
+    return any(d["title"] == title for d in stack.hub_sync()["documents"])
+
+
+def downloaded(title):
+    """Whether the client holds the file of `title` that reader-hub lists."""
+    d = next((d for d in client_state()["manifest"]["documents"] if d["title"] == title), None)
+    return d is not None and any(LIBRARY.rglob(f"{d['id']}-{d['file'][:12]}.epub"))
+
+
+def archive_and_forget(url):
+    """Archives Readeck's bookmark of `url`, until the client no longer lists it."""
+    mark = wait(lambda: saved_bookmark(url), f"Readeck to list {url}")
+    wait(lambda: readeck().get(mark["id"])["loaded"], "Readeck to load it", 60)
+    readeck().archive(mark["id"])
+    wait(lambda: not hub_lists(mark["title"]), "reader-hub to drop it", 30)
+    sync_from_menu()
+    assert mark["title"] not in state()["titles"], state()
+
+
+def saved_bookmark(url):
+    marks = readeck()._call("GET", "?" + urllib.parse.urlencode({"is_archived": "false"}))[2]
+    return next((b for b in marks if b["url"] == url), None)
+
+
+class HoldDownloads(http.server.ThreadingHTTPServer):
+    """reader-hub behind a relay that holds back the files asked for while `release` is clear;
+    `asked` is set once one is."""
+
+    def __init__(self, hub):
+        super().__init__(("127.0.0.1", 0), Relay)
+        self.hub, self.asked, self.release = hub, threading.Event(), threading.Event()
+        self.release.set()
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+class Relay(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path.startswith("/api/v1/files/") and not self.server.release.is_set():
+            self.server.asked.set()
+            self.server.release.wait(25)  # under the client's timeout
+        self.relay()
+
+    def do_POST(self):
+        self.relay()
+
+    def relay(self):
+        body = self.rfile.read(int(self.headers["Content-Length"])) if "Content-Length" in self.headers else None
+        headers = {h: self.headers[h] for h in ("Authorization", "Content-Type") if h in self.headers}
+        request = urllib.request.Request(self.server.hub + self.path, body, headers, method=self.command)
+        try:
+            reply = urllib.request.urlopen(request, timeout=30)
+        except urllib.error.HTTPError as e:
+            reply = e
+        with reply:
+            data = reply.read()
+            self.send_response(reply.status)
+            self.send_header("Content-Type", reply.headers.get("Content-Type", ""))
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+    def log_message(self, *_):
+        pass
+
+
+def pages_turned_during_a_download():
+    sync_from_menu()
+    # Keeper's third page, as reader-hub records it, then back to the first one. A position already
+    # on the page shown is kept as it is: move it to the first page before turning to the third.
+    open_at_start(KEEPER)
+    close_book()
+    open_book(KEEPER)
+    first = state()["page"]
+    forward()
+    forward()
+    third = state()["page"]
+    close_book()
+    fraction = hub_state(KEEPER)["position"]["fraction"]
+    open_at_start(KEEPER)
+    close_book()
+    assert hub_state(KEEPER)["position"]["fraction"] < fraction, hub_state(KEEPER)
+    relay = HoldDownloads(stack.read_env()["READER_HUB_URL"])
+    try:
+        restart_emulator(hub_url=f"http://127.0.0.1:{relay.server_port}")
+        wait(synced_status, "the sync at startup")
+        title = "Pages Turned Meanwhile"
+        url = new_article(title)
+        readeck().add(url)
+        wait(lambda: hub_lists(title), "reader-hub to list it", 30)
+        open_book(KEEPER)
+        assert state()["page"] == first, state()
+        relay.release.clear()
+        before = last_sync()
+        tap_reader_sync()
+        assert relay.asked.wait(10), f"no file asked for: {last_sync()}"
+        emu("tap", *PAGE_CENTER)  # hides the bars
+        pause()
+        forward()
+        forward()
+        assert state()["page"] == third, state()
+        assert last_sync() == before and not downloaded(title), "the sync ended during the pages turned"
+        shot("turned")
+        relay.release.set()
+        wait(lambda: last_sync() not in (None, before), "the end of the sync")
+        time.sleep(3)  # long enough for a question, or for the page to move
+        s = state()
+        assert (s["page"], s["question"]) == (third, None), s
+        assert last_sync()[1] == "Ok" and downloaded(title), (last_sync(), s)
+        shot("synced")
+        close_book()
+        sent = hub_state(KEEPER)["position"]["fraction"]
+        assert abs(sent - fraction) < 0.001, f"reader-hub has {sent}, the page on screen is at {fraction}"
+        assert title in state()["titles"], state()
+    finally:
+        relay.release.set()
+        restart_emulator()
+        relay.shutdown()
+        relay.server_close()
+    wait(synced_status, "the sync at startup")
+    archive_and_forget(url)
+
+
+def link_saved_to_readeck():
+    title = "Saved From A Link"
+    url = new_article(title)
+    # The second book becomes a link from end to end: a tap anywhere in its text hits it.
+    chapter = WORK / "links.html"
+    line = f'<p><a href="{url}">' + "a link to save for later " * 12 + "</a></p>"
+    chapter.write_text(f"<title>{SECOND_BOOK}</title><article>{line * 12}</article>")
+    old = stack_book(SECOND_BOOK)["file"]
+    replace_book("the-orchard", SECOND_BOOK, "Tomas Ferrand", "fr", [chapter])
+    wait(lambda: stack_book(SECOND_BOOK)["file"] != old, "reader-hub to list the new version", 60)
+    sync_from_menu()
+    assert downloaded(SECOND_BOOK), client_state()["manifest"]
+    open_at_start(SECOND_BOOK)
+    forward()
+    page, rev = state()["page"], stack_book(SECOND_BOOK)["state"]["position_rev"]
+    before = last_sync()
+    emu("tap", *PAGE_CENTER)  # a link: its QR code, not the bars
+    pause()
+    shot("qr")
+    emu("tap", *SAVE_LINK_BUTTON)
+    wait_message("Lien gardé")
+    shot("saved")
+    wait(lambda: saved_bookmark(url), "the link in Readeck", 30)
+    wait(lambda: last_sync() not in (None, before), "the sync that sent the link")
+    time.sleep(3)  # long enough for a question, which must not show
+    s = state()
+    assert (s["view"], s["page"], s["question"]) == ("reader", page, None), s
+    assert stack_book(SECOND_BOOK)["state"]["position_rev"] > rev, "the page turned was not sent with the link"
+    close_book()
+    archive_and_forget(url)
 
 
 def stop_hub():
@@ -720,9 +912,9 @@ def sleep_from_home_gives_up():
     assert synced_status(), state()
 
 
-def restart_emulator(other_library=None):
+def restart_emulator(other_library=None, hub_url=None):
     stop_emulator(WORK)  # first: it saves Settings.toml on exit
-    write_settings(other_library)
+    write_settings(other_library, hub_url)
     start_emulator()
 
 
@@ -1090,8 +1282,8 @@ def notification_over_the_toc():
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
-             new_version_while_open, offline, sleep_and_wake_from_home, sleep_during_a_full_sync,
-             sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
+             new_version_while_open, offline, link_saved_to_readeck, pages_turned_during_a_download,
+             sleep_and_wake_from_home, sleep_during_a_full_sync, sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
              wake_during_the_sleep_sync, question_on_wake, question_after_waking,
              sleep_under_the_dictionary, sleep_cover_fills, notifications_take_turns,
@@ -1100,8 +1292,9 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
 
 # --- Setup and teardown.
 
-def write_settings(other_library=None):
-    """`other_library`: a second library, the selected one."""
+def write_settings(other_library=None, hub_url=None):
+    """`other_library`: a second library, the selected one. `hub_url`: reader-hub's, if not the
+    stack's."""
     env = stack.read_env()
     (WORK / "Settings.toml").write_text(
         "selected-library = 0\n"
@@ -1109,7 +1302,7 @@ def write_settings(other_library=None):
            if other_library else "libraries = []\n\n") +
         '[reader]\nsouth-east-corner = "next-page"\n\n'
         '[intermissions]\nsuspend = "cover-fill:"\npower-off = "logo:"\nshare = "logo:"\n\n[reader-hub]\n'
-        f"url = {json.dumps(env['READER_HUB_URL'])}\ntoken = {json.dumps(env['READER_HUB_TOKEN'])}\n"
+        f"url = {json.dumps(hub_url or env['READER_HUB_URL'])}\ntoken = {json.dumps(env['READER_HUB_TOKEN'])}\n"
         f"library-path = {json.dumps(str(LIBRARY))}\n")
 
 
