@@ -120,6 +120,16 @@ def open_book(title):
     shot("opened")
 
 
+def open_at_start(title):
+    """Opens a book on its first page, wherever an earlier scenario left it."""
+    open_book(title)
+    page = None
+    while state()["page"] != page:
+        page = state()["page"]
+        emu("button", "backward")
+        pause()
+
+
 def forward():
     page = state()["page"]
     emu("button", "forward")
@@ -182,12 +192,7 @@ def answer(button):
 def keeper_asks(ahead=None):
     """Keeper open on its second page, another e-reader further on: not synced yet. Returns
     reader-hub's fraction for that second page. `ahead`: how far after it the other one is."""
-    open_book(KEEPER)
-    page = None
-    while state()["page"] != page:  # back to the first page, wherever an earlier scenario left it
-        page = state()["page"]
-        emu("button", "backward")
-        pause()
+    open_at_start(KEEPER)
     forward()
     close_book()
     here = hub_state(KEEPER)["position"]["fraction"]
@@ -265,8 +270,27 @@ def first_sync():
     assert all(t in s["titles"] for t in unarchived_titles()), s
 
 
+def mark_new(title):
+    """Long press on the book, then Mark As → New; returns once Readeck's progress is back to 0."""
+    bid = bookmark(title)["id"]
+    before = last_sync()
+    y = row_y(title)
+    emu("hold", 500, y)
+    pause()
+    shot("book-menu")
+    emu("tap", 450, y + MARK_AS_DY)
+    pause()
+    shot("mark-as")
+    emu("tap", NEW_X, y + MARK_AS_DY)
+    wait(lambda: last_sync() not in (None, before), "the sync after Mark As")
+    wait(lambda: readeck().get(bid)["read_progress"] == 0, "Readeck's read_progress back to 0")
+
+
 def read_a_bit(title, pages):
-    open_book(title)
+    # Read by an earlier scenario: nothing would prove that this reading is what Readeck records.
+    if readeck().get(bookmark(title)["id"])["read_progress"] > 0:
+        mark_new(title)
+    open_at_start(title)
     for _ in range(pages):
         forward()
         assert state()["view"] == "reader", f"{title!r} ended before {pages} pages"
@@ -317,7 +341,7 @@ def open_bookmarks():
 
 
 def received_position_kept():
-    open_book(KEEPER)
+    open_at_start(KEEPER)
     forward()
     close_book()
     move_elsewhere(KEEPER, 0.55)
@@ -332,7 +356,7 @@ def received_position_kept():
 
 
 def bookmarks_keep_the_book_open():
-    open_book(KEEPER)
+    open_at_start(KEEPER)
     book = state()["path"]
     forward()
     set_bookmark()
@@ -473,17 +497,7 @@ def mark_new_from_menu():
     bid = bookmark(KEEPER)["id"]
     if readeck().get(bid)["read_progress"] == 0:
         read_a_bit(KEEPER, 1)
-    before = last_sync()
-    y = row_y(KEEPER)
-    emu("hold", 500, y)
-    pause()
-    shot("book-menu")
-    emu("tap", 450, y + MARK_AS_DY)
-    pause()
-    shot("mark-as")
-    emu("tap", NEW_X, y + MARK_AS_DY)
-    wait(lambda: last_sync() not in (None, before), "the sync after Mark As")
-    wait(lambda: readeck().get(bid)["read_progress"] == 0, "Readeck's read_progress back to 0")
+    mark_new(KEEPER)
     shot("marked-new")
     assert last_sync()[1] == "Ok", last_sync()
     assert synced_status(), state()
