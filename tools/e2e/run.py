@@ -15,7 +15,7 @@ import tempfile, time, traceback, urllib.parse, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E2E = ROOT / "target/e2e"
-WORKERS = 4
+WORKERS = 5
 # A worker's directory, its emulator's working directory: the parent names it in EMU_DIR.
 WORK = pathlib.Path(os.environ.get("EMU_DIR", E2E / "1"))
 LIBRARY = WORK / "library"
