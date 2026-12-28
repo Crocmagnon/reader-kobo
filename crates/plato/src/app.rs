@@ -1528,6 +1528,7 @@ pub fn run() -> Result<(), Error> {
 
         #[cfg(feature = "page-profiling")]
         plato_core::tap_profile::point("event handled");
+        reader_hub::show_question(view.as_mut(), &mut rq, &mut context);
         process_render_queue(view.as_ref(), &mut rq, &mut context, &mut updating);
         if let Some(trial) = trial_timer.take() {
             thread::spawn(move || {

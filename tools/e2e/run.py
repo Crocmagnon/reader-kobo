@@ -9,7 +9,7 @@ scenarios, saves a screenshot after each step under target/e2e/shots/<scenario>/
 everything (--keep leaves the stack, the emulator and the Settings.toml link in place). Exits non-zero on the first
 failed assertion. Assertions read `tools/emu state`, the client's state file and Readeck's API.
 """
-import json, os, pathlib, signal, subprocess, sys, time, urllib.parse, uuid
+import json, os, pathlib, re, signal, subprocess, sys, time, urllib.parse, uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E2E = ROOT / "target/e2e"
@@ -36,6 +36,11 @@ PAGE_CENTER = (632, 840)      # shows the bars
 TOP_TITLE = (400, 52)         # in the top bar: opens the book's menu
 BOOKMARKS_ENTRY = (358, 368)  # "Bookmarks" in that menu
 BOOKMARK_CORNER = (1220, 40)  # top right: bookmarks the page
+MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
+READER_SYNC = (1022, 160)     # "Synchroniser" in that menu
+CHAPTER_LABEL = (400, 1622)   # in the bottom bar: opens the table of contents
+CLOSE_TOC = (1206, 57)
+OUTSIDE_QUESTION = (632, 250)
 
 shots_dir, shot_n = None, 0
 
@@ -128,6 +133,59 @@ def synced_status():
     return "Synchronisé à " in status or status.startswith("màj · Synchro ")  # update offered
 
 
+def sync_in_reader(bars=False):
+    """The reader's menu, then "Synchroniser" (`bars`: already shown); returns once the client has
+    recorded a new sync."""
+    before = last_sync()
+    tap_reader_sync(bars)
+    wait(lambda: last_sync() not in (None, before), "a new sync")
+    pause()
+    shot("synced")
+
+
+def tap_reader_sync(bars=False):
+    if not bars:
+        emu("tap", *PAGE_CENTER)
+        pause()
+    emu("tap", *MENU_ICON)
+    pause()
+    shot("reader-menu")
+    emu("tap", *READER_SYNC)
+    pause()
+    shot("syncing")
+
+
+def question():
+    """The position question, once shown."""
+    q = wait(lambda: state()["question"], "the question")
+    pause()
+    shot("question")
+    return q
+
+
+def answer(button):
+    emu("tap", *button)
+    wait(lambda: state()["question"] is None, "the question to close")
+
+
+def keeper_asks(ahead=None):
+    """Keeper open on its second page, another e-reader further on: not synced yet. Returns
+    reader-hub's fraction for that second page. `ahead`: how far after it the other one is."""
+    open_book(KEEPER)
+    page = None
+    while state()["page"] != page:  # back to the first page, wherever an earlier scenario left it
+        page = state()["page"]
+        emu("button", "backward")
+        pause()
+    forward()
+    close_book()
+    here = hub_state(KEEPER)["position"]["fraction"]
+    move_elsewhere(KEEPER, 0.9 if ahead is None else here + ahead)
+    pause()
+    open_book(KEEPER)
+    return here
+
+
 # --- reader-hub.
 
 def client_state():
@@ -143,6 +201,15 @@ def hub_doc(title):
 
 def adopted_rev(title):
     return hub_doc(title)[1]["position_rev"]
+
+
+def hub_state(title):
+    """What reader-hub holds for Readeck's document titled `title`."""
+    doc = hub_doc(title)[0]
+    env = stack.read_env()
+    reply = stack.request("POST", env["READER_HUB_URL"] + "/api/v1/sync", env["READER_HUB_TOKEN"],
+                          {"updates": [], "held": {}})[2]
+    return next(d for d in reply["documents"] if d["id"] == doc)["state"]
 
 
 def move_elsewhere(title, fraction):
@@ -270,6 +337,127 @@ def bookmarks_keep_the_book_open():
     close_book()
 
 
+def question_go():
+    keeper_asks()
+    here = state()["page"]
+    sync_in_reader()
+    q = question()
+    title, blank, local, received = q["lines"]
+    assert (title, blank) == ("Position plus récente trouvée", ""), q
+    for label, line in (("Ici", local), ("Reçue", received)):
+        assert re.fullmatch(label + r" : ch\. .+…, page [\d.]+ \(\d+ %\)", line), q
+    assert state()["page"] == here, "moved without asking"
+    rev = hub_state(KEEPER)["position_rev"]
+    answer(q["go"])
+    there = state()["page"]
+    assert there > here, state()
+    wait(lambda: adopted_rev(KEEPER) == rev, "the answer to be recorded")
+    shot("gone")
+    sync_in_reader(bars=True)
+    assert state()["question"] is None, state()
+    assert hub_state(KEEPER)["position_rev"] == rev, "the position gone to was sent back"
+    close_book()
+    open_book(KEEPER)
+    assert state()["page"] == there, state()
+    close_book()
+
+
+def same_page_adopted():
+    keeper_asks(ahead=0.05)
+    here = state()["page"]
+    rev = hub_state(KEEPER)["position_rev"]
+    sync_in_reader()
+    wait(lambda: adopted_rev(KEEPER) == rev, "the position to be adopted")
+    assert state()["question"] is None and state()["page"] == here, state()
+    close_book()
+    assert last_sync()[1] == "Ok", last_sync()
+    assert hub_state(KEEPER)["position_rev"] == rev, "the position adopted was sent back"
+
+
+def question_stay():
+    fraction = keeper_asks()
+    here = state()["page"]
+    sync_in_reader()
+    question()
+    rev = hub_state(KEEPER)["position_rev"]
+    # Turned with the question shown: it follows the screen.
+    emu("rotate", 0)
+    centred = lambda q: abs(q["stay"][0] + q["go"][0] - 1680) < 5 and q["go"][1] < 1264  # 1680 wide
+    wait(lambda: (q := state()["question"]) and centred(q), "the question centred in landscape")
+    pause()
+    shot("landscape")
+    answer(state()["question"]["stay"])
+    emu("rotate", 1)
+    time.sleep(2)
+    assert state()["page"] == here, state()
+    sync_in_reader()
+    server = hub_state(KEEPER)
+    assert server["position_rev"] > rev, server
+    assert abs(server["position"]["fraction"] - fraction) < 0.01, server
+    assert state()["question"] is None, state()
+    close_book()
+
+
+def question_dismissed():
+    keeper_asks()
+    here = state()["page"]
+    sync_in_reader()
+    question()
+    answer(OUTSIDE_QUESTION)
+    assert state()["page"] == here, state()
+    sync_in_reader(bars=True)
+    question()  # nothing was decided: asked again
+    answer(OUTSIDE_QUESTION)
+    close_book()
+    pause()
+    open_book(KEEPER)
+    assert state()["page"] > here, f"not at the received position: {state()}"
+    close_book()
+
+
+def question_waits_for_the_toc():
+    keeper_asks()
+    pid = int(stack.read_env()["READER_HUB_PID"])
+    before = last_sync()
+    # reader-hub frozen: the reply can't arrive before the table of contents is open.
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        tap_reader_sync()
+        emu("tap", *CHAPTER_LABEL)
+        pause()
+        shot("toc")
+    finally:
+        os.kill(pid, signal.SIGCONT)
+    wait(lambda: last_sync() not in (None, before), "a new sync")
+    time.sleep(3)  # long enough for the question, which must not show
+    shot("toc-after-sync")
+    assert state()["question"] is None, state()
+    emu("tap", *CLOSE_TOC)
+    answer(question()["go"])
+    close_book()
+
+
+def answer_survives_a_crash():
+    keeper_asks()
+    here = state()["page"]
+    sync_in_reader()
+    q = question()
+    emu("tap", *q["go"])
+    there = wait(lambda: (p := state()["page"]) != here and p, "the received page")
+    pid = int((ROOT / "target/emu.pid").read_text())
+    os.kill(pid, signal.SIGKILL)
+    wait(lambda: not pathlib.Path(f"/proc/{pid}").exists(), "the emulator to die")
+    before = last_sync()
+    subprocess.run([ROOT / "tools/emu-start.sh"], check=True, stderr=subprocess.DEVNULL)
+    wait(lambda: last_sync() not in (None, before), "the startup sync")
+    server = hub_state(KEEPER)
+    assert abs(server["position"]["fraction"] - 0.9) < 0.05, f"the old page was sent back: {server}"
+    pause()
+    open_book(KEEPER)
+    assert state()["page"] == there, state()
+    close_book()
+
+
 def mark_new_from_menu():
     bid = bookmark(KEEPER)["id"]
     if readeck().get(bid)["read_progress"] == 0:
@@ -341,7 +529,8 @@ def answers(url):
 
 
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
-             bookmarks_keep_the_book_open, archived_elsewhere, added_elsewhere, offline]
+             bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
+             question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere, offline]
 
 
 # --- Setup and teardown.

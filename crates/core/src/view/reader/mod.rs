@@ -77,6 +77,7 @@ use crate::geom::{Dir, DiagDir, CycleDir, LinearDir, Axis, Region, halves};
 use crate::color::{BLACK, WHITE, GRAY03, GRAY10};
 use crate::context::Context;
 use crate::reader_hub;
+use crate::reader_hub::domain::types::Choice;
 use crate::reader_hub::qr::QrOverlay;
 use crate::view::image_viewer::ImageViewer;
 
@@ -112,6 +113,13 @@ impl Default for Chapter {
             toc: None,
         }
     }
+}
+
+/// A position in the open book, as the reader would show it.
+pub struct Place {
+    /// Start of the page holding it.
+    pub page: usize,
+    pub label: String,
 }
 
 pub struct Reader {
@@ -321,6 +329,38 @@ impl Reader {
     /// The document's path, current page and page count (read by the emulator's `state` command).
     pub fn location(&self) -> (&std::path::Path, usize, usize) {
         (&self.info.file.path, self.current_page, self.pages_count)
+    }
+
+    pub fn place(&self, offset: usize) -> Place {
+        let mut doc = self.doc.lock().unwrap();
+        let page = doc.resolve_location(Location::Exact(offset)).unwrap_or(offset);
+        let toc = self.toc().or_else(|| doc.toc());
+        let title = toc.as_ref().and_then(|toc| doc.chapter(page, toc))
+                       .map(|(chapter, _, _)| chapter.title.clone())
+                       .unwrap_or_default();
+        let label = reader_hub::ui::position_label(&title, page, self.pages_count, self.synthetic);
+        Place { page, label }
+    }
+
+    /// Whether nothing covers the book but bars, notifications and the position question.
+    pub fn shows_book(&self) -> bool {
+        self.children.iter().all(|child| {
+            child.is::<TopBar>() || child.is::<BottomBar>() || child.is::<ToolBar>() ||
+            child.is::<Scrubber>() || child.is::<ResultsBar>() || child.is::<SearchBar>() ||
+            child.is::<Filler>() || child.is::<Notification>() ||
+            child.view_id() == Some(ViewId::PositionDialog)
+        })
+    }
+
+    /// Records `offset`, received from another e-reader and on the displayed page, as the
+    /// position read, on disk.
+    pub fn keep_received(&mut self, offset: usize, context: &mut Context) {
+        if let Some(ref mut r) = self.info.reader {
+            r.current_page = offset;
+            context.library.sync_reader_info(&self.info.file.path, r);
+        }
+        self.save_reading(context);
+        context.library.flush();
     }
 
     /// An HTML page shown over a book (annotations, bookmarks, CSS settings), not a book.
@@ -5375,6 +5415,30 @@ impl View for Reader {
 
                 true
             },
+            Event::Select(EntryId::ReaderHubSync) => {
+                self.save_reading(context);
+                context.library.flush();
+                reader_hub::ui::sync_from_reader(context);
+                let notif = Notification::new("Synchronisation…".to_string(), hub, rq, context);
+                self.children.push(Box::new(notif) as Box<dyn View>);
+                true
+            },
+            Event::Select(EntryId::ReaderHubPosition(choice)) => {
+                if let Some(proposal) = reader_hub::ui::answer(context) {
+                    match choice {
+                        Choice::Go => {
+                            self.go_to_page(proposal.offset, true, hub, rq, context);
+                            self.keep_received(proposal.offset, context);
+                        },
+                        Choice::Stay => {
+                            self.save_reading(context);
+                            context.library.flush();
+                        },
+                    }
+                    reader_hub::ui::send_answer(context, proposal, choice);
+                }
+                true
+            },
             Event::Select(EntryId::SaveToReadeck(ref url)) => {
                 // The link starts a sync, which reads the position from the library.
                 self.save_reading(context);
@@ -6007,6 +6071,11 @@ impl View for Reader {
             self.current_page = page;
             self.relayout_anchor = anchor;
             self.text.clear();
+        }
+
+        // Otherwise a box laid out in landscape would leave its buttons off a portrait screen.
+        if let Some(index) = locate_by_id(self, ViewId::PositionDialog) {
+            self.children[index].resize(rect, hub, rq, context);
         }
 
         self.cache.clear();

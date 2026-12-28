@@ -684,6 +684,7 @@ fn main() -> Result<(), Error> {
             }
         }
 
+        plato_core::reader_hub::ui::show_question(view.as_mut(), &mut rq, &mut context);
         process_render_queue(view.as_ref(), &mut rq, &mut context, &mut updating);
 
         while let Some(ce) = bus.pop_front() {

@@ -14,7 +14,7 @@ Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
 `python3`). The reader-hub clone is `$READER_HUB_DIR`, by default
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stack runs as it is in that clone.
 
-One run, about 1 min 40 s with the emulator already built:
+One run, about 4 min with the emulator already built:
 
 1. `dev/stack/up.sh`: articles, Readeck and reader-hub on free local ports.
 2. `target/e2e/Settings.toml` with only the `[reader-hub]` section, its library in
@@ -29,7 +29,7 @@ Assertions read `tools/emu state` (the current view, its titles or document page
 line), the client's state file (`.reader-hub-state.json`: when the last sync happened, how it
 ended and what was adopted) and Readeck's API. Never pixels. Waits are bounded polls; the only
 fixed pauses are 0.5 s to let a menu open or close, since menus are not in `state`, and 3 s where
-a scenario proves that nothing happens. Taps use fixed coordinates of the Kobo Libra H2O home and
+a scenario proves that nothing happens, 2 s for a rotation. Taps use fixed coordinates of the Kobo Libra H2O home and
 reading views (top of `run.py`).
 
 ## Scenarios
@@ -44,6 +44,12 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 | `mark_new_from_menu` | Long press on Keeper (read first if it has no progress) → Mark As → New: the sync ends `Ok`, the status line says "Synchronisé à …", it is still listed and Readeck's `read_progress` is 0. |
 | `received_position_kept` | With Keeper read to its second page and closed, another e-reader writes a position and "Synchroniser" adopts it; opening the book and closing it without turning a page sends nothing back: the adopted revision stays. |
 | `bookmarks_keep_the_book_open` | With Keeper open, a page turned and bookmarked, another e-reader writes a position to reader-hub; opening the list of bookmarks and leaving it syncs nothing and adopts nothing. |
+| `question_go` | With Keeper open on its second page, another e-reader writes a further position: the reader's menu → "Synchroniser" asks with both positions, without moving. "Y aller" shows the received page and reader-hub's revision is adopted; a second sync sends nothing back, and the book reopens there. |
+| `same_page_adopted` | As above with the other position on the displayed page: no question, the revision is adopted, and closing sends nothing back. |
+| `question_stay` | The question follows a rotation; "Rester ici" then a sync puts the current page on reader-hub, although it is behind. |
+| `question_dismissed` | A tap outside the question decides nothing: the page stays, the next sync asks again, and after closing the book reopens at the received position. |
+| `question_waits_for_the_toc` | With reader-hub frozen until the table of contents is open, the question waits for it to be closed. |
+| `answer_survives_a_crash` | "Y aller", `kill -9` of the emulator, restart: reader-hub keeps the received position after the startup sync, and the book opens there. |
 | `archived_elsewhere` | Archiving Clockmaker through Readeck's API, then status line → "Synchroniser", removes Readeck's copy from the list (Miniflux serves the same title). reader-hub polls Readeck every 2 s, so this syncs until it is gone (at most 10 times). |
 | `added_elsewhere` | A new bookmark (a copy of Orchard under another URL) added through Readeck's API appears in the list after "Synchroniser" (same retry). |
 | `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in `run/env` for `down.sh`), the next sync shows "Synchronisé à …". |
@@ -53,7 +59,8 @@ Each one runs alone too: every run starts from a fresh stack, three articles lis
 ```
 $ tools/emu state
 ok {"dirs":["Flux","Livres","Readeck"],"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub","status":"Synchronisé à 22 h 44","view":"reader"}
+ok {"page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"status":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
-`view` is `home`, `reader` or `other`. `page` and `pages` are Plato's: byte offsets for EPUBs.
+`view` is `home`, `reader` or `other`. `question` is null, or the reader-hub position question: its
+`lines` and the centres of its `stay` and `go` buttons. `page` and `pages` are Plato's: byte offsets for EPUBs.

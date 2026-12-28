@@ -184,17 +184,17 @@ Décisions :
 - `ManualDone` : notification avec le statut, seulement si la synchro vient du lecteur, si aucune question n'est en attente ou affichée, et hors écran de veille. L'attente de `ManualDone` prend fin dans tous les cas, même sans notification.
 - Trace : durée d'application d'`Applied` dans `on_notice`, en ms.
 
-- [ ] **Step 1: écrire les tests unitaires qui échouent** : `position_label` (fonction pure : titre long, titre vide, synthétique ou non, pourcentage arrondi) ; transitions de la session extraites dans une fonction pure `next_question(pending, shown_rev, answered, open_id, current_page, received_page) -> Question::{None, Adopt, Show}` : autre livre → `None`, même page → `Adopt`, même révision déjà affichée → `None`, boîte fermée sans réponse puis même révision → `Show`, révision déjà répondue → `None`, plus récente → `Show`.
-- [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::ui`.
-- [ ] **Step 3: implémenter**, puis ajouter à `tools/emu state` en vue lecteur `"question": null | {"lines": [...], "stay": [x, y], "go": [x, y]}`.
-- [ ] **Step 4: écrire les scénarios de bout en bout**, Keeper ouvert et une page tournée, position posée par `move_elsewhere` :
+- [x] **Step 1: écrire les tests unitaires qui échouent** : `position_label` (fonction pure : titre long, titre vide, synthétique ou non, pourcentage arrondi) ; transitions de la session extraites dans une fonction pure `next_question(pending, shown_rev, answered, open_id, current_page, received_page) -> Question::{None, Adopt, Show}` : autre livre → `None`, même page → `Adopt`, même révision déjà affichée → `None`, boîte fermée sans réponse puis même révision → `Show`, révision déjà répondue → `None`, plus récente → `Show`.
+- [x] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::ui`.
+- [x] **Step 3: implémenter**, puis ajouter à `tools/emu state` en vue lecteur `"question": null | {"lines": [...], "stay": [x, y], "go": [x, y]}`.
+- [x] **Step 4: écrire les scénarios de bout en bout**, Keeper ouvert et une page tournée, position posée par `move_elsewhere` :
   - `question_go` : `question.lines` contient les deux positions ; après « Y aller », `page` a changé, la révision adoptée est celle du serveur ; une seconde synchro sans tourner de page laisse la révision du serveur inchangée ; retour à l'accueil puis réouverture à la même page.
   - `question_stay` : « Rester ici », puis synchro ; le serveur porte la page courante, bien qu'elle soit en arrière.
   - `question_dismissed` : toucher à côté, `page` inchangée ; nouvelle synchro, la question revient ; toucher à côté, fermer le livre, le livre rouvre à la position reçue.
   - `question_waits_for_the_toc` : table des matières ouverte pendant la synchro, `question` est `null` ; elle paraît une fois la table fermée.
   - `answer_survives_a_crash` : « Y aller », `kill -9` de l'émulateur, redémarrage : le serveur garde la position reçue après la synchro de démarrage.
-- [ ] **Step 5: vérifier** : `cargo test --workspace --locked`, puis `tools/e2e/run.py` (tous les scénarios), PASS. Regarder les captures : entrée de menu, notification, question en portrait et en paysage.
-- [ ] **Step 6: commit** : « Synchroniser depuis le lecteur, et demander avant de suivre une position reçue ».
+- [x] **Step 5: vérifier** : `cargo test --workspace --locked`, puis `tools/e2e/run.py` (tous les scénarios), PASS. Regarder les captures : entrée de menu, notification, question en portrait et en paysage.
+- [x] **Step 6: commit** : « Synchroniser depuis le lecteur, et demander avant de suivre une position reçue ».
 
 ### Task 6: essai sur les liseuses et fusion
 
