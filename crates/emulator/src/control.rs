@@ -14,7 +14,7 @@
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
 //!   library's top directories); reader adds `path`, `page`, `pages` and `question`: null, or
 //!   the reader-hub position question, its `lines` and the centres of its `stay` and `go`
-//!   buttons). Every view has `sleep` (null, `preparing`, `suspending` or `asleep`),
+//!   buttons). Every view has `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
 //!   `sleep_screen` (shown over the view), `light` (current intensity) and `radio` (`off`, `on`
 //!   or `connected`)
 //!

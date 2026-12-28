@@ -341,6 +341,7 @@ fn main() -> Result<(), Error> {
                         let sleeping = match sleep.stage() {
                             _ if asleep => Some("asleep"),
                             Some(Stage::Preparing) => Some("preparing"),
+                            Some(Stage::Syncing(_)) => Some("syncing"),
                             Some(Stage::Suspending) => Some("suspending"),
                             None => None,
                         };
@@ -466,12 +467,20 @@ fn main() -> Result<(), Error> {
                         apply_wifi(action, "wake-up", &mut context, &tx);
                     // Shift+P's power off screen, if Shift is released before P, ends up here.
                     } else if locate::<Intermission>(view.as_ref()).is_none() {
-                        sleep.fall_asleep(view.as_mut(), &tx, &mut bus, &mut rq, &mut context);
+                        sleep.fall_asleep(view.as_mut(), history.iter_mut(), &tx, &mut bus, &mut rq, &mut context);
                     }
                 },
                 Event::PrepareSuspend => {
                     wait_for_all(&mut updating, &mut context);
                     let action = sleep.prepare(&tx, &mut context);
+                    apply_wifi(action, "suspend", &mut context, &tx);
+                },
+                Event::ReaderHub(plato_core::reader_hub::worker::Notice::SleepDone(seq)) => {
+                    let action = sleep.sync_over(seq, &tx, &mut context);
+                    apply_wifi(action, "suspend", &mut context, &tx);
+                },
+                Event::SleepSyncLimit(seq) => {
+                    let action = sleep.sync_limit(seq, &tx, &mut context);
                     apply_wifi(action, "suspend", &mut context, &tx);
                 },
                 Event::Suspend => {
@@ -662,13 +671,17 @@ fn main() -> Result<(), Error> {
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },
                 Event::Notify(msg) => {
+                    if matches!(sleep.stage(), Some(Stage::Syncing(_))) {
+                        continue;
+                    }
                     let notif = Notification::new(msg, &tx, &mut rq, &mut context);
                     view.children_mut().push(Box::new(notif) as Box<dyn View>);
                 },
                 Event::Device(DeviceEvent::NetUp) => {
                     // Held by a script, asleep, switched off before the simulated connection, or
                     // already connected.
-                    if netup_held || sleep.stage().is_some() || context.wifi.radio() == Radio::Off || context.online {
+                    let heard = sleep.hears_net_up(plato_core::reader_hub::ui::book_open(&context));
+                    if netup_held || !heard || context.wifi.radio() == Radio::Off || context.online {
                         continue;
                     }
                     wifi_events::net_up(&mut context);
@@ -680,7 +693,12 @@ fn main() -> Result<(), Error> {
                             home.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
                         }
                     }
-                    handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
+                    if sleep.stage().is_some() {
+                        // Past the sleep screen, which would capture the event, and without drawing.
+                        view.handle_event(&evt, &tx, &mut bus, &mut RenderQueue::new(), &mut context);
+                    } else {
+                        handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
+                    }
                 },
                 Event::RequestNetwork(..) | Event::WifiPoll | Event::Select(EntryId::SetWifiMode(..)) |
                 Event::ReaderHub(plato_core::reader_hub::worker::Notice::WantWifi { .. }) => {
@@ -748,8 +766,8 @@ fn main() -> Result<(), Error> {
         }
     }
 
-    // Suspending, the light is off: the levels saved when going to sleep stay.
-    if context.settings.frontlight && sleep.stage() != Some(Stage::Suspending) {
+    // Past `Preparing`, the light is off: the levels saved when going to sleep stay.
+    if context.settings.frontlight && matches!(sleep.stage(), None | Some(Stage::Preparing)) {
         context.settings.frontlight_levels = context.frontlight.levels();
     }
 

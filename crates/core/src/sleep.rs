@@ -13,15 +13,19 @@ use crate::settings::{IntermKind, SETTINGS_PATH};
 use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::common::locate;
 use crate::view::intermission::Intermission;
+use crate::view::reader::Reader;
 use crate::wifi::Action;
 
 pub const SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(15);
 const PREPARE_SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(3);
+const SLEEP_SYNC_LIMIT: Duration = Duration::from_secs(20);
 
-/// How far asleep: `Preparing` until `PrepareSuspend`, then `Suspending` until the wake-up.
+/// How far asleep: `Preparing` until `PrepareSuspend`, then `Syncing` while the sleep sync of
+/// that number runs, if one is needed, then `Suspending` until the wake-up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     Preparing,
+    Syncing(u32),
     Suspending,
 }
 
@@ -37,8 +41,30 @@ impl Sleep {
         self.current.as_ref().map(|current| current.0)
     }
 
-    /// Shows the sleep screen; `PrepareSuspend` follows.
-    pub fn fall_asleep(&mut self, view: &mut dyn View, hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) {
+    /// Whether the sync numbered `seq` is the one the sleep waits for.
+    fn awaits(&self, seq: u32) -> bool {
+        self.stage() == Some(Stage::Syncing(seq))
+    }
+
+    /// Whether a connection made now is of use: always awake, and while a sleep sync runs or is
+    /// about to.
+    pub fn hears_net_up(&self, book_open: bool) -> bool {
+        match self.stage() {
+            None | Some(Stage::Syncing(_)) => true,
+            Some(Stage::Preparing) => book_open,
+            Some(Stage::Suspending) => false,
+        }
+    }
+
+    /// Shows the sleep screen; `PrepareSuspend` follows. `history`: the views under `view`.
+    pub fn fall_asleep<'a>(&mut self, view: &mut dyn View, history: impl Iterator<Item = &'a mut Box<dyn View>>,
+                           hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) {
+        // A book under another view gets no event: the sleep sync must send its current page.
+        for under in history {
+            if let Some(reader) = under.downcast_mut::<Reader>() {
+                reader.save_reading(context);
+            }
+        }
         view.handle_event(&Event::Suspend, hub, bus, rq, context);
         let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, context);
         rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
@@ -46,16 +72,15 @@ impl Sleep {
         view.children_mut().push(Box::new(interm) as Box<dyn View>);
     }
 
-    /// On `PrepareSuspend`: records everything, turns the light off and returns the Wi-Fi
-    /// action; `Suspend` follows. Does nothing outside `Preparing`: the timer may have sent the
-    /// event just before a wake-up.
+    /// On `PrepareSuspend`: records everything and turns the light off. With a book to sync,
+    /// waits for it in `Syncing`; otherwise returns the Wi-Fi action, and `Suspend` follows. Does
+    /// nothing outside `Preparing`: the timer may have sent the event just before a wake-up.
     pub fn prepare(&mut self, hub: &Hub, context: &mut Context) -> Option<Action> {
         if self.stage() != Some(Stage::Preparing) {
             return None;
         }
         let path = Path::new(SETTINGS_PATH);
         save_toml(&context.settings, path).map_err(|e| eprintln!("Can't save settings: {:#}.", e)).ok();
-        reader_hub::suspending(context);
         context.library.flush();
 
         if context.settings.frontlight {
@@ -63,6 +88,36 @@ impl Sleep {
             context.frontlight.set_intensity(0.0);
             context.frontlight.set_warmth(0.0);
         }
+        match reader_hub::suspending(context) {
+            Some(seq) => {
+                eprintln!("reader-hub: sleep: waiting for sync {seq}, at most {} s", SLEEP_SYNC_LIMIT.as_secs());
+                self.enter(Stage::Syncing(seq), SLEEP_SYNC_LIMIT, hub);
+                None
+            }
+            None => self.suspend(hub, context),
+        }
+    }
+
+    /// On `SleepDone`: the Wi-Fi action if the sleep was waiting for that sync.
+    pub fn sync_over(&mut self, seq: u32, hub: &Hub, context: &mut Context) -> Option<Action> {
+        if !self.awaits(seq) {
+            return None;
+        }
+        eprintln!("reader-hub: sleep: sync {seq} over, suspending");
+        self.suspend(hub, context)
+    }
+
+    /// On `SleepSyncLimit`: stops waiting for that sync, if the sleep still was.
+    pub fn sync_limit(&mut self, seq: u32, hub: &Hub, context: &mut Context) -> Option<Action> {
+        if !self.awaits(seq) {
+            return None;
+        }
+        reader_hub::sleep_limit(context);
+        eprintln!("reader-hub: sleep: sync {seq} not over after {} s, suspending", SLEEP_SYNC_LIMIT.as_secs());
+        self.suspend(hub, context)
+    }
+
+    fn suspend(&mut self, hub: &Hub, context: &mut Context) -> Option<Action> {
         let action = context.wifi.suspend();
         // https://github.com/koreader/koreader/commit/71afe36
         self.enter(Stage::Suspending, SUSPEND_WAIT_DELAY, hub);
@@ -78,12 +133,17 @@ impl Sleep {
     /// light back on.
     pub fn wake(&mut self, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Option<Action> {
         let mut action = None;
-        if self.current.take()?.0 == Stage::Suspending {
-            if context.settings.frontlight {
-                let levels = context.settings.frontlight_levels;
-                context.frontlight.set_warmth(levels.warmth);
-                context.frontlight.set_intensity(levels.intensity);
-            }
+        let stage = self.current.take()?.0;
+        if let Stage::Syncing(seq) = stage {
+            eprintln!("reader-hub: sleep: woken during sync {seq}");
+        }
+        if stage != Stage::Preparing && context.settings.frontlight {
+            let levels = context.settings.frontlight_levels;
+            context.frontlight.set_warmth(levels.warmth);
+            context.frontlight.set_intensity(levels.intensity);
+        }
+        // `Syncing` has not switched the radio off.
+        if stage == Stage::Suspending {
             action = context.wifi.resume(Instant::now());
         }
         if let Some(index) = locate::<Intermission>(view) {
@@ -105,6 +165,7 @@ impl Sleep {
             if tx.send(()).is_ok() {
                 let event = match stage {
                     Stage::Preparing => Event::PrepareSuspend,
+                    Stage::Syncing(seq) => Event::SleepSyncLimit(seq),
                     Stage::Suspending => Event::Suspend,
                 };
                 hub.send(event).ok();
@@ -144,14 +205,40 @@ mod tests {
     }
 
     #[test]
-    fn an_event_sent_just_before_a_wake_up_finds_no_stage() {
+    fn the_sync_limit_carries_the_number_of_its_sync() {
         let (hub, events) = mpsc::channel();
         let mut sleep = Sleep::default();
-        sleep.enter(Stage::Preparing, DELAY, &hub);
-        assert!(matches!(events.recv_timeout(LONG), Ok(Event::PrepareSuspend)));
-        // Still awaited until the wake-up.
-        assert_eq!(sleep.stage(), Some(Stage::Preparing));
+        sleep.enter(Stage::Syncing(7), DELAY, &hub);
+        assert!(matches!(events.recv_timeout(LONG), Ok(Event::SleepSyncLimit(7))));
+    }
+
+    #[test]
+    fn only_the_awaited_sync_ends_the_wait() {
+        let (hub, _events) = mpsc::channel();
+        let mut sleep = Sleep::default();
+        assert!(!sleep.awaits(1), "awake");
+        sleep.enter(Stage::Preparing, LONG, &hub);
+        assert!(!sleep.awaits(1), "slept again, the new sync not started");
+        sleep.enter(Stage::Syncing(2), LONG, &hub);
+        assert!(!sleep.awaits(1), "the sync of an earlier sleep");
+        assert!(sleep.awaits(2));
+        sleep.enter(Stage::Suspending, LONG, &hub);
+        assert!(!sleep.awaits(2), "over after the limit");
         sleep = Sleep::default();
-        assert_ne!(sleep.stage(), Some(Stage::Preparing));
+        assert!(!sleep.awaits(2), "woken up");
+    }
+
+    #[test]
+    fn net_up_is_heard_while_a_sync_may_use_it() {
+        let (hub, _events) = mpsc::channel();
+        let mut sleep = Sleep::default();
+        let heard = |sleep: &Sleep| (sleep.hears_net_up(true), sleep.hears_net_up(false));
+        assert_eq!(heard(&sleep), (true, true));
+        sleep.enter(Stage::Preparing, LONG, &hub);
+        assert_eq!(heard(&sleep), (true, false));
+        sleep.enter(Stage::Syncing(1), LONG, &hub);
+        assert_eq!(heard(&sleep), (true, true));
+        sleep.enter(Stage::Suspending, LONG, &hub);
+        assert_eq!(heard(&sleep), (false, false));
     }
 }

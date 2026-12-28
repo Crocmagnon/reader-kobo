@@ -815,7 +815,8 @@ pub fn run() -> Result<(), Error> {
                         if sleep.stage().is_some() {
                             wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         } else {
-                            sleep.fall_asleep(view.as_mut(), &tx, &mut bus, &mut rq, &mut context);
+                            sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
+                                              &tx, &mut bus, &mut rq, &mut context);
                         }
                     },
                     DeviceEvent::Button { code: ButtonCode::Light, status: ButtonStatus::Pressed, .. } => {
@@ -832,7 +833,8 @@ pub fn run() -> Result<(), Error> {
                             continue;
                         }
 
-                        sleep.fall_asleep(view.as_mut(), &tx, &mut bus, &mut rq, &mut context);
+                        sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
+                                          &tx, &mut bus, &mut rq, &mut context);
                     },
                     DeviceEvent::CoverOff => {
                         if !context.covered {
@@ -850,7 +852,7 @@ pub fn run() -> Result<(), Error> {
                         }
                     },
                     DeviceEvent::NetUp => {
-                        if sleep.stage().is_some() {
+                        if !sleep.hears_net_up(reader_hub::book_open(&context)) {
                             continue;
                         }
                         wifi_events::net_up(&mut context);
@@ -858,24 +860,30 @@ pub fn run() -> Result<(), Error> {
                         if context.online {
                             continue;
                         }
-                        let message = if VOYAGE {
-                            "Connected to Wi-Fi.".to_string()
-                        } else {
-                            let ip = Command::new("scripts/ip.sh").output()
-                                             .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                                             .unwrap_or_default();
-                            let essid = Command::new("scripts/essid.sh").output()
-                                                .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                                                .unwrap_or_default();
-                            format!("Network is up ({}, {}).", ip, essid)
-                        };
-                        let notif = Notification::new(message,
-                                                      &tx, &mut rq, &mut context);
+                        // Under the sleep screen, the views learn it, but nothing is drawn.
+                        let asleep = sleep.stage().is_some();
                         context.online = true;
                         reader_hub::net_up(&context);
-                        view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                        if !asleep {
+                            let message = if VOYAGE {
+                                "Connected to Wi-Fi.".to_string()
+                            } else {
+                                let ip = Command::new("scripts/ip.sh").output()
+                                                 .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+                                                 .unwrap_or_default();
+                                let essid = Command::new("scripts/essid.sh").output()
+                                                    .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+                                                    .unwrap_or_default();
+                                format!("Network is up ({}, {}).", ip, essid)
+                            };
+                            let notif = Notification::new(message,
+                                                          &tx, &mut rq, &mut context);
+                            view.children_mut().push(Box::new(notif) as Box<dyn View>);
+                        }
+                        let mut scratch = RenderQueue::new();
+                        let rq = if asleep { &mut scratch } else { &mut rq };
                         if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
-                            view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
+                            view.handle_event(&evt, &tx, &mut bus, rq, &mut context);
                         } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>()) {
                             let (tx, _rx) = mpsc::channel();
                             entry.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
@@ -1006,6 +1014,14 @@ pub fn run() -> Result<(), Error> {
                     trial.validate();
                 }
                 let action = sleep.prepare(&tx, &mut context);
+                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
+            },
+            Event::ReaderHub(Notice::SleepDone(seq)) => {
+                let action = sleep.sync_over(seq, &tx, &mut context);
+                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
+            },
+            Event::SleepSyncLimit(seq) => {
+                let action = sleep.sync_limit(seq, &tx, &mut context);
                 apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
             },
             Event::Suspend => {
@@ -1147,6 +1163,10 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             Event::ToggleFrontlight => {
+                // The light is off for the sleep sync: toggling would save that as its levels.
+                if matches!(sleep.stage(), Some(Stage::Syncing(_))) {
+                    continue;
+                }
                 context.set_frontlight(!context.settings.frontlight);
                 view.handle_event(&Event::ToggleFrontlight, &tx, &mut bus, &mut rq, &mut context);
             },
@@ -1431,6 +1451,11 @@ pub fn run() -> Result<(), Error> {
                 }
             },
             Event::Notify(msg) => {
+                // A connection made for the sleep sync may set a fetcher off.
+                if matches!(sleep.stage(), Some(Stage::Syncing(_))) {
+                    eprintln!("Not shown over the sleep screen: {msg}");
+                    continue;
+                }
                 let notif = Notification::new(msg, &tx, &mut rq, &mut context);
                 view.children_mut().push(Box::new(notif) as Box<dyn View>);
             },
@@ -1459,7 +1484,8 @@ pub fn run() -> Result<(), Error> {
                 }
                 let seconds = 60.0 * context.settings.auto_suspend;
                 if inactive_since.elapsed() > Duration::from_secs_f32(seconds) {
-                    sleep.fall_asleep(view.as_mut(), &tx, &mut bus, &mut rq, &mut context);
+                    sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
+                                      &tx, &mut bus, &mut rq, &mut context);
                 }
             },
             _ => {
@@ -1503,7 +1529,8 @@ pub fn run() -> Result<(), Error> {
         context.fb.set_rotation(initial_rotation).ok();
     }
 
-    if sleep.stage() != Some(Stage::Suspending) {
+    // Past `Preparing`, the light is off: the levels saved when going to sleep stay.
+    if matches!(sleep.stage(), None | Some(Stage::Preparing)) {
         if context.settings.frontlight {
             context.settings.frontlight_levels = context.frontlight.levels();
         }
