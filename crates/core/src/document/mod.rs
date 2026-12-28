@@ -192,6 +192,11 @@ pub trait Document: Send+Sync {
         Err(format_err!("this document can't be saved"))
     }
 
+    /// The unscaled size of what `preview_pixmap` draws.
+    fn preview_dims(&mut self) -> Option<(f32, f32)> {
+        self.dims(0)
+    }
+
     fn preview_pixmap(&mut self, width: f32, height: f32, samples: usize) -> Option<Pixmap> {
         self.dims(0).and_then(|dims| {
             let scale = (width / dims.0).min(height / dims.1);

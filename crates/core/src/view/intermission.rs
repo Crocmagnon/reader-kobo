@@ -1,9 +1,10 @@
 use std::path::{Path, PathBuf};
-use crate::device::CURRENT_DEVICE;
+use crate::device::{Device, Orientation, CURRENT_DEVICE};
 use crate::document::{Location, open};
 use crate::geom::Rectangle;
 use crate::font::{Fonts, font_from_style, DISPLAY_STYLE};
 use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue};
+use super::turn::{Turn, turned};
 use crate::framebuffer::{Framebuffer, Pixmap};
 use crate::settings::{IntermKind, LOGO_SPECIAL_PATH, COVER_SPECIAL_PATH};
 use crate::metadata::{SortMethod, BookQuery, sort};
@@ -34,12 +35,13 @@ pub struct Intermission {
     children: Vec<Box<dyn View>>,
     message: Message,
     halt: bool,
+    // The display rotation the screen is drawn at.
+    rotation: i8,
 }
 
 pub enum Message {
     Text(String),
     Image(PathBuf),
-    Cover(PathBuf),
 }
 
 fn is_hidden(entry: &DirEntry) -> bool {
@@ -62,7 +64,7 @@ impl Intermission {
                 let (mut files, _) = context.library.list(&context.library.home, Some(&query), false);
                 sort(&mut files, SortMethod::Opened, true);
                 if !files.is_empty() {
-                    Message::Cover(context.library.home.join(&files[0].file.path))
+                    Message::Image(context.library.home.join(&files[0].file.path))
                 } else {
                     Message::Text(kind.text().to_string())
                 }
@@ -113,6 +115,7 @@ impl Intermission {
             children: Vec::new(),
             message,
             halt: kind == IntermKind::PowerOff,
+            rotation: context.display.rotation,
         }
     }
 }
@@ -138,6 +141,35 @@ fn logo_pixmap(path: impl AsRef<Path>, side: u32, samples: usize) -> Option<Pixm
     let (width, height) = doc.dims(0)?;
     let scale = side as f32 / width.max(height);
     doc.pixmap(Location::Exact(0), scale, samples).map(|(pixmap, _)| pixmap)
+}
+
+/// The display rotation an image of size `dims` is looked at: `current` if the screen is
+/// already in the image's orientation, portrait for a square one.
+fn image_rotation(device: &Device, current: i8, (width, height): (f32, f32)) -> i8 {
+    let (orientation, rotation) = if width > height {
+        (Orientation::Landscape, device.from_canonical(1))
+    } else {
+        (Orientation::Portrait, device.startup_rotation())
+    };
+    if device.orientation(current) == orientation {
+        current
+    } else {
+        rotation
+    }
+}
+
+/// The image or book cover at `path`, as large as `rect` allows once in its own
+/// orientation, and turned to be drawn on a display at `rotation`.
+fn image_pixmap(path: &Path, rect: Rectangle, rotation: i8, samples: usize) -> Option<Pixmap> {
+    let mut doc = open(path)?;
+    let target = image_rotation(&CURRENT_DEVICE, rotation, doc.preview_dims()?);
+    let turn = Turn::between(&CURRENT_DEVICE, target, rotation);
+    let (mut width, mut height) = (rect.width() as f32, rect.height() as f32);
+    if turn.swaps() {
+        (width, height) = (height, width);
+    }
+    let pixmap = doc.preview_pixmap(width, height, samples)?;
+    Some(if target == rotation { pixmap } else { turned(&pixmap, turn) })
 }
 
 /// The sleep screen keeps the input from the views beneath, but lets the background updates
@@ -198,40 +230,18 @@ impl View for Intermission {
                 }
             },
             Message::Image(ref path) => {
-                if let Some(mut doc) = open(path) {
-                    if let Some((width, height)) = doc.dims(0) {
-                        let w_ratio = self.rect.width() as f32 / width;
-                        let h_ratio = self.rect.height() as f32 / height;
-                        let scale = w_ratio.min(h_ratio);
-                        if let Some((pixmap, _)) = doc.pixmap(Location::Exact(0),
-                                                              scale,
-                                                              CURRENT_DEVICE.color_samples()) {
-                            let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
-                            let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
-                            let pt = self.rect.min + pt!(dx, dy);
-                            fb.draw_pixmap(&pixmap, pt);
-                            if fb.inverted() {
-                                let rect = pixmap.rect() + pt;
-                                fb.invert_region(&rect);
-                            }
-                        }
+                if let Some(pixmap) = image_pixmap(path, self.rect, self.rotation,
+                                                   CURRENT_DEVICE.color_samples()) {
+                    let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
+                    let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
+                    let pt = self.rect.min + pt!(dx, dy);
+                    fb.draw_pixmap(&pixmap, pt);
+                    if fb.inverted() {
+                        let rect = pixmap.rect() + pt;
+                        fb.invert_region(&rect);
                     }
-                }
-            },
-            Message::Cover(ref path) => {
-                if let Some(mut doc) = open(path) {
-                    if let Some(pixmap) = doc.preview_pixmap(self.rect.width() as f32,
-                                                             self.rect.height() as f32,
-                                                             CURRENT_DEVICE.color_samples()) {
-                        let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
-                        let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
-                        let pt = self.rect.min + pt!(dx, dy);
-                        fb.draw_pixmap(&pixmap, pt);
-                        if fb.inverted() {
-                            let rect = pixmap.rect() + pt;
-                            fb.invert_region(&rect);
-                        }
-                    }
+                } else {
+                    eprintln!("Can't show image {}.", path.display());
                 }
             },
         }
@@ -296,6 +306,59 @@ mod tests {
                 assert!(edge != 255 && edge != 0, "{} edge {}", path.display(), edge);
             }
         }
+    }
+
+    #[test]
+    fn an_image_picks_its_own_orientation() {
+        for product in ["monza", "storm", "frost"] {
+            let device = Device::new(product, "");
+            let portrait = device.startup_rotation();
+            let landscape = device.from_canonical(1);
+            for current in 0..4 {
+                let is_portrait = device.orientation(current) == Orientation::Portrait;
+                let tall = image_rotation(&device, current, (2.0, 3.0));
+                let wide = image_rotation(&device, current, (3.0, 2.0));
+                assert_eq!(tall, if is_portrait { current } else { portrait });
+                assert_eq!(wide, if is_portrait { landscape } else { current });
+                assert_eq!(image_rotation(&device, current, (2.0, 2.0)), tall);
+            }
+        }
+    }
+
+    #[test]
+    fn a_tall_image_fills_the_height_of_a_portrait_screen_even_in_landscape() {
+        // 20×30, one grey per quadrant.
+        let quadrants = Pixmap { width: 2, height: 2, samples: 1, data: vec![30, 90, 150, 210] };
+        let path = std::env::temp_dir().join(format!("plato-intermission-{}.png", std::process::id()));
+        let mut encoder = crate::png::Encoder::new(std::fs::File::create(&path).unwrap(), 20, 30);
+        encoder.set_color(crate::png::ColorType::Grayscale);
+        encoder.set_depth(crate::png::BitDepth::Eight);
+        let data: Vec<u8> = (0..30).flat_map(|y| (0..20).map(move |x| (x, y)))
+            .map(|(x, y)| quadrants.data[2 * (y / 15) + x / 10])
+            .collect();
+        encoder.write_header().unwrap().write_image_data(&data).unwrap();
+
+        let portrait = CURRENT_DEVICE.startup_rotation();
+        let landscape = CURRENT_DEVICE.from_canonical(1);
+        let greys = |pixmap: &Pixmap| {
+            let (w, h) = (pixmap.width, pixmap.height);
+            [(1, 1), (3, 1), (1, 3), (3, 3)]
+                .map(|(x, y)| pixmap.get_pixel(x * w / 4, y * h / 4).gray())
+        };
+
+        let pixmap = image_pixmap(&path, rect![0, 0, 400, 300], landscape, 1).unwrap();
+        assert_eq!(pixmap.width, 400);
+        assert!((266..=268).contains(&pixmap.height), "height {}", pixmap.height);
+        let expected = turned(&quadrants, Turn::between(&CURRENT_DEVICE, portrait, landscape));
+        assert_ne!(expected.data, quadrants.data);
+        assert_eq!(greys(&pixmap).to_vec(), expected.data);
+
+        let pixmap = image_pixmap(&path, rect![0, 0, 300, 400], portrait, 1).unwrap();
+        assert!((266..=268).contains(&pixmap.width), "width {}", pixmap.width);
+        assert_eq!(pixmap.height, 400);
+        assert_eq!(greys(&pixmap).to_vec(), quadrants.data);
+
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]

@@ -13,7 +13,7 @@ use crate::helpers::{Normalize, decode_entities, safe_slice};
 use crate::document::{Document, FootnoteContent, Location, TextLocation, TocEntry, BoundedText, chapter_from_uri};
 use crate::unit::pt_to_px;
 use crate::geom::{Rectangle, Boundary, Edge, CycleDir, Point};
-use super::pdf::PdfOpener;
+use super::pdf::{PdfDocument, PdfOpener};
 use super::html::dom::{XmlTree, NodeRef, NodeData};
 use super::html::engine::{Page, Engine, ResourceFetcher, is_block_for_layout, image_at};
 use super::html::layout::{StyleData, LoopContext};
@@ -930,6 +930,14 @@ impl EpubDocument {
             })
     }
 
+    /// The cover image and the bytes it reads from, which must live as long as it does.
+    fn open_cover(&mut self) -> Option<(PdfDocument, Vec<u8>)> {
+        let path = self.parent.join(self.cover_image()?).to_string_lossy().into_owned();
+        let buf = self.archive.fetch(&path).ok()?;
+        let doc = PdfOpener::new()?.open_memory(&path, &buf)?;
+        Some((doc, buf))
+    }
+
     pub fn description(&self) -> Option<String> {
         self.metadata("dc:description")
     }
@@ -996,20 +1004,19 @@ impl Document for EpubDocument {
         self.engine.set_cancel_token(token.clone());
         self.cancel_token = token;
     }
+    fn preview_dims(&mut self) -> Option<(f32, f32)> {
+        self.open_cover()
+            .and_then(|(doc, _buf)| doc.dims(0))
+            .or_else(|| self.dims(0))
+    }
+
     fn preview_pixmap(&mut self, width: f32, height: f32, samples: usize) -> Option<Pixmap> {
-        let opener = PdfOpener::new()?;
-        self.cover_image()
-            .map(|path| self.parent.join(path)
-                            .to_string_lossy().into_owned())
-            .and_then(|path| {
-                self.archive.fetch(&path).ok()
-                    .and_then(|buf| opener.open_memory(&path, &buf))
-                    .and_then(|mut doc| {
-                        doc.dims(0).and_then(|dims| {
-                            let scale = (width / dims.0).min(height / dims.1);
-                            doc.pixmap(Location::Exact(0), scale, samples)
-                        })
-                    })
+        self.open_cover()
+            .and_then(|(mut doc, _buf)| {
+                doc.dims(0).and_then(|dims| {
+                    let scale = (width / dims.0).min(height / dims.1);
+                    doc.pixmap(Location::Exact(0), scale, samples)
+                })
             })
             .or_else(|| {
                 self.dims(0).and_then(|dims| {
@@ -1706,6 +1713,50 @@ mod chapter_turn_tests {
             title: uri.to_string(), location: Location::Uri(uri.to_string()),
             index, children: Vec::new(),
         }).collect()
+    }
+
+    #[test]
+    fn preview_dims_are_those_of_the_cover() {
+        use std::io::Write;
+        use zip::write::SimpleFileOptions;
+        let mut png = Vec::new();
+        {
+            let mut encoder = crate::png::Encoder::new(&mut png, 30, 20);
+            encoder.set_color(crate::png::ColorType::Grayscale);
+            encoder.set_depth(crate::png::BitDepth::Eight);
+            encoder.write_header().unwrap().write_image_data(&[128; 600]).unwrap();
+        }
+        let book = |name: &str, meta: &str| {
+            let path = std::env::temp_dir().join(format!("plato-preview-dims-{}-{name}.epub",
+                std::process::id()));
+            let mut archive = zip::ZipWriter::new(File::create(&path).unwrap());
+            let opf = format!(r#"<package><metadata>{meta}</metadata><manifest>
+                <item id="image" href="art.png" media-type="image/png"/>
+                <item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>
+                </manifest><spine><itemref idref="text"/></spine></package>"#);
+            let files: [(&str, &[u8]); 4] = [
+                ("META-INF/container.xml", br#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#),
+                ("book.opf", opf.as_bytes()),
+                ("art.png", &png),
+                ("text.xhtml", b"<html><body><p>Text.</p></body></html>"),
+            ];
+            for (name, content) in files {
+                archive.start_file(name, SimpleFileOptions::default()).unwrap();
+                archive.write_all(content).unwrap();
+            }
+            archive.finish().unwrap();
+            let doc = EpubDocument::new(&path).unwrap();
+            fs::remove_file(path).unwrap();
+            doc
+        };
+
+        let (width, height) = book("cover", r#"<meta name="cover" content="image"/>"#)
+            .preview_dims().unwrap();
+        // MuPDF gives points at the image's dpi, so only the ratio is the picture's.
+        assert_eq!(width / height, 1.5);
+
+        let mut bare = book("bare", "");
+        assert_eq!(bare.preview_dims(), bare.dims(0));
     }
 
     #[test]
