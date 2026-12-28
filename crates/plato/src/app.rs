@@ -887,6 +887,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 platform.suspend();
                 let after = Local::now();
                 println!("{}", after.format("Woke up on %B %-d, %Y at %H:%M:%S."));
+                platform.resume();
                 inactive_since = Instant::now();
                 // If the wake is legitimate, the retry will be cancelled by `wake`.
                 sleep.retry_suspend(&tx);

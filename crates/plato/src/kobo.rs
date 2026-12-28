@@ -252,6 +252,9 @@ impl Platform for Kobo {
         Command::new("scripts/suspend.sh")
                 .status()
                 .ok();
+    }
+
+    fn resume(&mut self) {
         Command::new("scripts/resume.sh")
                 .status()
                 .ok();

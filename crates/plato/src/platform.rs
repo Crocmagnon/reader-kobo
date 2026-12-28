@@ -41,4 +41,6 @@ pub trait Platform {
     fn essid(&self) -> String;
     /// Returns on wake-up.
     fn suspend(&mut self);
+    /// Brings the hardware back after `suspend`.
+    fn resume(&mut self);
 }

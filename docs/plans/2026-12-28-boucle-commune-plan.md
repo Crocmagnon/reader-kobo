@@ -59,6 +59,8 @@ pub trait Platform {
     fn essid(&self) -> String;
     /// Rend la main au réveil.
     fn suspend(&mut self);
+    /// Remet le matériel en route après `suspend`.
+    fn resume(&mut self);
 }
 ```
 
@@ -71,7 +73,7 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 - `app::apply_wifi` et `wake` reçoivent en plus `platform` et `hub` ; l'annonce et la branche `voyage_wifi` restent dans `apply_wifi`.
 - Le `rx.recv()` de la boucle devient `platform.next_event(…)`, après la vérification de `radio_watch`. Le `try_recv` du Voyage reste.
 - `run` rend la main après la sauvegarde des réglages et, pour `Share`, l'extinction de l'éclairage. `main.rs` écrit ensuite les fichiers de sortie (`plato_usb_share`, `plato_restart`, `reboot`, `power_off`, `PLATO_VOYAGE_USB_REQUEST`), avec les mêmes messages d'erreur et les mêmes erreurs ignorées qu'aujourd'hui.
-- « Went to sleep » et « Woke up » restent dans la boucle, autour de `platform.suspend()`.
+- « Went to sleep » et « Woke up » restent dans la boucle : « Went to sleep », `platform.suspend()`, « Woke up », puis `platform.resume()`, l'ordre d'aujourd'hui autour de `suspend.sh` et `resume.sh`.
 
 - [ ] Relever `cargo test --workspace` et ses avertissements avant tout changement.
 - [ ] Déplacer le code. `git diff --color-moved=dimmed-zebra` : ce qui n'est pas déplacé se limite aux décisions ci-dessus.
@@ -98,7 +100,7 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 **Décisions :**
 - `next_event` boucle : répondre aux requêtes de `control`, lire SDL, puis `events.recv_timeout(20 ms)`. Une seule `EventPump`, gardée dans la structure.
 - `netup_held` et `asleep` sont des champs. Un `NetUp` est écarté si `netup_held` ou si la radio est `Off`. `asleep` passe à vrai dans `suspend` et à faux dès que `stage` n'est plus `Suspending`. `state` garde les mêmes valeurs de `sleep`.
-- `suspend` rend la main aussitôt. La boucle redemande la suspension toutes les 15 s, sans effet visible.
+- `suspend` rend la main aussitôt, `resume` ne fait rien. La boucle redemande la suspension toutes les 15 s, sans effet visible.
 - `start_inputs` lance `gesture_events` et `control::start`, et rend `None`. Le fil qui transmet les gestes à `hub` envoie `DeviceEvent::UserActivity` après chacun.
 - `apply_wifi` : `SwitchOn` envoie `NetUp` après 2 s ; rien pour les autres actions. `wait_for_wifi` et `log_signal` ne font rien, `read_radio` rend `None`, `essid` une chaîne vide, `rtc` rend `None`.
 - Fermeture de la fenêtre, Échap et `SIGTERM` (que SDL traduit en fermeture) : `Event::Select(EntryId::Quit)`.
