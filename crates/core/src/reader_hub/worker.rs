@@ -216,6 +216,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
                 dir: dir.clone(),
                 memo: HashMap::new(),
             },
+            versions: HashMap::new(),
             dir,
             open,
             timing,
@@ -236,6 +237,8 @@ struct Worker<H, U, S, F> {
     store: S,
     dir: PathBuf,
     positions: Positions,
+    /// The version Plato last reported for each document: the one it opens.
+    versions: HashMap<String, String>,
     state: ClientState,
     open: Open,
     timing: Timing,
@@ -758,6 +761,14 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     /// Sends what `reply` holds for the open document, if another device moved it.
     fn propose(&self, sent: &[String], reply: &Reply, open: Option<&str>) {
         let Some(c) = candidate(&self.state, sent, reply, &self.held(reply), open) else { return };
+        // Its page would be another one in the version on screen: the position stays pending.
+        if self.versions.get(&c.id).is_some_and(|v| *v != c.position.file) {
+            eprintln!(
+                "reader-hub: position received for {} at revision {}, not asked: another version is open",
+                c.id, c.position_rev,
+            );
+            return;
+        }
         let local = self.state.docs.get(&c.id).and_then(|d| d.local.position.as_ref());
         let offset = self.positions.offset_of(&c.id, &c.position);
         eprintln!(
@@ -832,6 +843,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             }
             _ => None,
         };
+        self.versions.insert(d.id.clone(), version);
         LocalDoc {
             id: d.id.clone(),
             status: d.status,
@@ -2417,6 +2429,19 @@ mod tests {
                 assert!(sent.updates.is_empty(), "{name}: {:?}", sent.updates);
             }
         }
+    }
+
+    #[test]
+    fn a_position_of_another_version_than_the_open_one_is_not_proposed() {
+        let (r, mut p) = Plato::rig("other-version", FakeHub::default());
+        // The new version is on disk, the old one still the one open.
+        fs::copy(ARTICLE, r.dir.join("d-v2.epub")).unwrap();
+        let foreign = listed("v2", 4, "other", position_in("v2", offset_of(&pos(0.2))));
+        // `sync` panics on a proposal; the second pass reads the old version under the new manifest.
+        for _ in 0..2 {
+            assert!(p.sync(&r, foreign.clone(), true).updates.is_empty());
+        }
+        assert_eq!(r.store.lock().unwrap().docs["d"].adopted.as_ref().unwrap().position_rev, 3);
     }
 
     #[test]
