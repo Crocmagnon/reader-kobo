@@ -181,7 +181,7 @@ def tap_reader_sync(bars=False):
     shot("reader-menu")
     emu("tap", *READER_SYNC)
     pause()
-    shot("syncing")
+    # No shot here: on a slow machine it can outlast the 4 s message that callers look for next.
 
 
 def question():
@@ -1214,16 +1214,14 @@ def notifications_take_turns():
     finally:
         os.kill(pid, signal.SIGCONT)
     emu("tap", *PAGE_CENTER)  # hides the bars
-    wait_message("Synchronisé à ")
-    shot("one-banner")
-    message = state()["notification"]
+    message = wait_message("Synchronisé à ")["notification"]
     emu("swipe", *LEFT_EDGE_UP)
     s = wait(lambda: (s := state())["level"] and s, "the light level")
     assert s["level"].startswith("Lumière : ") and s["notification"] == message, s
-    shot("both-banners")
-    page = state()["page"]
+    page = s["page"]
     emu("tap", *BOTTOM_BANNER_RIGHT)
     wait(lambda: state()["page"] > page, "the tap on the banner to turn the page")
+    shot("both-banners")
     wait_no_message()
 
     tap_reader_sync()

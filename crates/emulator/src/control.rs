@@ -219,5 +219,5 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
 fn ask(queries: &Sender<Request>, query: Query) -> Result<String, String> {
     let (tx, rx) = mpsc::channel();
     queries.send((query, tx)).map_err(|e| e.to_string())?;
-    rx.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())?
+    rx.recv_timeout(Duration::from_secs(25)).map_err(|e| e.to_string())?
 }
