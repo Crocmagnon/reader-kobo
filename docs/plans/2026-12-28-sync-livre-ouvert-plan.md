@@ -220,7 +220,7 @@ Command::Expire { at: Instant }   // la limite est atteinte
 Notice::SleepDone(u32)            // toujours envoyé, en dernier, après Applied et WantWifi { on: false }
 ```
 
-- [ ] **Step 1: écrire les tests qui échouent**
+- [x] **Step 1: écrire les tests qui échouent**
   - `sleep_sync_skips_downloads_and_updates` : fichiers manquants, aucun `fetch`, aucun `latest` ; statuts et positions des livres présents appliqués ; la synchro complète suivante télécharge.
   - `sleep_sync_proposes` : une position étrangère donne `Proposed`.
   - `sleep_merged_with_a_full_sync_is_full` : `Sleep` et `Sync` en attente ensemble ; une passe, avec téléchargements, puis `SleepDone`.
@@ -232,9 +232,9 @@ Notice::SleepDone(u32)            // toujours envoyé, en dernier, après Applie
   - `Sleep` puis `Expire` en file derrière une autre passe : `Interrupted`, sans `WantWifi` ni pause ; avec une demande arrivée après `Expire`, le Wi-Fi est demandé.
   - `ModeChanged { may_ask_wifi: true }` pendant l'attente d'une veille : la passe télécharge.
   - `sleep_done_carries_the_latest_seq` : `Sleep` 1 puis 2 fusionnés donnent `SleepDone(2)` seulement.
-- [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::worker`.
-- [ ] **Step 3: implémenter.** `Ask` gagne `sleep: Option<u32>` (le plus grand à la fusion) et `light: bool` (vrai seulement si toutes les demandes fusionnées le sont). `wait_for_wifi` fusionne aussi : `Sync` ou `Update` reçu pendant l'attente met `light` à faux, `Sleep` y met à jour `sleep`. `wait_for_wifi` note l'instant de son début : `Expire` plus ancien vaut `Interrupted`, plus récent vaut `GaveUp`. Hors attente, `Expire` marque la demande de veille encore en file : si sa requête échoue ensuite faute de réseau, la passe finit en `Interrupted`, sans demander le Wi-Fi ; toute demande arrivée après l'annule. Sans demande de veille en file, il ne fait rien. `ModeChanged { may_ask_wifi: true }` reçu pendant l'attente met aussi `light` à faux. La trace dit « sleep ».
-- [ ] **Step 4: vérifier** : même commande puis tout le workspace, PASS. **Step 5: commit** : « Synchro de veille : sans téléchargement, avec une fin toujours annoncée ».
+- [x] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::worker`.
+- [x] **Step 3: implémenter.** `Ask` gagne `sleep: Option<u32>` (le plus grand à la fusion) et `light: bool` (vrai seulement si toutes les demandes fusionnées le sont). `wait_for_wifi` fusionne aussi : `Sync` ou `Update` reçu pendant l'attente met `light` à faux, `Sleep` y met à jour `sleep`. `wait_for_wifi` note l'instant de son début : `Expire` plus ancien vaut `Interrupted`, plus récent vaut `GaveUp`. Hors attente, `Expire` marque la demande de veille encore en file : si sa requête échoue ensuite faute de réseau, la passe finit en `Interrupted`, sans demander le Wi-Fi ; toute demande de synchro arrivée après l'annule (`ModeChanged { may_ask_wifi: false }` n'en est pas une). Sans demande de veille en file, il ne fait rien. `ModeChanged { may_ask_wifi: true }` reçu pendant l'attente met aussi `light` à faux. La trace dit « sleep ».
+- [x] **Step 4: vérifier** : même commande puis tout le workspace, PASS. **Step 5: commit** : « Synchro de veille : sans téléchargement, avec une fin toujours annoncée ».
 
 ### Task 8: veille partagée avec l'émulateur, sans rien changer à la veille
 
@@ -301,6 +301,7 @@ Décisions :
 - `app.rs` : rotation, batterie et inactivité traitent toute étape comme endormie ; bouton, étui et prise USB réveillent à toute étape ; prise secteur et débranchement traitent `Syncing` comme `Preparing` ; la sortie de Plato, comme celle de l'émulateur, n'enregistre pas l'éclairage pendant `Syncing` (il vaut 0).
 - `hears_net_up` : faux à l'étape `Suspending`, et à `Preparing` si aucun livre reader-hub n'est ouvert (`book_open`) : la veille depuis l'accueil ne change pas. Vrai à `Syncing`, ou à `Preparing` avec un livre ouvert : `NetUp` reçoit alors le même traitement qu'éveillée (`wifi_events::net_up`, `context.online = true`, `reader_hub::net_up`, vue du dessus et accueil resté dans `history`), sauf la notification, et sans rien ajouter à la vraie `RenderQueue` : sinon la traduction ou Wikipédia resteraient sans réseau après le réveil, ou dessineraient sur l'écran de veille.
 - La reprise de `Suspend` pendant la charge ne relance pas de synchro.
+- Après la limite, la requête encore en cours peut échouer faute de réseau : le worker envoie alors `WantWifi { on: true }`, relâché aussitôt. À l'étape `Suspending` ou endormie, cette demande tardive ne doit pas rallumer la radio.
 
 - [ ] **Step 1: écrire les tests qui échouent.** Dans `ui.rs`, sur `Session` : livre ouvert → commandes `Snapshot`, `Sleep`, et numéro croissant ; pas de livre → `Interrupt` seul. Dans `sleep.rs` : bon numéro à l'étape `Syncing` → suite ; ancien numéro après une nouvelle veille, réveil sans nouvelle veille, fin après la limite → rien ; `hears_net_up` à chaque étape, avec et sans livre ouvert. Scénarios :
   - `sleep_sends_the_page` : page tournée, bouton ; la page est sur reader-hub, et `suspending` arrive moins de 10 s après la fin de `preparing` ;
