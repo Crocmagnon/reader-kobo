@@ -353,6 +353,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 name = "emulator"
 version = "0.9.45"
 dependencies = [
+ "plato",
  "plato-core",
  "sdl2",
  "serde_json",
