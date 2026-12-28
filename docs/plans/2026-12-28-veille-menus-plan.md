@@ -56,9 +56,9 @@
 
 **Fichiers :** `tools/e2e/run.py`, `tools/e2e/README.md`, `README.md` (lignes sur la synchro et le bandeau de veille), `crates/emulator/src/control.rs` si son commentaire parle du livre ouvert, `docs/plans/2026-12-28-sync-livre-ouvert-design.md` (« Plus tard » : la synchro de veille depuis l'accueil renvoie à la nouvelle conception).
 
-- [ ] `sleep_and_wake_from_home` : une position écrite par une autre liseuse avant la veille est adoptée ; le bandeau dit « Synchronisé à … » et reste à `asleep` ; le journal ne montre qu'une ouverture de l'image de veille ; au réveil, l'état de l'accueil est à jour.
-- [ ] `sleep_during_a_full_sync` : reader-hub gelé, « Synchroniser » depuis l'accueil, bouton ; `syncing` ; dégelé, `suspending` suit avant la limite et le bandeau dit « Synchronisé à … ».
-- [ ] `sleep_from_home_gives_up` : hors réseau, `suspending` 20 s après `syncing`, bandeau « Synchronisation interrompue », une seule ouverture de l'image ; la veille suivante n'attend pas.
-- [ ] `sleep_from_another_library` : une autre bibliothèque sélectionnée, la veille adopte une position venue d'ailleurs. Remettre la configuration de départ ensuite.
-- [ ] Revoir les scénarios qui utilisent `radio_off` : cette veille synchronise désormais.
-- [ ] `tools/e2e/run.py` complet vert, commit.
+- [x] `sleep_and_wake_from_home` : une position écrite par une autre liseuse avant la veille est adoptée ; le bandeau dit « Synchronisé à … » et reste à `asleep` ; le journal ne montre qu'une ouverture de l'image de veille ; au réveil, l'état de l'accueil est à jour.
+- [x] `sleep_during_a_full_sync` : reader-hub gelé, « Synchroniser » depuis l'accueil, bouton ; `syncing` ; dégelé, `suspending` suit avant la limite et le bandeau dit « Synchronisé à … ».
+- [x] `sleep_from_home_gives_up` : hors réseau, `suspending` 20 s après `syncing`, bandeau « Synchronisation interrompue », une seule ouverture de l'image ; la veille suivante n'attend pas.
+- [x] `sleep_from_another_library` : une autre bibliothèque sélectionnée, la veille adopte une position venue d'ailleurs. Remettre la configuration de départ ensuite.
+- [x] Revoir les scénarios qui utilisent `radio_off` : cette veille synchronise désormais.
+- [x] `tools/e2e/run.py` complet vert, commit.

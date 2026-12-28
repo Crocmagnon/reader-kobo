@@ -185,7 +185,7 @@ Essais sur la H₂O et la Colour :
 - Synchro à intervalle pendant la lecture.
 - Une veille loin de tout réseau met les synchros automatiques en pause : au réveil suivant, même revenu à portée, rien n'est tenté avant une synchro à la main ou une connexion.
 - Limite de 20 s atteinte pendant une requête, puis réveil avant la réponse : si celle-ci arrive et déplace un autre livre que celui ouvert, l'ancienne page de cet autre livre peut écraser la position reçue. Très improbable, la radio étant coupée à la limite ; même mécanisme, antérieur, quand on ferme un livre ou synchronise à la main pendant une passe.
-- Synchro de veille depuis l'accueil.
+- Synchro de veille depuis l'accueil : voir `2026-12-28-veille-menus-design.md`.
 - Deux fichiers de même taille écrits dans la même seconde ont la même empreinte : le second remplace le premier dans la bibliothèque, et ils partageraient leur position. Déjà le cas avant cette conception.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
 - Proposer une position quand le fichier ouvert est une ancienne version.
