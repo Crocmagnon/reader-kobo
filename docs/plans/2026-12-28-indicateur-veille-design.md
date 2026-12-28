@@ -1,6 +1,6 @@
 # Écran de veille : montrer la synchro et son résultat
 
-Date : 2026-12-28 · Statut : à approuver par Gabriel · Issue : https://github.com/Crocmagnon/reader-kobo/issues/137
+Date : 2026-12-28 · Statut : approuvée par Gabriel le 2026-12-28 · Issue : https://github.com/Crocmagnon/reader-kobo/issues/137
 
 ## Intention
 
