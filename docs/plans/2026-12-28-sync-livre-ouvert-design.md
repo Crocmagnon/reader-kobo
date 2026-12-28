@@ -131,7 +131,7 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
 - Les trois déclencheurs (bouton, étui, inactivité) passent déjà par `PrepareSuspend` : la synchro part de là, et la coupure du Wi-Fi attend sa fin ou la limite.
 - L'ordre d'enregistrer avant la veille n'atteint aujourd'hui que la vue du dessus. Il doit atteindre aussi le livre resté dessous (dictionnaire, annotations…), sinon la synchro de veille enverrait une page périmée.
 - Pendant cette attente, la liseuse compte comme endormie pour tout le reste (rotation, batterie, inactivité), et le bouton ou l'étui la réveillent. Un réveil rétablit l'éclairage.
-- `DeviceEvent::NetUp` est ignoré aujourd'hui dès que la veille est engagée. Il doit atteindre le worker pendant l'attente, sinon la synchro ne verra jamais la connexion. Sa notification ne s'affiche pas sur l'écran de veille.
+- `DeviceEvent::NetUp` est ignoré aujourd'hui dès que la veille est engagée. Il doit atteindre le worker pendant l'attente, sinon la synchro ne verra jamais la connexion. Sa notification ne s'affiche pas sur l'écran de veille. Les vues ne le reçoivent qu'au réveil : une page Wikipédia ou une traduction en attente du réseau agirait sinon sous l'écran de veille.
 - La veille refusée pendant la charge (MediaTek) relance `Suspend`, pas `PrepareSuspend` : une seule synchro par mise en veille.
 - Partage USB, extinction et redémarrage ne changent pas.
 
@@ -172,7 +172,7 @@ Essais sur la H₂O et la Colour :
 - Fermer le livre sous la question n'écrit pas de trace « closed without an answer ».
 - Synchro au réveil, ou à intervalle pendant la lecture.
 - Synchro de veille depuis l'accueil.
-- Une traduction qui attendait le réseau au moment de la veille part sous l'écran de veille : le bouton et la fin de la synchro attendent sa réponse. Rare, sans perte ; déjà ainsi liseuse éveillée.
+- Deux fichiers de même taille écrits dans la même seconde ont la même empreinte : le second remplace le premier dans la bibliothèque, et ils partageraient leur position. Déjà le cas avant cette conception.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
 - Proposer une position quand le fichier ouvert est une ancienne version.
 - La notification d'une synchro lancée depuis le lecteur peut reprendre le « Synchronisé à … » d'une passe précédente qui se terminait à ce moment-là (cosmétique).

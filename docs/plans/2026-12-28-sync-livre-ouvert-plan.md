@@ -299,11 +299,12 @@ Décisions :
 - `sync_over` et `sync_limit` ne mènent à cette même suite que si l'étape est `Syncing` avec ce numéro ; sinon ils ne font rien. La suite ne se joue donc qu'une fois, et jamais après un réveil. Une fonction interne sans `Context`, que `plato_core` ne sait pas construire dans ses tests, décide si un numéro termine l'attente. `sync_limit` envoie d'abord `Expire` et laisse une trace.
 - `wake` pendant `Syncing` : rétablit l'éclairage sans appeler `wifi.resume`, puis fait comme pour `Preparing` (retirer l'`Intermission`, `ClockTick`, `BatteryTick`).
 - `app.rs` : rotation, batterie et inactivité traitent toute étape comme endormie ; bouton, étui et prise USB réveillent à toute étape ; prise secteur et débranchement traitent `Syncing` comme `Preparing` ; la sortie de Plato, comme celle de l'émulateur, n'enregistre pas l'éclairage pendant `Syncing` (il vaut 0).
-- `hears_net_up` : faux à l'étape `Suspending`, et à `Preparing` si aucun livre reader-hub n'est ouvert (`book_open`) : la veille depuis l'accueil ne change pas. Vrai à `Syncing`, ou à `Preparing` avec un livre ouvert : `NetUp` reçoit alors le même traitement qu'éveillée (`wifi_events::net_up`, `context.online = true`, `reader_hub::net_up`, vue du dessus et accueil resté dans `history`), sauf la notification, et sans rien ajouter à la vraie `RenderQueue` : sinon la traduction ou Wikipédia resteraient sans réseau après le réveil, ou dessineraient sur l'écran de veille.
+- `hears_net_up` : faux à l'étape `Suspending`, et à `Preparing` si aucun livre reader-hub n'est ouvert (`book_open`) : la veille depuis l'accueil ne change pas. Vrai à `Syncing`, ou à `Preparing` avec un livre ouvert : `context.online` passe à vrai et le worker reçoit son `NetUp`, mais aucune vue. Une page Wikipédia en attente du réseau s'ouvrirait sinon par-dessus l'écran de veille (relecture de la branche, 2026-12-28). Au réveil depuis `Preparing` ou `Syncing`, un `NetUp` retenu ainsi est rejoué comme éveillée ; depuis `Suspending`, la reconnexion produit le sien.
+- À `Syncing` et `Suspending`, le bouton lumière est ignoré : il enregistrerait 0. À toute étape, une notification est tracée, pas affichée.
 - La reprise de `Suspend` pendant la charge ne relance pas de synchro.
 - Après la limite, la requête encore en cours peut échouer faute de réseau : le worker envoie alors `WantWifi { on: true }`, relâché aussitôt. À l'étape `Suspending` ou endormie, cette demande tardive ne doit pas rallumer la radio.
 
-- [ ] **Step 1: écrire les tests qui échouent.** Dans `ui.rs`, sur `Session` : livre ouvert → commandes `Snapshot`, `Sleep`, et numéro croissant ; pas de livre → `Interrupt` seul. Dans `sleep.rs` : bon numéro à l'étape `Syncing` → suite ; ancien numéro après une nouvelle veille, réveil sans nouvelle veille, fin après la limite → rien ; `hears_net_up` à chaque étape, avec et sans livre ouvert. Scénarios :
+- [x] **Step 1: écrire les tests qui échouent.** Dans `ui.rs`, sur `Session` : livre ouvert → commandes `Snapshot`, `Sleep`, et numéro croissant ; pas de livre → `Interrupt` seul. Dans `sleep.rs` : bon numéro à l'étape `Syncing` → suite ; ancien numéro après une nouvelle veille, réveil sans nouvelle veille, fin après la limite → rien ; `hears_net_up` à chaque étape, avec et sans livre ouvert. Scénarios :
   - `sleep_sends_the_page` : page tournée, bouton ; la page est sur reader-hub, et `suspending` arrive moins de 10 s après la fin de `preparing` ;
   - `sleep_syncs_once_connected` : reader-hub arrêté et `netup hold`, bouton ; étape `syncing`, radio allumée ; reader-hub relancé, `netup release` ; la page arrive, puis `suspending` ;
   - `sleep_gives_up` : pareil sans relancer reader-hub ni la connexion ; `suspending` entre 18 et 25 s après `syncing`, puis « En pause » dans les 5 s ; une seconde veille atteint `suspending` moins de 5 s après `preparing` (l'étape `syncing` peut exister un instant) ;
@@ -313,9 +314,9 @@ Décisions :
   - `sleep_under_the_dictionary` : dictionnaire ouvert par-dessus le livre après une page tournée ; la page courante arrive.
 
   Chaque scénario marche seul et dans la suite : ceux qui attendent le Wi-Fi vérifient d'abord que la radio n'est pas connectée, et l'éteignent sinon ; tous rendent la main éveillés, reader-hub en marche, `netup release`, et une synchro à la main levant la pause.
-- [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core sleep`, `cargo test -p plato-core reader_hub::ui` et les scénarios.
-- [ ] **Step 3: implémenter.** **Step 4: vérifier** : `cargo test --workspace --locked`, puis `tools/e2e/run.py` en entier, PASS ; build Kobo avec `tools/kobo-build.sh`.
-- [ ] **Step 5: commit** : « Synchroniser à la mise en veille, livre ouvert ».
+- [x] **Step 2: vérifier l'échec** : `cargo test -p plato-core sleep`, `cargo test -p plato-core reader_hub::ui` et les scénarios.
+- [x] **Step 3: implémenter.** **Step 4: vérifier** : `cargo test --workspace --locked`, puis `tools/e2e/run.py` en entier, PASS ; build Kobo avec `tools/kobo-build.sh`.
+- [x] **Step 5: commit** : « Synchroniser à la mise en veille, livre ouvert ».
 
 ### Task 10: essai sur les liseuses et fusion
 
@@ -331,6 +332,12 @@ Les scénarios couvrent l'enchaînement. Restent propres aux liseuses : le vrai 
   - veille avec le dictionnaire par-dessus le livre : la page courante arrive ;
   - Colour en charge : une seule synchro par mise en veille ;
   - bouton, étui et inactivité ;
+  - Wikipédia en attente du réseau par-dessus le livre, puis veille : écran de veille intact, article au réveil ; pareil avec Traduire ;
+  - bouton lumière pendant la synchro, puis dans les 15 s qui suivent : éclairage intact au réveil ;
+  - pendant la synchro : appui long puis redémarrage (éclairage correct) ; chargeur branché et débranché ; ordinateur branché ; étui fermé puis ouvert ;
+  - réveil pendant la synchro et fermeture immédiate du livre : la bonne page sur le serveur ;
+  - veille pendant une synchro à la main qui télécharge ;
+  - Wi-Fi « toujours », livre ouvert : radio coupée après la synchro, revenue au réveil ;
   - veille ordinaire depuis l'accueil, sur les deux, car la tâche 8 a déplacé ce code :
     - bouton, plus de 20 s, réveil : éclairage (intensité et chaleur) revenu, une page se tourne ;
     - bouton deux fois en moins de 3 s : elle reste éveillée ;
