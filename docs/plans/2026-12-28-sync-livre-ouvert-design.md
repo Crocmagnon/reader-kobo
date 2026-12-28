@@ -60,9 +60,9 @@ Le menu principal du lecteur commence par « Synchroniser » quand le livre ouve
 - **Y aller** : le livre va à la position reçue. L'ancienne page entre dans l'historique de navigation, on peut donc y revenir.
 - **Rester ici** : la page courante devient la référence. Elle part à la synchro suivante (à la main, à la veille ou à la fermeture) et remplace la position reçue, même si elle est moins avancée.
 - **Toucher à côté** : la question se ferme et le livre reste à sa page, mais rien n'est décidé. À la prochaine synchro manuelle ou de veille :
-  - si la page courante a dépassé la position reçue, elle l'emporte sans question ;
+  - si tu as tourné des pages et dépassé la position reçue, ta page l'emporte sans question ;
   - sinon, la question revient.
-- **Fermer le livre sans répondre** : comme aujourd'hui, la synchro de fermeture garde la position la plus avancée. Si c'est la position reçue, le livre s'y rouvrira.
+- **Fermer le livre sans répondre** : comme aujourd'hui, la synchro de fermeture tranche. Si tu as tourné des pages, la position la plus avancée gagne ; sinon, c'est la position reçue. Quand la position reçue gagne, le livre s'y rouvrira.
 
 ### Quand la question apparaît
 
