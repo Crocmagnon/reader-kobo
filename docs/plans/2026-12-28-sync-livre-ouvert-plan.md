@@ -229,6 +229,8 @@ Notice::SleepDone(u32)            // toujours envoyé, en dernier, après Applie
   - `sleep_done_in_every_case` : succès, injoignable, jeton refusé, hors ligne, en pause (aucun envoi au serveur), mise à jour en cours d'installation (`restarting`).
   - `expire_during_the_wait_pauses` : `Paused(n)`, puis une synchro automatique n'envoie rien.
   - `expire_before_the_wait_does_not_pause` : `Expire` envoyé pendant la requête, qui échoue ensuite en `NoNetwork` ; `Interrupted(n)`, puis une synchro automatique passe.
+  - `Sleep` puis `Expire` en file derrière une autre passe : `Interrupted`, sans `WantWifi` ni pause ; avec une demande arrivée après `Expire`, le Wi-Fi est demandé.
+  - `ModeChanged { may_ask_wifi: true }` pendant l'attente d'une veille : la passe télécharge.
   - `sleep_done_carries_the_latest_seq` : `Sleep` 1 puis 2 fusionnés donnent `SleepDone(2)` seulement.
 - [ ] **Step 2: vérifier l'échec** : `cargo test -p plato-core reader_hub::worker`.
 - [ ] **Step 3: implémenter.** `Ask` gagne `sleep: Option<u32>` (le plus grand à la fusion) et `light: bool` (vrai seulement si toutes les demandes fusionnées le sont). `wait_for_wifi` fusionne aussi : `Sync` ou `Update` reçu pendant l'attente met `light` à faux, `Sleep` y met à jour `sleep`. `wait_for_wifi` note l'instant de son début : `Expire` plus ancien vaut `Interrupted`, plus récent vaut `GaveUp`. Hors attente, `Expire` marque la demande de veille encore en file : si sa requête échoue ensuite faute de réseau, la passe finit en `Interrupted`, sans demander le Wi-Fi ; toute demande arrivée après l'annule. Sans demande de veille en file, il ne fait rien. `ModeChanged { may_ask_wifi: true }` reçu pendant l'attente met aussi `light` à faux. La trace dit « sleep ».
@@ -292,7 +294,7 @@ impl Sleep {
 
 Décisions :
 - `suspending` : livre reader-hub ouvert → `Snapshot` puis `Sleep`, sans `Interrupt`, et `Some(numéro)` ; sinon `Interrupt` comme aujourd'hui, et `None`. Le numéro augmente à chaque veille ; l'étape `Syncing` garde celui qu'elle attend.
-- `fall_asleep` reçoit aussi les vues de `history` (`impl Iterator<Item = &mut Box<dyn View>>` : les deux binaires ne les rangent pas dans le même type) et appelle `save_reading` sur tous leurs `Reader`, en plus d'`Event::Suspend` à la vue du dessus.
+- `fall_asleep` reçoit aussi les vues de `history` (`impl Iterator<Item = &'a mut Box<dyn View>>`, avec `'a` déclaré sur la fonction : les deux binaires ne les rangent pas dans le même type) et appelle `save_reading` sur tous leurs `Reader`, en plus d'`Event::Suspend` à la vue du dessus.
 - `prepare` : réglages, écriture de la bibliothèque, éclairage éteint, puis `suspending`. S'il rend un numéro : étape `Syncing`, limite de 20 s, pas d'action Wi-Fi ; sinon coupure du Wi-Fi et étape `Suspending`, comme aujourd'hui.
 - `sync_over` et `sync_limit` ne mènent à cette même suite que si l'étape est `Syncing` avec ce numéro ; sinon ils ne font rien. La suite ne se joue donc qu'une fois, et jamais après un réveil. Une fonction interne sans `Context`, que `plato_core` ne sait pas construire dans ses tests, décide si un numéro termine l'attente. `sync_limit` envoie d'abord `Expire` et laisse une trace.
 - `wake` pendant `Syncing` : rétablit l'éclairage sans appeler `wifi.resume`, puis fait comme pour `Preparing` (retirer l'`Intermission`, `ClockTick`, `BatteryTick`).

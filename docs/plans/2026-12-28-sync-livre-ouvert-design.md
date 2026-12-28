@@ -172,6 +172,7 @@ Essais sur la H₂O et la Colour :
 - Fermer le livre sous la question n'écrit pas de trace « closed without an answer ».
 - Synchro au réveil, ou à intervalle pendant la lecture.
 - Synchro de veille depuis l'accueil.
+- Une traduction qui attendait le réseau au moment de la veille part sous l'écran de veille : le bouton et la fin de la synchro attendent sa réponse. Rare, sans perte ; déjà ainsi liseuse éveillée.
 - Dire dans la question de quelle liseuse vient la position : le serveur ne l'envoie pas.
 - Proposer une position quand le fichier ouvert est une ancienne version.
 - La notification d'une synchro lancée depuis le lecteur peut reprendre le « Synchronisé à … » d'une passe précédente qui se terminait à ce moment-là (cosmétique).
