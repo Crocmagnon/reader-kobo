@@ -39,9 +39,9 @@
 - Consumes: `Device::{orientation, startup_rotation, from_canonical}`, `context.display.rotation`, `Document::preview_pixmap(width, height, samples)`.
 - Produces: in `view/turn.rs`, moved as they are from `image_viewer.rs` with their tests: `pub struct Turn`, `Turn::between(device: &Device, to: i8, from: i8) -> Turn`, `Turn::swaps(&self) -> bool`, `pub fn turned(pixmap: &Pixmap, turn: Turn) -> Pixmap`. In `Document`: `fn preview_dims(&mut self) -> Option<(f32, f32)>`, the unscaled size of what `preview_pixmap` draws. In `intermission.rs`: `Message::Image(PathBuf)` for covers, files and folders (`Message::Cover` goes away), `fn image_rotation(device: &Device, current: i8, dims: (f32, f32)) -> i8`, `fn image_pixmap(path: &Path, rect: Rectangle, rotation: i8, samples: usize) -> Option<Pixmap>` returning the pixmap already turned for a display at `rotation`; `Intermission` gets a `rotation: i8` field set from `context.display.rotation`.
 
-- [ ] **Step 1: Move `Turn` and `turned` to `view/turn.rs`**, with `turns_between_rotations_are_rotations_never_mirrors` and `turning_a_pixmap_moves_its_pixels`. Run `nice cargo test -p plato-core --locked -j 4 turn`: both pass. Commit.
+- [x] **Step 1: Move `Turn` and `turned` to `view/turn.rs`**, with `turns_between_rotations_are_rotations_never_mirrors` and `turning_a_pixmap_moves_its_pixels`. Run `nice cargo test -p plato-core --locked -j 4 turn`: both pass. Commit.
 
-- [ ] **Step 2: Write the failing tests**
+- [x] **Step 2: Write the failing tests**
 
   `epub/mod.rs`, `preview_dims_are_those_of_the_cover`: an EPUB made with the module's existing `ZipWriter` helpers, holding a 30×20 PNG declared as `<meta name="cover">`, gives `preview_dims() == Some((30.0, 20.0))` (compare the ratio 1.5 if MuPDF scales by the image's dpi); without the cover, `preview_dims() == dims(0)`.
 
@@ -68,13 +68,13 @@
 
   `a_tall_image_fills_the_height_of_a_portrait_screen_even_in_landscape`: for a 20×30 PNG with four differently grey quadrants, `image_pixmap` on a landscape rect (`rect![0, 0, 400, 300]`, `rotation` = `CURRENT_DEVICE.from_canonical(1)`) is 400 wide and about 267 high, and its quadrants are those of the upright image turned by `Turn::between(&CURRENT_DEVICE, startup_rotation, rotation)`; on the portrait rect `rect![0, 0, 300, 400]` at `startup_rotation` it is 267×400 (±1) and not turned.
 
-- [ ] **Step 3: Run them**: `nice cargo test -p plato-core --locked -j 4 intermission preview_dims` fails to compile on the missing names (cargo takes one filter: run twice).
+- [x] **Step 3: Run them**: `nice cargo test -p plato-core --locked -j 4 intermission preview_dims` fails to compile on the missing names (cargo takes one filter: run twice).
 
-- [ ] **Step 4: Implement.** `preview_dims`: by default `self.dims(0)`; for EPUB, the cover image's dimensions, else `self.dims(0)`, sharing with `preview_pixmap` one private helper that opens the cover image (its header is cheap to read; the picture is decoded only for the pixmap). `image_pixmap`: open, `preview_dims`, `image_rotation`, the rect's sides swapped when `Turn::swaps`, `preview_pixmap`, `turned` (skipped when the rotation is the current one). `render` draws it centred as today, night mode inverted back over the drawn area; the two near-identical branches become one. When no pixmap comes out, log the path with `eprintln!`; the screen stays blank as today.
+- [x] **Step 4: Implement.** `preview_dims`: by default `self.dims(0)`; for EPUB, the cover image's dimensions, else `self.dims(0)`, sharing with `preview_pixmap` one private helper that opens the cover image (its header is cheap to read; the picture is decoded only for the pixmap). `image_pixmap`: open, `preview_dims`, `image_rotation`, the rect's sides swapped when `Turn::swaps`, `preview_pixmap`, `turned` (skipped when the rotation is the current one). `render` draws it centred as today, night mode inverted back over the drawn area; the two near-identical branches become one. When no pixmap comes out, log the path with `eprintln!`; the screen stays blank as today.
 
-- [ ] **Step 5: Run** `nice cargo test --workspace --locked -j 4`: all pass, no new warning.
+- [x] **Step 5: Run** `nice cargo test --workspace --locked -j 4`: all pass, no new warning.
 
-- [ ] **Step 6: README**, in the list of what the fork adds: sleep, USB share and power-off images are shown in their own orientation, whatever the text's. Commit, push, open the draft PR (French title and body, ending with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`).
+- [x] **Step 6: README**, in the list of what the fork adds: sleep, USB share and power-off images are shown in their own orientation, whatever the text's. Commit, push, open the draft PR (French title and body, ending with `🤖 Generated with [Claude Code](https://claude.com/claude-code)`).
 
 ### Task 2: `cover-fill:`
 

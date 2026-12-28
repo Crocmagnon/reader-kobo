@@ -51,3 +51,8 @@ Une version sans `cover-fill:` y lit un chemin inexistant et montre le texte « 
 
 - Étirer aussi les images d'un dossier ou d'un fichier.
 - Choisir le mode dans les menus.
+- Écran tourné juste avant la veille : un changement d'orientation déjà en file quand la veille
+  s'affiche pourrait laisser l'image dans l'ancien sens (déduit du code, pas reproduit). La
+  correction serait dans `app.rs`, après la PR #128.
+- Couverture d'EPUB dont l'en-tête se lit mais pas l'image : la première page prend l'orientation
+  de la couverture.
