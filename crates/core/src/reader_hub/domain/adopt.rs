@@ -6,17 +6,17 @@ use super::types::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The files to download for `reply`: missing or held in an older version, except the open
-/// document's, replaced once it is closed.
+/// The files to download for `reply`: missing or held in an older version, except those of
+/// the documents in `open`, replaced once closed.
 pub fn downloads(
     reply: &Reply,
     held: &BTreeMap<String, String>,
-    open: Option<&str>,
+    open: &[&str],
 ) -> Vec<(String, String)> {
     reply
         .documents
         .iter()
-        .filter(|d| held.get(&d.id) != Some(&d.file) && Some(d.id.as_str()) != open)
+        .filter(|d| held.get(&d.id) != Some(&d.file) && !open.contains(&d.id.as_str()))
         .map(|d| (d.id.clone(), d.file.clone()))
         .collect()
 }
@@ -443,10 +443,10 @@ mod tests {
         let m = manifest(vec![doc("old", st()), doc("same", st()), doc("new", st())]);
 
         assert_eq!(
-            downloads(&m, &held, None),
+            downloads(&m, &held, &[]),
             vec![("old".into(), "v1".into()), ("new".into(), "v1".into())]
         );
-        assert_eq!(downloads(&m, &held, Some("old")), vec![("new".into(), "v1".into())]);
+        assert_eq!(downloads(&m, &held, &["old"]), vec![("new".into(), "v1".into())]);
 
         let mut s = ClientState::default();
         adopt(&mut s, &[], m.clone(), &held, &[]);

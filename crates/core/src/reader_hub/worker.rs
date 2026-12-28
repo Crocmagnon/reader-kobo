@@ -722,13 +722,14 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         }
         // A failed download is fetched next time; until then its document is not adopted.
         // The files on disk, not the saved manifest: a lost state file must not refetch them.
-        self.download_all(&downloads(&reply, &self.held(&reply), self.open().as_deref()));
+        let open_downloading = self.open();
+        let open = open_ids([&open_sent, &open_replied, &open_downloading]);
+        self.download_all(&downloads(&reply, &self.held(&reply), &open));
         let held = self.held(&reply);
         let manifest = reply.clone();
         // Read last: a document opened during the downloads is still deferred.
         let open = self.open();
-        let open: Vec<&str> =
-            [&open_sent, &open_replied, &open].into_iter().flatten().map(String::as_str).collect();
+        let open = open_ids([&open_sent, &open_replied, &open]);
         let plan = adopt(&mut self.state, &sent, reply, &held, &open);
         self.save();
         let plan = NativePlan {
@@ -856,6 +857,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     }
 }
 
+/// The documents that any of `readings` of `Open` saw on screen.
+fn open_ids(readings: [&Option<String>; 3]) -> Vec<&str> {
+    readings.into_iter().flatten().map(String::as_str).collect()
+}
+
 enum WaitEnd {
     NetUp,
     /// Out of time, or Wi-Fi switched off for an automatic pass.
@@ -962,6 +968,8 @@ mod tests {
         cut: Mutex<BTreeSet<String>>,
         /// Each sync signals the first sender, then waits on the receiver.
         gate: Option<(Sender<()>, Mutex<Receiver<()>>)>,
+        /// (batches sent so far, version) of each download.
+        fetched: Mutex<Vec<(usize, String)>>,
         /// Same, for each download.
         fetch_gate: Option<(Sender<()>, Mutex<Receiver<()>>)>,
     }
@@ -986,6 +994,8 @@ mod tests {
 
         fn fetch(&self, version: &str, dest: &Path) -> Result<(), HubError> {
             pass_gate(&self.fetch_gate);
+            let pass = self.sent.lock().unwrap().len();
+            self.fetched.lock().unwrap().push((pass, version.to_string()));
             if self.cut.lock().unwrap().remove(version) {
                 fs::write(dest, "half").unwrap();
                 return Err(HubError::Unreachable);
@@ -1054,6 +1064,18 @@ mod tests {
     }
 
     fn rig_updates(name: &str, state: ClientState, hub: FakeHub, firmware: FakeFirmware, timing: Timing) -> Rig {
+        rig_hooked(name, state, hub, firmware, timing, |_, _| {})
+    }
+
+    /// `hook` runs on the worker thread as each notice is sent, with the library directory.
+    fn rig_hooked(
+        name: &str,
+        state: ClientState,
+        hub: FakeHub,
+        firmware: FakeFirmware,
+        timing: Timing,
+        hook: impl Fn(&Notice, &Path) + Send + Sync + 'static,
+    ) -> Rig {
         let dir = TempDir::new(name);
         let hub = Arc::new(hub);
         let firmware = Arc::new(firmware);
@@ -1062,6 +1084,7 @@ mod tests {
         let fake = hub.clone();
         let fake_firmware = firmware.clone();
         let open = Open::default();
+        let library = dir.to_path_buf();
         let tx = spawn_with(
             move || fake,
             move || fake_firmware,
@@ -1071,6 +1094,7 @@ mod tests {
             open.clone(),
             timing,
             move |n| {
+                hook(&n, &library);
                 let _ = ntx.send(n);
             },
         );
@@ -2097,6 +2121,40 @@ mod tests {
         assert!(plan.apply_position.iter().all(|(id, ..)| id != "d"), "{plan:?}");
         assert!(plan.apply_status.iter().all(|(id, _)| id != "d"), "{plan:?}");
         assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+    }
+
+    #[test]
+    fn book_closed_during_the_request_keeps_the_page_read_over_a_new_version() {
+        let (hub, entered, release) = gated();
+        let mut newer = moved_elsewhere(Position { file: "v2".into(), ..pos(0.2) });
+        newer.documents.truncate(1);
+        newer.documents[0].file = "v2".into();
+        hub.replies.lock().unwrap().extend([Ok(newer.clone()), Ok(newer)]);
+        // What `plato::apply` does with a closed book once its new version is on disk.
+        let replace = |n: &Notice, library: &Path| {
+            if matches!(n, Notice::Applied(..)) && library.join("d-v2.epub").exists() {
+                let _ = fs::remove_file(library.join("d-v1.epub"));
+            }
+        };
+        let r = rig_hooked("close-new-version", read_at(pos(0.3)), hub, FakeFirmware::default(), Timing::default(), replace);
+        fs::copy(ARTICLE, r.dir.join("d-v1.epub")).unwrap();
+        open_d(&r);
+        r.send(AUTO);
+        entered.recv().unwrap();
+        let turned = offset_of(&pos(0.6));
+        r.send(page(turned));
+        close(&r);
+        r.send(AUTO);
+        release.send(()).unwrap();
+        drop(release);
+        let (_, _, hub, _dir) = r.finish();
+
+        let sent = hub.sent.lock().unwrap().clone();
+        assert_eq!(sent.len(), 2);
+        let positions: Vec<_> = sent[1].updates.iter().map(|u| u.position.clone()).collect();
+        assert_eq!(positions, [Some(article_at(turned))]);
+        // Not fetched while the book counts as open, then by the pass that follows.
+        assert_eq!(*hub.fetched.lock().unwrap(), [(2, "v2".to_string())]);
     }
 
     /// The reader answers, turns to `last` and closes the book while the sync that proposed
