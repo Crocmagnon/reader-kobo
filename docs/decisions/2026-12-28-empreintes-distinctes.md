@@ -8,7 +8,7 @@ Plato reconnaît un fichier à une empreinte faite de sa date de modification (e
 
 ## Decision
 
-`Library` garantit des empreintes distinctes, à l'ajout d'un document comme à l'import. Quand l'empreinte d'un fichier appartient déjà à un autre fichier, toujours présent sur le disque avec cette empreinte, la date du nouveau est avancée de 2 s (la précision de FAT32) jusqu'à en obtenir une libre, et une ligne de log le dit. Si l'autre fichier n'est plus là, c'est un déplacement, traité comme avant.
+`Library` garantit des empreintes distinctes, à l'ajout d'un document comme à l'import. Quand l'empreinte d'un fichier appartient déjà à un autre fichier, toujours présent sur le disque avec cette empreinte, la date du nouveau est avancée de 2 s (la précision de FAT32) jusqu'à en obtenir une libre, et une ligne de log le dit. Si l'autre fichier n'est plus là, ou si les deux chemins mènent au même fichier (FAT32 ignore la casse : un livre renommé de `a` en `A` se trouve encore à `a`), c'est un déplacement, traité comme avant.
 
 ## Rejected options et pourquoi
 
@@ -26,3 +26,4 @@ Plato reconnaît un fichier à une empreinte faite de sa date de modification (e
 
 - Mode « système de fichiers » : pas de base, donc deux fichiers de même empreinte partagent encore leur état de lecture.
 - Copier ou déplacer un livre vers une autre bibliothèque qui a déjà un fichier de même empreinte (`copy_to`, `move_to`) remplace encore son entrée.
+- Deux livres séparés par ce décalage, dont l'un est supprimé et l'autre recopié depuis l'ordinateur avec sa date d'origine : le second reprend l'empreinte du premier, donc son titre et sa position, et garde aussi son ancienne entrée. Plus généralement, l'import ne retire pas l'ancienne entrée d'un chemin quand un fichier déplacé le remplace.

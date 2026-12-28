@@ -4,6 +4,7 @@ use std::time::{SystemTime, Duration};
 use std::path::{PathBuf, Path};
 use std::collections::BTreeSet;
 use std::io::{Error as IoError, ErrorKind};
+use std::os::unix::fs::MetadataExt;
 use walkdir::WalkDir;
 use indexmap::IndexMap;
 use fxhash::{FxHashMap, FxHashSet, FxBuildHasher};
@@ -447,14 +448,23 @@ impl Library {
         }
     }
 
-    /// Whether `fp` is the fingerprint of a file still on disk at another path than `relat`.
+    /// Whether `fp` is the fingerprint of another file than the one at `relat`, still on disk.
     fn is_held_by_another(&self, fp: Fp, relat: &Path) -> bool {
         self.db.get(&fp).is_some_and(|info| {
             info.file.path != relat
-                && self.home.join(&info.file.path).metadata()
-                       .and_then(|md| md.fingerprint(self.fat32_epoch))
-                       .is_ok_and(|held| held == fp)
+                && self.is_another_file(fp, &info.file.path, relat).unwrap_or(false)
         })
+    }
+
+    /// Whether `known` has the fingerprint `fp` and is not the file at `relat` under another
+    /// name: FAT32 ignores the case, a file renamed from `a` to `A` is still found at `a`.
+    fn is_another_file(&self, fp: Fp, known: &Path, relat: &Path) -> Result<bool, IoError> {
+        // Both stay open for the comparison: FAT32 has no inode numbers, Linux makes them up
+        // for as long as a file is in use.
+        let (known, new) = (File::open(self.home.join(known))?, File::open(self.home.join(relat))?);
+        let (known, new) = (known.metadata()?, new.metadata()?);
+        Ok(known.fingerprint(self.fat32_epoch)? == fp
+            && (known.dev(), known.ino()) != (new.dev(), new.ino()))
     }
 
     /// The fingerprint of the file at `relat`, `fp`, unless another file has the same one: two
@@ -1182,5 +1192,20 @@ mod tests {
         lib.import(&ImportSettings::default());
         assert_eq!(title(&lib, "d.epub").as_deref(), Some("a.epub"));
         assert_eq!(lib.db.len(), 1);
+    }
+
+    /// On FAT32, a file renamed from `a.epub` to `A.epub` is still found at `a.epub`. A hard link
+    /// gives the same on any file system: two paths to one file.
+    #[test]
+    fn file_reached_by_two_paths_keeps_one_entry() {
+        let (home, mut lib) = library("two-paths", &[]);
+        twins(&home);
+        fs::remove_file(home.join("b.epub")).unwrap();
+        lib.add_document(info("a.epub"));
+        lib.sync_reader_info("a.epub", &ReaderInfo { current_page: 7, .. Default::default() });
+        fs::hard_link(home.join("a.epub"), home.join("c.epub")).unwrap();
+        lib.import(&ImportSettings::default());
+        let pages: Vec<_> = lib.db.values().map(|i| i.reader.as_ref().map(|r| r.current_page)).collect();
+        assert_eq!(pages, [Some(7)]);
     }
 }
