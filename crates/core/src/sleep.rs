@@ -23,7 +23,7 @@ const PREPARE_SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(3);
 const SLEEP_SYNC_LIMIT: Duration = Duration::from_secs(20);
 
 /// How far asleep: `Preparing` until `PrepareSuspend`, then `Syncing` while the sleep sync of
-/// that number runs, if one is needed, then `Suspending` until the wake-up.
+/// that number runs, with `[reader-hub]`, then `Suspending` until the wake-up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
     Preparing,
@@ -63,10 +63,10 @@ impl Sleep {
 
     /// Whether a connection made now is of use: always awake, and while a sleep sync runs or is
     /// about to.
-    pub fn hears_net_up(&self, book_open: bool) -> bool {
+    pub fn hears_net_up(&self, will_sync: bool) -> bool {
         match self.stage() {
             None | Some(Stage::Syncing(_)) => true,
-            Some(Stage::Preparing) => book_open,
+            Some(Stage::Preparing) => will_sync,
             Some(Stage::Suspending) => false,
         }
     }
@@ -111,8 +111,8 @@ impl Sleep {
         view.children_mut().push(Box::new(interm) as Box<dyn View>);
     }
 
-    /// On `PrepareSuspend`: records everything and turns the light off. With a book to sync,
-    /// says so on the sleep screen and waits for it in `Syncing`; otherwise returns the Wi-Fi
+    /// On `PrepareSuspend`: records everything and turns the light off. With `[reader-hub]`,
+    /// says on the sleep screen that it syncs and waits in `Syncing`; otherwise returns the Wi-Fi
     /// action, and `Suspend` follows. Does nothing outside `Preparing`: the timer may have sent
     /// the event just before a wake-up.
     pub fn prepare(&mut self, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Option<Action> {

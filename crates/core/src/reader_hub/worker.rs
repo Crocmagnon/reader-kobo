@@ -64,14 +64,11 @@ pub enum Command {
     NetUp { may_ask_wifi: bool },
     /// The Wi-Fi mode changed: lifts the pause. `may_ask_wifi` as in `Sync`, for the new mode.
     ModeChanged { may_ask_wifi: bool },
-    /// The device is going to sleep: a Wi-Fi wait, running or about to start, ends at once,
-    /// without pausing. Nothing otherwise.
-    Interrupt,
-    /// The device is going to sleep, or woke up, with a book open: a light sync (no download, no
+    /// The device is going to sleep, or woke up with a book open: a light sync (no download, no
     /// update check), always answered by `Notice::SleepDone(seq)`. `may_ask_wifi` as in `Sync`.
     Sleep { seq: u32, may_ask_wifi: bool },
     /// The time given to the sleep sync ran out, at `at`: ends a Wi-Fi wait, as a failure if
-    /// the wait had started by then, as `Interrupt` otherwise. A sleep sync still queued won't
+    /// the wait had started by then, without pausing otherwise. A sleep sync still queued won't
     /// wait for Wi-Fi, unless another command asks for a sync after this one. Nothing otherwise.
     Expire { at: Instant },
     /// Plato's current view of the reader-hub documents.
@@ -425,7 +422,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     (self.notify)(Notice::Status(StatusLine::WifiOff(n)));
                 }
             }
-            Command::Interrupt | Command::Expire { .. } => {}
+            Command::Expire { .. } => {}
             Command::Answer(proposal, choice) => self.answer(proposal, choice, &format!("{choice:?}")),
             Command::Adopt(proposal) => self.answer(proposal, Choice::Go, "on the displayed page, adopted"),
             Command::Snapshot(docs) => {
@@ -727,8 +724,6 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             }
             match received {
                 Ok(Command::NetUp { .. }) => return WaitEnd::NetUp,
-                // An Interrupt sent while the request was failing lands here too.
-                Ok(Command::Interrupt) => return WaitEnd::Interrupted,
                 // Older than the wait: it was the request that ran out of time.
                 Ok(Command::Expire { at }) if at < start => return WaitEnd::Interrupted,
                 Ok(Command::Expire { .. }) => return WaitEnd::GaveUp,
@@ -1783,50 +1778,6 @@ mod tests {
     }
 
     #[test]
-    fn interrupt_ends_the_wifi_wait_without_pausing() {
-        let r = rig("interrupt", queued(), WIFI_WAIT, offline_hub());
-        r.send(AUTO);
-        wait_for(&r, StatusLine::Connecting(None));
-        r.send(Command::Interrupt);
-        wait_for(&r, StatusLine::Interrupted(1));
-        // Not paused: the next automatic sync goes through.
-        r.send(AUTO);
-        let (notices, state, hub, _dir) = r.finish();
-        assert_eq!(hub.sent.lock().unwrap().len(), 2);
-        assert_eq!(notices[0], Notice::WantWifi { on: false, manual: false });
-        assert_eq!(statuses(&notices).last(), Some(&synced()));
-        assert!(state.queue.is_empty());
-    }
-
-    #[test]
-    fn interrupt_during_the_request_skips_the_wait() {
-        // Sent while the request is failing: the wait it leads to ends at once.
-        let r = rig("interrupt-early", queued(), WIFI_WAIT, offline_hub());
-        r.send(AUTO);
-        r.send(Command::Interrupt);
-        let (notices, state, ..) = r.finish();
-        assert_eq!(
-            statuses(&notices),
-            vec![StatusLine::Syncing(None), StatusLine::Connecting(None), StatusLine::Interrupted(1)]
-        );
-        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: false }));
-        // Recorded as a known result, so older builds still read the state file.
-        assert_eq!(state.last_sync.map(|o| o.result), Some(SyncResult::Offline));
-    }
-
-    #[test]
-    fn interrupt_without_a_wait_does_nothing() {
-        let r = rig("interrupt-idle", ClientState::default(), WIFI_WAIT, FakeHub::default());
-        r.send(Command::Interrupt);
-        r.send(AUTO);
-        r.send(Command::Interrupt);
-        let (notices, _, hub, _dir) = r.finish();
-        assert_eq!(hub.sent.lock().unwrap().len(), 1);
-        assert_eq!(statuses(&notices).last(), Some(&synced()));
-        assert!(!asked_wifi(&notices));
-    }
-
-    #[test]
     fn mode_change_lifts_pause() {
         let r = paused("mode");
         r.send(Command::ModeChanged { may_ask_wifi: false });
@@ -2681,10 +2632,14 @@ mod tests {
     #[test]
     fn manual_done_closes_an_interrupted_wait() {
         let r = rig("done-interrupted", queued(), WIFI_WAIT, offline_hub());
+        // Older than the wait: it ends as interrupted.
+        let at = Instant::now();
         r.send(MANUAL);
-        r.send(Command::Interrupt);
-        let (notices, ..) = r.finish();
+        r.send(Command::Expire { at });
+        let (notices, state, ..) = r.finish();
         assert_eq!(manual_ends(&notices), [StatusLine::Interrupted(1)]);
+        // Recorded as a known result, so older builds still read the state file.
+        assert_eq!(state.last_sync.map(|o| o.result), Some(SyncResult::Offline));
     }
 
     #[test]
@@ -3174,8 +3129,9 @@ mod tests {
         }
 
         let r = rig("slept-interrupted", queued(), WIFI_WAIT, offline_hub());
+        let at = Instant::now();
         r.send(sleep(1));
-        r.send(Command::Interrupt);
+        r.send(Command::Expire { at });
         let (notices, ..) = r.finish();
         assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::Interrupted(1))));
 

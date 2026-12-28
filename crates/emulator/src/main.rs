@@ -682,7 +682,7 @@ fn main() -> Result<(), Error> {
                 Event::Device(DeviceEvent::NetUp) => {
                     // Held by a script, of no use this far asleep, or switched off before the simulated
                     // connection.
-                    let heard = sleep.hears_net_up(plato_core::reader_hub::ui::book_open(&context));
+                    let heard = sleep.hears_net_up(plato_core::reader_hub::ui::configured(&context));
                     if netup_held || !heard || context.wifi.radio() == Radio::Off {
                         continue;
                     }

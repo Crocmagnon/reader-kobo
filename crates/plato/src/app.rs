@@ -852,7 +852,7 @@ pub fn run() -> Result<(), Error> {
                         }
                     },
                     DeviceEvent::NetUp => {
-                        if !sleep.hears_net_up(reader_hub::book_open(&context)) {
+                        if !sleep.hears_net_up(reader_hub::configured(&context)) {
                             continue;
                         }
                         wifi_events::net_up(&mut context);

@@ -34,11 +34,11 @@
 - Relevé (`snapshot`) avant la synchro : `library` si c'est celle de reader-hub, sinon `Library::new(&self.library_path, LibraryMode::Database)`, comme `on_notice`. En échec : trace, puis synchro sans relevé.
 - `Command::Interrupt` n'a plus d'émetteur : le retirer, avec ses tests. Garder `WaitEnd::Interrupted`, encore produit par `Expire`, et une couverture de ce cas.
 
-- [ ] Tests, vus en échec d'abord :
+- [x] Tests, vus en échec d'abord :
   - `sleeping_without_a_book_syncs_too` (remplace `sleeping_without_a_book_only_ends_the_wifi_wait`) : sans livre ouvert, `Snapshot` puis `Sleep { seq: 1, .. }` ;
   - `sleeping_with_another_library_reads_reader_hubs` : un document en lecture dans la bibliothèque reader-hub sur disque, une autre passée à `suspending` ; le `Snapshot` contient ce document, avec sa position ;
   - `waking_with_a_book_open_starts_the_next_light_sync` : passe toujours sans affaiblir ses assertions sur le réveil.
-- [ ] Implémenter, `cargo test -p plato-core reader_hub` et `cargo test -p plato-core sleep` verts, commit.
+- [x] Implémenter, `cargo test -p plato-core reader_hub` et `cargo test -p plato-core sleep` verts, commit.
 
 ### Tâche 2 : rien ne se dessine sous l'écran de veille
 
