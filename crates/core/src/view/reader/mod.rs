@@ -2513,14 +2513,16 @@ impl Reader {
         let separator = Filler::new(rect![self.rect.min.x, kb_rect.min.y - thickness,
                                           self.rect.max.x, kb_rect.min.y], BLACK);
         let input_id = ViewId::LayoutValueInput(stepper);
-        let input = NamedInput::new(stepper.label().to_string(), ViewId::LayoutValue, input_id, 4, context);
+        let mut input = NamedInput::new(stepper.label().to_string(), ViewId::LayoutValue, input_id, 4, context);
+        // Focused at once, not through the hub: the input may be closed before the hub is read.
+        self.focus = Some(input_id);
+        crate::view::handle_event(&mut input, &Event::Focus(self.focus), hub, &mut Bus::new(), rq, context);
 
         let children: [Box<dyn View>; 3] = [Box::new(separator), Box::new(keyboard), Box::new(input)];
         for child in children {
             rq.add(RenderData::new(child.id(), *child.rect(), UpdateMode::Gui));
             self.children.push(child);
         }
-        hub.send(Event::Focus(Some(input_id))).ok();
     }
 
     fn close_layout_value(&mut self, rq: &mut RenderQueue, context: &mut Context) {
@@ -5432,6 +5434,33 @@ mod tests {
     use crate::helpers::load_json;
     use crate::reader_hub::test_support::TempDir;
     use crate::view::intermission::tests::context;
+
+    #[test]
+    fn a_value_input_closed_before_its_events_are_handled_leaves_nothing_behind() {
+        let library = TempDir::new("layout-value-queued");
+        let mut context = context(&library);
+        let layout = concat!(env!("CARGO_MANIFEST_DIR"), "/../../keyboard-layouts/english.json");
+        context.keyboard_layouts.insert("English".to_string(), load_json(layout).unwrap());
+        let (hub, events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        // Taps queued behind a slow layout: the input is gone before the hub is read.
+        for reopened in [None, Some(Stepper::LineHeight)] {
+            reader.open_layout_value(Stepper::FontSize, &hub, &mut rq, &mut context);
+            reader.close_layout_value(&mut rq, &mut context);
+            if let Some(stepper) = reopened {
+                reader.open_layout_value(stepper, &hub, &mut rq, &mut context);
+            }
+            let focus = reopened.map(ViewId::LayoutValueInput);
+            assert_eq!(reader.focus, focus);
+            for event in events.try_iter() {
+                crate::view::handle_event(&mut reader, &event, &hub, &mut Bus::new(), &mut rq, &mut context);
+                assert_eq!(reader.focus, focus, "after {event:?}");
+            }
+            assert_eq!(locate::<Keyboard>(&reader).is_some(), reopened.is_some());
+        }
+    }
 
     #[test]
     fn closing_the_value_input_frees_the_page_without_waiting_for_an_event() {
