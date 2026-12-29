@@ -10,7 +10,7 @@
 
 ## Contraintes globales
 
-- PR 1 : tâches 1 à 4. PR 2 : tâche 5. La modale de lumière aura sa conception.
+- PR 1 : tâches 1 à 4. PR 2 : tâche 5. PR 3 : tâche 6.
 - Pas : taille 0,5 ; interligne 0,1 (1,0 à 2,5) ; marges 1 mm ; graisse 0,5 (−3 à +3). Taille et marges bornées par `min/max-font-size` et `min/max-margin-width`.
 - Ce qui ne change pas : barres et marge d'écran des PDF, DjVu et images ; calculatrice ; mode recherche ; mise en page des pages temporaires (`from_html`).
 - Les champs par livre de `ReaderInfo` restent dans la structure et dans les métadonnées enregistrées ; `themes` reste dans `Settings`.
@@ -101,4 +101,12 @@
 - [x] Suite allégée, durée avant et après mesurée.
 - [x] Scénario vu en échec d'abord : barres ouvertes, appui sur la ligne, « Synchronisation… » puis « Synchronisé à … », `notification` toujours nul ; barres fermées, notification présente. `tools/emu state` donne `sync_line`.
 - [x] Implémenter ; suite complète verte.
-- [ ] Relecture, essai de lisibilité sur liseuse.
+- [x] Relecture, essai de lisibilité sur liseuse (Sage, 2026-12-29 ; #188).
+
+### Tâche 6 : la modale de luminosité, PR 3 (#156)
+
+Conception : « Modale de luminosité ».
+
+- [ ] Scénario de bout en bout ou test vu en échec d'abord : modale ouverte, « Invert Colors » bascule l'inversion et son état affiché, modale toujours ouverte ; un `Settings.toml` avec `frontlight-presets` se charge ; le geste de coin bascule la lumière même avec deux préréglages dans le fichier.
+- [ ] Implémenter ; retirer le code des préréglages, `doc/` et `CHANGELOG.md` à jour ; captures en portrait et en paysage.
+- [ ] Relecture, essai sur liseuse.

@@ -115,7 +115,16 @@ Disparaissent aussi : l'appui long « définir par défaut », « Use default »
 
 1. **PR 1 : le panneau de mise en page** (#155 pour le livre) : tout ce qui précède, sauf l'état de la synchro.
 2. **PR 2 : l'état de la synchro** dans les barres du livre.
-3. **PR 3 : la modale de luminosité** (#156, et #155 pour la lumière). Intensité et chaleur reprennent la ligne « − valeur + », en valeurs entières. Le sort des préréglages et de « Guess » reste à décider avec Gabriel ; cette PR aura sa propre conception courte.
+3. **PR 3 : la modale de luminosité** (#156) : voir « Modale de luminosité » plus bas.
+
+## Modale de luminosité
+
+Demandée par Gabriel le 2026-12-29 ; il garde les sliders, qui fonctionnent bien maintenant (la ligne « − valeur + » prévue d'abord est abandonnée).
+
+- Restent : le titre, la fermeture, les sliders d'intensité et de chaleur.
+- Partent : « Save », « Guess », la liste des préréglages et le code qui ne sert qu'à eux. Gabriel ne les utilise pas. Un `Settings.toml` qui contient `frontlight-presets` se charge toujours ; la liste n'est plus lue ni réécrite.
+- Arrive : « Invert Colors », une ligne à cocher sous les sliders, qui montre l'état courant ; la modale reste ouverte après l'appui. L'entrée du menu hamburger part avec #167.
+- Le geste de coin qui devinait un préréglage allume ou éteint toujours la lumière, comme il le fait déjà avec moins de deux préréglages.
 
 ## Vérification
 
