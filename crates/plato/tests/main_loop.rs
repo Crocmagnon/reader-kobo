@@ -24,7 +24,7 @@ use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::geom::CycleDir;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
 use plato_core::lightsensor::LightSensor;
-use plato_core::metadata::{FileInfo, Info};
+use plato_core::metadata::{FileInfo, Info, ReaderInfo};
 use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
@@ -130,6 +130,8 @@ enum Step {
     /// Lets time pass, the loop running.
     Pause(Duration),
     Do(Box<dyn FnMut(&Seen)>),
+    /// Writes a reading position in the library, as a sync does for a closed book.
+    Sync(PathBuf, ReaderInfo),
 }
 
 fn send(event: Event) -> Step {
@@ -222,6 +224,11 @@ impl Platform for TestPlatform {
                 },
                 Some(Step::Do(action)) => {
                     action(&seen);
+                    self.next_step();
+                    continue;
+                },
+                Some(Step::Sync(path, reader)) => {
+                    context.library.sync_reader_info(path, reader);
                     self.next_step();
                     continue;
                 },
@@ -424,6 +431,26 @@ fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
         ]);
         assert!(status == ExitStatus::Quit);
     }
+}
+
+#[test]
+fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
+    const RECEIVED: usize = 5;
+    let power = || device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released });
+    let (dir, hardware) = reader();
+    let text = "A paragraph of the book.\n\n".repeat(500);
+    fs::write(dir.as_ref().unwrap().join("library/book.txt"), &text).unwrap();
+    let path = PathBuf::from("book.txt");
+    let file = FileInfo { path: path.clone(), kind: "txt".to_string(), size: text.len() as u64 };
+    let at = |current_page| ReaderInfo { current_page, ..ReaderInfo::default() };
+    run(&hardware, vec![
+        power(),
+        send(Event::Open(Box::new(Info { file, reader: Some(at(0)), ..Info::default() }))),
+        Step::Sync(path, at(RECEIVED)),
+        power(),
+        then(|seen| assert_eq!(seen.page(), Some(RECEIVED), "not the page received")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
 }
 
 #[test]

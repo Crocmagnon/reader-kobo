@@ -183,8 +183,8 @@ impl Library {
         (files, dirs)
     }
 
-    /// Get the current metadata for a previously opened book.
-    pub fn resume_book(&self, path: &Path) -> Option<Info> {
+    /// Get the current metadata for a book.
+    pub fn book(&self, path: &Path) -> Option<Info> {
         use std::path::Component;
         if !path.components().all(|part| matches!(part, Component::Normal(_)))
             || !self.home.join(path).is_file()
@@ -192,16 +192,19 @@ impl Library {
             return None;
         }
 
-        let info = match self.mode {
+        match self.mode {
             LibraryMode::Database => self.paths.get(path)
                 .and_then(|fp| self.db.get(fp)).cloned(),
             LibraryMode::Filesystem => {
                 let folder = self.home.join(path.parent()?);
                 self.list(folder, None, false).0.into_iter().find(|info| info.file.path == path)
             }
-        }?;
-        info.reader.as_ref().filter(|reader| !reader.finished)?;
-        Some(info)
+        }
+    }
+
+    /// Get the current metadata for a previously opened book.
+    pub fn resume_book(&self, path: &Path) -> Option<Info> {
+        self.book(path).filter(|info| info.reader.as_ref().is_some_and(|reader| !reader.finished))
     }
 
     pub fn list<P: AsRef<Path>>(&self, prefix: P, query: Option<&BookQuery>, skip_files: bool) -> (Vec<Info>, BTreeSet<PathBuf>) {

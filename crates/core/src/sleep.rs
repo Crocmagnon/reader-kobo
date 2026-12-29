@@ -231,7 +231,13 @@ impl Sleep {
         hub.send(Event::ClockTick).ok();
         hub.send(Event::BatteryTick).ok();
         self.replay_net_up(context.online, hub);
-        if let Some(event) = self.held_opening.take() {
+        if let Some(mut event) = self.held_opening.take() {
+            // The sync may have received another position since the tap.
+            if let Event::Open(info) = &mut event {
+                if let Some(current) = context.library.book(&info.file.path) {
+                    **info = current;
+                }
+            }
             hub.send(event).ok();
         }
         action
