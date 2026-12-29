@@ -15,7 +15,7 @@ What reader-kobo adds to thataboy's Plato:
 - Images of the sleep, USB share and power-off screens (book covers included) shown in their own orientation, whatever the text's: portrait when taller than wide or square, landscape when wider. `cover-fill:` in `[intermissions]` shows the cover of `cover:` stretched over the whole screen, without white bars; a cover that would be distorted by more than 25 % stays whole.
 - A banner along the bottom of the sleep screen reads « Synchronisation… » while the sleep sync runs, then how it ended (« Synchronisé à 17 h 05 », « Serveur injoignable », « Synchronisation interrompue » after 20 s…), which stays on the sleeping e-reader.
 - A fix for a layout panic on zero-width blocks (proposed upstream).
-- Development tools: tasks and tool versions in `mise.toml` ([build guide](doc/BUILD.md#host-development)), an emulator driven through a control socket (`tools/emu`), end-to-end scenarios against a real local stack (`tools/e2e/run.py`, stack in reader-hub's `dev/stack`), and the Kobo build (`tools/kobo-build.sh`).
+- Development tools: tasks and tool versions in `mise.toml` ([build guide](doc/BUILD.md#host-development)), an emulator driven through a control socket (`tools/emu`), end-to-end scenarios against a real local stack (`tools/e2e/run.py`, stack in reader-hub's `dev/stack`), and the Kobo build (`mise run build`).
 
 All reader-hub code lives in `crates/core/src/reader_hub/` (domain and adapters); the rest of Plato is touched only through small hooks, listed by `git diff upstream/master -- crates/ ':!crates/core/src/reader_hub'`.
 
@@ -38,7 +38,7 @@ One binary for both devices, each with its own reader-hub device token:
    ```
 
    Nickel then ignores dot folders at the root (`.adds/` included, `.kobo*` and `.adobe*` excepted) and dot files in sub-folders: books kept in a hidden folder no longer show in Nickel.
-2. Take the package `reader-kobo-<version>-kobo.zip` of the latest [release](https://github.com/Crocmagnon/reader-kobo/releases) (or build it, see [doc/BUILD.md](doc/BUILD.md), `tools/kobo-build.sh`) and copy its contents (or those of `dist/`) to `/mnt/onboard/.adds/reader-kobo/` on the e-reader. Copy also its `reader-kobo-launch.sh` one level up, to `/mnt/onboard/.adds/reader-kobo-launch.sh`: this launcher repairs an interrupted update before starting reader-kobo, and updates never replace it. When reader-kobo is already installed, share the e-reader from Nickel with reader-kobo quit, not from reader-kobo: during reader-kobo's own USB share its supervisor stays in memory, so the one just copied only runs once reader-kobo is quit.
+2. Take the package `reader-kobo-<version>-kobo.zip` of the latest [release](https://github.com/Crocmagnon/reader-kobo/releases) (or build it with `mise run build`, see [doc/BUILD.md](doc/BUILD.md#reproducible-kobo-build-reader-kobo)) and copy its contents (or those of `dist/`) to `/mnt/onboard/.adds/reader-kobo/` on the e-reader. Copy also its `reader-kobo-launch.sh` one level up, to `/mnt/onboard/.adds/reader-kobo-launch.sh`: this launcher repairs an interrupted update before starting reader-kobo, and updates never replace it. When reader-kobo is already installed, share the e-reader from Nickel with reader-kobo quit, not from reader-kobo: during reader-kobo's own USB share its supervisor stays in memory, so the one just copied only runs once reader-kobo is quit.
 3. With [NickelMenu](https://pgaskin.net/NickelMenu/), create `/mnt/onboard/.adds/nm/reader-hub` with the line from `contrib/nickelmenu-reader-hub`:
 
    ```

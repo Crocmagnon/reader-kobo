@@ -20,6 +20,7 @@ on:
       - 'download.sh'
       - 'tools/kobo-build.sh'
       - 'tools/release_check.py'
+      - 'mise.toml'
       - 'thirdparty/download.sh'
       - 'mupdf_wrapper/**'
       - 'Cargo.toml'
@@ -42,16 +43,15 @@ permissions:
   contents: read
 
 env:
-  # koxtoolchain kobov4 (GCC 14, glibc 2.19 sysroot), the one the local builds use.
-  KOX_URL: https://github.com/koreader/koxtoolchain/releases/download/2026.08/kobov4.tar.zst
-  KOX_SHA256: 42baff346352f1e31de427245adcab39d85be4ba935b72da1605d09e4a15a8ef
   # Plato's release: prebuilt libs, bin/, resources/ and hyphenation patterns (download.sh).
   PLATO_ZIP_SHA256: d89b828ff02ae2c835e14476be58b5475c612310a101dae00ad367935cece8cb
-  RUST_VERSION: 1.99.1
 
 jobs:
   build:
     runs-on: ubuntu-26.04
+    env:
+      # The tools of mise.toml that only the tests and the hooks need.
+      MISE_DISABLE_TOOLS: prek,shellcheck,http:mupdf
     outputs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
@@ -92,22 +92,20 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - name: Install the toolchains
+      - name: Install the system packages
         run: |
           set -euo pipefail
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends patchelf zstd jq wget unzip pkg-config
-          tc="$RUNNER_TEMP/kobo-tc"
-          mkdir -p "$tc/tcbin"
-          wget -q -O "$tc/kobov4.tar.zst" "$KOX_URL"
-          echo "$KOX_SHA256  $tc/kobov4.tar.zst" | sha256sum -c -
-          tar -C "$tc" --zstd -xf "$tc/kobov4.tar.zst"
-          for f in "$tc"/x-tools/arm-kobov4-linux-gnueabihf/bin/arm-kobov4-linux-gnueabihf-*; do
-            ln -s "$f" "$tc/tcbin/arm-linux-gnueabihf-${f##*/arm-kobov4-linux-gnueabihf-}"
-          done
-          echo "KOBO_TC_BIN=$tc/tcbin" >> "$GITHUB_ENV"
-          rustup toolchain install "$RUST_VERSION" --profile minimal --target arm-unknown-linux-gnueabihf
-          rustup default "$RUST_VERSION"
+          sudo apt-get install -yq --no-install-recommends jq wget unzip pkg-config
+
+      # Rust here; `mise run build` installs the cross toolchain and patchelf, all as mise.toml pins
+      # them. No cache: a pull request could have written it.
+      - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
+        with:
+          version: 2026.12.19
+          sha256: 0ac81ba56d0b4fbe8830b1baf795ff40f98cde7ee930433d6b377f94dabad238
+          cache: false
+          install_args: rust
 
       - name: Fetch Plato's release
         run: |
@@ -123,7 +121,7 @@ jobs:
           set -euo pipefail
           # Builds a Plato that crashes on purpose, to try the rollback (doc/BUILD.md).
           [ -z "${READER_KOBO_TEST_CRASH:-}" ] || { echo "READER_KOBO_TEST_CRASH is set"; exit 1; }
-          ./tools/kobo-build.sh
+          mise run build
           python3 tools/release_check.py dist dist "$READER_KOBO_VERSION"
           mkdir release
           (cd dist && zip -qr -X "../release/reader-kobo-${READER_KOBO_VERSION}-kobo.zip" .)

@@ -24,9 +24,9 @@ Décidé avec Gabriel le 2026-12-29 : MuPDF installé par mise, CI par mise, hoo
 
 ## PR 2 : outils de compilation Kobo
 
-- [ ] koxtoolchain `kobov4` 2026.08 et `patchelf` installés par mise avec somme de contrôle, dans un environnement mise à part : ils ne servent ni aux tests ni aux hooks.
-- [ ] `tools/kobo-build.sh` et `reader-kobo-release.yml` les utilisent ; `~/.cache/kobo-tc` ne sert plus.
-- [ ] Le `dist/` obtenu est comparé à celui d'avant.
+- [x] koxtoolchain `kobov4` 2026.08 et `patchelf` 0.19.3 installés par mise avec somme de contrôle, comme outils de la tâche `build` : seul un build les télécharge, et tout reste dans `mise.toml` (pas d'environnement mise à part). Version écrite en dur dans les URL (`{{ version }}` n'y est pas accepté), sans Renovate.
+- [x] `tools/kobo-build.sh` et `reader-kobo-release.yml` les utilisent ; `~/.cache/kobo-tc` ne sert plus. Rust de la release vient aussi de `mise.toml`.
+- [x] Le `dist/` obtenu est comparé à celui d'avant : les 216 fichiers sont identiques.
 
 ## Plus tard
 

@@ -19,7 +19,7 @@ Tools and tasks are in `mise.toml`; the commit hooks and the CI call its tasks. 
 - Raw `cargo` and `tools/emu-start.sh` work in a worktree once `mise run host-libs` has built the MuPDF wrapper there (the tasks that need it run it), not before, nor after `cargo clean`.
 - A change on screen: `mise run emulator` (a window), or headless `tools/emu-start.sh`, `tools/emu state`, then `tools/emu stop`.
 - End-to-end scenarios: `mise run e2e [scenario…]` ([tools/e2e/README.md](tools/e2e/README.md)).
-- Kobo build: `mise run build` gives `dist/`; installing it on an e-reader: [doc/SSH.md](doc/SSH.md).
+- Kobo build: `mise run build` (not `tools/kobo-build.sh` alone) gives `dist/`; the first one downloads the cross toolchain. Installing it on an e-reader: [doc/SSH.md](doc/SSH.md).
 - A hook fails: run the task it names, fix, commit again.
 - MuPDF's `make` options changed: `mise install --force http:mupdf`, then `cargo clean -p plato-core`.
-- Tool versions: `mise.toml` (Rust also in `RUST_VERSION` of `reader-kobo-release.yml`). A new check: a task in `mise.toml` and a hook in `.pre-commit-config.yaml` calling it, which the CI then runs.
+- Tool versions: `mise.toml`, the Kobo toolchain under `[tasks.build.tools]`. A new tool the release does not need goes in `MISE_DISABLE_TOOLS` of `reader-kobo-release.yml`. A new check: a task in `mise.toml` and a hook in `.pre-commit-config.yaml` calling it, which the CI then runs.

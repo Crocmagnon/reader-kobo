@@ -1,8 +1,8 @@
-# The tools and tasks of the computer, the commit hooks (.pre-commit-config.yaml) and the CI.
+# The tools and tasks of the computer, the commit hooks (.pre-commit-config.yaml), the CI and the
+# Kobo release.
 # System packages: tools/check-system-deps.sh.
 
 [tools]
-# The Kobo release has its own RUST_VERSION (reader-kobo-release.yml): move both.
 rust = { version = "1.99.1", profile = "minimal", components = "clippy", targets = "arm-unknown-linux-gnueabihf" }
 prek = "0.6.1"
 shellcheck = "0.11.0"
@@ -91,3 +91,28 @@ run = "python3 -u tools/e2e/run.py"
 [tasks.build]
 description = "Cross-build for the Kobo into dist/ (doc/BUILD.md)"
 run = "./tools/kobo-build.sh"
+
+# The Kobo cross toolchain (koxtoolchain kobov4: GCC 14, glibc 2.19 sysroot) and patchelf, on this
+# task so that only a build downloads them. A task's tool options cannot use {{ version }}, and
+# Renovate does not read them: move version, URL and checksum by hand.
+# No strip_components: mise cannot move the archive's read-only toolchain directory.
+# The build calls the tools arm-linux-gnueabihf-*.
+[tasks.build.tools."http:kobo-toolchain"]
+version = "2026.08"
+url = "https://github.com/koreader/koxtoolchain/releases/download/2026.08/kobov4.tar.zst"
+checksum = "sha256:42baff346352f1e31de427245adcab39d85be4ba935b72da1605d09e4a15a8ef"
+bin_path = "cross-bin"
+postinstall = '''
+set -e
+mkdir "$MISE_TOOL_INSTALL_PATH/cross-bin"
+for f in "$MISE_TOOL_INSTALL_PATH"/x-tools/arm-kobov4-linux-gnueabihf/bin/arm-kobov4-linux-gnueabihf-*; do
+  ln -s "../x-tools/arm-kobov4-linux-gnueabihf/bin/${f##*/}" \
+    "$MISE_TOOL_INSTALL_PATH/cross-bin/arm-linux-gnueabihf-${f##*/arm-kobov4-linux-gnueabihf-}"
+done
+'''
+
+[tasks.build.tools."http:patchelf"]
+version = "0.19.3"
+url = "https://github.com/NixOS/patchelf/releases/download/0.19.3/patchelf-0.19.3-x86_64.tar.gz"
+checksum = "sha256:38861b171079e440b25ac86483284f690d0ee7921dba98b0c8fe04a9b0a11667"
+bin_path = "bin"
