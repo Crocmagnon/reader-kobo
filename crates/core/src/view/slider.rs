@@ -2,10 +2,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 use crate::device::CURRENT_DEVICE;
 use crate::unit::scale_by_dpi;
-use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::input::{DeviceEvent, FingerStatus};
 use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, SliderId, THICKNESS_SMALL};
-use crate::color::{BLACK, WHITE, PROGRESS_FULL, PROGRESS_EMPTY};
+use crate::color::{BLACK, WHITE};
 use crate::font::{Fonts, font_from_style, SLIDER_VALUE};
 use crate::geom::{Rectangle, BorderSpec, CornerSpec, halves};
 use crate::context::Context;
@@ -70,14 +70,14 @@ impl Slider {
         }
     }
 
-    fn track(&self) -> Rectangle {
+    fn track(area: &Rectangle) -> Rectangle {
         let value_width = scale_by_dpi(VALUE_WIDTH, CURRENT_DEVICE.dpi) as i32;
-        rect![self.rect.min.x, self.rect.min.y, self.rect.max.x - value_width, self.rect.max.y]
+        rect![area.min.x, area.min.y, area.max.x - value_width, area.max.y]
     }
 
     fn value_at(&self, x_hit: i32) -> f32 {
         let button_diameter = scale_by_dpi(BUTTON_DIAMETER, CURRENT_DEVICE.dpi) as i32;
-        let track = self.track();
+        let track = Self::track(&self.rect);
         let progress = ((x_hit - track.min.x - button_diameter / 2) as f32 /
                         (track.width() as i32 - button_diameter) as f32)
                        .clamp(0.0, 1.0);
@@ -123,6 +123,49 @@ impl Slider {
         }
     }
 
+    fn draw_at(&self, fb: &mut dyn Framebuffer, area: Rectangle, fonts: &mut Fonts) {
+        let dpi = CURRENT_DEVICE.dpi;
+        let progress_height = scale_by_dpi(PROGRESS_HEIGHT, dpi) as i32;
+        let button_diameter = scale_by_dpi(BUTTON_DIAMETER, dpi) as i32;
+        let border_thickness = scale_by_dpi(THICKNESS_SMALL, dpi) as u16;
+
+        let progress = (self.value - self.min_value) / (self.max_value - self.min_value);
+        let (small_radius, big_radius) = halves(button_diameter);
+        let track = Self::track(&area);
+        let x_offset = track.min.x + small_radius +
+                       ((track.width() as f32 - button_diameter as f32) * progress) as i32;
+
+        fb.draw_rectangle(&area, WHITE);
+
+        let (small_mini_radius, big_mini_radius) = halves(progress_height);
+        let (small_padding, big_padding) = halves(area.height() as i32 - progress_height);
+        let rect = rect![track.min.x + small_radius - big_mini_radius, track.min.y + small_padding,
+                         track.max.x - big_radius + small_mini_radius, track.max.y - big_padding];
+
+        fb.draw_rounded_rectangle_with_border(&rect,
+                                              &CornerSpec::Uniform(small_mini_radius),
+                                              &BorderSpec { thickness: border_thickness,
+                                                            color: BLACK },
+                                              &|x, _| if x < x_offset { BLACK } else { WHITE });
+
+        let (small_padding, big_padding) = halves(area.height() as i32 - button_diameter);
+        let rect = rect![x_offset - small_radius, area.min.y + small_padding,
+                         x_offset + big_radius, area.max.y - big_padding];
+        let fill_color = if self.active { BLACK } else { WHITE };
+
+        fb.draw_rounded_rectangle_with_border(&rect,
+                                              &CornerSpec::Uniform(small_radius),
+                                              &BorderSpec { thickness: 2 * border_thickness,
+                                                            color: BLACK },
+                                              &fill_color);
+
+        let font = font_from_style(fonts, &SLIDER_VALUE, dpi);
+        let plan = font.plan(&label(self.value, self.step), None, None);
+        let x = track.max.x + (area.max.x - track.max.x - plan.width) / 2;
+        let y = area.max.y - (area.height() as i32 - font.x_heights.0 as i32) / 2;
+        font.render(fb, BLACK, &plan, pt!(x, y));
+    }
+
     pub fn update(&mut self, value: f32, rq: &mut RenderQueue) {
         if (self.value - value).abs() >= f32::EPSILON {
             if value < self.min_value {
@@ -142,7 +185,7 @@ impl View for Slider {
         match *evt {
             Event::Device(DeviceEvent::Finger { status, position, .. }) => {
                 match status {
-                    FingerStatus::Down if !self.active && self.track().includes(position) => {
+                    FingerStatus::Down if !self.active && Self::track(&self.rect).includes(position) => {
                         self.active = true;
                         self.value = self.value_at(position.x);
                         self.last_x = position.x;
@@ -179,47 +222,20 @@ impl View for Slider {
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
-        let dpi = CURRENT_DEVICE.dpi;
-        let progress_height = scale_by_dpi(PROGRESS_HEIGHT, dpi) as i32;
-        let button_diameter = scale_by_dpi(BUTTON_DIAMETER, dpi) as i32;
-        let border_thickness = scale_by_dpi(THICKNESS_SMALL, dpi) as u16;
-
-        let progress = (self.value - self.min_value) / (self.max_value - self.min_value);
-        let (small_radius, big_radius) = halves(button_diameter);
-        let track = self.track();
-        let x_offset = track.min.x + small_radius +
-                       ((track.width() as f32 - button_diameter as f32) * progress) as i32;
-
-        fb.draw_rectangle(&self.rect, WHITE);
-
-        let (small_mini_radius, big_mini_radius) = halves(progress_height);
-        let (small_padding, big_padding) = halves(self.rect.height() as i32 - progress_height);
-        let rect = rect![track.min.x + small_radius - big_mini_radius, track.min.y + small_padding,
-                         track.max.x - big_radius + small_mini_radius, track.max.y - big_padding];
-
-        fb.draw_rounded_rectangle_with_border(&rect,
-                                              &CornerSpec::Uniform(small_mini_radius),
-                                              &BorderSpec { thickness: border_thickness,
-                                                            color: BLACK },
-                                              &|x, _| if x < x_offset { PROGRESS_FULL }
-                                                      else { PROGRESS_EMPTY });
-
-        let (small_padding, big_padding) = halves(self.rect.height() as i32 - button_diameter);
-        let rect = rect![x_offset - small_radius, self.rect.min.y + small_padding,
-                         x_offset + big_radius, self.rect.max.y - big_padding];
-        let fill_color = if self.active { BLACK } else { WHITE };
-
-        fb.draw_rounded_rectangle_with_border(&rect,
-                                              &CornerSpec::Uniform(small_radius),
-                                              &BorderSpec { thickness: 2 * border_thickness,
-                                                            color: BLACK },
-                                              &fill_color);
-
-        let font = font_from_style(fonts, &SLIDER_VALUE, dpi);
-        let plan = font.plan(&label(self.value, self.step), None, None);
-        let x = track.max.x + (self.rect.max.x - track.max.x - plan.width) / 2;
-        let y = self.rect.max.y - (self.rect.height() as i32 - font.x_heights.0 as i32) / 2;
-        font.render(fb, BLACK, &plan, pt!(x, y));
+        if !self.active {
+            self.draw_at(fb, self.rect, fonts);
+            return;
+        }
+        // The fast refresh of a drag shows only black and white. A grey pixel would then differ
+        // from what the screen shows, and stay so: a refresh skips the pixels whose value did
+        // not change.
+        let mut image = Pixmap::new(self.rect.width(), self.rect.height(), 1);
+        let rect = image.rect();
+        self.draw_at(&mut image, rect, fonts);
+        for gray in image.data_mut() {
+            *gray = if *gray < 128 { BLACK.gray() } else { WHITE.gray() };
+        }
+        fb.draw_pixmap(&image, self.rect.min);
     }
 
     fn rect(&self) -> &Rectangle {
@@ -343,6 +359,18 @@ mod tests {
         drag.finger(FingerStatus::Down, 700);
         drag.finger(FingerStatus::Motion, 800);
         drag.events.recv_timeout(Duration::from_secs(5)).expect("a redraw to be asked for");
+    }
+
+    #[test]
+    fn a_dragged_slider_is_drawn_without_grey() {
+        let mut drag = Drag::new();
+        drag.finger(FingerStatus::Down, 500);
+        let rect = *drag.slider.rect();
+        let mut screen = Pixmap::new(rect.width(), rect.height(), 1);
+        drag.slider.render(&mut screen, rect, &mut drag.context.fonts);
+        let greys = screen.data().iter().filter(|&&g| g != BLACK.gray() && g != WHITE.gray()).count();
+        assert_eq!(greys, 0);
+        assert!(screen.data().contains(&BLACK.gray()));
     }
 
     #[test]
