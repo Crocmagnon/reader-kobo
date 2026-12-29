@@ -198,7 +198,11 @@ impl Framebuffer for BlankScreen {
     fn invert_region(&mut self, rect: &Rectangle) { self.pixmap.invert_region(rect) }
     fn shift_region(&mut self, rect: &Rectangle, drift: u8) { self.pixmap.shift_region(rect, drift) }
     fn save(&self, path: &str) -> Result<(), Error> { self.pixmap.save(path) }
-    fn set_rotation(&mut self, n: i8) -> Result<(u32, u32), Error> { self.pixmap.set_rotation(n) }
+    /// Each call is a quarter turn: a test turns it one way, then back.
+    fn set_rotation(&mut self, _n: i8) -> Result<(u32, u32), Error> {
+        self.pixmap = Pixmap::new(self.pixmap.height, self.pixmap.width, 1);
+        Ok((self.pixmap.width, self.pixmap.height))
+    }
     fn set_monochrome(&mut self, enable: bool) { self.pixmap.set_monochrome(enable) }
     fn set_dithered(&mut self, enable: bool) { self.pixmap.set_dithered(enable) }
     fn set_inverted(&mut self, enable: bool) { self.inverted = enable }
@@ -760,6 +764,31 @@ fn the_corner_gesture_toggles_the_light_whatever_presets_the_settings_hold() {
         then(|seen| assert!(!seen.context.settings.frontlight, "the light stayed on")),
         corner(),
         then(|seen| assert!(seen.context.settings.frontlight, "the light stayed off")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+}
+
+#[test]
+fn the_frontlight_window_of_a_book_follows_the_rotation() {
+    let (dir, hardware) = reader();
+    let book = text_book(&dir);
+    let turn = || Step::SendSeen(Box::new(|seen| {
+        Event::Select(EntryId::Rotate((seen.context.display.rotation + 1) % 4))
+    }));
+    let centered = || then(|seen| {
+        let window = locate::<FrontlightWindow>(seen.view).expect("the frontlight window is closed");
+        let rect = *seen.view.child(window).rect();
+        let width = seen.context.display.dims.0 as i32;
+        assert_eq!(rect.min.x, width - rect.max.x, "{rect} on a screen {width} wide");
+    });
+    run_on(Box::new(BlankScreen::new(Rc::default())), &hardware, vec![
+        send(Event::Open(Box::new(book))),
+        send(Event::Show(ViewId::Frontlight)),
+        centered(),
+        turn(),
+        centered(),
+        turn(),
+        centered(),
         send(Event::Select(EntryId::Quit)),
     ]);
 }

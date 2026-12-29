@@ -63,6 +63,7 @@ use crate::view::search_bar::SearchBar;
 use crate::view::keyboard::Keyboard;
 use crate::view::menu::{Menu, MenuKind};
 use crate::view::menu_entry::MenuEntry;
+use crate::view::frontlight::FrontlightWindow;
 use crate::view::notification::Notification;
 use crate::settings::{FinishedAction, SouthEastCornerAction, BottomRightGestureAction, SouthStripAction, WestStripAction, EastStripAction, ProgressBarSettings};
 use crate::settings::{DEFAULT_FONT_FAMILY, DEFAULT_TEXT_ALIGN, DEFAULT_LINE_HEIGHT, DEFAULT_MARGIN_WIDTH};
@@ -5436,6 +5437,9 @@ impl View for Reader {
 
         // Otherwise a box laid out in landscape would leave its buttons off a portrait screen.
         if let Some(index) = locate_by_id(self, ViewId::PositionDialog) {
+            self.children[index].resize(rect, hub, rq, context);
+        }
+        if let Some(index) = locate::<FrontlightWindow>(self) {
             self.children[index].resize(rect, hub, rq, context);
         }
 
