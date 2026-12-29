@@ -94,7 +94,7 @@ run = "./tools/kobo-build.sh"
 
 # The Kobo cross toolchain (koxtoolchain kobov4: GCC 14, glibc 2.19 sysroot) and patchelf, on this
 # task so that only a build downloads them. A task's tool options cannot use {{ version }}, and
-# Renovate does not read them: move version, URL and checksum by hand.
+# Renovate does not support the http backend: move version, URL and checksum by hand.
 # No strip_components: mise cannot move the archive's read-only toolchain directory.
 # The build calls the tools arm-linux-gnueabihf-*.
 [tasks.build.tools."http:kobo-toolchain"]

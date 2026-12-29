@@ -102,7 +102,7 @@ mise run host-libs
 mise run build
 ```
 
-It runs `./build.sh` then `./dist.sh` (`tools/kobo-build.sh`) and produces `dist/`. [SSH access](SSH.md#installing-a-build) says how to install it on an e-reader without a cable. It needs [mise](https://mise.jdx.dev), `pkg-config`, `wget`, `jq` and `unzip`; the toolchain described under « reader-kobo / Preliminary » above is upstream Plato's way and is not needed.
+It runs `./build.sh` then `./dist.sh` (`tools/kobo-build.sh`) and produces `dist/`. [SSH access](SSH.md#installing-a-build) says how to install it on an e-reader without a cable. It needs [mise](https://mise.jdx.dev), the system packages of [Host development](#host-development) (`mise run` first installs every tool of `mise.toml`, MuPDF included), `wget`, `jq` and `unzip`; the toolchain described under « reader-kobo / Preliminary » above is upstream Plato's way and is not needed.
 
 The koxtoolchain `kobov4` (`arm-linux-gnueabihf-*`) and `patchelf` are tools of the `build` task in `mise.toml`, pinned by SHA-256. mise downloads them (about 100 MB) at the first `mise run build`, one copy for all worktrees; `mise install`, the tests and the hooks do not. To move one, change its version, URL and checksum there: Renovate does not.
 

@@ -99,7 +99,7 @@ jobs:
           sudo apt-get install -yq --no-install-recommends jq wget unzip pkg-config
 
       # Rust here; `mise run build` installs the cross toolchain and patchelf, all as mise.toml pins
-      # them. No cache: a pull request could have written it.
+      # them. No cache: nothing from another run goes into a release.
       - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
         with:
           version: 2026.12.19
