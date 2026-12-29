@@ -17,8 +17,8 @@ Needs what the emulator needs ([doc/BUILD.md](../../doc/BUILD.md#host-developmen
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stacks run its code as it is in that clone, which
 must know `STACK_RUN`.
 
-The full suite takes about 3 min 20 with the emulator already built (over 10 min with a single worker). `run.py` builds the emulator, then
-starts 5 workers (fewer for fewer than 5 scenarios; about 4 GB of memory), each with:
+The full suite takes about 2 min 35 with the emulator already built (over 10 min with a single worker). `run.py` builds the emulator, then
+starts 7 workers (fewer for fewer than 7 scenarios; about 6 GB of memory), each with:
 
 - its directory `target/e2e/<n>/`, emptied at start, where its emulator runs: `Settings.toml` (only
   the `[reader-hub]` section, `cover-fill:` as the sleep image and `south-east-corner = "next-page"` for the
@@ -43,8 +43,13 @@ line), the client's state file (`.reader-hub-state.json`: when the last sync hap
 ended and what was adopted), Readeck's API and the emulator's log (`emu.log`: how the
 sleep image was drawn, how often the suspension was asked for). Never pixels. Waits are bounded polls; the only
 fixed pauses are 0.5 s to let a menu open or close, since menus are not in `state`, and 3 s where
-a scenario proves that nothing happens, 2 s for a rotation, and 5 s to prove that a woken device
-stays awake (30 s where the timers of the sleep it woke from must have been cancelled).
+a scenario proves that nothing happens, 2 s for a rotation, and the ones that prove that a woken
+device stays awake (below).
+
+On the way to sleep the e-reader waits 3 s before its sync, 15 s between two suspensions and at
+most 20 s for that sync. `run.py` shortens them to `PREPARE`, `RETRY` and `SYNC_LIMIT` (2, 5 and
+10 s), which the emulator reads in `PLATO_SLEEP_DELAYS`. The pauses and bounds of the sleep
+scenarios are computed from them.
 Taps use fixed coordinates of the Kobo Libra H2O home
 and reading views (top of `run.py`).
 
@@ -76,22 +81,22 @@ another left.
 | `offline` | With reader-hub stopped, "Synchroniser" shows "Serveur injoignable" and the list is unchanged; restarted (and recorded in the stack's `env` for `down.sh`), the next sync shows "Synchronisé à …". |
 | `link_saved_to_readeck` | "The Orchard" (BookOrbit) is republished as one long link to the stack's articles server: a tap on the text, then "Ajouter à Readeck", shows "Lien gardé", and Readeck has the bookmark. The page does not move, no question is asked, and the sync that sends the link sends the page turned just before. The bookmark is then archived. |
 | `pages_turned_during_a_download` | The emulator is restarted behind a relay that holds back reader-hub's files (its own, in `run.py`). With Keeper open, a full sync asked from the reader asks for a new document: with that download held, two pages turn. Released, the page stays, no question is asked, the document has arrived, and closing sends that page's position to reader-hub. The emulator is then restarted on the stack, the document archived. |
-| `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, another e-reader writes a position: the power button on home adopts it, the banner reads "Synchronisé à …" and stays at `asleep`, the sleep image is opened once; the light and the radio are off at `suspending`. Once the suspension is asked for again, 15 s later, it is still `asleep`. The button again removes the sleep screen, turns the light back on, the status line reads "Synchronisé à …", and a book opens. |
+| `sleep_and_wake_from_home` | With the radio switched on by a sync that found reader-hub down, another e-reader writes a position: the power button on home adopts it, the banner reads "Synchronisé à …" and stays at `asleep`, the sleep image is opened once; the light and the radio are off at `suspending`. Once the suspension is asked for again, `RETRY` later, it is still `asleep`. The button again removes the sleep screen, turns the light back on, the status line reads "Synchronisé à …", and a book opens. |
 | `sleep_during_a_full_sync` | With reader-hub frozen, "Synchroniser" from home then the button: `syncing`; unfrozen, `suspending` follows before the limit and the banner reads "Synchronisé à …". Positions another e-reader wrote before the sync are kept. |
-| `sleep_from_home_gives_up` | On home without network (reader-hub stopped, `netup hold`), `suspending` 20 s after `syncing`, the banner reading "Synchronisation interrompue", the sleep image opened once; sleeping again waits for nothing and the banner reads "En pause · …". |
+| `sleep_from_home_gives_up` | On home without network (reader-hub stopped, `netup hold`), `suspending` `SYNC_LIMIT` after `syncing`, the banner reading "Synchronisation interrompue", the sleep image opened once; sleeping again waits for nothing and the banner reads "En pause · …". |
 | `sleep_from_another_library` | With another library selected (the emulator restarted with it), another e-reader's position is adopted by the sleep sync. |
 | `wake_while_preparing` | The button pressed again before `PrepareSuspend` removes the sleep screen, and the emulator stays awake. |
-| `sleep_sends_the_page` | With Keeper open and a page turned, the power button: reader-hub gets the page, `suspending` follows `preparing` within 10 s, and the banner reads "Synchronisé à …", still at `asleep`. |
+| `sleep_sends_the_page` | With Keeper open and a page turned, the power button: reader-hub gets the page, `suspending` follows `preparing` before the limit, and the banner reads "Synchronisé à …", still at `asleep`. |
 | `sleep_syncs_once_connected` | Without network (reader-hub stopped, `netup hold`), the sleep stays `syncing` with the radio on and the banner reading "Synchronisation…"; reader-hub restarted and the connection reported, the page is sent and `suspending` follows, before the limit. |
-| `sleep_gives_up` | The same without restoring the network: `suspending` 20 s after `syncing`, the banner reading "Synchronisation interrompue", then "En pause"; sleeping again waits for nothing and the banner reads "En pause · …". A sync asked by hand sends the queued page. |
-| `sleep_with_a_frozen_hub` | With reader-hub frozen, `suspending` 20 s after `syncing`, the banner reading "Synchronisation interrompue"; woken and reader-hub unfrozen, the sync ends without a pause and the emulator stays awake. |
-| `wake_during_the_sleep_sync` | With reader-hub frozen to hold `syncing`, the button wakes: light and book back, a page turns; unfrozen, the sync ends and the emulator stays awake 30 s. The next sleep reaches `suspending`. |
+| `sleep_gives_up` | The same without restoring the network: `suspending` `SYNC_LIMIT` after `syncing`, the banner reading "Synchronisation interrompue", then "En pause"; sleeping again waits for nothing and the banner reads "En pause · …". A sync asked by hand sends the queued page. |
+| `sleep_with_a_frozen_hub` | With reader-hub frozen, `suspending` `SYNC_LIMIT` after `syncing`, the banner reading "Synchronisation interrompue"; woken and reader-hub unfrozen, the sync ends without a pause and the emulator stays awake. |
+| `wake_during_the_sleep_sync` | With reader-hub frozen to hold `syncing`, the button wakes: light and book back, a page turns; unfrozen, the sync ends and the emulator stays awake past the limit and the retry. The next sleep reaches `suspending`. |
 | `question_on_wake` | Another e-reader's position, received by the sleep sync: no question under the sleep screen; at wake-up it is asked, the page not moved. |
 | `question_after_waking` | Another e-reader's position, written while the emulator sleeps: waking syncs, switching the radio on; a page turns meanwhile, then the question is asked, the page not moved. |
 | `sleep_under_the_dictionary` | With the dictionary over the book after a page turned, the sleep sync sends that page. |
 | `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |
-| `notifications_take_turns` | With Keeper open, "Synchroniser" shows "Synchronisation…", then "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
-| `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents over "Synchronisation…"; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
+| `notifications_take_turns` | With Keeper open, the bars' sync line reads the status line; a tap on it shows "Synchronisation…" then "Synchronisé à …" there, without any message. A sync asked from the menu with the bars closed before it ends shows "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
+| `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents, which closes the bars; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
 | `layout_for_every_book` | With Keeper on its second page, "Aa" opens the panel: three "+" on the size without waiting make it 1.5 larger, three "−" give back the same page; after a "+", a page turned with the panel open, "−" then "+" come back to that page. A tap above the panel closes it without turning the page, and `Settings.toml` has the new size. A second book, whose reading state is given another size (the emulator restarted), opens with the common one. There, the size is typed after tapping its value. With that input open again, a rotation closes the panel and leaves no keyboard. |
 
 ## Adding a scenario
@@ -112,12 +117,13 @@ The full suite must stay under 3 min 30, so that it is run often.
 ```
 $ tools/emu state
 ok {"dirs":["Flux","Livres","Readeck"],"level":null,"light":50.0,"notification":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"level":null,"light":50.0,"notification":"Synchronisation…","page":876,"pages":3360,"layout":{"font_size":11.0,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","view":"reader"}
+ok {"level":null,"light":50.0,"notification":null,"page":876,"pages":3360,"layout":{"font_size":11.0,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","sync_line":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
 `view` is `home`, `reader` or `other`. `notification` and `level` are the texts of the bottom and top
 banners in sight, or null. `question` is null, or the reader-hub position question: its
-`lines` and the centres of its `stay` and `go` buttons. `layout` holds the settings common to every
+`lines` and the centres of its `stay` and `go` buttons. `sync_line` is the text of the sync line of
+the bars, or null without it. `layout` holds the settings common to every
 book, `panel` whether the layout panel is open. `page` and `pages` are Plato's: byte offsets for EPUBs.
 
 `light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).

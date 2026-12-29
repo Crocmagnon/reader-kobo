@@ -40,7 +40,11 @@ use plato_core::view::{AppCmd, EntryId, Event, View};
 use plato_core::wifi::{Action, Radio};
 use plato_core::{pt, rect};
 
-const DELAYS: Delays = Delays { prepare: Duration::from_millis(100), retry: Duration::from_millis(200) };
+const DELAYS: Delays = Delays {
+    prepare: Duration::from_millis(100),
+    retry: Duration::from_millis(200),
+    sync_limit: Duration::from_secs(20),
+};
 /// Several retries of the suspension.
 const SEVERAL_RETRIES: Duration = Duration::from_millis(1000);
 /// How long a step of a scenario may wait.

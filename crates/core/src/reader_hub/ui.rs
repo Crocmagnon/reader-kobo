@@ -252,14 +252,24 @@ pub fn install(context: &Context) {
     s.tx.send(Command::Update { install: Some(offer), may_ask_wifi }).ok();
 }
 
-/// What the main loop does before dispatching `evt`, whatever the view: shows the prompts of
-/// update notices (the home view then updates its status line), installs once confirmed, keeps
-/// the position received for the open book, and tells how a sync asked from the reader ended.
+fn update_sync_line(view: &mut dyn View, rq: &mut RenderQueue, context: &Context) {
+    if let Some(reader) = view.downcast_mut::<Reader>() {
+        reader.update_sync_line(rq, context);
+    }
+}
+
+/// What the main loop does before dispatching `evt`, whatever the view: records the status of the
+/// sync and shows it on the sync line of a book, shows the prompts of update notices (the home view
+/// then updates its status line), installs once confirmed, keeps the position received for the open
+/// book, and tells how a sync asked from the reader ended, unless a sync line does.
 /// Nothing is drawn over the sleep screen: the status line keeps the update found.
 pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
     match evt {
         Event::ReaderHub(Notice::Update(update)) => {
-            let Some(prompt) = on_update(context, update) else { return };
+            let prompt = on_update(context, update);
+            // It names the update found.
+            update_sync_line(view, rq, context);
+            let Some(prompt) = prompt else { return };
             // Plato's restart saves the reading position, even asleep.
             if matches!(prompt, Prompt::Restart(_)) {
                 hub.send(Event::Select(EntryId::Restart)).ok();
@@ -269,6 +279,11 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
                 return;
             }
             prompt.show(view, rq, context);
+        }
+        Event::ReaderHub(Notice::Status(line)) => {
+            let Some(s) = context.reader_hub.as_mut() else { return };
+            s.status = Some(line.clone());
+            update_sync_line(view, rq, context);
         }
         Event::Select(EntryId::ReaderHubInstall) => install(context),
         Event::ReaderHub(Notice::Proposed(proposal)) => {
@@ -282,7 +297,8 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
             let Some(s) = context.reader_hub.as_mut() else { return };
             // The question tells enough.
             let asked = std::mem::take(&mut s.reader_sync) && s.pending.is_none() && s.shown.is_none();
-            if asked && locate::<Intermission>(view).is_none() {
+            let told = view.downcast_ref::<Reader>().is_some_and(|r| r.sync_line().is_some());
+            if asked && !told && locate::<Intermission>(view).is_none() {
                 context.notices.push(status.to_string());
             }
         }
@@ -521,8 +537,8 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     let active = is_active(context);
     let Some(s) = context.reader_hub.as_mut() else { return false };
     match notice {
-        Notice::Status(line) => s.status = Some(line.clone()),
-        Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_)
+        // `Status` is recorded by `on_app_event`, whatever the view.
+        Notice::Status(_) | Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_)
         | Notice::SleepDone(..) => {}
         Notice::Applied(plan, manifest) => {
             let start = Instant::now();

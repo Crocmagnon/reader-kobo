@@ -19,8 +19,6 @@ use crate::view::intermission::Intermission;
 use crate::view::reader::Reader;
 use crate::wifi::Action;
 
-const SLEEP_SYNC_LIMIT: Duration = Duration::from_secs(20);
-
 /// How far asleep: `Preparing` until `PrepareSuspend`, then `Syncing` while the sleep sync of
 /// that number runs, with `[reader-hub]`, then `Suspending` until the wake-up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,11 +35,17 @@ pub struct Delays {
     pub prepare: Duration,
     /// Before `Suspend`, and between two tries.
     pub retry: Duration,
+    /// How long the sleep waits for its sync.
+    pub sync_limit: Duration,
 }
 
 impl Default for Delays {
     fn default() -> Self {
-        Delays { prepare: Duration::from_secs(3), retry: Duration::from_secs(15) }
+        Delays {
+            prepare: Duration::from_secs(3),
+            retry: Duration::from_secs(15),
+            sync_limit: Duration::from_secs(20),
+        }
     }
 }
 
@@ -160,9 +164,9 @@ impl Sleep {
         }
         match reader_hub::suspending(context) {
             Some(seq) => {
-                eprintln!("reader-hub: sleep: waiting for sync {seq}, at most {} s", SLEEP_SYNC_LIMIT.as_secs());
+                eprintln!("reader-hub: sleep: waiting for sync {seq}, at most {} s", self.delays.sync_limit.as_secs());
                 show_status(view, StatusLine::Syncing(None).to_string(), rq, context);
-                self.enter(Stage::Syncing(seq), SLEEP_SYNC_LIMIT, hub);
+                self.enter(Stage::Syncing(seq), self.delays.sync_limit, hub);
                 None
             }
             None => self.suspend(hub, context),
@@ -189,7 +193,7 @@ impl Sleep {
         }
         show_status(view, "Synchronisation interrompue".to_string(), rq, context);
         reader_hub::sleep_limit(context);
-        eprintln!("reader-hub: sleep: sync {seq} not over after {} s, suspending", SLEEP_SYNC_LIMIT.as_secs());
+        eprintln!("reader-hub: sleep: sync {seq} not over after {} s, suspending", self.delays.sync_limit.as_secs());
         self.suspend(hub, context)
     }
 
