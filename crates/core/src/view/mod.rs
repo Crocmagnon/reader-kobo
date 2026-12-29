@@ -35,6 +35,7 @@ pub mod light_gesture;
 pub mod presets_list;
 pub mod preset;
 pub mod theme;
+pub mod stepper_row;
 pub mod menu;
 pub mod menu_entry;
 pub mod clock;
@@ -77,6 +78,7 @@ use self::key::KeyKind;
 use self::menu::MenuKind;
 use self::notification::Band;
 use self::theme::ThemeProp;
+use self::reader::layout_setting::Stepper;
 use crate::context::Context;
 use crate::wifi::{Use, WifiMode};
 use self::intermission::Intermission;
@@ -449,6 +451,8 @@ pub enum Event {
     Submit(ViewId, String),
     Slider(SliderId, f32, FingerStatus),
     ToggleNear(ViewId, Rectangle),
+    /// One step up or down of a setting of the layout panel.
+    StepLayout(Stepper, bool),
     ToggleInputHistoryMenu(ViewId, Rectangle),
     ToggleBookMenu(Rectangle, usize),
     TogglePresetMenu(Rectangle, usize),
@@ -610,6 +614,7 @@ pub enum ViewId {
     ThemeMenu,
     EditThemeMenu,
     ThemeDialog,
+    LayoutPanel,
     CssSelectorMenu,
     NewCssTweak,
     NewCssTweakInput,

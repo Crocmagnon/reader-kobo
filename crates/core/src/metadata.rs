@@ -175,6 +175,16 @@ pub enum TextAlign {
 }
 
 impl TextAlign {
+    /// The name shown in the reader.
+    pub fn label(self) -> &'static str {
+        match self {
+            TextAlign::Justify => "Justifié",
+            TextAlign::Left => "À gauche",
+            TextAlign::Right => "À droite",
+            TextAlign::Center => "Centré",
+        }
+    }
+
     pub fn icon_name(&self) -> &str {
         match self {
             TextAlign::Justify => "align-justify",

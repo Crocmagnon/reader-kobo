@@ -58,8 +58,8 @@
 - Le panneau prend tous les gestes et touchers ; un appui dehors envoie `Close(ViewId::LayoutPanel)`. Il laisse passer les boutons physiques.
 - Fermeture : `save_toml` vers `SETTINGS_PATH`, erreur notifiée. `resize` et la mise en veille le ferment aussi. `might_rotate` ne le mentionne pas.
 
-- [ ] Tests vus en échec d'abord : `rect_in` en 1264×1680 et 1680×1264 (hauteur ≤ moitié, collé en bas) ; un appui sur chaque moitié d'une `StepperRow` rend le bon événement, aucun pour un bouton grisé. Sans `Context` de test commode, tester des fonctions pures et le dire dans la PR.
-- [ ] Implémenter ; `cargo test -p plato-core` vert ; commit.
+- [x] Tests vus en échec d'abord : `rect_in` en 1264×1680 et 1680×1264 (hauteur ≤ moitié, collé en bas) ; un appui sur chaque moitié d'une `StepperRow` rend le bon événement, aucun pour un bouton grisé. Sans `Context` de test commode, tester des fonctions pures et le dire dans la PR.
+- [x] Implémenter ; `cargo test -p plato-core` vert ; commit.
 
 ### Tâche 3 : les barres du livre, sans thèmes
 

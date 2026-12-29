@@ -13,6 +13,7 @@ mod chapter_counter;
 mod toc_view;
 mod footnote_popup;
 pub mod layout_setting;
+mod layout_panel;
 
 use std::thread;
 use std::sync::{Arc, Mutex};
@@ -44,6 +45,8 @@ use crate::helpers::{AsciiExtension, first_n_words, trim_non_alphanumeric, encod
 use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
 use crate::font::family_names;
 use self::margin_cropper::{MarginCropper, BUTTON_DIAMETER};
+use self::layout_panel::LayoutPanel;
+use self::layout_setting::LayoutSetting;
 use super::top_bar::TopBar;
 use self::tool_bar::ToolBar;
 use self::scrubber::Scrubber;
@@ -2509,6 +2512,83 @@ impl Reader {
         }
     }
 
+    fn toggle_layout_panel(&mut self, open: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        if let Some(index) = locate_by_id(self, ViewId::LayoutPanel) {
+            if open { return; }
+            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            self.children.remove(index);
+            if let Err(error) = save_toml(&context.settings, SETTINGS_PATH) {
+                context.notices.push(format!("Réglages non enregistrés : {:#}.", error));
+            }
+        } else if open {
+            self.toggle_bars(Some(false), hub, rq, context);
+            // The page shown now is the one every change of the panel comes back to.
+            self.relayout_anchor = None;
+            let rect = LayoutPanel::rect_in(self.rect);
+            let panel = LayoutPanel::new(rect, &context.settings.reader, context);
+            rq.add(RenderData::new(panel.id(), *panel.rect(), UpdateMode::Gui));
+            self.children.push(Box::new(panel) as Box<dyn View>);
+        }
+    }
+
+    /// Writes one of the settings common to all books and lays the open book out again.
+    fn apply_layout(&mut self, setting: LayoutSetting, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        let settings = &mut context.settings.reader;
+        match setting {
+            LayoutSetting::FontSize(size) => settings.font_size = size,
+            LayoutSetting::LineHeight(line_height) => settings.line_height = line_height,
+            LayoutSetting::MarginWidth(width) => settings.margin_width = width,
+            LayoutSetting::FontWeight(weight) => settings.font_weight = weight,
+            LayoutSetting::FontFamily(ref family) => settings.font_family = family.clone(),
+            LayoutSetting::TextAlign(text_align) => settings.text_align = text_align,
+        }
+
+        {
+            // Waits for a neighbour being prefetched: the tap must not be lost.
+            let mut doc = self.doc.lock().unwrap();
+            let settings = &context.settings.reader;
+            match setting {
+                LayoutSetting::FontSize(size) => {
+                    doc.layout(self.rect.width(), self.rect.height(), size, CURRENT_DEVICE.dpi);
+                    self.font_size = size;
+                },
+                LayoutSetting::LineHeight(line_height) => doc.set_line_height(line_height),
+                LayoutSetting::MarginWidth(width) => {
+                    self.margin_applied = true;
+                    doc.set_margin_width(width, self.synthetic && self.progress_bar.enabled);
+                },
+                LayoutSetting::FontWeight(weight) => doc.set_font_weight(weight),
+                LayoutSetting::FontFamily(ref family) => {
+                    let path = if family == DEFAULT_FONT_FAMILY { "fonts" } else { &settings.font_path };
+                    doc.set_font_family(family, path);
+                },
+                LayoutSetting::TextAlign(text_align) => doc.set_text_align(text_align),
+            }
+
+            if let Some(css) = self.info.reader.as_ref().and_then(|r| r.extra_css.as_ref()) {
+                set_extra_css!(doc, css, context.settings);
+            }
+
+            if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(self.current_page), &[], 0)) {
+                super::loading::show(context);
+                self.loading_indicator_shown.set(true);
+            }
+
+            let (page, anchor) = relayout_position(&mut **doc, self.current_page, self.relayout_anchor);
+            self.current_page = page;
+            self.relayout_anchor = anchor;
+            self.pages_count = doc.pages_count();
+        }
+
+        self.cache.clear();
+        self.text.clear();
+        self.update(Some(UpdateMode::Partial), hub, rq, context);
+        self.update_bottom_bar(rq);
+        if let Some(panel) = self.children.iter_mut().find_map(|c| c.downcast_mut::<LayoutPanel>()) {
+            panel.update(&context.settings.reader, rq);
+        }
+    }
+
     fn toggle_font_family_menu(&mut self, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate_by_id(self, ViewId::FontFamilyMenu) {
             if let Some(true) = enable {
@@ -2525,17 +2605,11 @@ impl Reader {
             let mut families = family_names(&context.settings.reader.font_path)
                                            .map_err(|e| eprintln!("Can't get family names: {:#}.", e))
                                            .unwrap_or_default();
-            let current_family = self.info.reader.as_ref()
-                                     .and_then(|r| r.font_family.clone())
-                                     .unwrap_or_else(|| context.settings.reader.font_family.clone());
             families.insert(DEFAULT_FONT_FAMILY.to_string());
-            let has_override = self.info.reader.as_ref().and_then(|r| r.font_family.as_ref()).is_some();
-            let mut entries: Vec<EntryKind> = families.iter().map(|f| EntryKind::RadioButton(f.clone(),
-                                                                         EntryId::SetFontFamily(f.clone()),
-                                                                         has_override && *f == current_family)).collect();
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(format!("Use default ({})", context.settings.reader.font_family),
-                                                EntryId::UseReaderDefault(ViewId::FontFamilyMenu), !has_override));
+            let current_family = &context.settings.reader.font_family;
+            let entries: Vec<EntryKind> = families.iter().map(|f| EntryKind::RadioButton(f.clone(),
+                                                                     EntryId::SetFontFamily(f.clone()),
+                                                                     f == current_family)).collect();
             let font_family_menu = Menu::new(rect, ViewId::FontFamilyMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(font_family_menu.id(), *font_family_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(font_family_menu) as Box<dyn View>);
@@ -2592,18 +2666,11 @@ impl Reader {
                 return;
             }
 
-            let text_align = self.info.reader.as_ref().and_then(|r| r.text_align)
-                                .unwrap_or(context.settings.reader.text_align);
+            let text_align = context.settings.reader.text_align;
             let choices = [TextAlign::Justify, TextAlign::Left, TextAlign::Right, TextAlign::Center];
-            let has_override = self.info.reader.as_ref().and_then(|r| r.text_align).is_some();
-            let mut entries: Vec<EntryKind> = choices.iter().map(|v| {
-                EntryKind::RadioButton(v.to_string(),
-                                       EntryId::SetTextAlign(*v),
-                                       has_override && text_align == *v)
+            let entries: Vec<EntryKind> = choices.iter().map(|v| {
+                EntryKind::RadioButton(v.label().to_string(), EntryId::SetTextAlign(*v), text_align == *v)
             }).collect();
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(format!("Use default ({})", context.settings.reader.text_align),
-                                                EntryId::UseReaderDefault(ViewId::TextAlignMenu), !has_override));
             let text_align_menu = Menu::new(rect, ViewId::TextAlignMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(text_align_menu.id(), *text_align_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(text_align_menu) as Box<dyn View>);
@@ -5707,7 +5774,7 @@ impl View for Reader {
                 true
             },
             Event::Select(EntryId::SetFontFamily(ref font_family)) => {
-                self.set_font_family(font_family, true, hub, rq, context);
+                self.apply_layout(LayoutSetting::FontFamily(font_family.clone()), hub, rq, context);
                 true
             },
             Event::Select(EntryId::UseReaderDefault(setting)) => {
@@ -5715,7 +5782,21 @@ impl View for Reader {
                 true
             },
             Event::Select(EntryId::SetTextAlign(text_align)) => {
-                self.set_text_align(text_align, true, hub, rq, context);
+                self.apply_layout(LayoutSetting::TextAlign(text_align), hub, rq, context);
+                true
+            },
+            Event::StepLayout(stepper, up) => {
+                if let Some(setting) = stepper.next(up, &context.settings.reader) {
+                    self.apply_layout(setting, hub, rq, context);
+                }
+                true
+            },
+            Event::Show(ViewId::LayoutPanel) => {
+                self.toggle_layout_panel(true, hub, rq, context);
+                true
+            },
+            Event::Close(ViewId::LayoutPanel) => {
+                self.toggle_layout_panel(false, hub, rq, context);
                 true
             },
             Event::Select(EntryId::SetFontWeight(v)) => {
@@ -5779,6 +5860,12 @@ impl View for Reader {
                 }
                 true
             },
+            Event::Device(DeviceEvent::Button { code: ButtonCode::Home, status: ButtonStatus::Pressed, .. })
+                if locate_by_id(self, ViewId::LayoutPanel).is_some() =>
+            {
+                self.toggle_layout_panel(false, hub, rq, context);
+                true
+            },
             Event::Device(DeviceEvent::Button { code: ButtonCode::Home, status: ButtonStatus::Pressed, .. }) => {
                 self.quit(context);
                 hub.send(Event::Back).ok();
@@ -5789,6 +5876,7 @@ impl View for Reader {
             Event::Select(EntryId::Reboot) |
             Event::Back |
             Event::Suspend => {
+                self.toggle_layout_panel(false, hub, rq, context);
                 self.quit(context);
                 false
             },
@@ -6028,6 +6116,7 @@ impl View for Reader {
 
     fn resize(&mut self, rect: Rectangle, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         self.toggle_bars(Some(false), hub, rq, context);
+        self.toggle_layout_panel(false, hub, rq, context);
 
         match self.view_port.zoom_mode {
             ZoomMode::FitToWidth => {
