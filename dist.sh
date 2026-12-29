@@ -29,7 +29,6 @@ cp -R hyphenation-patterns dist
 cp -R keyboard-layouts dist
 cp -R bin dist
 cp -R scripts dist
-cp contrib/ssh/setup-ssh.sh dist/scripts
 cp -R icons dist
 cp -R resources dist
 cp -R fonts dist

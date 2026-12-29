@@ -1,12 +1,11 @@
 #! /bin/sh
-# Turns on Kobo's own ssh server for the keys in id.pub only (doc/SSH.md). Run it again after a
-# firmware update, which may restore the default configuration: root without a password.
-HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
+# Sets Kobo's own ssh server up for the keys in the file $1 only, and has it start with the e-reader.
+# ssh.sh runs it (doc/SSH.md).
 CONF=/etc/ssh/sshd_config
 KOBO=/mnt/onboard/.kobo
 fail() { echo "ÉCHEC : $*. SSH n'est pas réglé."; exit 1; }
 
-KEY=$(cat "${1:-$HERE/id.pub}") && [ -n "$KEY" ] || fail "clé absente"
+KEY=$(cat "$1") && [ -n "$KEY" ] || fail "clé absente"
 [ -x /usr/sbin/sshd ] && [ -f "$CONF" ] || fail "sshd absent de ce firmware"
 HOME_DIR=$(awk -F: '$1 == "root" { print $6; exit }' /etc/passwd)
 DIR=${HOME_DIR%/}/.ssh
@@ -41,5 +40,3 @@ else
 	touch "$KOBO/ssh-enabled" || fail "ssh-enabled"
 fi
 sync
-echo "SSH prêt, par clé seulement. Redémarre la liseuse."
-ip -4 addr 2>/dev/null | awk '/inet / && !/127\.0/ { print $2 }'
