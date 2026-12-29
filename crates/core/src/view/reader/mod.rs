@@ -1867,7 +1867,7 @@ impl Reader {
             let mut rect = *self.child(index).rect();
             rect.absorb(self.child(index + 1).rect());
             self.children.drain(index ..= index + 1);
-            rq.add(RenderData::expose(rect, UpdateMode::Gui));
+            rq.add(RenderData::uncover(rect));
         }
     }
 
@@ -1984,12 +1984,24 @@ impl Reader {
                     top_rect.absorb(self.child(i).rect());
                 }
 
-                if let Some(index) = locate::<Scrubber>(self) {
-                    rq.add(RenderData::uncover(*self.child(index).rect()));
-                }
+                // The sliders leave more than the bars do. Kept apart from the rest: updates that
+                // overlap wait for each other.
+                let sliders = self.children[top_index..=bottom_index].iter()
+                                  .filter(|child| child.is::<Scrubber>() || child.is::<ToolBar>())
+                                  .map(|child| *child.rect())
+                                  .reduce(|mut all, rect| { all.absorb(&rect); all });
                 self.children.drain(top_index..=bottom_index);
 
-                rq.add(RenderData::expose(top_rect, UpdateMode::Gui));
+                if let Some(sliders) = sliders {
+                    rq.add(RenderData::uncover(sliders));
+                    let (mut above, mut below) = (top_rect, top_rect);
+                    above.max.y = sliders.min.y;
+                    below.min.y = sliders.max.y;
+                    rq.add(RenderData::expose(above, UpdateMode::Gui));
+                    rq.add(RenderData::expose(below, UpdateMode::Gui));
+                } else {
+                    rq.add(RenderData::expose(top_rect, UpdateMode::Gui));
+                }
                 hub.send(Event::Focus(None)).ok();
             }
         } else {
@@ -2530,9 +2542,12 @@ impl Reader {
 
     fn close_layout_value(&mut self, rq: &mut RenderQueue, context: &mut Context) {
         let Some(index) = locate_by_id(self, ViewId::LayoutValue) else { return };
-        for child in self.children.drain(index - 2 ..= index) {
-            rq.add(RenderData::uncover(*child.rect()));
-        }
+        // The separator, the keyboard below it, then the input.
+        let mut keyboard = *self.child(index - 2).rect();
+        keyboard.absorb(self.child(index - 1).rect());
+        rq.add(RenderData::uncover(keyboard));
+        rq.add(RenderData::uncover(*self.child(index).rect()));
+        self.children.drain(index - 2 ..= index);
         context.kb_rect = Rectangle::default();
         // Not sent through the hub: going to sleep, the sleep screen takes what comes from there.
         self.focus = None;
