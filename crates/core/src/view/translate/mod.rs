@@ -283,6 +283,13 @@ impl Translate {
         }
     }
 
+    fn reseed(&mut self, rq: &mut RenderQueue, context: &mut Context) {
+        if let Some(top_bar) = self.child_mut(0).downcast_mut::<TopBar>() {
+            top_bar.reseed(rq, context);
+        }
+        rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
+    }
+
     fn underlying_word(&mut self, pt: Point) -> Option<String> {
         let dpi = CURRENT_DEVICE.dpi;
         let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
@@ -427,6 +434,14 @@ impl View for Translate {
             },
             Event::ToggleNear(ViewId::ClockMenu, rect) => {
                 toggle_clock_menu(self, rect, None, rq, context);
+                true
+            },
+            Event::Reseed => {
+                self.reseed(rq, context);
+                // The network may have come while another view covered this one.
+                if self.active {
+                    hub.send(Event::Proceed).ok();
+                }
                 true
             },
             Event::Gesture(GestureEvent::Cross(_)) => {

@@ -1,17 +1,20 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
-//! charger, a view that opens under the sleep screen, a low battery and a reboot from a book. The
-//! reader behaves as a Libra Colour, which does not suspend while charging. The device and the
-//! working directory are those of the process: one test at a time.
+//! charger, a view that opens under the sleep screen, a request that waits for the network, a low
+//! battery and a reboot from a book. The reader behaves as a Libra Colour, which does not suspend
+//! while charging. The device and the working directory are those of the process: one test at a time.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::env;
 use std::fs;
+use std::net::TcpListener;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use plato_app::app::{self, ExitStatus};
@@ -271,6 +274,21 @@ impl Platform for TestPlatform {
     }
 }
 
+/// The connections that Wikipedia and Translate tried to open.
+static REQUESTS: AtomicUsize = AtomicUsize::new(0);
+
+/// The address of a proxy that counts the connections and closes them: nothing leaves the machine.
+fn refusing_proxy() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for _connection in listener.incoming() {
+            REQUESTS.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    address
+}
+
 /// The reader of this process, alone to run, with new settings and an empty library in its
 /// working directory.
 fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
@@ -283,6 +301,7 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
         for name in ["PLATO_USB_RESULT", "PLATO_UPDATE_REFUSED", "READER_KOBO_DIR"] {
             env::remove_var(name);
         }
+        env::set_var("HTTPS_PROXY", refusing_proxy());
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("main_loop");
         fs::remove_dir_all(&path).ok();
         fs::create_dir_all(&path).unwrap();
@@ -451,6 +470,58 @@ fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
         then(|seen| assert_eq!(seen.page(), Some(RECEIVED), "not the page received")),
         send(Event::Select(EntryId::Quit)),
     ]);
+}
+
+/// The upper half of what is displayed, without the notifications at the bottom.
+fn upper_half(seen: &Seen) -> Vec<u8> {
+    let path = "screen.png";
+    seen.context.fb.save(path).unwrap();
+    let mut data = Pixmap::from_png(path).unwrap().data;
+    data.truncate(data.len() / 2);
+    data
+}
+
+#[test]
+fn a_covered_view_makes_its_waiting_request_once_back_on_screen() {
+    let word = || "word".to_string();
+    let cover = || send(Event::Select(EntryId::SystemInfo));
+    let requests = || REQUESTS.load(Ordering::SeqCst);
+    for (app, asked) in [
+        (AppCmd::Wiki { query: word() }, true),
+        (AppCmd::Translate { query: word(), source: "en".to_string(), target: "fr".to_string() }, true),
+        // Opened from the menu, nothing typed yet.
+        (AppCmd::Wiki { query: String::new() }, false),
+    ] {
+        let [covered, back, once] = [(); 3].map(|_| format!("{app:?}"));
+        let (_dir, hardware) = reader();
+        let before = requests();
+        let made = Rc::new(Cell::new(0));
+        let first = made.clone();
+        let cover_screen = Rc::new(RefCell::new(Vec::new()));
+        let under = cover_screen.clone();
+        run(&hardware, vec![
+            send(Event::Select(EntryId::Launch(app))),
+            cover(),
+            device(DeviceEvent::NetUp),
+            then(move |seen| {
+                assert!(seen.context.online);
+                assert_eq!(requests(), before, "requested while covered: {covered}");
+            }),
+            send(Event::Back),
+            then(move |_| {
+                first.set(requests());
+                assert_eq!(requests() > before, asked, "back on screen: {back}");
+            }),
+            cover(),
+            then(move |seen| *under.borrow_mut() = upper_half(seen)),
+            send(Event::Back),
+            then(move |seen| {
+                assert_eq!(requests(), made.get(), "requested again: {once}");
+                assert!(upper_half(seen) != *cover_screen.borrow(), "not drawn again: {once}");
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ]);
+    }
 }
 
 #[test]

@@ -119,7 +119,7 @@ impl Wiki {
             results: Vec::new(),
             count: 0,
             current_chapter: None,
-            mode: Mode::Search,
+            mode: if is_stand_alone { Mode::Idle } else { Mode::Search },
             is_stand_alone,
             focus: None,
         }
@@ -511,6 +511,10 @@ impl View for Wiki {
             },
             Event::Reseed => {
                 self.reseed(rq, context);
+                // The network may have come while another view covered this one.
+                if self.mode != Mode::Idle {
+                    hub.send(Event::Proceed).ok();
+                }
                 true
             },
             _ => false,
