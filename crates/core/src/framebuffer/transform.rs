@@ -20,7 +20,6 @@ lazy_static! {
             }
         }).collect()
     };
-
 }
 
 // Ordered dithering.

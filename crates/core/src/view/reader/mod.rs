@@ -2136,7 +2136,6 @@ impl Reader {
             self.children.insert(index, Box::new(separator) as Box<dyn View>);
             index += 1;
 
-            // As the "Synchroniser" entry of the main menu.
             if self.search.is_none() && !self.ephemeral && reader_hub::ui::book_open(context) {
                 let y_min = self.rect.max.y - 2 * small_height;
                 let line = SyncLine::new(rect![self.rect.min.x, y_min + big_thickness,

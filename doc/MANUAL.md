@@ -228,7 +228,7 @@ The menu icon at the right of the top bar opens it:
 - *Rotation*: what the gyroscope may do (*Auto*, *Portrait*, *Landscape*, *Ignore*; on devices that have one), and the screen orientation.
 - *Button Scheme*, on devices with page turn buttons.
 - *USB Connect*.
-- *System*: *About*, *System Info*, *SSH* ([if the firmware has the server](SSH.md)), and two troubleshooting screens, *Touch Events* and *Rotation Values*. The top-left *back arrow* leads back from those.
+- *System*: *About*, *System Info*, *SSH* ([if the firmware has the server](SSH.md)), and two troubleshooting screens, *Touch Events* and *Rotation Values*. The arrow in the middle of the screen leads back from *Touch Events*; *Rotation Values* closes once you have tapped every mark it shows.
 - *Quit*: *Restart*, *Reboot* and *Quit*.
 
 The Wi-Fi setting is behind the Wi-Fi icon of the top bar, *Invert Colors* in the frontlight window.
