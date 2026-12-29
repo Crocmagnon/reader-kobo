@@ -2491,7 +2491,8 @@ impl Reader {
             self.toggle_font_family_menu(Rectangle::default(), Some(false), rq, context);
             self.toggle_text_align_menu(Rectangle::default(), Some(false), rq, context);
             if let Err(error) = save_toml(&context.settings, SETTINGS_PATH) {
-                context.notices.push(format!("Réglages non enregistrés : {:#}.", error));
+                eprintln!("Can't save the settings: {:#}.", error);
+                context.notices.push("Réglages non enregistrés.".to_string());
             }
         } else if open {
             self.toggle_bars(Some(false), hub, rq, context);
