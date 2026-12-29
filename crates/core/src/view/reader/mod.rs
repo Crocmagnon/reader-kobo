@@ -2487,6 +2487,9 @@ impl Reader {
             if open { return; }
             rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
             self.children.remove(index);
+            // A list of the panel has nothing to stay over.
+            self.toggle_font_family_menu(Rectangle::default(), Some(false), rq, context);
+            self.toggle_text_align_menu(Rectangle::default(), Some(false), rq, context);
             if let Err(error) = save_toml(&context.settings, SETTINGS_PATH) {
                 context.notices.push(format!("Réglages non enregistrés : {:#}.", error));
             }
