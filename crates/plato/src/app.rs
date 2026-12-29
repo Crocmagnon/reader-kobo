@@ -1200,7 +1200,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 if let Some(index) = locate::<FrontlightWindow>(view.as_ref()) {
                     let rect = *view.child(index).rect();
                     view.children_mut().remove(index);
-                    rq.add(RenderData::expose(rect, UpdateMode::Gui));
+                    rq.add(RenderData::uncover(rect));
                 }
             },
             Event::Close(id) => {
@@ -1216,7 +1216,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                                      .filter(|&n| n != context.display.rotation);
                     if turned.is_none() {
                         let rect = overlapping_rectangle(view.child(index));
-                        rq.add(RenderData::expose(rect, UpdateMode::Gui));
+                        rq.add(RenderData::uncover(rect));
                     }
                     view.children_mut().remove(index);
                     if let Some(n) = turned {

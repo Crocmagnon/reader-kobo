@@ -68,7 +68,7 @@ pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
         if let Some(true) = enable {
             return;
         }
-        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        rq.add(RenderData::uncover(*view.child(index).rect()));
         view.children_mut().remove(index);
     } else {
         if let Some(false) = enable {
@@ -165,7 +165,7 @@ pub fn toggle_battery_menu(view: &mut dyn View, rect: Rectangle, enable: Option<
         if let Some(true) = enable {
             return;
         }
-        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        rq.add(RenderData::uncover(*view.child(index).rect()));
         view.children_mut().remove(index);
     } else {
         if let Some(false) = enable {
@@ -206,7 +206,7 @@ pub fn toggle_wifi_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
         if let Some(true) = enable {
             return;
         }
-        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        rq.add(RenderData::uncover(*view.child(index).rect()));
         view.children_mut().remove(index);
     } else {
         if let Some(false) = enable {
@@ -223,7 +223,7 @@ pub fn toggle_clock_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bo
         if let Some(true) = enable {
             return;
         }
-        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        rq.add(RenderData::uncover(*view.child(index).rect()));
         view.children_mut().remove(index);
     } else {
         if let Some(false) = enable {
@@ -242,7 +242,7 @@ pub fn toggle_input_history_menu(view: &mut dyn View, id: ViewId, rect: Rectangl
         if let Some(true) = enable {
             return;
         }
-        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        rq.add(RenderData::uncover(*view.child(index).rect()));
         view.children_mut().remove(index);
     } else {
         if let Some(false) = enable {
@@ -273,7 +273,7 @@ pub fn toggle_keyboard_layout_menu(view: &mut dyn View, rect: Rectangle, enable:
         if let Some(true) = enable {
             return;
         }
-        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        rq.add(RenderData::uncover(*view.child(index).rect()));
         view.children_mut().remove(index);
     } else {
         if let Some(false) = enable {

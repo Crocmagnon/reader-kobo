@@ -449,7 +449,12 @@ extern "C" {
     pub static _binary_resources_fonts_noto_NotoSerifYezidi_Regular_otf_start: [libc::c_uchar; 8664];
 }
 
-pub const SLIDER_VALUE: Style = NORMAL_STYLE;
+// Large: read while the fast refresh of a drag draws it without grey.
+pub const SLIDER_VALUE: Style = Style {
+    family: Family::SansSerif,
+    variant: Variant::REGULAR,
+    size: FONT_SIZES[2],
+};
 
 pub struct FontFamily {
     pub regular: Font,

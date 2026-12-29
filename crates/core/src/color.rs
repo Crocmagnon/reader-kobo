@@ -114,6 +114,3 @@ pub const KEYBOARD_BG: Color = GRAY12;
 pub const BATTERY_FILL: Color = GRAY12;
 pub const READING_PROGRESS: Color = GRAY07;
 
-pub const PROGRESS_FULL: Color = GRAY05;
-pub const PROGRESS_EMPTY: Color = GRAY13;
-pub const PROGRESS_VALUE: Color = GRAY06;

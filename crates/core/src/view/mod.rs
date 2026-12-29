@@ -309,6 +309,7 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
                 bgs.push(rect);
             }
         }
+        let uncovered = if mode == UpdateMode::Full && ids.is_empty() { bgs.clone() } else { Vec::new() };
 
         #[cfg(all(target_arch = "arm", target_env = "musl", feature = "page-profiling"))]
         let drawing = Instant::now();
@@ -322,6 +323,10 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
         eprintln!("Voyage drawing: mode={mode:?} regions={} draw_ms={:.2}",
                   rects.len(), drawing.elapsed().as_secs_f64() * 1000.0);
 
+        if !uncovered.is_empty() {
+            rects = uncovering_updates(&uncovered, &rects, context.fb.inverted());
+        }
+
         for rect in rects {
             if mode == UpdateMode::Full && context.fb.inverted()
                     && context.settings.frontlight && context.settings.suppress_screen_flash {
@@ -334,6 +339,17 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
             }
         }
     }
+}
+
+/// The zones to update once the views in `drawn` are drawn again over what was `uncovered`. A view is
+/// often drawn whole, but the flash stays within the zones: the rest of the view has not changed.
+/// `inverted`, a single zone: the light may go off during each update (`protected_refresh`).
+fn uncovering_updates(uncovered: &[Rectangle], drawn: &[Rectangle], inverted: bool) -> Vec<Rectangle> {
+    let union = |mut all: Rectangle, rect: Rectangle| { all.absorb(&rect); all };
+    let zones = uncovered.iter().filter_map(|zone| {
+        drawn.iter().filter_map(|rect| rect.intersection(zone)).reduce(union)
+    });
+    if inverted { zones.reduce(union).into_iter().collect() } else { zones.collect() }
 }
 
 fn submit_update(fb: &mut dyn Framebuffer, rect: &Rectangle, mode: UpdateMode) -> anyhow::Result<u32> {
@@ -391,6 +407,26 @@ fn protected_refresh(fb: &mut dyn Framebuffer, light: &mut dyn Frontlight, rect:
 
 #[cfg(test)]
 mod protected_refresh_tests;
+
+#[cfg(test)]
+mod uncovering_tests {
+    use super::*;
+
+    #[test]
+    fn the_flash_stays_within_what_was_covered() {
+        let (menu, submenu) = (rect![100, 100, 300, 300], rect![300, 150, 500, 250]);
+        // The page redraws the zones only, the panel below the menu redraws whole.
+        let drawn = [menu, submenu, rect![0, 200, 1000, 800]];
+        assert_eq!(uncovering_updates(&[menu, submenu], &drawn, false), [menu, submenu]);
+        assert_eq!(uncovering_updates(&[menu], &[], false), []);
+    }
+
+    #[test]
+    fn inverted_the_light_goes_off_once() {
+        let (menu, submenu) = (rect![100, 100, 300, 300], rect![300, 150, 500, 250]);
+        assert_eq!(uncovering_updates(&[menu, submenu], &[menu, submenu], true), [rect![100, 100, 500, 300]]);
+    }
+}
 
 #[inline]
 pub fn wait_for_all(updating: &mut Vec<UpdateData>, context: &mut Context) {
@@ -451,6 +487,10 @@ pub enum Event {
     ToggleNear(ViewId, Rectangle),
     /// One step up or down of a setting of the layout panel.
     StepLayout(Stepper, bool),
+    /// A tap on a value of the layout panel, to type it.
+    EditLayout(Stepper),
+    /// A dragged slider, held back to spare the screen, is due for drawing.
+    RedrawSlider(Id),
     ToggleInputHistoryMenu(ViewId, Rectangle),
     ToggleBookMenu(Rectangle, usize),
     TogglePresetMenu(Rectangle, usize),
@@ -583,6 +623,8 @@ pub enum ViewId {
     NamePageInput,
     EditNote,
     EditNoteInput,
+    LayoutValue,
+    LayoutValueInput(Stepper),
     EditLanguages,
     EditLanguagesInput,
     HomeSearchInput,
@@ -845,6 +887,12 @@ impl RenderData {
             mode,
             wait: true,
         }
+    }
+
+    /// What a closed menu, panel or slider was covering. Any other refresh leaves a faint trace of
+    /// it on the e-ink screen; this one flashes, over `rect` only (`uncovering_updates`).
+    pub fn uncover(rect: Rectangle) -> RenderData {
+        RenderData::expose(rect, UpdateMode::Full)
     }
 }
 

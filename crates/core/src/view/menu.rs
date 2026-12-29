@@ -362,7 +362,7 @@ impl View for Menu {
             },
             Event::CloseSub(id) => {
                 if let Some(index) = locate_by_id(self, id) {
-                    rq.add(RenderData::expose(*self.children[index].rect(), UpdateMode::Gui));
+                    rq.add(RenderData::uncover(*self.children[index].rect()));
                     self.children.remove(index);
                 }
                 true
@@ -467,6 +467,22 @@ impl View for Menu {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_closed_submenu_is_wiped_from_the_screen() {
+        let library = crate::reader_hub::test_support::TempDir::new("closed-submenu");
+        let mut context = crate::view::intermission::tests::context(&library);
+        let entries = vec![EntryKind::Command("Item".into(), super::super::EntryId::Quit)];
+        let target = rect![100, 100, 200, 200];
+        let mut menu = Menu::new(target, ViewId::MainMenu, MenuKind::DropDown, entries.clone(), &mut context);
+        let (hub, _events) = std::sync::mpsc::channel();
+        let (mut bus, mut rq) = (Bus::new(), RenderQueue::new());
+        menu.handle_event(&Event::SubMenu(target, entries, MenuKind::SubMenu), &hub, &mut bus, &mut rq, &mut context);
+        let rect = *menu.children.last().unwrap().rect();
+        rq.clear();
+        menu.handle_event(&Event::CloseSub(ViewId::SubMenu(0)), &hub, &mut bus, &mut rq, &mut context);
+        assert_eq!(rq.get(&(UpdateMode::Full, true)), Some(&vec![(None, rect)]));
+    }
 
     #[test]
     fn row_capacity_uses_space_at_both_screen_edges() {

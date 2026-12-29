@@ -18,7 +18,7 @@ pub enum LayoutSetting {
 }
 
 /// The settings changed one step at a time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Stepper {
     FontSize,
     LineHeight,
@@ -30,13 +30,7 @@ impl Stepper {
     /// The neighbouring multiple of the step above or below the current value; `None` at the
     /// bound.
     pub fn next(self, up: bool, settings: &ReaderSettings) -> Option<LayoutSetting> {
-        let (value, min, max) = match self {
-            Stepper::FontSize => (settings.font_size, settings.min_font_size, settings.max_font_size),
-            Stepper::LineHeight => (settings.line_height, MIN_LINE_HEIGHT, MAX_LINE_HEIGHT),
-            Stepper::MarginWidth => (settings.margin_width as f32, settings.min_margin_width as f32,
-                                     settings.max_margin_width as f32),
-            Stepper::FontWeight => (settings.font_weight, -MAX_FONT_WEIGHT, MAX_FONT_WEIGHT),
-        };
+        let (value, min, max) = self.range(settings);
         if (up && value >= max - EPSILON) || (!up && value <= min + EPSILON) {
             return None;
         }
@@ -48,13 +42,44 @@ impl Stepper {
         };
         let steps = value * per_unit;
         let steps = if up { (steps + EPSILON).floor() + 1.0 } else { (steps - EPSILON).ceil() - 1.0 };
-        let value = (steps / per_unit).clamp(min, max);
-        Some(match self {
+        Some(self.setting((steps / per_unit).clamp(min, max)))
+    }
+
+    /// The current value and its bounds.
+    fn range(self, settings: &ReaderSettings) -> (f32, f32, f32) {
+        match self {
+            Stepper::FontSize => (settings.font_size, settings.min_font_size, settings.max_font_size),
+            Stepper::LineHeight => (settings.line_height, MIN_LINE_HEIGHT, MAX_LINE_HEIGHT),
+            Stepper::MarginWidth => (settings.margin_width as f32, settings.min_margin_width as f32,
+                                     settings.max_margin_width as f32),
+            Stepper::FontWeight => (settings.font_weight, -MAX_FONT_WEIGHT, MAX_FONT_WEIGHT),
+        }
+    }
+
+    fn setting(self, value: f32) -> LayoutSetting {
+        match self {
             Stepper::FontSize => LayoutSetting::FontSize(value),
             Stepper::LineHeight => LayoutSetting::LineHeight(value),
-            Stepper::MarginWidth => LayoutSetting::MarginWidth(value as i32),
+            Stepper::MarginWidth => LayoutSetting::MarginWidth(value.round() as i32),
             Stepper::FontWeight => LayoutSetting::FontWeight(value),
-        })
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Stepper::FontSize => "Taille",
+            Stepper::LineHeight => "Interligne",
+            Stepper::MarginWidth => "Marges",
+            Stepper::FontWeight => "Graisse",
+        }
+    }
+
+    /// The setting a typed value asks for.
+    pub fn parse(self, text: &str, settings: &ReaderSettings) -> Option<LayoutSetting> {
+        let text = text.trim().replace(',', ".").replace('\u{2212}', "-");
+        let value = text.parse::<f32>().ok().filter(|value| value.is_finite())?;
+        let (_, min, max) = self.range(settings);
+        Some(self.setting(value.clamp(min, max)))
     }
 
     /// The current value, as shown in French.
@@ -63,8 +88,10 @@ impl Stepper {
             Stepper::FontSize => number(settings.font_size),
             Stepper::LineHeight => number(settings.line_height),
             Stepper::MarginWidth => format!("{} mm", settings.margin_width),
-            Stepper::FontWeight if settings.font_weight > 0.0 => format!("+{}", number(settings.font_weight)),
-            Stepper::FontWeight => number(settings.font_weight),
+            Stepper::FontWeight => {
+                let shown = number(settings.font_weight);
+                if settings.font_weight > 0.0 && shown != "0" { format!("+{shown}") } else { shown }
+            },
         }
     }
 }
@@ -72,7 +99,11 @@ impl Stepper {
 /// At most two decimals, none useless, a decimal comma and a true minus sign.
 fn number(value: f32) -> String {
     let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').replace('.', ",").replace('-', "\u{2212}")
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        return "0".to_string();
+    }
+    text.replace('.', ",").replace('-', "\u{2212}")
 }
 
 #[cfg(test)]
@@ -142,6 +173,31 @@ mod tests {
         assert_eq!(Stepper::MarginWidth.next(false, &s), Some(LayoutSetting::MarginWidth(4)));
         assert_eq!(Stepper::FontWeight.next(true, &s), Some(LayoutSetting::FontWeight(0.5)));
         assert_eq!(Stepper::FontWeight.next(false, &s), Some(LayoutSetting::FontWeight(-0.5)));
+    }
+
+    #[test]
+    fn a_typed_value_is_kept_within_the_bounds() {
+        let s = settings(|_| ());
+        let size = |text| Stepper::FontSize.parse(text, &s);
+        assert_eq!(size("11,3"), Some(LayoutSetting::FontSize(11.3)));
+        assert_eq!(size(" 12.5 "), Some(LayoutSetting::FontSize(12.5)));
+        assert_eq!(size("99"), Some(LayoutSetting::FontSize(s.max_font_size)));
+        assert_eq!(size("0"), Some(LayoutSetting::FontSize(s.min_font_size)));
+        for text in ["", "abc", "1,2,3", "nan", "inf"] {
+            assert_eq!(size(text), None, "{text:?}");
+        }
+        assert_eq!(Stepper::LineHeight.parse("3", &s), Some(LayoutSetting::LineHeight(2.5)));
+        assert_eq!(Stepper::MarginWidth.parse("4,6", &s), Some(LayoutSetting::MarginWidth(5)));
+        for text in ["-1,5", "\u{2212}1,5"] {
+            assert_eq!(Stepper::FontWeight.parse(text, &s), Some(LayoutSetting::FontWeight(-1.5)), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_weight_that_rounds_to_zero_has_no_sign() {
+        for weight in [-0.0, -0.001, 0.001] {
+            assert_eq!(Stepper::FontWeight.text(&settings(|s| s.font_weight = weight)), "0", "{weight}");
+        }
     }
 
     #[test]

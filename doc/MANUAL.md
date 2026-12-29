@@ -174,7 +174,7 @@ In EPUB and HTML books, tap and hold an image to show it as large as the screen 
 
 ## Layout panel
 
-In EPUB and HTML books, *Aa* in the bottom bar opens the layout panel: size, line height, margins, weight, font and alignment. The page above shows each change. Tap above the panel to close it; the page buttons still turn pages while it is open, and a rotation or going to sleep closes it. Changes come back to the page shown when the panel was opened, unless you turned pages since.
+In EPUB and HTML books, *Aa* in the bottom bar opens the layout panel: size, line height, margins, weight, font and alignment. The page above shows each change. Tap the value of size, line height, margins or weight to type it: a comma or a point, a minus sign for a negative weight; a value out of bounds is brought to the bound, and a text that is not a number changes nothing. Tap above the panel to close it; the page buttons still turn pages while it is open, and a rotation or going to sleep closes it. Changes come back to the page shown when the panel was opened, unless you turned pages since.
 
 These settings are common to all books and saved in the `[reader]` section of `Settings.toml` when the panel closes. The values a book was given by an earlier version are kept in its reading state and ignored. CSS tweaks and the display of the progress bar remain per book.
 
@@ -182,7 +182,7 @@ These settings are common to all books and saved in the `[reader]` section of `S
 
 ## Bottom bar
 
-In EPUB and HTML books it holds *Aa*, the chapter, the page number and search. Tap the page number to show or hide the page slider above it; on the slider, *n°* asks for a page number. Pages made on the fly (Wikipedia, list of annotations) have no *Aa*.
+In EPUB and HTML books it holds *Aa*, the chapter, the page number and search. Tap the page number to show or hide the page slider above it; on the slider, *n°* asks for a page number. While you drag, the slider shows the page aimed at, redrawn a few times a second at most, and the arrow on its right leads back to the page you left. Pages made on the fly (Wikipedia, list of annotations) have no *Aa*.
 
 For EPUBs, the chapter count shows additional page turns to the chapter's last
 screen (zero on that screen). It stays blank when an exact count is unavailable.

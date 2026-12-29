@@ -5,7 +5,7 @@ use crate::view::filler::Filler;
 use crate::view::page_label::PageLabel;
 use super::chapter_label::ChapterLabel;
 use crate::gesture::GestureEvent;
-use crate::input::DeviceEvent;
+use crate::input::{DeviceEvent, FingerStatus};
 use crate::geom::{Rectangle, CycleDir/*, halves*/};
 use crate::document::Neighbors;
 use crate::color::WHITE;
@@ -171,7 +171,9 @@ impl View for BottomBar {
             Event::Gesture(GestureEvent::Tap(center)) |
             Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => true,
             Event::Gesture(GestureEvent::Swipe { start, end, .. }) if self.rect.includes(start) && self.rect.includes(end) => true,
-            Event::Device(DeviceEvent::Finger { position, .. }) if self.rect.includes(position) => true,
+            // Not the lifts: a slider dragged from above the bar waits for its own.
+            Event::Device(DeviceEvent::Finger { status, position, .. })
+                if status != FingerStatus::Up && self.rect.includes(position) => true,
             _ => false,
         }
     }

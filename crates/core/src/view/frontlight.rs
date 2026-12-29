@@ -119,7 +119,8 @@ impl FrontlightWindow {
                                          *slider_id,
                                          value,
                                          0.0,
-                                         max_value);
+                                         max_value,
+                                         1.0);
                 children.push(Box::new(slider) as Box<dyn View>);
             }
 
@@ -133,7 +134,8 @@ impl FrontlightWindow {
                                          SliderId::LightIntensity,
                                          levels.intensity,
                                          0.0,
-                                         100.0);
+                                         100.0,
+                                         1.0);
                 children.push(Box::new(slider) as Box<dyn View>);
         }
 

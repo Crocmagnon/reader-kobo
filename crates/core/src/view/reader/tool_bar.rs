@@ -8,7 +8,7 @@ use crate::view::slider::Slider;
 use crate::view::icon::Icon;
 use crate::view::labeled_icon::LabeledIcon;
 use crate::gesture::GestureEvent;
-use crate::input::DeviceEvent;
+use crate::input::{DeviceEvent, FingerStatus};
 use crate::unit::scale_by_dpi;
 use crate::geom::Rectangle;
 use crate::font::Fonts;
@@ -47,7 +47,8 @@ impl ToolBar {
                                  SliderId::ContrastExponent,
                                  contrast_exponent,
                                  1.0,
-                                 5.0);
+                                 5.0,
+                                 0.1);
         children.push(Box::new(slider) as Box<dyn View>);
 
         let gray_icon_rect = rect![rect.min.x + side + slider_width, rect.min.y,
@@ -64,7 +65,8 @@ impl ToolBar {
                                  SliderId::ContrastGray,
                                  contrast_gray,
                                  0.0,
-                                 255.0);
+                                 255.0,
+                                 1.0);
         children.push(Box::new(slider) as Box<dyn View>);
 
         let filler = Filler::new(rect![rect.max.x - side / 3,
@@ -150,7 +152,9 @@ impl View for ToolBar {
             Event::Gesture(GestureEvent::Tap(center)) |
             Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => true,
             Event::Gesture(GestureEvent::Swipe { start, .. }) if self.rect.includes(start) => true,
-            Event::Device(DeviceEvent::Finger { position, .. }) if self.rect.includes(position) => true,
+            // Not the lifts: a slider dragged from above the bar waits for its own.
+            Event::Device(DeviceEvent::Finger { status, position, .. })
+                if status != FingerStatus::Up && self.rect.includes(position) => true,
             _ => false,
         }
     }

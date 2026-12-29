@@ -46,7 +46,7 @@ use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
 use crate::font::family_names;
 use self::margin_cropper::{MarginCropper, BUTTON_DIAMETER};
 use self::layout_panel::LayoutPanel;
-use self::layout_setting::LayoutSetting;
+use self::layout_setting::{LayoutSetting, Stepper};
 use super::top_bar::TopBar;
 use self::tool_bar::ToolBar;
 use self::scrubber::Scrubber;
@@ -1356,14 +1356,6 @@ impl Reader {
         }
     }
 
-    #[inline]
-    fn update_scrubber(&mut self, page: f32, rq: &mut RenderQueue) {
-        if let Some(index) = locate::<Scrubber>(self) {
-            let scrubber = self.children[index].as_mut().downcast_mut::<Scrubber>().unwrap();
-            scrubber.update_value(page, rq);
-        }
-    }
-
     fn update_tool_bar(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate::<ToolBar>(self) {
             let tool_bar = self.children[index].as_mut().downcast_mut::<ToolBar>().unwrap();
@@ -1413,7 +1405,7 @@ impl Reader {
 
     fn close_footnote_popup(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate_by_id(self, ViewId::FootnotePopup) {
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         }
     }
@@ -1875,7 +1867,7 @@ impl Reader {
             let mut rect = *self.child(index).rect();
             rect.absorb(self.child(index + 1).rect());
             self.children.drain(index ..= index + 1);
-            rq.add(RenderData::expose(rect, UpdateMode::Gui));
+            rq.add(RenderData::uncover(rect));
         }
     }
 
@@ -1992,9 +1984,24 @@ impl Reader {
                     top_rect.absorb(self.child(i).rect());
                 }
 
+                // The sliders leave more than the bars do. Kept apart from the rest: updates that
+                // overlap wait for each other.
+                let sliders = self.children[top_index..=bottom_index].iter()
+                                  .filter(|child| child.is::<Scrubber>() || child.is::<ToolBar>())
+                                  .map(|child| *child.rect())
+                                  .reduce(|mut all, rect| { all.absorb(&rect); all });
                 self.children.drain(top_index..=bottom_index);
 
-                rq.add(RenderData::expose(top_rect, UpdateMode::Gui));
+                if let Some(sliders) = sliders {
+                    rq.add(RenderData::uncover(sliders));
+                    let (mut above, mut below) = (top_rect, top_rect);
+                    above.max.y = sliders.min.y;
+                    below.min.y = sliders.max.y;
+                    rq.add(RenderData::expose(above, UpdateMode::Gui));
+                    rq.add(RenderData::expose(below, UpdateMode::Gui));
+                } else {
+                    rq.add(RenderData::expose(top_rect, UpdateMode::Gui));
+                }
                 hub.send(Event::Focus(None)).ok();
             }
         } else {
@@ -2174,7 +2181,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if !enable {
@@ -2208,7 +2215,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
 
             self.toggle_keyboard(false, None, hub, rq, context);
@@ -2235,7 +2242,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
 
             self.toggle_keyboard(false, None, hub, rq, context);
@@ -2259,7 +2266,7 @@ impl Reader {
             let mut rect = *self.child(index).rect();
             rect.absorb(self.child(end).rect());
             self.children.drain(index ..= end);
-            rq.add(RenderData::expose(rect, UpdateMode::Gui));
+            rq.add(RenderData::uncover(rect));
         }
     }
 
@@ -2275,7 +2282,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
             self.toggle_keyboard(false, None, hub, rq, context);
             self.toggle_bars(Some(false), hub, rq, context);
@@ -2301,7 +2308,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2334,7 +2341,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2390,7 +2397,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2485,7 +2492,8 @@ impl Reader {
     fn toggle_layout_panel(&mut self, open: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate_by_id(self, ViewId::LayoutPanel) {
             if open { return; }
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            self.close_layout_value(rq, context);
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
             // A list of the panel has nothing to stay over.
             self.toggle_font_family_menu(Rectangle::default(), Some(false), rq, context);
@@ -2503,6 +2511,46 @@ impl Reader {
             rq.add(RenderData::new(panel.id(), *panel.rect(), UpdateMode::Gui));
             self.children.push(Box::new(panel) as Box<dyn View>);
         }
+    }
+
+    /// The entry of a value of the layout panel, over that panel with its own keyboard: the one
+    /// of `toggle_keyboard` goes below the views and moves the bars.
+    fn open_layout_value(&mut self, stepper: Stepper, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        if locate_by_id(self, ViewId::LayoutValue).is_some() {
+            return;
+        }
+        let dpi = CURRENT_DEVICE.dpi;
+        let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
+        let height = 3 * scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32;
+        let mut kb_rect = rect![self.rect.min.x, self.rect.max.y - height, self.rect.max.x, self.rect.max.y];
+        // The numeric keys of other layouts have no decimal comma, point or minus sign.
+        let keyboard = Keyboard::with_layout(&mut kb_rect, "English", true, context);
+        let separator = Filler::new(rect![self.rect.min.x, kb_rect.min.y - thickness,
+                                          self.rect.max.x, kb_rect.min.y], BLACK);
+        let input_id = ViewId::LayoutValueInput(stepper);
+        let mut input = NamedInput::new(stepper.label().to_string(), ViewId::LayoutValue, input_id, 4, context);
+        // Focused at once, not through the hub: the input may be closed before the hub is read.
+        self.focus = Some(input_id);
+        crate::view::handle_event(&mut input, &Event::Focus(self.focus), hub, &mut Bus::new(), rq, context);
+
+        let children: [Box<dyn View>; 3] = [Box::new(separator), Box::new(keyboard), Box::new(input)];
+        for child in children {
+            rq.add(RenderData::new(child.id(), *child.rect(), UpdateMode::Gui));
+            self.children.push(child);
+        }
+    }
+
+    fn close_layout_value(&mut self, rq: &mut RenderQueue, context: &mut Context) {
+        let Some(index) = locate_by_id(self, ViewId::LayoutValue) else { return };
+        // The separator, the keyboard below it, then the input.
+        let mut keyboard = *self.child(index - 2).rect();
+        keyboard.absorb(self.child(index - 1).rect());
+        rq.add(RenderData::uncover(keyboard));
+        rq.add(RenderData::uncover(*self.child(index).rect()));
+        self.children.drain(index - 2 ..= index);
+        context.kb_rect = Rectangle::default();
+        // Not sent through the hub: going to sleep, the sleep screen takes what comes from there.
+        self.focus = None;
     }
 
     /// Writes one of the settings common to all books and lays the open book out again.
@@ -2570,7 +2618,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2597,7 +2645,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2621,7 +2669,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2646,7 +2694,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2671,7 +2719,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2701,7 +2749,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2737,7 +2785,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2776,7 +2824,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2819,7 +2867,7 @@ impl Reader {
 
     fn close_css_prompt(&mut self, view: ViewId, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> bool {
         if let Some(index) = locate_by_id(self, view) {
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
             self.toggle_keyboard(false, None, hub, rq, context);
             true
@@ -4394,10 +4442,10 @@ impl View for Reader {
                     (page as usize).saturating_sub(1)
                 }.min(self.pages_count.saturating_sub(1));
                 self.go_to_page(loc, true, hub, rq, context);
-                true
-            },
-            Event::Slider(SliderId::Scrubber, page, FingerStatus::Motion) => {
-                self.update_scrubber(page, rq);
+                // The screen reached may start before the page asked for: keep showing that one.
+                if let Some(index) = locate::<Scrubber>(self) {
+                    self.children[index].downcast_mut::<Scrubber>().unwrap().set_target(page, rq);
+                }
                 true
             },
             Event::ToggleNear(ViewId::TitleMenu, rect) => {
@@ -5009,6 +5057,20 @@ impl View for Reader {
                 }
                 true
             },
+            Event::EditLayout(stepper) => {
+                self.open_layout_value(stepper, hub, rq, context);
+                true
+            },
+            Event::Submit(ViewId::LayoutValueInput(stepper), ref text) => {
+                if let Some(setting) = stepper.parse(text, &context.settings.reader) {
+                    self.apply_layout(setting, hub, rq, context);
+                }
+                true
+            },
+            Event::Close(ViewId::LayoutValue) => {
+                self.close_layout_value(rq, context);
+                true
+            },
             Event::Show(ViewId::LayoutPanel) => {
                 self.toggle_layout_panel(true, hub, rq, context);
                 true
@@ -5380,5 +5442,62 @@ impl View for Reader {
 
     fn id(&self) -> Id {
         self.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use crate::helpers::load_json;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::intermission::tests::context;
+
+    #[test]
+    fn a_value_input_closed_before_its_events_are_handled_leaves_nothing_behind() {
+        let library = TempDir::new("layout-value-queued");
+        let mut context = context(&library);
+        let layout = concat!(env!("CARGO_MANIFEST_DIR"), "/../../keyboard-layouts/english.json");
+        context.keyboard_layouts.insert("English".to_string(), load_json(layout).unwrap());
+        let (hub, events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        // Taps queued behind a slow layout: the input is gone before the hub is read.
+        for reopened in [None, Some(Stepper::LineHeight)] {
+            reader.open_layout_value(Stepper::FontSize, &hub, &mut rq, &mut context);
+            reader.close_layout_value(&mut rq, &mut context);
+            if let Some(stepper) = reopened {
+                reader.open_layout_value(stepper, &hub, &mut rq, &mut context);
+            }
+            let focus = reopened.map(ViewId::LayoutValueInput);
+            assert_eq!(reader.focus, focus);
+            for event in events.try_iter() {
+                crate::view::handle_event(&mut reader, &event, &hub, &mut Bus::new(), &mut rq, &mut context);
+                assert_eq!(reader.focus, focus, "after {event:?}");
+            }
+            assert_eq!(locate::<Keyboard>(&reader).is_some(), reopened.is_some());
+        }
+    }
+
+    #[test]
+    fn closing_the_value_input_frees_the_page_without_waiting_for_an_event() {
+        let library = TempDir::new("layout-value");
+        let mut context = context(&library);
+        let layout = concat!(env!("CARGO_MANIFEST_DIR"), "/../../keyboard-layouts/english.json");
+        context.keyboard_layouts.insert("English".to_string(), load_json(layout).unwrap());
+        let (hub, events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        // Empty: laying out text takes fonts the test directory does not have.
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        reader.open_layout_value(Stepper::FontSize, &hub, &mut rq, &mut context);
+        for event in events.try_iter() {
+            crate::view::handle_event(&mut reader, &event, &hub, &mut Bus::new(), &mut rq, &mut context);
+        }
+        assert_eq!(reader.focus, Some(ViewId::LayoutValueInput(Stepper::FontSize)));
+        // Going to sleep: what is then sent to the hub is taken by the sleep screen.
+        reader.close_layout_value(&mut rq, &mut context);
+        assert_eq!(reader.focus, None);
     }
 }

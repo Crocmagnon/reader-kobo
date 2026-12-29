@@ -71,12 +71,12 @@ impl LayoutPanel {
 
         let mut children: Vec<Box<dyn View>> =
             vec![Box::new(Filler::new(rect![rect.min.x, rect.min.y, rect.max.x, top], BLACK))];
-        let steppers = [("Taille", Stepper::FontSize), ("Interligne", Stepper::LineHeight),
-                        ("Marges", Stepper::MarginWidth), ("Graisse", Stepper::FontWeight)];
-        for (n, (label, stepper)) in steppers.into_iter().enumerate() {
+        let steppers = [Stepper::FontSize, Stepper::LineHeight, Stepper::MarginWidth, Stepper::FontWeight];
+        for (n, stepper) in steppers.into_iter().enumerate() {
             let step = |up| stepper.next(up, settings).map(|_| Event::StepLayout(stepper, up));
-            children.push(Box::new(StepperRow::new(cell(n as i32), label.to_string(), stepper.text(settings),
-                                                   step(false), step(true))));
+            children.push(Box::new(StepperRow::new(cell(n as i32), stepper.label().to_string(),
+                                                   stepper.text(settings), step(false), step(true),
+                                                   Event::EditLayout(stepper))));
         }
         let choices = [("Police", settings.font_family.clone(), ViewId::FontFamilyMenu),
                        ("Alignement", settings.text_align.label().to_string(), ViewId::TextAlignMenu)];

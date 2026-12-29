@@ -55,6 +55,9 @@ CLOSE_TOC = (1206, 57)
 LAYOUT_BUTTON = (55, 1622)    # "Aa" in the bottom bar: opens the layout panel
 SIZE_DOWN = (873, 1069)       # on that panel, "Taille −"
 SIZE_UP = (1197, 1069)        # and "Taille +"
+SIZE_VALUE = (1035, 1069)     # and its value
+KEY_1 = (117, 1256)            # on the keyboard it opens
+KEY_RETURN = (1146, 1490)
 ABOVE_PANEL = (632, 250)
 OUTSIDE_QUESTION = (632, 250)
 APPLICATIONS_ENTRY = (1000, 1104)  # in the main menu
@@ -1398,11 +1401,22 @@ def layout_for_every_book():
     assert state()["page"] == page, (page, state())
 
     open_layout_panel()
-    step_size(SIZE_DOWN, size)  # as the other scenarios expect it
+    # Typed, back to the size the other scenarios expect.
+    assert size == 11, size
+    for key in (SIZE_VALUE, KEY_1, KEY_1, KEY_RETURN):
+        emu("tap", *key)
+    wait(lambda: font_size() == size, "the typed size")
+    assert state()["panel"], state()
+    # With the input open, a rotation closes it along with the panel.
+    emu("tap", *SIZE_VALUE)
+    pause()
     emu("rotate", LANDSCAPE)
     wait(lambda: not state()["panel"], "the rotation to close the panel")
     emu("rotate", PORTRAIT)
     time.sleep(2)
+    page = state()["page"]
+    emu("tap", *KEY_RETURN)  # turns the page only if no keyboard was left there
+    wait(lambda: state()["page"] != page, "a page turn where the keyboard was")
     close_book()
 
 

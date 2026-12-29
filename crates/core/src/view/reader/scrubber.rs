@@ -2,11 +2,10 @@ use crate::color::WHITE;
 use crate::device::CURRENT_DEVICE;
 use crate::document::BYTES_PER_PAGE;
 use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, SliderId, ViewId, THICKNESS_MEDIUM, Align};
+use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, SliderId, ViewId, THICKNESS_MEDIUM};
 use crate::view::filler::Filler;
 use crate::view::slider::Slider;
 use crate::view::icon::Icon;
-use crate::view::label::Label;
 use crate::gesture::GestureEvent;
 use crate::input::DeviceEvent;
 use crate::unit::scale_by_dpi;
@@ -21,10 +20,10 @@ pub struct Scrubber {
     rect: Rectangle,
     children: Vec<Box<dyn View>>,
     original_loc: usize,
-    original_page: f32,
-    current_page: f32,
-    precision: usize,
+    current_loc: usize,
     synthetic: bool,
+    /// A drag has started: the right button leads back to where it did.
+    dragged: bool,
     back_enabled: bool,
 }
 
@@ -52,14 +51,13 @@ impl Scrubber {
         };
         children.push(Box::new(Icon::new(name, left_rect, event)) as Box<dyn View>);
 
-        let current_loc = if synthetic { current_loc } else { current_loc + 1 };
         let (current_page, pcount, min) =
             if synthetic {
                 (current_loc as f32 / BYTES_PER_PAGE as f32,
                  pages_count as f32 / BYTES_PER_PAGE as f32,
                  0.0)
             } else {
-                (current_loc as f32,
+                (current_loc as f32 + 1.0,
                  pages_count as f32,
                  1.0)
             };
@@ -74,7 +72,8 @@ impl Scrubber {
                                  SliderId::Scrubber,
                                  current_page,
                                  min,
-                                 pcount);
+                                 pcount,
+                                 10f32.powi(-(precision as i32)));
         children.push(Box::new(slider) as Box<dyn View>);
 
         let back_rect = rect![pt!(rect.max.x - side, y),
@@ -90,52 +89,40 @@ impl Scrubber {
             rect,
             children,
             original_loc: current_loc,
-            original_page: current_page,
-            current_page,
-            precision,
+            current_loc,
             synthetic,
+            dragged: false,
             back_enabled: false,
         }
     }
 
     pub fn activate(&mut self, rq: &mut RenderQueue) {
-        if self.child(1).downcast_ref::<Label>().is_none() {
-            let rect = *self.child(1).rect();
-            self.children[1] = Box::new(Label::new(rect, String::new(), Align::Center));
+        if !self.dragged {
+            self.dragged = true;
             let rect = *self.child(3).rect();
             self.children[3] = Box::new(Filler::new(rect, WHITE));
-            rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
+            rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
         }
     }
 
     pub fn set_value(&mut self, loc: usize, rq: &mut RenderQueue) {
+        if self.current_loc == loc {
+            return;
+        }
+        self.current_loc = loc;
         let page = if self.synthetic {
                        loc as f32 / BYTES_PER_PAGE as f32
                    } else {
                        loc as f32 + 1.0
                    };
-        if self.child(1).downcast_ref::<Label>().is_none() {
-            self.child_mut(2).downcast_mut::<Slider>().unwrap().update(page, rq);
-            self.current_page = page;
-            return;
+        self.set_target(page, rq);
+        if self.dragged {
+            self.update_back_icon(self.original_loc != loc, rq);
         }
-        self.update_value(page, rq);
-        let slider = self.child_mut(2).downcast_mut::<Slider>().unwrap();
-        slider.update(page, rq);
-        self.current_page = page;
-        self.update_back_icon(self.original_loc != loc, rq);
     }
 
-    pub fn update_value(&mut self, page: f32, rq: &mut RenderQueue) {
-        self.current_page = page;
-        let diff = page - self.original_page;
-        let precision = self.precision;
-        let label = self.child_mut(1).downcast_mut::<Label>().unwrap();
-        label.fast_update(&format!("{0}{1:.2$}p",
-                                   if diff > 0.0 {"+"} else if diff < 0.0 {"-"} else {""},
-                                   diff.abs(),
-                                   precision),
-                          rq);
+    pub fn set_target(&mut self, page: f32, rq: &mut RenderQueue) {
+        self.child_mut(2).downcast_mut::<Slider>().unwrap().update(page, rq);
     }
 
     pub fn update_back_icon(&mut self, enable: bool, rq: &mut RenderQueue) {
@@ -208,5 +195,60 @@ impl View for Scrubber {
 
     fn id(&self) -> Id {
         self.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::Neighbors;
+    use crate::input::FingerStatus;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::reader::bottom_bar::BottomBar;
+    use crate::view::reader::tool_bar::ToolBar;
+    use crate::view::intermission::tests::context;
+
+    #[test]
+    fn the_back_button_leads_to_the_page_the_drag_left() {
+        let rect = rect![0, 0, 1000, 100];
+        let library = TempDir::new("scrubber");
+        let mut context = context(&library);
+        let (hub, _events) = std::sync::mpsc::channel();
+        for synthetic in [false, true] {
+            let mut scrubber = Scrubber::new(rect, 4, 100_000, synthetic, true);
+            let mut rq = RenderQueue::new();
+            scrubber.activate(&mut rq);
+            scrubber.set_value(9000, &mut rq);
+            let mut bus = Bus::new();
+            let tap = Event::Gesture(GestureEvent::Tap(pt!(rect.max.x - 50, 60)));
+            crate::view::handle_event(&mut scrubber, &tap, &hub, &mut bus, &mut rq, &mut context);
+            assert!(matches!(bus.front(), Some(Event::GoTo(4))), "{synthetic}: {bus:?}");
+        }
+    }
+
+    #[test]
+    fn a_drag_lifted_over_another_bar_ends_on_the_slider() {
+        let library = TempDir::new("scrubber-lift");
+        let mut context = context(&library);
+        let (hub, _events) = std::sync::mpsc::channel();
+        let neighbors = Neighbors { has_previous_page: true, has_next_page: true };
+        let below = rect![0, 100, 1000, 300];
+        let bars: [Box<dyn View>; 2] = [
+            Box::new(BottomBar::new(below, 4, 100, String::new(), None, &neighbors, false)),
+            Box::new(ToolBar::new(below, None)),
+        ];
+        for mut bar in bars {
+            let mut scrubber = Scrubber::new(rect![0, 0, 1000, 100], 4, 100, false, true);
+            let mut bus = Bus::new();
+            for (status, y) in [(FingerStatus::Down, 50), (FingerStatus::Up, 150)] {
+                let event = Event::Device(DeviceEvent::Finger { id: 0, status, position: pt!(400, y), time: 0.0 });
+                // As the reader does: the bar, added after the slider, is asked first.
+                let mut rq = RenderQueue::new();
+                if !crate::view::handle_event(bar.as_mut(), &event, &hub, &mut bus, &mut rq, &mut context) {
+                    crate::view::handle_event(&mut scrubber, &event, &hub, &mut bus, &mut rq, &mut context);
+                }
+            }
+            assert!(matches!(bus.back(), Some(Event::Slider(_, _, FingerStatus::Up))), "{bus:?}");
+        }
     }
 }
