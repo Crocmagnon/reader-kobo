@@ -53,6 +53,10 @@ pub trait Framebuffer {
         Ok(())
     }
     fn save(&self, path: &str) -> Result<(), Error>;
+    /// Whether its memory holds, at the start, what the screen shows.
+    fn starts_with_screen_content(&self) -> bool {
+        true
+    }
     fn set_rotation(&mut self, n: i8) -> Result<(u32, u32), Error>;
     fn set_monochrome(&mut self, enable: bool);
     fn set_dithered(&mut self, enable: bool);

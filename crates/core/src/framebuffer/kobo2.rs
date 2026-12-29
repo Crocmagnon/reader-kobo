@@ -424,6 +424,11 @@ impl Framebuffer for KoboFramebuffer2 {
         Ok(())
     }
 
+    // Its memory is allocated by `new`, and black.
+    fn starts_with_screen_content(&self) -> bool {
+        false
+    }
+
     #[inline]
     fn rotation(&self) -> i8 {
         self.var_info.rotate as i8
