@@ -88,8 +88,10 @@ impl Stepper {
             Stepper::FontSize => number(settings.font_size),
             Stepper::LineHeight => number(settings.line_height),
             Stepper::MarginWidth => format!("{} mm", settings.margin_width),
-            Stepper::FontWeight if settings.font_weight > 0.0 => format!("+{}", number(settings.font_weight)),
-            Stepper::FontWeight => number(settings.font_weight),
+            Stepper::FontWeight => {
+                let shown = number(settings.font_weight);
+                if settings.font_weight > 0.0 && shown != "0" { format!("+{shown}") } else { shown }
+            },
         }
     }
 }
@@ -97,7 +99,11 @@ impl Stepper {
 /// At most two decimals, none useless, a decimal comma and a true minus sign.
 fn number(value: f32) -> String {
     let text = format!("{value:.2}");
-    text.trim_end_matches('0').trim_end_matches('.').replace('.', ",").replace('-', "\u{2212}")
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" {
+        return "0".to_string();
+    }
+    text.replace('.', ",").replace('-', "\u{2212}")
 }
 
 #[cfg(test)]
@@ -184,6 +190,13 @@ mod tests {
         assert_eq!(Stepper::MarginWidth.parse("4,6", &s), Some(LayoutSetting::MarginWidth(5)));
         for text in ["-1,5", "\u{2212}1,5"] {
             assert_eq!(Stepper::FontWeight.parse(text, &s), Some(LayoutSetting::FontWeight(-1.5)), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_weight_that_rounds_to_zero_has_no_sign() {
+        for weight in [-0.0, -0.001, 0.001] {
+            assert_eq!(Stepper::FontWeight.text(&settings(|s| s.font_weight = weight)), "0", "{weight}");
         }
     }
 
