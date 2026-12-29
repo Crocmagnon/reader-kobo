@@ -36,7 +36,7 @@ Good to know:
 
 For an e-reader where reader-kobo is already installed.
 
-1. Build: `tools/kobo-build.sh` ([build guide](BUILD.md)), which fills `dist/`.
+1. Build: `mise run build` ([build guide](BUILD.md)), which fills `dist/`.
 2. Wake the e-reader and turn its Wi-Fi on. reader-kobo may keep running, and you may keep reading.
 3. Send the build. This must end with a line that starts with `ready`; if it does not, the installed version is untouched, and the build can be sent again. After interrupting it yourself, wait a minute first:
 

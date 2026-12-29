@@ -98,19 +98,26 @@ mise run host-libs
 
 ## Reproducible Kobo build (reader-kobo)
 
-`tools/kobo-build.sh` sets up the environment and runs `./build.sh` then `./dist.sh`, producing `dist/`. [SSH access](SSH.md#installing-a-build) says how to install it on an e-reader without a cable. It reads `KOBO_TC_BIN` (default `~/.cache/kobo-tc/tcbin`, the `arm-linux-gnueabihf-*` binaries) and `PATCHELF_BIN` (default `~/.cache/kobo-tc/pbin`, holding `patchelf`). `~/.cache/kobo-tc` was built by unpacking the koxtoolchain `kobov4` release into `tc4/`, symlinking its `arm-kobov4-linux-gnueabihf-*` binaries as `tcbin/arm-linux-gnueabihf-*`, and putting a `patchelf` binary in `pbin/`.
+```sh
+mise run build
+```
+
+It runs `./build.sh` then `./dist.sh` (`tools/kobo-build.sh`) and produces `dist/`. [SSH access](SSH.md#installing-a-build) says how to install it on an e-reader without a cable. It needs [mise](https://mise.jdx.dev), the system packages of [Host development](#host-development) (`mise run` first installs every tool of `mise.toml`, MuPDF included), `wget`, `jq` and `unzip`; the toolchain described under « reader-kobo / Preliminary » above is upstream Plato's way and is not needed.
+
+The koxtoolchain `kobov4` (`arm-linux-gnueabihf-*`) and `patchelf` are tools of the `build` task in `mise.toml`, pinned by SHA-256. mise downloads them (about 100 MB) at the first `mise run build`, one copy for all worktrees; `mise install`, the tests and the hooks do not. To move one, change its version, URL and checksum there: Renovate does not.
 
 `READER_KOBO_VERSION=AAAA.M.N` sets the version shown in « À propos » and sent to reader-hub; without it the build is `dev`. `dist.sh` writes `dist/MANIFEST` (`sha256sum` format, every shipped file): the over-the-air update checks the files against it and keeps, as the user's, any file it does not list.
 
 ## Releases (reader-kobo)
 
-`.github/workflows/reader-kobo-release.yml` builds the package on GitHub with the same toolchain (koxtoolchain `2026.08` `kobov4` and Plato's `0.9.45` release, pinned by SHA-256; Rust `1.99.1`; `patchelf` from Ubuntu; MuPDF's sources, used only for the wrapper's headers, fetched by `thirdparty/download.sh` as in a local build), checks it with `tools/release_check.py` (ARM hard-float, GLIBC ≤ 2.18, no `.note.ABI-tag`, needed libraries shipped, version in the binary, `MANIFEST` matching), and publishes `reader-kobo-<version>-kobo.zip` (the contents of `dist/`) and `SHA256SUMS`. reader-hub offers it to the e-readers (board `kobo`).
+`.github/workflows/reader-kobo-release.yml` builds the package on GitHub with `mise run build`, so with the Rust, cross toolchain and `patchelf` of `mise.toml`; the workflow pins mise itself, without cache, and Plato's `0.9.45` release by SHA-256 (MuPDF's sources, used only for the wrapper's headers, fetched by `thirdparty/download.sh` as in a local build), checks it with `tools/release_check.py` (ARM hard-float, GLIBC ≤ 2.18, no `.note.ABI-tag`, needed libraries shipped, version in the binary, `MANIFEST` matching), and publishes `reader-kobo-<version>-kobo.zip` (the contents of `dist/`) and `SHA256SUMS`. reader-hub offers it to the e-readers (board `kobo`).
 
 - Release: tag a commit of `main` with `kobo-AAAA.M.N` (greater than the latest release) and push the tag. The release is published once built. Push one tag at a time: GitHub keeps only one waiting run, and cancels the others.
 - Dry run: run the workflow by hand with a version; it builds `main` and leaves a draft release, to delete by hand before tagging that version.
-- A pull request touching the build scripts or the workflow builds the package without releasing it (artifact `release`).
+- The `build` job turns off, in `MISE_DISABLE_TOOLS`, the tools of `mise.toml` that only the tests and the hooks need: add a new one there.
+- A pull request touching the build scripts, `mise.toml` or the workflow builds the package without releasing it (artifact `release`).
 - Releases are never edited: a bad release is replaced by the next version.
-- `READER_KOBO_TEST_CRASH=1 tools/kobo-build.sh` builds a reader-kobo that exits before its first screen, to try the rollback of an update on a device. The release workflow refuses to build with it.
+- `READER_KOBO_TEST_CRASH=1 mise run build` builds a reader-kobo that exits before its first screen, to try the rollback of an update on a device. The release workflow refuses to build with it.
 - `python3 -m unittest discover -s contrib/tests` runs the tests of `contrib/plato.sh` and `contrib/reader-kobo-launch.sh` (restart, USB sharing, update switch and rollback); `mise run test:scripts` runs them, as the `rust tests` workflow does.
 - `python3 -m unittest discover -s tools/tests` runs the tests of `tools/install_dictionaries.py` (the dictionary installer); `mise run test:scripts` runs them too.
 
@@ -130,7 +137,7 @@ It checks the packages and installs the commit hooks, for every worktree of the 
 | `mise run test` | `test:rust`: `cargo test --workspace`. `test:scripts`: the Python tests of `contrib/` and `tools/`. |
 | `mise run emulator` | The emulator in a window. `tools/emu-start.sh` starts it headless; `tools/emu` drives it. |
 | `mise run e2e` | The [end-to-end scenarios](../tools/e2e/README.md). |
-| `mise run build` | The Kobo build, `tools/kobo-build.sh` (needs the toolchain described above). |
+| `mise run build` | The [Kobo build](#reproducible-kobo-build-reader-kobo). |
 
 - mise compiles MuPDF as static libraries when it installs it, one copy for all worktrees. After changing its `make` options: `mise install --force http:mupdf`, then `cargo clean -p plato-core` in each worktree.
 - The tasks that compile for the host first build the MuPDF wrapper in `target/`; plain `cargo` works from then on.
