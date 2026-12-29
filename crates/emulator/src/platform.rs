@@ -42,6 +42,8 @@ impl Ssh for FakeSsh {
         self.0.store(on, Ordering::SeqCst);
         hub.send(Event::Notify(format!("SSH {}", if on { "activé" } else { "désactivé" }))).ok();
     }
+
+    fn repair(&self, _hub: &Sender<Event>) {}
 }
 
 /// The Kobo's main loop in an SDL window, driven by the keyboard, the mouse and `tools/emu`.

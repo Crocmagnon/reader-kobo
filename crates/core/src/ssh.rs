@@ -19,6 +19,9 @@ pub trait Ssh {
     fn status(&self) -> Status;
     /// Returns at once: the outcome arrives on `hub`, as a notification.
     fn set(&self, on: bool, hub: &Sender<Event>);
+    /// Makes a server that is on accept the keys only, if a firmware update undid that. Returns at
+    /// once: a notification says so when there was something to repair.
+    fn repair(&self, hub: &Sender<Event>);
 }
 
 /// The « SSH » submenu: what the server does, and the command that changes it.

@@ -1,9 +1,11 @@
 #! /bin/sh
-# Turns Kobo's ssh server on or off for reader-kobo's menu (doc/SSH.md). The last line printed is
-# the message shown; the rest only goes to info.log.
+# Turns Kobo's ssh server on or off for reader-kobo's menu, and repairs its configuration when
+# reader-kobo starts (doc/SSH.md). The last line printed is the message shown, if any; the rest only
+# goes to info.log.
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
 KEYS=/mnt/onboard/.adds/ssh/id.pub
 KOBO=/mnt/onboard/.kobo
+CONF=/etc/ssh/sshd_config
 # The server keeps this directory busy for as long as it runs: not one of the books' partition,
 # which USB sharing unmounts. Its libraries must not come from there either.
 cd / || exit 1
@@ -73,11 +75,22 @@ start() {
 		cat /tmp/ssh-init.log
 	fi
 	wait_for listening || abort "sshd ne démarre pas"
-	echo "SSH activé, par clé seulement."
+}
+
+# A firmware update may bring back the original configuration, which lets anyone in, while the
+# server stays on. Whoever came in meanwhile is thrown out.
+repair() {
+	[ -e "$KOBO/ssh-enabled" ] || return 0
+	# The first line setup-ssh.sh writes.
+	[ "$(head -n 1 "$CONF")" != "PasswordAuthentication no" ] || return 0
+	stop || abort "sshd tourne encore"
+	start
+	echo "SSH réparé : de nouveau par clé seulement."
 }
 
 case $1 in
-	on) start ;;
+	on) start && echo "SSH activé, par clé seulement." ;;
 	off) disable && echo "SSH désactivé." ;;
-	*) echo "usage: $0 on|off" >&2; exit 2 ;;
+	repair) repair ;;
+	*) echo "usage: $0 on|off|repair" >&2; exit 2 ;;
 esac

@@ -359,6 +359,9 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     context.fb.set_inverted(context.settings.inverted);
 
     apply_wifi(wifi_action, "start", platform, &tx, &mut context, voyage_wifi.as_ref());
+    if let Some(ssh) = &context.ssh {
+        ssh.repair(&tx);
+    }
     let mut radio_watch = RadioWatch::new(context.wifi.radio(), tx.clone());
 
     if !VOYAGE {
