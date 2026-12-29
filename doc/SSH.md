@@ -41,7 +41,7 @@ ssh -o PubkeyAuthentication=no root@<ip>
 Good to know:
 
 - The server answers only while the e-reader is awake with its Wi-Fi on. Reserve its address in the router to keep it.
-- A Kobo firmware update may bring the original configuration back, which lets anyone on the network in as root. Before updating, turn the server off (« Désactiver », or two points below); after, turn it on again (from Nickel, restart afterwards).
+- A Kobo firmware update may bring the original configuration back, which lets anyone on the network in as root. Before updating, turn the server off (« Désactiver », or two points below); after, turn it on again (from Nickel, restart afterwards). If you forget, reader-kobo sets the keys-only configuration again when it starts, closes the open sessions and says « SSH réparé »; until then, the e-reader is open.
 - To add or remove a key, edit `.adds/ssh/id.pub`, then tap « Activer SSH » in NickelMenu, or « Désactiver » then « Activer » in reader-kobo: only the keys in the file are accepted.
 - To turn it off without reader-kobo, rename `.kobo/ssh-enabled` to `ssh-disabled` and restart. To turn it on again, use « Activer SSH », not the file.
 - `scp` and `rsync` do not work: the e-reader has neither, nor an sftp server. Use `tar` and `cat` as below.

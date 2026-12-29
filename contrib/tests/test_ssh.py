@@ -205,6 +205,40 @@ class SshScriptTests(unittest.TestCase):
         self.assertEqual(self.run_ssh("off"), (1, "ÉCHEC : sshd tourne encore. Redémarre la liseuse."))
         self.assert_boot("disabled")
 
+    def test_repair_throws_out_whoever_came_in_on_the_stock_configuration(self):
+        self.boot("enabled")
+        self.process(100, "sshd: /usr/sbin/sshd [listener]")
+        self.process(101, "sshd: root@pts/0")
+        self.assertEqual(self.run_ssh("repair"), (0, "SSH réparé : de nouveau par clé seulement."))
+        inits = [line for line in self.log() if line.startswith("init")]
+        self.assertEqual(inits, ["init start secured=1 cwd=/ libs=unset"])
+        self.assertEqual(self.running(), [100])
+        self.assert_boot("enabled")
+
+    def test_repair_leaves_a_repaired_server_alone(self):
+        self.boot("enabled")
+        self.process(100, "sshd: /usr/sbin/sshd [listener]")
+        self.assertEqual(self.run_ssh("repair")[0], 0)
+        (self.root / "log").unlink()
+        self.process(101, "sshd: root@notty")
+        self.assertEqual(self.run_ssh("repair"), (0, ""))
+        self.assertEqual(self.log(), [])
+        self.assertEqual(self.running(), [100, 101])
+
+    def test_repair_does_not_turn_on_a_server_that_is_off(self):
+        self.assertEqual(self.run_ssh("repair"), (0, ""))
+        self.assertEqual(self.log(), [])
+        self.assertEqual(self.conf.read_text(), STOCK)
+        self.assert_boot("disabled")
+
+    def test_a_failed_repair_turns_the_server_off(self):
+        self.boot("enabled")
+        self.process(100, "sshd: /usr/sbin/sshd [listener]")
+        self.keys.unlink()
+        self.assertEqual(self.run_ssh("repair"), (1, "ÉCHEC : clé absente. SSH est désactivé."))
+        self.assertEqual(self.running(), [])
+        self.assert_boot("disabled")
+
     def test_setup_alone_takes_the_keys_next_to_it(self):
         (self.root / "scripts" / "id.pub").write_text("ssh-ed25519 CCCC nickel\n")
         result = subprocess.run(["sh", str(self.root / "scripts" / "setup-ssh.sh")], capture_output=True,

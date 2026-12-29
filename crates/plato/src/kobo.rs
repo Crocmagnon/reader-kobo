@@ -147,9 +147,9 @@ fn count_keys(authorized_keys: &str) -> usize {
     authorized_keys.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count()
 }
 
-fn run_ssh_script(on: bool) -> String {
+/// The message to show; `None` if the script had nothing to say.
+fn run_ssh_script(action: &str) -> Option<String> {
     let _guard = SSH_SCRIPT.lock();
-    let action = if on { "on" } else { "off" };
     let mut command = Command::new("/bin/sh");
     command.args(["scripts/ssh.sh", action]).stdin(Stdio::null());
     let (success, output) = match ssh::close_files_on_exec(&mut command).output() {
@@ -157,10 +157,23 @@ fn run_ssh_script(on: bool) -> String {
                   format!("{}{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout))),
         Err(e) => (false, e.to_string()),
     };
+    if success && output.trim().is_empty() {
+        return None;
+    }
     eprintln!("ssh {action}: {}\n{}", if success { "done" } else { "failed" }, output.trim_end());
     // The script's last line is its outcome.
-    output.lines().rev().find(|l| !l.trim().is_empty())
-          .map_or_else(|| "SSH : échec, voir info.log".to_string(), str::to_string)
+    Some(output.lines().rev().find(|l| !l.trim().is_empty())
+               .map_or_else(|| "SSH : échec, voir info.log".to_string(), str::to_string))
+}
+
+/// Runs the script beside the main loop, and shows its message.
+fn spawn_ssh_script(action: &'static str, hub: &Sender<Event>) {
+    let hub = hub.clone();
+    thread::spawn(move || {
+        if let Some(message) = run_ssh_script(action) {
+            hub.send(Event::Notify(message)).ok();
+        }
+    });
 }
 
 impl Ssh for KoboSsh {
@@ -175,10 +188,11 @@ impl Ssh for KoboSsh {
     }
 
     fn set(&self, on: bool, hub: &Sender<Event>) {
-        let hub = hub.clone();
-        thread::spawn(move || {
-            hub.send(Event::Notify(run_ssh_script(on))).ok();
-        });
+        spawn_ssh_script(if on { "on" } else { "off" }, hub);
+    }
+
+    fn repair(&self, hub: &Sender<Event>) {
+        spawn_ssh_script("repair", hub);
     }
 }
 
