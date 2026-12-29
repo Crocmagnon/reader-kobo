@@ -4,7 +4,7 @@ use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
 use crate::geom::{Point, Rectangle, CornerSpec, BorderSpec, small_half, big_half};
 use crate::gesture::GestureEvent;
 use crate::unit::scale_by_dpi;
-use crate::color::{BLACK, WHITE, SEPARATOR_NORMAL, SEPARATOR_STRONG};
+use crate::color::{BLACK, WHITE, SEPARATOR_NORMAL};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use super::filler::Filler;
 use super::menu_entry::MenuEntry;
@@ -131,7 +131,6 @@ impl Menu {
         let border_thickness = scale_by_dpi(THICKNESS_LARGE, dpi) as i32;
         let border_radius = scale_by_dpi(BORDER_RADIUS_MEDIUM - THICKNESS_LARGE, dpi) as i32;
 
-        let sep_color = if context.fb.monochrome() { SEPARATOR_STRONG } else { SEPARATOR_NORMAL };
         let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, dpi);
         let entry_height = font.x_heights.0 as i32 * 5;
         let padding = 4 * font.em() as i32;
@@ -233,7 +232,7 @@ impl Menu {
                 if entry.is_separator() {
                     let rect = rect![left, y_pos - small_half(thickness),
                                      right, y_pos + big_half(thickness)];
-                    children.push(Box::new(Filler::new(rect, sep_color)) as Box<dyn View>);
+                    children.push(Box::new(Filler::new(rect, SEPARATOR_NORMAL)) as Box<dyn View>);
                     continue;
                 }
 
@@ -286,7 +285,7 @@ impl Menu {
                 let near = y_start + dir * (border_space - border_thickness);
                 let far = near + dir * menu_rows as i32 * entry_height;
                 let rect = rect![right, near.min(far), right + divider, near.max(far)];
-                children.push(Box::new(Filler::new(rect, sep_color)) as Box<dyn View>);
+                children.push(Box::new(Filler::new(rect, SEPARATOR_NORMAL)) as Box<dyn View>);
             }
             left = right + divider;
         }

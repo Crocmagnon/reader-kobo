@@ -45,8 +45,6 @@ pub mod reader;
 pub mod dictionary;
 pub mod translate;
 pub mod wikipedia;
-pub mod calculator;
-pub mod sketch;
 pub mod touch_events;
 pub mod turn;
 pub mod rotation_values;
@@ -61,7 +59,6 @@ use std::fmt::{self, Debug};
 use fxhash::FxHashMap;
 use downcast_rs::{Downcast, impl_downcast};
 use crate::font::Fonts;
-use crate::color::Color;
 use crate::frontlight::Frontlight;
 use crate::document::{Location, TextLocation};
 use crate::settings::{ButtonScheme, FirstColumn, LibraryView, RotationLock};
@@ -70,7 +67,6 @@ use crate::geom::{LinearDir, CycleDir, Rectangle, Boundary};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::input::{DeviceEvent, FingerStatus};
 use crate::gesture::GestureEvent;
-use self::calculator::LineOrigin;
 use self::key::KeyKind;
 use self::menu::MenuKind;
 use self::notification::Band;
@@ -492,8 +488,6 @@ pub enum Event {
     ToggleInputHistoryMenu(ViewId, Rectangle),
     ToggleBookMenu(Rectangle, usize),
     SubMenu(Rectangle, Vec<EntryKind>, MenuKind),
-    ProcessLine(LineOrigin, String),
-    History(CycleDir, bool),
     Toggle(ViewId),
     Show(ViewId),
     Close(ViewId),
@@ -525,7 +519,6 @@ pub enum Event {
     BatteryTick,
     ToggleFrontlight,
     Load(PathBuf),
-    Scroll(i32),
     CheckBattery,
     /// A one-off use of the network: switches the radio on if the use allows it.
     RequestNetwork(Use),
@@ -551,8 +544,6 @@ pub enum Event {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum AppCmd {
-    Sketch,
-    Calculator,
     Dictionary {
         query: String,
         language: String,
@@ -590,7 +581,6 @@ pub enum ViewId {
     KeyboardLayoutMenu,
     Frontlight,
     Dictionary,
-    FontSizeMenu,
     TextAlignMenu,
     FontFamilyMenu,
     MarginWidthMenu,
@@ -605,7 +595,6 @@ pub enum ViewId {
     QrCode,
     FootnotePopup,
     ImageViewer,
-    SketchMenu,
     RenameDocument,
     RenameDocumentInput,
     GoToPage,
@@ -625,7 +614,6 @@ pub enum ViewId {
     DictionarySearchInput,
     WikiSearchInput,
     TranslateSearchInput,
-    CalculatorInput,
     SearchBar,
     AddressBar,
     AddressBarInput,
@@ -727,7 +715,6 @@ pub enum EntryId {
     ReaderHubInstall,
     ReaderHubPosition(crate::reader_hub::domain::types::Choice),
     SaveToReadeck(String),
-    Load(PathBuf),
     Flush,
     Save,
     Import,
@@ -769,7 +756,6 @@ pub enum EntryId {
     SearchDirection(LinearDir),
     SetButtonScheme(ButtonScheme),
     SetFontFamily(String),
-    SetFontSize(i32),
     SetTextAlign(TextAlign),
     SetMarginWidth(i32),
     SetContrastExponent(i32),
@@ -798,12 +784,7 @@ pub enum EntryId {
     SetSsh(bool),
     Rotate(i8),
     Launch(AppCmd),
-    SetPenSize(i32),
-    SetPenColor(Color),
-    TogglePenDynamism,
     ReloadDictionaries,
-    New,
-    Refresh,
     TakeScreenshot,
     ConnectUsb,
     Restart,

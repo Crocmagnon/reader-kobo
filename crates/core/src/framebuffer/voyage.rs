@@ -67,7 +67,6 @@ pub struct VoyageFramebuffer {
     pending: RefCell<Vec<u32>>,
     // Polarity of bytes last copied into the shared panel buffer.
     panel_inverted: bool,
-    monochrome: bool,
     inverted: bool,
     dithered: bool,
 }
@@ -115,7 +114,6 @@ impl VoyageFramebuffer {
             serial: 0,
             pending: RefCell::new(Vec::new()),
             panel_inverted: false,
-            monochrome: false,
             inverted: false,
             dithered: false,
         })
@@ -161,7 +159,7 @@ impl VoyageFramebuffer {
         let width = self.width() as usize;
         for y in rect.min.y as usize..rect.max.y as usize {
             let dst = unsafe { self.pixels.as_ptr().add(y * self.display.stride + left) };
-            if turns == 0 && !self.monochrome && !self.dithered {
+            if turns == 0 && !self.dithered {
                 let start = y * width;
                 let row = &self.image.data()[start + left..start + right];
                 let destination = unsafe { std::slice::from_raw_parts_mut(dst, row.len()) };
@@ -178,9 +176,7 @@ impl VoyageFramebuffer {
                 let (source_x, source_y) = self.display.panel_to_view((x as i32, y as i32), rotation);
                 let raw = self.image.data()[source_y as usize * width + source_x as usize];
                 let mut gray = if inverted { 255 - raw } else { raw };
-                if self.monochrome {
-                    gray = if gray < 128 { 0 } else { 255 };
-                } else if self.dithered {
+                if self.dithered {
                     gray = transform_dither_g16(x as u32, y as u32, Color::Gray(gray)).gray();
                 }
                 unsafe { dst.add(x - left).write(gray) };
@@ -353,7 +349,7 @@ impl Framebuffer for VoyageFramebuffer {
         #[cfg(feature = "page-profiling")]
         let fence = Instant::now();
         let hardware_inversion = mode == UpdateMode::Partial
-            && self.inverted && !self.monochrome && !self.dithered;
+            && self.inverted && !self.dithered;
         let panel_inverted = self.inverted && !hardware_inversion;
         // GL16_INV consumes normal-polarity bytes, while inverted GUI updates
         // consume software-inverted bytes. Do not let overlapping updates with
@@ -436,17 +432,11 @@ impl Framebuffer for VoyageFramebuffer {
         }
         Ok(self.dims())
     }
-    fn set_monochrome(&mut self, enable: bool) {
-        self.monochrome = enable;
-    }
     fn set_dithered(&mut self, enable: bool) {
         self.dithered = enable;
     }
     fn set_inverted(&mut self, enable: bool) {
         self.inverted = enable;
-    }
-    fn monochrome(&self) -> bool {
-        self.monochrome
     }
     fn dithered(&self) -> bool {
         self.dithered

@@ -12,7 +12,7 @@ mod kobo2;
 use anyhow::Error;
 use crate::geom::{Point, Rectangle, surface_area, nearest_segment_point, lerp};
 use crate::geom::{CornerSpec, BorderSpec, ColorSource, Vec2};
-use crate::color::{Color, BLACK, WHITE};
+use crate::color::Color;
 
 pub use self::kobo1::KoboFramebuffer1;
 pub use self::kobo2::KoboFramebuffer2;
@@ -58,10 +58,8 @@ pub trait Framebuffer {
         true
     }
     fn set_rotation(&mut self, n: i8) -> Result<(u32, u32), Error>;
-    fn set_monochrome(&mut self, enable: bool);
     fn set_dithered(&mut self, enable: bool);
     fn set_inverted(&mut self, enable: bool);
-    fn monochrome(&self) -> bool;
     fn dithered(&self) -> bool;
     fn inverted(&self) -> bool;
     fn width(&self) -> u32;
@@ -69,10 +67,6 @@ pub trait Framebuffer {
 
     fn toggle_inverted(&mut self) {
         self.set_inverted(!self.inverted());
-    }
-
-    fn toggle_monochrome(&mut self) {
-        self.set_monochrome(!self.monochrome());
     }
 
     fn toggle_dithered(&mut self) {
@@ -177,24 +171,6 @@ pub trait Framebuffer {
                         gray as u8
                     }
                 });
-                self.set_pixel(px as u32, py as u32, color);
-            }
-        }
-    }
-
-    fn draw_framed_pixmap_halftone(&mut self, pixmap: &Pixmap, rect: &Rectangle, pt: Point) {
-        for y in rect.min.y..rect.max.y {
-            for x in rect.min.x..rect.max.x {
-                let px = x - rect.min.x + pt.x;
-                let py = y - rect.min.y + pt.y;
-                let source_color = pixmap.get_pixel(x as u32, y as u32);
-                let color = if source_color == BLACK {
-                    BLACK
-                } else if source_color == WHITE {
-                    WHITE
-                } else {
-                    transform::transform_dither_g2(x as u32, y as u32, source_color)
-                };
                 self.set_pixel(px as u32, py as u32, color);
             }
         }

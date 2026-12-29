@@ -10,7 +10,7 @@
 
 ## Contraintes globales
 
-- PR 1 : tâches 1 à 4. PR 2 : tâche 5. PR 3 : tâche 6.
+- PR 1 : tâches 1 à 4. PR 2 : tâche 5. PR 3 : tâche 6. PR 4 : tâche 7.
 - Pas : taille 0,5 ; interligne 0,1 (1,0 à 2,5) ; marges 1 mm ; graisse 0,5 (−3 à +3). Taille et marges bornées par `min/max-font-size` et `min/max-margin-width`.
 - Ce qui ne change pas : barres et marge d'écran des PDF, DjVu et images ; calculatrice ; mode recherche ; mise en page des pages temporaires (`from_html`).
 - Les champs par livre de `ReaderInfo` restent dans la structure et dans les métadonnées enregistrées ; `themes` reste dans `Settings`.
@@ -108,5 +108,25 @@
 Conception : « Modale de luminosité ».
 
 - [x] Scénario de bout en bout ou test vu en échec d'abord : modale ouverte, « Invert Colors » bascule l'inversion et son état affiché, modale toujours ouverte ; un `Settings.toml` avec `frontlight-presets` se charge ; le geste de coin bascule la lumière même avec deux préréglages dans le fichier.
-- [x] Implémenter ; retirer le code des préréglages, `doc/` et `CHANGELOG.md` à jour ; captures en portrait et en paysage.
-- [ ] Relecture, essai sur liseuse.
+- [x] Implémenter ; retirer le code des préréglages, `doc/` à jour ; captures en portrait et en paysage.
+- [x] Relecture, essai sur liseuse (Sage, 2026-12-30 ; #190).
+
+### Tâche 7 : le menu hamburger, PR 4 (#167), empilée sur la PR 3
+
+```
+Rotation         ▸  Auto, Portrait, Landscape, Ignore, puis 0, 90, 180, 270
+Button Scheme    ▸  (inchangé, liseuses à boutons)
+────────
+USB Connect
+System           ▸  About, System Info, SSH ▸, Touch Events, Rotation Values
+Quit             ▸  Restart, Reboot, Quit
+```
+
+- Partent du menu : « Synchroniser » (la ligne de synchro s'affiche à la même condition), « Wi-Fi » (l'icône de la barre a les mêmes choix), « Invert Colors » (dans la modale de luminosité), « Applications ». Dictionary, Translate et Wikipedia restent par l'appui long sur un mot.
+- Sketch et Calculator sont supprimés, réglages compris. Un `Settings.toml` qui a leurs réglages se charge toujours ; les dessins enregistrés sur la liseuse ne sont pas touchés.
+- Sans gyroscope, « Rotation » ne contient que les quatre angles. « SSH » garde sa condition (`context.ssh`). La condition de modèle sur Restart et Reboot reste.
+- Les entrées sont construites dans l'ordre, sans insertion à une position comptée à la main.
+
+- [x] Tests vus en échec d'abord : contenu du menu à l'accueil et dans un livre, avec et sans gyroscope, boutons et SSH ; ancien `Settings.toml` chargé.
+- [x] Implémenter ; sous-menu « SSH » dans « System » : affichage et fermeture vérifiés ; `doc/`, `README.md` et `contrib/Settings-sample.toml` à jour ; captures en portrait et en paysage.
+- [x] Relecture, essai sur liseuse (Sage, 2026-12-30 ; #191).

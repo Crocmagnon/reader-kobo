@@ -49,9 +49,9 @@ ANNOTATE_ENTRY = (400, 887)   # "Annotate" in the menu of the word held
 HIGHLIGHT_ENTRY = (725, 887)  # "Highlight" in its submenu
 REMOVE_HIGHLIGHT_ENTRY = (400, 676)  # "Remove Highlight" in the menu of a highlighted word
 MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
-SSH_ENTRY = (1000, 580)       # in that menu, on home
-SSH_COMMAND = (636, 684)      # in its submenu: "Activer" or "Désactiver"
-READER_SYNC = (1022, 160)     # "Synchroniser" in that menu
+SYSTEM_ENTRY = (1040, 477)    # "System" in that menu
+SSH_ENTRY = (500, 683)        # in its submenu
+SSH_COMMAND = (960, 787)      # in SSH's own: "Activer" or "Désactiver"
 CHAPTER_LABEL = (400, 1622)   # in the bottom bar: opens the table of contents
 CLOSE_TOC = (1206, 57)
 LAYOUT_BUTTON = (55, 1622)    # "Aa" in the bottom bar: opens the layout panel
@@ -62,8 +62,7 @@ KEY_1 = (117, 1256)            # on the keyboard it opens
 KEY_RETURN = (1146, 1490)
 ABOVE_PANEL = (632, 250)
 OUTSIDE_QUESTION = (632, 250)
-APPLICATIONS_ENTRY = (1000, 1104)  # in the main menu
-DICTIONARY_ENTRY = (558, 1104)     # in its submenu
+DEFINE_ENTRY = (400, 677)     # "Define" in the menu of the word held
 BACK_ARROW = (55, 52)             # top left of the dictionary
 BOTTOM_BANNER_RIGHT = (1200, 1650)  # in the south-east corner
 LEFT_EDGE_UP = (20, 1000, 20, 600)  # raises the frontlight
@@ -177,8 +176,8 @@ def synced_status():
 
 
 def sync_in_reader(bars=False):
-    """The reader's menu, then "Synchroniser" (`bars`: already shown); returns once the client has
-    recorded a new sync."""
+    """The bars' sync line (`bars`: already shown); returns once the client has recorded a new
+    sync."""
     before = last_sync()
     tap_reader_sync(bars)
     wait(lambda: last_sync() not in (None, before), "a new sync")
@@ -190,10 +189,8 @@ def tap_reader_sync(bars=False):
     if not bars:
         emu("tap", *PAGE_CENTER)
         pause()
-    emu("tap", *MENU_ICON)
-    pause()
-    shot("reader-menu")
-    emu("tap", *READER_SYNC)
+    shot("sync-line")
+    emu("tap", *SYNC_LINE)
     pause()
     # No shot here: on a slow machine it can outlast the 4 s message that callers look for next.
 
@@ -1232,9 +1229,7 @@ def question_after_waking():
 
 def sleep_under_the_dictionary():
     rev = keeper_turned()
-    for spot in (PAGE_CENTER, MENU_ICON, APPLICATIONS_ENTRY, DICTIONARY_ENTRY):
-        emu("tap", *spot)
-        pause()
+    word_menu("word", DEFINE_ENTRY)
     wait(lambda: state()["view"] == "other", "the dictionary")
     shot("dictionary")
     press_power()
@@ -1290,7 +1285,7 @@ def frozen_hub():
 
 
 def sync_then_hide_bars():
-    """A sync asked from the reader's menu, the bars closed before it ends: its result is notified."""
+    """A sync asked from the reader's bars, the bars closed before it ends: its result is notified."""
     with frozen_hub():
         tap_reader_sync()
         emu("tap", *PAGE_CENTER)
@@ -1456,10 +1451,12 @@ def layout_for_every_book():
 
 def ssh_from_menu():
     """The emulator's ssh server only remembers whether it was turned on."""
-    if state()["view"] != "home":  # the menu has one entry more over a book
+    if state()["view"] != "home":
         back_home()
     for outcome in ("SSH activé", "SSH désactivé"):  # the same place: the command follows the state
         emu("tap", *MENU_ICON)
+        pause()
+        emu("tap", *SYSTEM_ENTRY)
         pause()
         emu("tap", *SSH_ENTRY)
         pause()

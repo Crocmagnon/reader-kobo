@@ -8,9 +8,6 @@ use serde::{Serialize, Deserialize};
 use sys_locale::get_locale;
 use crate::metadata::{SortMethod, TextAlign};
 use crate::frontlight::LightLevels;
-use crate::color::{Color, BLACK};
-use crate::device::CURRENT_DEVICE;
-use crate::unit::mm_to_px;
 use crate::wifi::WifiMode;
 
 pub const SETTINGS_PATH: &str = "Settings.toml";
@@ -145,8 +142,6 @@ pub struct Settings {
     pub reader: ReaderSettings,
     pub import: ImportSettings,
     pub dictionary: DictionarySettings,
-    pub sketch: SketchSettings,
-    pub calculator: CalculatorSettings,
     pub battery: BatterySettings,
     pub frontlight_levels: LightLevels,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -309,66 +304,6 @@ impl Default for DictionarySettings {
             font_size: 11.0,
             margin_width: 4,
             languages: BTreeMap::new(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct SketchSettings {
-    pub save_path: PathBuf,
-    pub notify_success: bool,
-    pub pen: Pen,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct CalculatorSettings {
-    pub font_size: f32,
-    pub margin_width: i32,
-    pub history_size: usize,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct Pen {
-    pub size: i32,
-    pub color: Color,
-    pub dynamic: bool,
-    pub amplitude: f32,
-    pub min_speed: f32,
-    pub max_speed: f32,
-}
-
-impl Default for Pen {
-    fn default() -> Self {
-        Pen {
-            size: 2,
-            color: BLACK,
-            dynamic: true,
-            amplitude: 4.0,
-            min_speed: 0.0,
-            max_speed: mm_to_px(254.0, CURRENT_DEVICE.dpi),
-        }
-    }
-}
-
-impl Default for SketchSettings {
-    fn default() -> Self {
-        SketchSettings {
-            save_path: PathBuf::from("Sketches"),
-            notify_success: true,
-            pen: Pen::default(),
-        }
-    }
-}
-
-impl Default for CalculatorSettings {
-    fn default() -> Self {
-        CalculatorSettings {
-            font_size: 8.0,
-            margin_width: 2,
-            history_size: 4096,
         }
     }
 }
@@ -714,8 +649,6 @@ impl Default for Settings {
             reader: ReaderSettings::default(),
             import: ImportSettings::default(),
             dictionary: DictionarySettings::default(),
-            sketch: SketchSettings::default(),
-            calculator: CalculatorSettings::default(),
             battery: BatterySettings::default(),
             frontlight_levels: LightLevels::default(),
             max_warmth: 100.0,
@@ -781,6 +714,16 @@ mod tests {
             "[[frontlight-presets]]\ntimestamp = 480\n\n\
              [frontlight-presets.frontlightLevels]\nintensity = 10.0\nwarmth = 0.0\n").unwrap();
         assert!(!toml::to_string(&settings).unwrap().contains("frontlight-presets"));
+    }
+
+    #[test]
+    fn sketch_and_calculator_settings_of_an_earlier_version_load_and_are_forgotten() {
+        let settings: Settings = toml::from_str(
+            "[sketch]\nsave-path = \"Drawings\"\nnotify-success = false\n\n\
+             [sketch.pen]\nsize = 7\ncolor = { gray = 0 }\n\n\
+             [calculator]\nfont-size = 9.0\nmargin-width = 3\nhistory-size = 10\n").unwrap();
+        let saved = toml::to_string(&settings).unwrap();
+        assert!(!saved.contains("sketch") && !saved.contains("calculator"), "{saved}");
     }
 
     /// The reader has no themes any more: the list is kept for who goes back to Plato.

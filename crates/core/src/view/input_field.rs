@@ -120,10 +120,6 @@ impl InputField {
         }
     }
 
-    pub fn text_before_cursor(&self) -> &str {
-        &self.text[..self.cursor]
-    }
-
     fn char_move(&mut self, dir: LinearDir) {
         if let Some(index) = closest_char_boundary(&self.text, self.cursor, dir) {
             self.cursor = index;

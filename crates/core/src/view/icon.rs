@@ -25,9 +25,9 @@ lazy_static! {
                      "return", "shift", "combine", "alternate", "delete-backward", "delete-forward",
                      "move-backward", "move-backward-short", "move-forward", "move-forward-short",
                      "close", "close-small", "check_mark-small", "check_mark", "check_mark-large", "bullet",
-                     "arrow-left", "arrow-right", "angle-down", "angle-up", "crop", "toc", "font_size", "aa", "page-number",
+                     "arrow-left", "arrow-right", "crop", "toc", "aa", "page-number",
                      "double_angle-left", "double_angle-right", "download", "read", "stop", "close2", "exit", "vertical-dots",
-                     "margin", "minus", "plus", "plug", "cover", "enclosed_menu", "contrast", "gray",
+                     "margin", "minus", "plus", "plug", "cover", "contrast", "gray",
                      "wifi-1", "wifi-2", "wifi-connected", "wifi-searching", "wifi-off"].iter().cloned() {
             let path = dir.join(&format!("{}.svg", if name == "close-small" { "close" } else { name }));
             let doc = PdfOpener::new().and_then(|o| o.open(path)).unwrap();
@@ -121,9 +121,6 @@ impl View for Icon {
                         },
                         Event::Show(ViewId::MarginCropper) => {
                             bus.push_back(Event::ToggleNear(ViewId::MarginCropperMenu, self.rect));
-                        },
-                        Event::History(dir, false) => {
-                            bus.push_back(Event::History(dir, true));
                         },
                         _ => (),
                     }

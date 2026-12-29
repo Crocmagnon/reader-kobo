@@ -40,7 +40,6 @@ pub struct KoboFramebuffer2 {
     fix_info: FixScreenInfo,
     transform: ColorTransform,
     token: u32,
-    monochrome: bool,
     inverted: bool,
     dithered: bool,
 }
@@ -208,7 +207,6 @@ impl KoboFramebuffer2 {
                frame_size,
                alloc_size,
                token: 1,
-               monochrome: false,
                inverted: false,
                dithered: false,
                transform: transform_identity,
@@ -331,15 +329,11 @@ impl Framebuffer for KoboFramebuffer2 {
     // Tell the driver that the screen needs to be redrawn.
     fn update(&mut self, rect: &Rectangle, mode: UpdateMode) -> Result<u32, Error> {
         let mut flags = 0;
-        let mut monochrome = self.monochrome;
 
         let mut waveform_mode = match mode {
             UpdateMode::Gui => EINK_GL16_MODE,
             UpdateMode::Partial => EINK_GLR16_MODE,
-            UpdateMode::Full => {
-                monochrome = false;
-                EINK_GC16_MODE
-            },
+            UpdateMode::Full => EINK_GC16_MODE,
             UpdateMode::Fast => EINK_A2_MODE,
             UpdateMode::FastMono => {
                 flags |= EINK_MONOCHROME;
@@ -369,13 +363,6 @@ impl Framebuffer for KoboFramebuffer2 {
 
         if waveform_mode == EINK_GLR16_MODE || waveform_mode == EINK_GLD16_MODE {
             flags |= EINK_REGAL_MODE;
-        }
-
-        if monochrome && waveform_mode != EINK_A2_MODE {
-            waveform_mode = EINK_DU_MODE;
-            if !self.dithered {
-                flags |= EINK_DITHERING_Y1;
-            }
         }
 
         let area: AreaInfo = (*rect).into();
@@ -468,14 +455,6 @@ impl Framebuffer for KoboFramebuffer2 {
 
     fn inverted(&self) -> bool {
         self.inverted
-    }
-
-    fn set_monochrome(&mut self, enable: bool) {
-        self.monochrome = enable;
-    }
-
-    fn monochrome(&self) -> bool {
-        self.monochrome
     }
 
     fn set_dithered(&mut self, enable: bool) {

@@ -28,6 +28,8 @@ cp libs/libmupdf.so dist/libs
 cp -R hyphenation-patterns dist
 cp -R keyboard-layouts dist
 cp -R bin dist
+# The calculator's interpreter, which Plato's release still ships.
+rm -rf dist/bin/ivy
 cp -R scripts dist
 cp -R icons dist
 cp -R resources dist

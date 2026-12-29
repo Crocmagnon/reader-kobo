@@ -20,8 +20,6 @@ use plato_core::view::common::{toggle_input_history_menu, toggle_keyboard_layout
 use plato_core::view::frontlight::FrontlightWindow;
 use plato_core::view::menu::Menu;
 use plato_core::view::dictionary::Dictionary as DictionaryApp;
-use plato_core::view::calculator::Calculator;
-use plato_core::view::sketch::Sketch;
 use plato_core::view::touch_events::TouchEvents;
 use plato_core::view::rotation_values::RotationValues;
 use plato_core::document::sys_info_as_html;
@@ -76,7 +74,6 @@ enum TaskId {
 struct HistoryItem {
     view: Box<dyn View>,
     rotation: i8,
-    monochrome: bool,
     dithered: bool,
 }
 
@@ -136,7 +133,6 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
     let battery: Box<dyn Battery> = Box::new(crate::kindle::KindleBattery::new()?);
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let battery = platform.battery()?;
-
 
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let levels = settings.frontlight_levels;
@@ -1055,7 +1051,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     history.push(HistoryItem {
                         view,
                         rotation,
-                        monochrome: context.fb.monochrome(),
                         dithered,
                     });
                     view = next_view;
@@ -1089,7 +1084,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 history.push(HistoryItem {
                     view,
                     rotation: context.display.rotation,
-                    monochrome: context.fb.monochrome(),
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
@@ -1102,20 +1096,13 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 history.push(HistoryItem {
                     view,
                     rotation: context.display.rotation,
-                    monochrome: context.fb.monochrome(),
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
             },
             Event::Select(EntryId::Launch(app_cmd)) => {
                 view.children_mut().retain(|child| !child.is::<Menu>());
-                let monochrome = context.fb.monochrome();
                 let mut next_view: Box<dyn View> = match app_cmd {
-                    AppCmd::Sketch => {
-                        context.fb.set_monochrome(true);
-                        Box::new(Sketch::new(context.fb.rect(), &mut rq, &mut context))
-                    },
-                    AppCmd::Calculator => Box::new(Calculator::new(context.fb.rect(), &tx, &mut rq, &mut context)?),
                     AppCmd::Dictionary { ref query, ref language } => Box::new(DictionaryApp::new(context.fb.rect(), query,
                                                                                                   language, &tx, &mut rq, &mut context)),
                     AppCmd::Translate { ref query, ref source, ref target } => {
@@ -1136,7 +1123,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 history.push(HistoryItem {
                     view,
                     rotation: context.display.rotation,
-                    monochrome,
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
@@ -1147,9 +1133,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     view = item.view;
                     if view.is::<Home>() {
                         context.settings.resume_in_book = false;
-                    }
-                    if item.monochrome != context.fb.monochrome() {
-                        context.fb.set_monochrome(item.monochrome);
                     }
                     if item.dithered != context.fb.dithered() {
                         context.fb.set_dithered(item.dithered);

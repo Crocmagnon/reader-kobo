@@ -1,7 +1,7 @@
 use crate::wifi::WifiMode;
 use std::sync::mpsc;
 use chrono::Local;
-use crate::device::CURRENT_DEVICE;
+use crate::device::{CURRENT_DEVICE, Device, Model};
 use crate::settings::{ButtonScheme, RotationLock};
 use crate::framebuffer::UpdateMode;
 use crate::geom::{Point, Rectangle};
@@ -9,8 +9,6 @@ use super::{View, RenderQueue, RenderData, ViewId, AppCmd, EntryId, EntryKind};
 use super::menu::{Menu, MenuKind};
 use super::notification::Notification;
 use crate::context::Context;
-use crate::reader_hub::ui as reader_hub;
-use super::reader::Reader;
 
 pub fn shift(view: &mut dyn View, delta: Point) {
     *view.rect_mut() += delta;
@@ -63,6 +61,56 @@ pub fn transfer_notifications(view1: &mut dyn View, view2: &mut dyn View, rq: &m
     }
 }
 
+fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
+    let rotation = device.to_canonical(context.display.rotation);
+    let angles = (0..4).map(|n|
+        EntryKind::RadioButton((n as i16 * 90).to_string(),
+                               EntryId::Rotate(device.from_canonical(n)),
+                               n == rotation));
+    let mut rotate = Vec::new();
+    if device.has_gyroscope() {
+        let lock = context.settings.rotation_lock;
+        let choice = |label: &str, value: Option<RotationLock>|
+            EntryKind::RadioButton(label.to_string(), EntryId::SetRotationLock(value), lock == value);
+        rotate.extend([choice("Auto", None),
+                       choice("Portrait", Some(RotationLock::Portrait)),
+                       choice("Landscape", Some(RotationLock::Landscape)),
+                       choice("Ignore", Some(RotationLock::Current)),
+                       EntryKind::Separator]);
+    }
+    rotate.extend(angles);
+
+    let mut entries = vec![EntryKind::SubMenu("Rotation".to_string(), rotate)];
+    if device.has_page_turn_buttons() {
+        let scheme = context.settings.button_scheme;
+        let schemes = [ButtonScheme::Natural, ButtonScheme::Inverted].into_iter()
+            .map(|s| EntryKind::RadioButton(s.to_string(), EntryId::SetButtonScheme(s), scheme == s))
+            .collect();
+        entries.push(EntryKind::SubMenu("Button Scheme".to_string(), schemes));
+    }
+
+    let mut system = vec![EntryKind::Command("About".to_string(), EntryId::About),
+                          EntryKind::Command("System Info".to_string(), EntryId::SystemInfo)];
+    if let Some(ssh) = context.ssh.as_ref() {
+        system.push(EntryKind::SubMenu("SSH".to_string(), crate::ssh::menu_entries(&ssh.status())));
+    }
+    system.extend([EntryKind::Command("Touch Events".to_string(), EntryId::Launch(AppCmd::TouchEvents)),
+                   EntryKind::Command("Rotation Values".to_string(), EntryId::Launch(AppCmd::RotationValues))]);
+
+    let mut quit = Vec::new();
+    if device.model != Model::KindleVoyage {
+        quit.extend([EntryKind::Command("Restart".to_string(), EntryId::Restart),
+                     EntryKind::Command("Reboot".to_string(), EntryId::Reboot)]);
+    }
+    quit.push(EntryKind::Command("Quit".to_string(), EntryId::Quit));
+
+    entries.extend([EntryKind::Separator,
+                    EntryKind::Command("USB Connect".to_string(), EntryId::ConnectUsb),
+                    EntryKind::SubMenu("System".to_string(), system),
+                    EntryKind::SubMenu("Quit".to_string(), quit)]);
+    entries
+}
+
 pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
     if let Some(index) = locate_by_id(view, ViewId::MainMenu) {
         if let Some(true) = enable {
@@ -75,84 +123,7 @@ pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
             return;
         }
 
-        let rotation = CURRENT_DEVICE.to_canonical(context.display.rotation);
-        let rotate = (0..4).map(|n|
-            EntryKind::RadioButton((n as i16 * 90).to_string(),
-                                   EntryId::Rotate(CURRENT_DEVICE.from_canonical(n)),
-                                   n == rotation)
-        ).collect::<Vec<EntryKind>>();
-
-        let apps = vec![EntryKind::Command("Dictionary".to_string(),
-                                           EntryId::Launch(AppCmd::Dictionary { query: "".to_string(), language: "".to_string() })),
-                        EntryKind::Command("Translate".to_string(),
-                                           EntryId::Launch(AppCmd::Translate {
-                                                                query: "".to_string(),
-                                                                source: "auto".to_string(),
-                                                                target:  context.settings.languages[0].clone(),
-                                                           })),
-                        EntryKind::Command("Wikipedia".to_string(),
-                                           EntryId::Launch(AppCmd::Wiki { query: "".to_string() })),
-                        EntryKind::Command("Calculator".to_string(),
-                                           EntryId::Launch(AppCmd::Calculator)),
-                        EntryKind::Command("Sketch".to_string(),
-                                           EntryId::Launch(AppCmd::Sketch)),
-                        EntryKind::Separator,
-                        EntryKind::Command("Touch Events".to_string(),
-                                           EntryId::Launch(AppCmd::TouchEvents)),
-                        EntryKind::Command("Rotation Values".to_string(),
-                                           EntryId::Launch(AppCmd::RotationValues))];
-        let mut entries = vec![EntryKind::Command("About".to_string(),
-                                                  EntryId::About),
-                               EntryKind::Command("System Info".to_string(),
-                                                  EntryId::SystemInfo),
-                               EntryKind::Separator,
-                               EntryKind::CheckBox("Invert Colors".to_string(),
-                                                   EntryId::ToggleInverted,
-                                                   context.fb.inverted()),
-                               EntryKind::SubMenu("Wi-Fi".to_string(), wifi_entries(context)),
-                               EntryKind::Separator,
-                               EntryKind::SubMenu("Rotate".to_string(), rotate),
-                               EntryKind::Separator,
-                               EntryKind::SubMenu("Applications".to_string(), apps),
-                               EntryKind::Separator];
-
-        entries.push(EntryKind::Command("USB Connect".to_string(), EntryId::ConnectUsb));
-        if CURRENT_DEVICE.model != crate::device::Model::KindleVoyage {
-            entries.push(EntryKind::Command("Restart Plato".to_string(), EntryId::Restart));
-            entries.push(EntryKind::Command("Reboot".to_string(), EntryId::Reboot));
-        }
-        entries.push(EntryKind::Command("Quit".to_string(), EntryId::Quit));
-
-        if CURRENT_DEVICE.has_page_turn_buttons() {
-            let button_scheme = context.settings.button_scheme;
-            let button_schemes = vec![
-                EntryKind::RadioButton(ButtonScheme::Natural.to_string(), EntryId::SetButtonScheme(ButtonScheme::Natural), button_scheme == ButtonScheme::Natural),
-                EntryKind::RadioButton(ButtonScheme::Inverted.to_string(), EntryId::SetButtonScheme(ButtonScheme::Inverted), button_scheme == ButtonScheme::Inverted),
-            ];
-            entries.insert(5, EntryKind::SubMenu("Button Scheme".to_string(), button_schemes));
-        }
-
-        if CURRENT_DEVICE.has_gyroscope() {
-            let rotation_lock = context.settings.rotation_lock;
-            let gyro = vec![
-                EntryKind::RadioButton("Auto".to_string(), EntryId::SetRotationLock(None), rotation_lock.is_none()),
-                EntryKind::Separator,
-                EntryKind::RadioButton("Portrait".to_string(), EntryId::SetRotationLock(Some(RotationLock::Portrait)), rotation_lock == Some(RotationLock::Portrait)),
-                EntryKind::RadioButton("Landscape".to_string(), EntryId::SetRotationLock(Some(RotationLock::Landscape)), rotation_lock == Some(RotationLock::Landscape)),
-                EntryKind::RadioButton("Ignore".to_string(), EntryId::SetRotationLock(Some(RotationLock::Current)), rotation_lock == Some(RotationLock::Current)),
-            ];
-            entries.insert(5, EntryKind::SubMenu("Gyroscope".to_string(), gyro));
-        }
-
-        // After the insertions above, which count the entries.
-        if let Some(status) = context.ssh.as_ref().map(|ssh| ssh.status()) {
-            let wifi = entries.iter().position(|e| matches!(e, EntryKind::SubMenu(name, _) if name == "Wi-Fi"));
-            entries.insert(wifi.map_or(0, |i| i + 1), EntryKind::SubMenu("SSH".to_string(), crate::ssh::menu_entries(&status)));
-        }
-        if view.downcast_ref::<Reader>().is_some_and(|r| !r.is_ephemeral()) && reader_hub::book_open(context) {
-            entries.insert(0, EntryKind::Command("Synchroniser".to_string(), EntryId::ReaderHubSync));
-            entries.insert(1, EntryKind::Separator);
-        }
+        let entries = main_menu_entries(&CURRENT_DEVICE, context);
 
         let main_menu = Menu::new(rect, ViewId::MainMenu, MenuKind::DropDown, entries, context);
         rq.add(RenderData::new(main_menu.id(), *main_menu.rect(), UpdateMode::Gui));
@@ -200,7 +171,7 @@ fn wifi_entries(context: &Context) -> Vec<EntryKind> {
         .collect()
 }
 
-/// The main menu's « Wi-Fi » submenu, on its own, opened from the top bar's indicator.
+/// The Wi-Fi modes, opened from the top bar's indicator.
 pub fn toggle_wifi_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
     if let Some(index) = locate_by_id(view, ViewId::WifiMenu) {
         if let Some(true) = enable {
@@ -257,8 +228,7 @@ pub fn toggle_input_history_menu(view: &mut dyn View, id: ViewId, rect: Rectangl
             let menu_kind = match id {
                 ViewId::HomeSearchInput |
                 ViewId::ReaderSearchInput |
-                ViewId::DictionarySearchInput |
-                ViewId::CalculatorInput => MenuKind::DropDown,
+                ViewId::DictionarySearchInput => MenuKind::DropDown,
                 _ => MenuKind::Contextual,
             };
             let input_history_menu = Menu::new(rect, ViewId::InputHistoryMenu, menu_kind, entries, context);
@@ -327,4 +297,66 @@ pub fn about_text() -> String {
         crate::reader_hub::VERSION,
         env!("CARGO_PKG_VERSION")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc::Sender;
+    use super::*;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::ssh::{Ssh, Status};
+    use crate::view::Event;
+    use crate::view::intermission::tests::context;
+
+    struct FakeSsh;
+
+    impl Ssh for FakeSsh {
+        fn status(&self) -> Status {
+            Status { running: false, enabled: false, address: None, keys: 0 }
+        }
+        fn set(&self, _on: bool, _hub: &Sender<Event>) {}
+        fn repair(&self, _hub: &Sender<Event>) {}
+    }
+
+    /// One entry per item, a submenu's entries between brackets, a separator as `-`.
+    fn outline(entries: &[EntryKind]) -> String {
+        entries.iter().map(|entry| match entry {
+            EntryKind::Separator => "-".to_string(),
+            EntryKind::Message(..) => "…".to_string(),
+            EntryKind::SubMenu(name, entries) => format!("{name}[{}]", outline(entries)),
+            _ => entry.text().to_string(),
+        }).collect::<Vec<_>>().join(", ")
+    }
+
+    const ROTATE: &str = "0, 90, 180, 270";
+    const GYRO: &str = "Auto, Portrait, Landscape, Ignore, -";
+    const SYSTEM: &str = "About, System Info, Touch Events, Rotation Values";
+    const QUIT: &str = "Quit[Restart, Reboot, Quit]";
+
+    #[test]
+    fn main_menu_with_gyroscope_buttons_and_ssh() {
+        let library = TempDir::new("main-menu-full");
+        let mut context = context(&library);
+        context.ssh = Some(Box::new(FakeSsh));
+        let menu = outline(&main_menu_entries(&Device::new("storm", "384"), &context));
+        assert_eq!(menu, format!(
+            "Rotation[{GYRO}, {ROTATE}], Button Scheme[Natural, Inverted], -, USB Connect, \
+             System[About, System Info, SSH[…, Activer], Touch Events, Rotation Values], {QUIT}"));
+    }
+
+    #[test]
+    fn main_menu_without_gyroscope_buttons_nor_ssh() {
+        let library = TempDir::new("main-menu-bare");
+        let context = context(&library);
+        let menu = outline(&main_menu_entries(&Device::new("dahlia", ""), &context));
+        assert_eq!(menu, format!("Rotation[{ROTATE}], -, USB Connect, System[{SYSTEM}], {QUIT}"));
+    }
+
+    #[test]
+    fn a_kindle_voyage_only_quits() {
+        let library = TempDir::new("main-menu-voyage");
+        let context = context(&library);
+        let menu = outline(&main_menu_entries(&Device::new("kindle-voyage", ""), &context));
+        assert!(menu.ends_with("Quit[Quit]"), "{menu}");
+    }
 }
