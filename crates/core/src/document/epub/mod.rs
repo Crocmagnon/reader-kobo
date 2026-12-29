@@ -2207,6 +2207,31 @@ mod relayout_position_tests {
         }
         assert_eq!(portrait_offsets, vec![start; 6]);
     }
+
+    #[test]
+    fn five_larger_sizes_then_five_smaller_ones_return_to_the_same_offset() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contrib/unicode_test.epub");
+        let mut doc = EpubDocument::new(path).unwrap();
+        doc.engine.load_test_fonts();
+        doc.layout(600, 800, 11.0, 300);
+        let mut current = doc.resolve_location(Location::Exact(0)).unwrap();
+        for _ in 0..8 {
+            current = doc.resolve_location(Location::Next(current)).unwrap();
+        }
+        let start = current;
+        let mut anchor = None;
+        for size in [11.5, 12.0, 12.5, 13.0, 13.5, 13.0, 12.5, 12.0, 11.5, 11.0] {
+            doc.layout(600, 800, size, 300);
+            (current, anchor) = relayout_position(&mut doc, current, anchor);
+        }
+        assert_eq!(current, start);
+
+        // A page turned while the panel is open becomes the anchor.
+        let turned = doc.resolve_location(Location::Next(current)).unwrap();
+        doc.layout(600, 800, 11.5, 300);
+        let (_, anchor) = relayout_position(&mut doc, turned, anchor);
+        assert_eq!(anchor.map(|(offset, _)| offset), Some(turned));
+    }
 }
 
 #[cfg(test)]

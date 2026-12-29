@@ -12,6 +12,7 @@ mod results_label;
 mod chapter_counter;
 mod toc_view;
 mod footnote_popup;
+pub mod layout_setting;
 
 use std::thread;
 use std::sync::{Arc, Mutex};

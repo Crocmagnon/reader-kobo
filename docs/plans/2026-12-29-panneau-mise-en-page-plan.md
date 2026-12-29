@@ -40,7 +40,7 @@
 - Elle réapplique `extra_css`, met `margin_applied` à `true` pour une marge, met `self.font_size` à jour, vide `cache` et `text`, puis redessine. L'indicateur de chargement (`likely_slow`) est conservé.
 - Tous les calculs de mise en page lisent `settings.reader` : ouverture, `resize`, recherche, comptage des pages, notes de bas de page, bascule de la barre de progression. `screen_margin_width`, `extra_css` et `show_progress_bar` restent propres au livre.
 
-- [ ] Tests vus en échec d'abord : `Stepper::next` pour 11,3 → 11,5 et 11,0 ; 11,5 → 12,0 ; bornes → `None` ; 1,2 → 1,3 sans dérive après 13 pas ; textes « 11,5 », « 12 », « 1,2 », « 5 mm », « 0 », « +0,5 », « −1 ». Au niveau du document, sur `contrib/unicode_test.epub` : cinq « + » puis cinq « − » de taille rendent le même offset ; après un changement de page, l'ancre est la nouvelle page.
+- [x] Tests vus en échec d'abord : `Stepper::next` pour 11,3 → 11,5 et 11,0 ; 11,5 → 12,0 ; bornes → `None` ; 1,2 → 1,3 sans dérive après 13 pas ; textes « 11,5 », « 12 », « 1,2 », « 5 mm », « 0 », « +0,5 », « −1 ». Au niveau du document, sur `contrib/unicode_test.epub` : cinq « + » puis cinq « − » de taille rendent le même offset ; après un changement de page, l'ancre est la nouvelle page.
 - [ ] Implémenter ; `grep` ne trouve plus de lecture de `r.font_size`, `font_family`, `font_weight`, `margin_width`, `text_align`, `line_height` d'un `ReaderInfo` dans `view/reader/` ; `cargo test -p plato-core` vert ; commit.
 
 ### Tâche 2 : le panneau
