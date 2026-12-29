@@ -1,0 +1,109 @@
+# Mise en page : un panneau, un seul réglage pour tous les livres
+
+Date : 2026-12-29 · Statut : à approuver · Issues : [#155](https://github.com/Crocmagnon/reader-kobo/issues/155), puis [#156](https://github.com/Crocmagnon/reader-kobo/issues/156)
+
+## Intention
+
+Gabriel préfère lire que régler sa liseuse. Il ne règle rien livre par livre. Quand il ajuste la mise en page, il veut voir l'effet sur un vrai texte, en général dans un livre, puis garder le résultat.
+
+La barre actuelle fait l'inverse : sept réglages présentés de trois façons, affichés à chaque ouverture, avec des menus de valeurs trop fines, et qui ne valent que pour le livre ouvert. Les étendre aux autres livres demande un appui long que rien n'annonce.
+
+## Objectifs
+
+- Une seule mise en page pour tous les EPUB et HTML.
+- La régler depuis un livre, avec la page sous les yeux.
+- Tous les réglages présentés et touchés de la même manière.
+- Rien de tout cela à l'écran quand on veut seulement tourner les pages, chercher ou ouvrir la table des matières.
+
+## Non-objectifs
+
+- Les PDF, DjVu et images : leur barre (contraste, gris, recadrage, marge) ne change pas, ces réglages dépendent du document.
+- La calculatrice, qui a ses propres menus de taille et de marge.
+- La modale de luminosité : seconde PR, voir plus bas.
+- Traduire le reste de l'interface.
+
+**Ce serait raté si** le panneau faisait perdre la page en cours, ou si un livre gardait en douce une mise en page différente des autres.
+
+## Ce qu'on voit
+
+Les barres d'un livre EPUB ou HTML perdent leurs deux lignes de réglages. En bas, il reste :
+
+```
+[Aa] ──────────●───────────────────── [recherche]
+ ‹   Chapitre 4 · …            128 / 412 (31 %)  ›
+```
+
+« Aa » prend la place de l'icône des thèmes. Un appui ferme les barres et ouvre le panneau en bas de l'écran :
+
+```
+│  …le texte du livre…                   │
+├────────────────────────────────────────┤
+│  Taille            −    11,5    +      │
+│  Interligne        −    1,2     +      │
+│  Marges            −    5 mm    +      │
+│  Graisse           −     0      +      │
+│  Police                 Literata   ›   │
+│  Alignement             Justifié   ›   │
+└────────────────────────────────────────┘
+```
+
+| Réglage | Pas | Bornes |
+|---|---|---|
+| Taille | 0,5 | `min-font-size` à `max-font-size` (5,5 à 16,5 par défaut) |
+| Interligne | 0,1 | 1,0 à 2,5 |
+| Marges | 1 mm | `min-margin-width` à `max-margin-width` (0 à 10 mm par défaut) |
+| Graisse | 0,5 | −3 à +3 |
+| Police | liste | les polices installées |
+| Alignement | liste | les alignements existants |
+
+- **« − » et « + »** changent la valeur d'un pas et la page se remet en page aussitôt. Une valeur hors de la grille (11,3) va au multiple voisin dans le sens demandé (11,5 ou 11). À une borne, le bouton est grisé.
+- **Police et Alignement** ouvrent la liste des choix, sans « Use default ». Toute la ligne se touche.
+- **Zone touchée** : elle noircit en entier, qu'on touche une icône, un signe ou un texte.
+- **Fermer** : un appui hors du panneau, ou le bouton retour s'il existe. Cet appui ne tourne pas la page.
+- **En paysage** : deux colonnes de trois lignes, pour laisser du texte visible.
+- Les nombres s'écrivent à la française, sans décimale inutile.
+
+## Comportement
+
+- **Portée.** Chaque changement s'écrit dans la section `[reader]` des réglages. Le livre ouvert le montre tout de suite, les autres à leur prochaine ouverture. `Settings.toml` est enregistré à la fermeture du panneau. Si l'écriture échoue, un message le dit.
+- **Livres déjà réglés à part.** Ils suivent le réglage commun (accord de Gabriel). Leurs valeurs restent dans leurs métadonnées, mais plus rien ne les lit : ni l'ouverture du livre, ni les notes de bas de page, ni la rotation, ni la bascule de la barre de progression. Conséquence : au premier livre ouvert après la mise à jour, la mise en page peut changer ; il suffit de la régler une fois.
+- **Position.** La page affichée à l'ouverture du panneau sert d'ancre à tous les changements jusqu'à sa fermeture. Appuyer sur « + » puis « − » ramène exactement à la même page, et une série d'appuis ne fait pas reculer dans le livre. L'ADR `2026-12-19-ancre-de-position-a-la-rotation.md` décrit ce recul, laissé tel quel pour ces réglages.
+- **Aucun appui perdu.** Aujourd'hui, un réglage est ignoré sans rien dire tant qu'une tâche de fond (recherche, comptage des pages) tient le document. Dans le panneau, la valeur affichée et la page doivent toujours finir d'accord.
+- **Rotation et veille** : le panneau se ferme, réglages enregistrés.
+
+## Thèmes
+
+Ils quittent l'interface : icône, menu, fenêtres et entrées du menu du titre. Les thèmes spéciaux `__inverted` et `__uninverted`, appliqués au changement de mode nuit, ne le sont plus. Le code devenu inutilisé est supprimé. La liste `themes` de `Settings.toml` est conservée telle quelle, sans effet.
+
+Disparaissent aussi : l'appui long « définir par défaut », « Use default » et « Use default settings », sans objet avec un réglage unique, et `line-height-gradient`, remplacé par le pas de 0,1.
+
+## Approches
+
+- **A. Un panneau ouvert depuis le livre** : retenu par Gabriel le 2026-12-29. L'effet se voit sur la vraie page et rien ne traîne pendant la lecture. Contreparties : un appui de plus pour régler, et le bas de la page caché.
+- **B. Une page de réglages à part, avec un extrait** : plus de place, mais l'aperçu ne serait pas le livre.
+- **C. Garder la barre et l'uniformiser** : moins de travail, mais des réglages rarement touchés resteraient affichés à chaque ouverture.
+
+## Livraison
+
+1. **PR 1 : le panneau de mise en page** (#155 pour le livre) : tout ce qui précède.
+2. **PR 2 : la modale de luminosité** (#156, et #155 pour la lumière). Intensité et chaleur reprennent la ligne « − valeur + », en valeurs entières. Le sort des préréglages et de « Guess » reste à décider avec Gabriel ; cette PR aura sa propre conception courte.
+
+## Vérification
+
+- **Tests unitaires** : pas, bornes et valeurs hors grille ; retour à la même page après une série d'appuis ; valeurs propres à un livre ignorées à l'ouverture.
+- **Scénario de bout en bout** : ouvrir le panneau, changer la taille, revenir à la même page, fermer, ouvrir un autre livre et y retrouver la taille. La suite complète reste sous 3 min 30.
+- **Captures** en portrait et en paysage.
+- **Essai sur liseuse** : lisibilité, rapidité d'un appui dans un gros livre, traces d'affichage.
+- `doc/MANUAL.md`, `doc/THEMES.md` et `README.md` suivent le changement.
+
+## Laissé au constructeur
+
+La structure du composant « − valeur + » (la PR 2 le réutilise), le dessin de l'icône « Aa », les dimensions exactes, et la façon d'attendre les tâches de fond.
+
+## Plus tard
+
+- Regrouper les appuis rapides en une seule remise en page, si l'essai montre une attente gênante.
+- Appui maintenu sur « − » ou « + » pour défiler.
+- Le mauvais affichage du slider de navigation pendant le glisser.
+- La même remise à plat pour la barre des PDF.
+- Les autres menus à décharger : audit de l'issue [#149](https://github.com/Crocmagnon/reader-kobo/issues/149).
