@@ -49,8 +49,10 @@ legacy() {
 
 	if [ -e "$ANDROID_MODULE" ]; then
 		MODULE_PARAMETERS="idVendor=${VENDOR_ID} idProduct=${PRODUCT_ID} iManufacturer=Kobo iProduct=eReader-${FIRMWARE_VERSION} iSerialNumber=${SERIAL_NUMBER}"
+		# As Nickel does: with stall=1, the Sage's USB controller leaves the computer waiting 30 s
+		# for an answer, then again after each reset.
 		# shellcheck disable=SC2086
-		insmod "$ANDROID_MODULE" file="$PARTITIONS" stall=1 removable=1 $MODULE_PARAMETERS
+		insmod "$ANDROID_MODULE" file="$PARTITIONS" stall=0 removable=1 $MODULE_PARAMETERS
 	else
 		GADGETS=/drivers/${PLATFORM}/usb/gadget
 
