@@ -2477,7 +2477,7 @@ impl Reader {
     fn toggle_layout_panel(&mut self, open: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate_by_id(self, ViewId::LayoutPanel) {
             if open { return; }
-            self.close_layout_value(hub, rq, context);
+            self.close_layout_value(rq, context);
             rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
             self.children.remove(index);
             // A list of the panel has nothing to stay over.
@@ -2523,13 +2523,14 @@ impl Reader {
         hub.send(Event::Focus(Some(input_id))).ok();
     }
 
-    fn close_layout_value(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+    fn close_layout_value(&mut self, rq: &mut RenderQueue, context: &mut Context) {
         let Some(index) = locate_by_id(self, ViewId::LayoutValue) else { return };
         for child in self.children.drain(index - 2 ..= index) {
             rq.add(RenderData::expose(*child.rect(), UpdateMode::Gui));
         }
         context.kb_rect = Rectangle::default();
-        hub.send(Event::Focus(None)).ok();
+        // Not sent through the hub: going to sleep, the sleep screen takes what comes from there.
+        self.focus = None;
     }
 
     /// Writes one of the settings common to all books and lays the open book out again.
@@ -5047,7 +5048,7 @@ impl View for Reader {
                 true
             },
             Event::Close(ViewId::LayoutValue) => {
-                self.close_layout_value(hub, rq, context);
+                self.close_layout_value(rq, context);
                 true
             },
             Event::Show(ViewId::LayoutPanel) => {
@@ -5421,5 +5422,35 @@ impl View for Reader {
 
     fn id(&self) -> Id {
         self.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+    use crate::helpers::load_json;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::intermission::tests::context;
+
+    #[test]
+    fn closing_the_value_input_frees_the_page_without_waiting_for_an_event() {
+        let library = TempDir::new("layout-value");
+        let mut context = context(&library);
+        let layout = concat!(env!("CARGO_MANIFEST_DIR"), "/../../keyboard-layouts/english.json");
+        context.keyboard_layouts.insert("English".to_string(), load_json(layout).unwrap());
+        let (hub, events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        // Empty: laying out text takes fonts the test directory does not have.
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        reader.open_layout_value(Stepper::FontSize, &hub, &mut rq, &mut context);
+        for event in events.try_iter() {
+            crate::view::handle_event(&mut reader, &event, &hub, &mut Bus::new(), &mut rq, &mut context);
+        }
+        assert_eq!(reader.focus, Some(ViewId::LayoutValueInput(Stepper::FontSize)));
+        // Going to sleep: what is then sent to the hub is taken by the sleep screen.
+        reader.close_layout_value(&mut rq, &mut context);
+        assert_eq!(reader.focus, None);
     }
 }
