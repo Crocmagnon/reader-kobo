@@ -1,12 +1,12 @@
 # SSH access
 
-Recent Kobo firmwares carry their own ssh server, off by default (seen on 4.38.23852, on the Sage and the Libra H₂O, and on 4.46.23852, on the Libra Colour). With it, a build can be installed and the logs read without a USB cable. As shipped it lets the first comer in as root and choose the password: `contrib/ssh/setup-ssh.sh` turns it on for one ssh key only.
+Recent Kobo firmwares carry their own ssh server, off by default (seen on 4.38.23852, on the Sage and the Libra H₂O, and on 4.46.23852, on the Libra Colour). With it, a build can be installed and the logs read without a USB cable. As shipped it lets the first comer in as root and choose the password: `contrib/ssh/setup-ssh.sh` turns it on for your own ssh keys only.
 
 The commands below run on the computer, from the repository, in bash or fish. Replace `<ip>` with the e-reader's address.
 
 ## Turning it on
 
-1. Share the e-reader over USB, from Nickel. `ExcludeSyncFolders` must already be set ([README](../README.md), Installation, step 1). With `<mount>` the e-reader's folder and your own public key:
+1. Share the e-reader over USB, from Nickel. `ExcludeSyncFolders` must already be set ([README](../README.md), Installation, step 1). With `<mount>` the e-reader's folder and your own public key (`id.pub` takes several, one per line: one per computer):
 
    ```sh
    mkdir -p <mount>/.adds/ssh
@@ -15,11 +15,11 @@ The commands below run on the computer, from the repository, in bash or fish. Re
    cp contrib/ssh/nickelmenu-ssh <mount>/.adds/nm/ssh
    ```
 
-   Do not rename `.kobo/ssh-disabled` by hand: the server would start without the key.
+   Do not rename `.kobo/ssh-disabled` by hand: the server would start without the keys.
 2. Eject the e-reader, then tap « Activer SSH » in NickelMenu (restart the e-reader if the entry does not show up). It says « SSH prêt, par clé seulement » and, when the Wi-Fi is on, the address. If it says « ÉCHEC », do not restart: fix what it names and tap again.
 3. Restart the e-reader: the server only starts with it. Then, with the Wi-Fi on, `ssh root@<ip>` opens a shell.
 
-Check that nobody gets in without the key; this must answer « Permission denied (publickey) »:
+Check that nobody gets in without a key; this must answer « Permission denied (publickey) »:
 
 ```sh
 ssh -o PubkeyAuthentication=no root@<ip>
@@ -29,7 +29,7 @@ Good to know:
 
 - The server answers only while the e-reader is awake with its Wi-Fi on. Reserve its address in the router to keep it.
 - A Kobo firmware update may bring the original configuration back, which lets anyone on the network in as root. Before updating, turn the server off (next point); after, tap « Activer SSH », then restart.
-- To change the key, replace `.adds/ssh/id.pub` and tap « Activer SSH »: only the new key is accepted.
+- To add or remove a key, edit `.adds/ssh/id.pub` and tap « Activer SSH »: only the keys in the file are accepted.
 - To turn it off, rename `.kobo/ssh-enabled` to `ssh-disabled` and restart. To turn it on again, use « Activer SSH », not the file.
 - `scp` and `rsync` do not work: the e-reader has neither, nor an sftp server. Use `tar` and `cat` as below.
 - The three e-readers tried share the same host key, which comes with the firmware: it does not tell one from another. `ssh root@<ip> cat /mnt/onboard/.kobo/version` does (the last digits are the model: 383 Sage, 384 Libra H₂O, 390 Libra Colour).
