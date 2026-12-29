@@ -19,8 +19,6 @@ use crate::view::intermission::Intermission;
 use crate::view::reader::Reader;
 use crate::wifi::Action;
 
-pub const SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(15);
-const PREPARE_SUSPEND_WAIT_DELAY: Duration = Duration::from_secs(3);
 const SLEEP_SYNC_LIMIT: Duration = Duration::from_secs(20);
 
 /// How far asleep: `Preparing` until `PrepareSuspend`, then `Syncing` while the sleep sync of
@@ -30,6 +28,21 @@ pub enum Stage {
     Preparing,
     Syncing(u32),
     Suspending,
+}
+
+/// The waits of the way to sleep. The default ones are the reader's; tests shorten them.
+#[derive(Debug, Clone, Copy)]
+pub struct Delays {
+    /// From the sleep screen to `PrepareSuspend`.
+    pub prepare: Duration,
+    /// Before `Suspend`, and between two tries.
+    pub retry: Duration,
+}
+
+impl Default for Delays {
+    fn default() -> Self {
+        Delays { prepare: Duration::from_secs(3), retry: Duration::from_secs(15) }
+    }
 }
 
 /// Whom a `NetUp` reaches.
@@ -44,6 +57,7 @@ pub enum NetUp {
 
 #[derive(Default)]
 pub struct Sleep {
+    delays: Delays,
     /// Dropping the receiver cancels the stage's timer.
     current: Option<(Stage, Receiver<()>)>,
     /// A `NetUp` the views haven't got, heard under the sleep screen: a view waiting for the
@@ -52,6 +66,11 @@ pub struct Sleep {
 }
 
 impl Sleep {
+    /// Awake, with these waits.
+    pub fn new(delays: Delays) -> Sleep {
+        Sleep { delays, ..Sleep::default() }
+    }
+
     /// `None`: awake.
     pub fn stage(&self) -> Option<Stage> {
         self.current.as_ref().map(|current| current.0)
@@ -109,7 +128,7 @@ impl Sleep {
         notification::dismiss(view, context);
         let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, context);
         rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
-        self.enter(Stage::Preparing, PREPARE_SUSPEND_WAIT_DELAY, hub);
+        self.enter(Stage::Preparing, self.delays.prepare, hub);
         view.children_mut().push(Box::new(interm) as Box<dyn View>);
     }
 
@@ -168,13 +187,13 @@ impl Sleep {
     fn suspend(&mut self, hub: &Hub, context: &mut Context) -> Option<Action> {
         let action = context.wifi.suspend();
         // https://github.com/koreader/koreader/commit/71afe36
-        self.enter(Stage::Suspending, SUSPEND_WAIT_DELAY, hub);
+        self.enter(Stage::Suspending, self.delays.retry, hub);
         action
     }
 
     /// Sends `Suspend` again later: the device couldn't sleep, or woke up by itself.
     pub fn retry_suspend(&mut self, hub: &Hub) {
-        self.enter(Stage::Suspending, SUSPEND_WAIT_DELAY, hub);
+        self.enter(Stage::Suspending, self.delays.retry, hub);
     }
 
     /// Removes the sleep screen and returns the Wi-Fi action to carry out, after turning the

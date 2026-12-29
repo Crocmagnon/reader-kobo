@@ -11,7 +11,7 @@ use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::input::InputEvent;
 use plato_core::lightsensor::LightSensor;
 use plato_core::rtc::Rtc;
-use plato_core::sleep::Stage;
+use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::{Event, View};
 use plato_core::wifi::{Action, Radio};
@@ -42,6 +42,10 @@ pub trait Platform {
     fn read_radio(&self) -> Option<Radio>;
     fn log_signal(&self);
     fn essid(&self) -> String;
+    /// How long the loop waits on the way to sleep.
+    fn sleep_delays(&self) -> Delays {
+        Delays::default()
+    }
     /// Returns on wake-up.
     fn suspend(&mut self);
     /// Brings the hardware back after `suspend`.
