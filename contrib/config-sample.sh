@@ -1,3 +1,5 @@
+# shellcheck shell=sh
+
 # Don't set the framebuffer's depth.
 # unset PLATO_SET_FRAMEBUFFER_DEPTH
 

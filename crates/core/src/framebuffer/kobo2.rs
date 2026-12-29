@@ -491,10 +491,13 @@ impl Framebuffer for KoboFramebuffer2 {
         self.dithered
     }
 
+    // Pixels: `var_info.width` and `height` are the panel's size in millimetres.
+    #[allow(clippy::misnamed_getters)]
     fn width(&self) -> u32 {
         self.var_info.xres
     }
 
+    #[allow(clippy::misnamed_getters)]
     fn height(&self) -> u32 {
         self.var_info.yres
     }

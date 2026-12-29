@@ -2893,7 +2893,7 @@ mod tests {
         assert_eq!(words[0].position.x, 45); // 36 + 6 padding + 3 margin.
         assert_eq!(words[3].position.x, 0);
         let pixmap = engine.render_page(&pages[0], 1.0, 1, &mut TestImages).unwrap();
-        assert!(pixmap.data.iter().any(|&sample| sample == 0));
+        assert!(pixmap.data.contains(&0));
     }
 
     #[test]

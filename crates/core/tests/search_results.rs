@@ -12,7 +12,7 @@ fn render_incremental_results_preview() {
     let list=SearchResults::new(rect,"morning light".into(),hits,false,0);
     let mut fb=Pixmap::new(1264,1680,1);
     list.render(&mut fb,rect,&mut fonts);
-    assert!(fb.data().iter().any(|&p|p==0));
-    assert!(fb.data().iter().any(|&p|p==255));
+    assert!(fb.data().contains(&0));
+    assert!(fb.data().contains(&255));
     fb.save("/tmp/plato-search-results-preview.png").unwrap();
 }

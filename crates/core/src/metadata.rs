@@ -413,7 +413,7 @@ impl Info {
     // is a non-breaking space
     pub fn alphabetic_author(&self) -> &str {
         self.author.split(',').next()
-                     .and_then(|a| a.split(' ').last())
+                     .and_then(|a| a.split(' ').next_back())
                      .unwrap_or_default()
     }
 
@@ -438,7 +438,7 @@ impl Info {
 
     pub fn label(&self) -> String {
         if !self.author.is_empty() {
-            format!("{} · {}", self.title(), &self.author)
+            format!("{} · {}", self.title(), self.author)
         } else {
             self.title()
         }
@@ -844,7 +844,7 @@ pub fn extract_metadata_from_document(prefix: &Path, info: &mut Info) {
             }
         },
         _ => {
-                eprintln!("Don't know how to extract metadata from {}.", &info.file.kind);
+                eprintln!("Don't know how to extract metadata from {}.", info.file.kind);
         },
     }
 }
@@ -958,7 +958,5 @@ pub fn file_name_from_info(info: &Info) -> String {
     base = format!("{}.{}", base, info.file.kind);
     base.replace("..", ".")
         .replace('/', " ")
-        .replace('?', "")
-        .replace('!', "")
-        .replace(':', "")
+        .replace(['?', '!', ':'], "")
 }

@@ -3,6 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 out="${1:-/tmp/plato-font-weight}"
 mkdir -p "$out"
+# The compiler flags must be split into words.
+# shellcheck disable=SC2046
 cc -Wall -Wextra -Werror -O2 tools/font-weight-prototype/render.c \
   $(pkg-config --cflags --libs freetype2 harfbuzz) -lm -o "$out/render"
 for spec in 'NotoSans-Regular.ttf|Noto Sans|sans' 'NotoSerif-Regular.ttf|Noto Serif|serif' 'SourceCodeVariable-Roman.otf|Source Code Variable (default weight)|mono'; do

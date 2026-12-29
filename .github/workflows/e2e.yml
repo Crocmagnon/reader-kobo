@@ -91,7 +91,7 @@ jobs:
       - name: Run the scenarios
         # Shorter than the job's limit, which would end the job without keeping the logs.
         timeout-minutes: 12
-        run: python3 -u tools/e2e/run.py
+        run: mise run e2e
 
       - name: Keep the logs and screenshots
         if: ${{ failure() }}

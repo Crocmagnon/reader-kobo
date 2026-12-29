@@ -1,6 +1,7 @@
 name: rust tests
 
-# `cargo test --workspace` on the host, against MuPDF built by tools/dev-env.sh.
+# Every hook of .pre-commit-config.yaml on all files: shellcheck, Clippy, `cargo test --workspace`
+# against the MuPDF of mise.toml, and the script tests.
 # The reader_hub_integration tests are #[ignore]d: they need reader-hub's local stack.
 
 on:
@@ -29,5 +30,5 @@ jobs:
 
       - uses: ./.github/actions/host-build
 
-      - name: Test
-        run: cargo test --workspace --locked --no-fail-fast
+      - name: Lint and test
+        run: prek run --all-files --verbose

@@ -80,7 +80,7 @@ fn update_token(client: &Client, session: &mut Session, settings: &Settings) -> 
         "password": &settings.password,
     });
 
-    let url = format!("{}/oauth/v2/token", &settings.base_url);
+    let url = format!("{}/oauth/v2/token", settings.base_url);
 
     let response = client.post(&url)
                          .json(&query)
@@ -173,10 +173,10 @@ fn main() -> Result<(), Error> {
     if let Ok(contents) = fs::read_to_string(URLS_PATH) {
         for line in contents.lines() {
             let query = json!({"url": line});
-            let url = format!("{}/api/entries", &settings.base_url);
+            let url = format!("{}/api/entries", settings.base_url);
             let response = client.post(&url)
                                  .header(reqwest::header::AUTHORIZATION,
-                                         format!("Bearer {}", &session.access_token.data))
+                                         format!("Bearer {}", session.access_token.data))
                                  .json(&query)
                                  .send();
             let response = response.unwrap();
@@ -231,11 +231,11 @@ fn main() -> Result<(), Error> {
                         if let Some(id) = entry.get("identifier")
                                                .and_then(JsonValue::as_str)
                                                .and_then(|v| v.parse::<u64>().ok()) {
-                            let url = format!("{}/api/entries/{}", &settings.base_url, id);
+                            let url = format!("{}/api/entries/{}", settings.base_url, id);
                             let query = json!({"archive": 1});
                             let response = client.patch(&url)
                                                  .header(reqwest::header::AUTHORIZATION,
-                                                         format!("Bearer {}", &session.access_token.data))
+                                                         format!("Bearer {}", session.access_token.data))
                                                  .json(&query)
                                                  .send();
                             let response = response.unwrap();
@@ -306,7 +306,7 @@ fn main() -> Result<(), Error> {
     let mut page = 1;
     let mut pages_count = 0;
     let last_downloads_count = session.downloads_count;
-    let url = format!("{}/api/entries", &settings.base_url);
+    let url = format!("{}/api/entries", settings.base_url);
     let mut query = json!({
         "since": session.since,
         "sort": "updated",
@@ -324,7 +324,7 @@ fn main() -> Result<(), Error> {
     'outer: loop {
         let entries: JsonValue = client.get(&url)
                                        .header(reqwest::header::AUTHORIZATION,
-                                               format!("Bearer {}", &session.access_token.data))
+                                               format!("Bearer {}", session.access_token.data))
                                        .query(&query)
                                        .send()?
                                        .json()?;
@@ -416,7 +416,7 @@ fn main() -> Result<(), Error> {
 
                 let response = client.get(&url)
                                      .header(reqwest::header::AUTHORIZATION,
-                                             format!("Bearer {}", &session.access_token.data))
+                                             format!("Bearer {}", session.access_token.data))
                                      .send()
                                      .and_then(|mut body| body.copy_to(&mut file));
 

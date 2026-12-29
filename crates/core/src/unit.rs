@@ -10,16 +10,6 @@ pub fn pt_to_px(pt: f32, dpi: u16) -> f32 {
 }
 
 #[inline]
-pub fn pc_to_px(pc: f32, dpi: u16) -> f32 {
-    pc * (dpi as f32 / PICAS_PER_INCH)
-}
-
-#[inline]
-pub fn in_to_px(inc: f32, dpi: u16) -> f32 {
-    inc * (dpi as f32)
-}
-
-#[inline]
 pub fn mm_to_px(mm: f32, dpi: u16) -> f32 {
     mm * (dpi as f32 / MILLIMETERS_PER_INCH)
 }

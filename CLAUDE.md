@@ -8,3 +8,18 @@ Vision and cross-repository tracking of the reader-hub ecosystem (open threads, 
 - What the end-to-end scenarios (`tools/e2e`, run by the CI) can check is not tried on the e-reader; add the missing scenario rather than ask for a trial. A PR needs a test on the e-reader when it changes what is installed there and any of these holds: it touches code the emulator does not run (`crates/plato/src/kobo.rs`, `crates/plato/src/main.rs`, the main loop's cases the emulator never triggers: cover, charging, battery, USB sharing, wake-up clock, two-finger gestures, button direction, restoring monochrome, dithering and inversion; `scripts/`, `contrib/`, the hardware modules of `crates/core`: `framebuffer`, `input`, `frontlight`, `battery`, `lightsensor`, `device`, `rtc`, `wifi*`); it changes how something looks on the screen, or how fast it feels; no scenario or unit test fails without it and passes with it. The trial covers only those points. Why: `docs/decisions/2026-12-28-essais-delegues-a-l-emulateur.md`.
 - Gabriel does not read this repository's code: a PR is validated by the independent review, the CI and, when needed, a test on the e-reader. The report says exactly what was verified and what was not.
 - Before adding or changing an end-to-end scenario, read « Adding a scenario » in `tools/e2e/README.md`: the full suite must stay under 3 min 30.
+
+## Commands
+
+Tools and tasks are in `mise.toml`; the commit hooks and the CI call its tasks. Details: [doc/BUILD.md](doc/BUILD.md).
+
+- New clone: `mise run setup` (checks the system packages, installs the hooks for every worktree). New worktree: `mise run` trusts it by itself; `mise tasks`, `mise exec` and the shell's activation need `mise trust`.
+- Before a commit: the hooks run `lint:shell`, `lint:rust`, `test:rust` and `test:scripts` according to the files committed. By hand: `mise run lint`, `mise run test`; what the CI's `rust tests` runs: `prek run --all-files`.
+- While iterating: `mise run lint:shell`, `mise run test:scripts`, `cargo test -p plato-core <filter>`, `python3 -m unittest discover -s contrib/tests -p test_ssh.py`.
+- Raw `cargo` and `tools/emu-start.sh` work in a worktree once `mise run host-libs` has built the MuPDF wrapper there (the tasks that need it run it), not before, nor after `cargo clean`.
+- A change on screen: `mise run emulator` (a window), or headless `tools/emu-start.sh`, `tools/emu state`, then `tools/emu stop`.
+- End-to-end scenarios: `mise run e2e [scenario…]` ([tools/e2e/README.md](tools/e2e/README.md)).
+- Kobo build: `mise run build` gives `dist/`; installing it on an e-reader: [doc/SSH.md](doc/SSH.md).
+- A hook fails: run the task it names, fix, commit again.
+- MuPDF's `make` options changed: `mise install --force http:mupdf`, then `cargo clean -p plato-core`.
+- Tool versions: `mise.toml` (Rust also in `RUST_VERSION` of `reader-kobo-release.yml`). A new check: a task in `mise.toml` and a hook in `.pre-commit-config.yaml` calling it, which the CI then runs.

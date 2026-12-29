@@ -273,7 +273,7 @@ pub fn nearest_segment_point(p: Vec2, a: Vec2, b: Vec2) -> (Vec2, f32) {
     let l2 = ab.dot(ab);
 
     // Will not happen in practice
-    if l2 < ::std::f32::EPSILON {
+    if l2 < f32::EPSILON {
         return (a, 0.0);
     }
 

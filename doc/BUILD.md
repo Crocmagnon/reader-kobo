@@ -85,21 +85,13 @@ static ARMv7 build, KUAL ZIP, and upgrade steps.
 
 ## Developer Tools
 
-Install the required dependencies: *MuPDF 1.27.0*, *DjVuLibre*, *FreeType*, *HarfBuzz*.
-
-### Emulator
-
-Install one additional dependency: *SDL2*.
-
-You can then run the emulator with:
-```sh
-./run-emulator.sh
-```
+See [Host development](#host-development) for what `cargo test` and the emulator need.
 
 ### Importer
 
 You can install the importer with:
 ```sh
+mise run host-libs
 ./install-importer.sh
 ```
 
@@ -119,11 +111,27 @@ You can install the importer with:
 - A pull request touching the build scripts or the workflow builds the package without releasing it (artifact `release`).
 - Releases are never edited: a bad release is replaced by the next version.
 - `READER_KOBO_TEST_CRASH=1 tools/kobo-build.sh` builds a reader-kobo that exits before its first screen, to try the rollback of an update on a device. The release workflow refuses to build with it.
-- `python3 -m unittest discover -s contrib/tests` runs the tests of `contrib/plato.sh` and `contrib/reader-kobo-launch.sh` (restart, USB sharing, update switch and rollback); the `contrib tests` workflow runs them on pull requests.
-- `python3 -m unittest discover -s tools/tests` runs the tests of `tools/install_dictionaries.py` (the dictionary installer); the same workflow runs them on pull requests.
+- `python3 -m unittest discover -s contrib/tests` runs the tests of `contrib/plato.sh` and `contrib/reader-kobo-launch.sh` (restart, USB sharing, update switch and rollback); `mise run test:scripts` runs them, as the `rust tests` workflow does.
+- `python3 -m unittest discover -s tools/tests` runs the tests of `tools/install_dictionaries.py` (the dictionary installer); `mise run test:scripts` runs them too.
 
 ## Host development
 
-- `tools/dev-env.sh`: builds MuPDF as host static libraries, for `cargo test` and the emulator.
-- `cargo test --workspace` runs the Rust tests; the `rust tests` workflow runs them on every pull request and on `main`. The `reader_hub_integration` tests are `#[ignore]`d everywhere: they need reader-hub's local stack (see the file's header to run them).
-- `tools/emu-start.sh`: starts the emulator; `tools/emu` drives it.
+`mise.toml` holds the tools (Rust, prek, shellcheck, MuPDF) and the tasks; the commit hooks and the CI run the same tasks. Install [mise](https://mise.jdx.dev) and the system packages (`tools/check-system-deps.sh` names the missing ones), then:
+
+```sh
+mise run setup
+```
+
+It checks the packages and installs the commit hooks, for every worktree of the clone.
+
+| Task | Does |
+|---|---|
+| `mise run lint` | `lint:shell`: shellcheck, Kindle scripts aside. `lint:rust`: Clippy, without its style and complexity groups. |
+| `mise run test` | `test:rust`: `cargo test --workspace`. `test:scripts`: the Python tests of `contrib/` and `tools/`. |
+| `mise run emulator` | The emulator in a window. `tools/emu-start.sh` starts it headless; `tools/emu` drives it. |
+| `mise run e2e` | The [end-to-end scenarios](../tools/e2e/README.md). |
+| `mise run build` | The Kobo build, `tools/kobo-build.sh` (needs the toolchain described above). |
+
+- mise compiles MuPDF as static libraries when it installs it, one copy for all worktrees. After changing its `make` options: `mise install --force http:mupdf`, then `cargo clean -p plato-core` in each worktree.
+- The tasks that compile for the host first build the MuPDF wrapper in `target/`; plain `cargo` works from then on.
+- The `rust tests` workflow runs every hook on all files (`prek run --all-files`); `contrib tests` runs the tests of `contrib/` with BusyBox ash. The `reader_hub_integration` tests are `#[ignore]`d everywhere: they need reader-hub's local stack (see the file's header to run them).

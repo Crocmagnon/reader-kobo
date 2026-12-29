@@ -1,9 +1,9 @@
 name: contrib tests
 
-# The launchers' tests: Plato's restart and USB sharing by contrib/plato.sh, and the update's
-# switch and rollback by contrib/plato.sh and contrib/reader-kobo-launch.sh; a build staged over
-# ssh by contrib/ssh; and the dictionary installer's, tools/install_dictionaries.py, which runs on
-# a computer.
+# The launchers' tests with the shell of the e-reader, BusyBox ash: Plato's restart and USB sharing
+# by contrib/plato.sh, the update's switch and rollback by contrib/plato.sh and
+# contrib/reader-kobo-launch.sh, and a build staged over ssh by contrib/ssh. `rust tests` runs them
+# with the computer's shell.
 
 on:
   pull_request:
@@ -15,8 +15,6 @@ on:
       - 'scripts/setup-ssh.sh'
       - 'scripts/usb-*.sh'
       - 'contrib/tests/**'
-      - 'tools/install_dictionaries.py'
-      - 'tools/tests/**'
   push:
     branches: [main]
     paths:
@@ -27,8 +25,6 @@ on:
       - 'scripts/setup-ssh.sh'
       - 'scripts/usb-*.sh'
       - 'contrib/tests/**'
-      - 'tools/install_dictionaries.py'
-      - 'tools/tests/**'
 
 permissions:
   contents: read
@@ -45,10 +41,6 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends busybox
-      - name: Test with dash
-        run: python3 -m unittest discover -v -s contrib/tests
-      - name: Test the dictionary installer
-        run: python3 -m unittest discover -v -s tools/tests
       - name: Test with BusyBox ash
         run: |
           set -euo pipefail

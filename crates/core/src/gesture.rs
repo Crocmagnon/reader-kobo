@@ -2,7 +2,6 @@ use std::fmt;
 use std::sync::mpsc::{self, Sender, Receiver};
 use std::sync::{Arc, Mutex};
 use fxhash::FxHashMap;
-use std::f64;
 use std::time::Duration;
 use std::thread;
 use crate::unit::mm_to_px;

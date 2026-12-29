@@ -6,12 +6,12 @@ documentation: with reader-hub's `main`, whose commit is in its log. A failed ru
 `target/e2e/shots`, `emu.log` and `up.log` as an artifact.
 
 ```sh
-tools/e2e/run.py                         # every scenario
-tools/e2e/run.py offline added_elsewhere # some of them
-tools/e2e/run.py --keep first_sync       # one worker, left running afterwards
+mise run e2e                         # every scenario
+mise run e2e offline added_elsewhere # some of them
+mise run e2e --keep first_sync       # one worker, left running afterwards
 ```
 
-Needs what `tools/dev-env.sh` sets up for the emulator, plus what reader-hub's
+Needs what the emulator needs ([doc/BUILD.md](../../doc/BUILD.md#host-development)), plus what reader-hub's
 [`dev/stack`](https://github.com/Crocmagnon/reader-hub/tree/main/dev/stack) needs (`go`, `curl`,
 `python3`). The reader-hub clone is `$READER_HUB_DIR`, by default
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stacks run its code as it is in that clone, which

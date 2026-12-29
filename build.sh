@@ -4,7 +4,7 @@ set -e
 
 method=${1:-"fast"}
 
-[ -e libs -a $# -eq 0 ] && method=skip
+[ -e libs ] && [ $# -eq 0 ] && method=skip
 
 case "$method" in
 	fast)

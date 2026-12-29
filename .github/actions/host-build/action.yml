@@ -1,5 +1,5 @@
 name: Prepare the host build
-description: The system libraries, Rust and MuPDF (tools/dev-env.sh) that `cargo test` and the emulator need.
+description: The system libraries, the tools of mise.toml (MuPDF among them) and the MuPDF wrapper.
 
 runs:
   using: composite
@@ -13,26 +13,11 @@ runs:
           libfreetype-dev libharfbuzz-dev libdjvulibre-dev libgumbo-dev libjbig2dec0-dev \
           libopenjp2-7-dev libjpeg-dev libpng-dev zlib1g-dev libbz2-dev libsdl2-dev
 
-    - name: Install Rust
-      shell: bash
-      env:
-        # The toolchain of the Kobo build (reader-kobo-release.yml).
-        RUST_VERSION: 1.99.1
-      run: |
-        rustup toolchain install "$RUST_VERSION" --profile minimal
-        rustup default "$RUST_VERSION"
-
-    - name: Cache MuPDF
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: |
-          thirdparty/mupdf/include
-          thirdparty/mupdf/build/host/libmupdf.a
-          thirdparty/mupdf/build/host/libmupdf-third.a
-        key: mupdf-${{ runner.os }}-${{ hashFiles('tools/dev-env.sh', 'thirdparty/download.sh') }}
+    # After the libraries: installing MuPDF compiles it.
+    - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-    - name: Build MuPDF and the wrapper
+    - name: Build the MuPDF wrapper
       shell: bash
-      run: ./tools/dev-env.sh
+      run: mise run host-libs

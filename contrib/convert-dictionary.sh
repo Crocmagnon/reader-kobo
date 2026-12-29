@@ -2,6 +2,8 @@
 # Converts a StarDict dictionary to the dictd format.
 # The first argument must be the path to the IFO file.
 
+# Not POSIX: kept as Plato has it, for the e-reader's ash.
+# shellcheck disable=SC3047
 trap 'exit 1' ERR
 
 base=${1%.*}
