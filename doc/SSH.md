@@ -39,23 +39,22 @@ Good to know:
 For an e-reader where reader-kobo is already installed.
 
 1. Build: `tools/kobo-build.sh` ([build guide](BUILD.md)), which fills `dist/`.
-2. **On the e-reader, quit reader-kobo** to go back to Nickel, and turn the Wi-Fi on there: Nickel starts with it off.
-3. Copy. This must end with `copied`; nothing is copied while reader-kobo runs:
+2. Wake the e-reader and turn its Wi-Fi on. reader-kobo may keep running, and you may keep reading.
+3. Send the build. This must end with a line that starts with `ready`; if it does not, the installed version is untouched:
 
    ```sh
-   tar cz --owner=0 --group=0 -C dist . | ssh root@<ip> 'if pidof plato > /dev/null; then echo "reader-kobo is running: quit it first"; exit 1; fi; tar xzf - -C /mnt/onboard/.adds/reader-kobo && cp /mnt/onboard/.adds/reader-kobo/reader-kobo-launch.sh /mnt/onboard/.adds/ && sync && echo copied'
+   contrib/ssh/install-build.sh <ip>
    ```
 
-4. Check every file; this must print only `checked`:
+4. **On the e-reader, tap « Restart Plato » in the main menu**, whenever convenient: the new build runs. From Nickel, opening « Reader hub » does the same.
 
-   ```sh
-   ssh root@<ip> 'cd /mnt/onboard/.adds/reader-kobo && if sha256sum -c MANIFEST > /tmp/check; then echo checked; else grep -v ": OK$" /tmp/check; fi'
-   ```
+A build that does not start is rolled back automatically. `Settings.toml`, the logs, the dictionaries and your other files are kept, and the previous version stays in `reader-kobo.prev`. Do not update reader-kobo from reader-hub while the script runs: both use `reader-kobo.new`.
 
-   If the copy was cut short or a file differs, copy again before starting reader-kobo.
-5. **On the e-reader, open « Reader hub » from NickelMenu**: the new build runs. No restart is needed.
+As with an update, the launcher `.adds/reader-kobo-launch.sh` is not replaced. After a change to it, and once the new build runs:
 
-The copy keeps `Settings.toml`, the logs, the dictionaries and the books. Unlike an update through reader-hub, it keeps no previous version and does not roll back a build that crashes: install the older build, or the latest release's package, the same way.
+```sh
+ssh root@<ip> 'cp /mnt/onboard/.adds/reader-kobo/reader-kobo-launch.sh /mnt/onboard/.adds/ && sync'
+```
 
 A build made this way is called `dev`, so reader-kobo may offer the latest release as an update (« màj · »). Refuse it when it is older than the build.
 
