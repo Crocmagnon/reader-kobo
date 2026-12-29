@@ -166,7 +166,7 @@ Simultaneous swipe sequences:
 
 ### Text Selection
 
-To select text, tap and hold the first or last word of the selection. Wait for the selection feedback. Move your finger on the other end of the selection and lift it. If you've made a mistake, select *Adjust Selection* and tap on the correct ends; tap and hold the selection when you're done.
+To select text, tap and hold the first or last word of the selection. Wait for the selection feedback. Move your finger on the other end of the selection and lift it. If you've made a mistake, select *Annotate*, then *Adjust Selection*, and tap on the correct ends; tap and hold the selection when you're done.
 
 ### Images
 
