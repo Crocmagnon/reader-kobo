@@ -852,6 +852,12 @@ impl RenderData {
             wait: true,
         }
     }
+
+    /// What a closed menu, panel or slider was covering. Any other refresh leaves a faint trace of
+    /// it on the e-ink screen; this one flashes, over `rect` only.
+    pub fn uncover(rect: Rectangle) -> RenderData {
+        RenderData::expose(rect, UpdateMode::Full)
+    }
 }
 
 pub struct UpdateData {

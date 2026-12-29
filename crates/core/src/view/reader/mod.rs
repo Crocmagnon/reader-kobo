@@ -1405,7 +1405,7 @@ impl Reader {
 
     fn close_footnote_popup(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate_by_id(self, ViewId::FootnotePopup) {
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         }
     }
@@ -1984,6 +1984,9 @@ impl Reader {
                     top_rect.absorb(self.child(i).rect());
                 }
 
+                if let Some(index) = locate::<Scrubber>(self) {
+                    rq.add(RenderData::uncover(*self.child(index).rect()));
+                }
                 self.children.drain(top_index..=bottom_index);
 
                 rq.add(RenderData::expose(top_rect, UpdateMode::Gui));
@@ -2166,7 +2169,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if !enable {
@@ -2200,7 +2203,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
 
             self.toggle_keyboard(false, None, hub, rq, context);
@@ -2227,7 +2230,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
 
             self.toggle_keyboard(false, None, hub, rq, context);
@@ -2251,7 +2254,7 @@ impl Reader {
             let mut rect = *self.child(index).rect();
             rect.absorb(self.child(end).rect());
             self.children.drain(index ..= end);
-            rq.add(RenderData::expose(rect, UpdateMode::Gui));
+            rq.add(RenderData::uncover(rect));
         }
     }
 
@@ -2267,7 +2270,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
             self.toggle_keyboard(false, None, hub, rq, context);
             self.toggle_bars(Some(false), hub, rq, context);
@@ -2293,7 +2296,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2326,7 +2329,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2382,7 +2385,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2478,7 +2481,7 @@ impl Reader {
         if let Some(index) = locate_by_id(self, ViewId::LayoutPanel) {
             if open { return; }
             self.close_layout_value(rq, context);
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
             // A list of the panel has nothing to stay over.
             self.toggle_font_family_menu(Rectangle::default(), Some(false), rq, context);
@@ -2528,7 +2531,7 @@ impl Reader {
     fn close_layout_value(&mut self, rq: &mut RenderQueue, context: &mut Context) {
         let Some(index) = locate_by_id(self, ViewId::LayoutValue) else { return };
         for child in self.children.drain(index - 2 ..= index) {
-            rq.add(RenderData::expose(*child.rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*child.rect()));
         }
         context.kb_rect = Rectangle::default();
         // Not sent through the hub: going to sleep, the sleep screen takes what comes from there.
@@ -2600,7 +2603,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2627,7 +2630,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2651,7 +2654,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2676,7 +2679,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2701,7 +2704,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2731,7 +2734,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2767,7 +2770,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2806,7 +2809,7 @@ impl Reader {
                 return;
             }
 
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
         } else {
             if let Some(false) = enable {
@@ -2849,7 +2852,7 @@ impl Reader {
 
     fn close_css_prompt(&mut self, view: ViewId, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> bool {
         if let Some(index) = locate_by_id(self, view) {
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
+            rq.add(RenderData::uncover(*self.child(index).rect()));
             self.children.remove(index);
             self.toggle_keyboard(false, None, hub, rq, context);
             true
