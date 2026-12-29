@@ -203,10 +203,8 @@ impl Framebuffer for BlankScreen {
         self.pixmap = Pixmap::new(self.pixmap.height, self.pixmap.width, 1);
         Ok((self.pixmap.width, self.pixmap.height))
     }
-    fn set_monochrome(&mut self, enable: bool) { self.pixmap.set_monochrome(enable) }
     fn set_dithered(&mut self, enable: bool) { self.pixmap.set_dithered(enable) }
     fn set_inverted(&mut self, enable: bool) { self.inverted = enable }
-    fn monochrome(&self) -> bool { self.pixmap.monochrome() }
     fn dithered(&self) -> bool { self.pixmap.dithered() }
     fn inverted(&self) -> bool { self.inverted }
     fn width(&self) -> u32 { self.pixmap.width() }

@@ -59,10 +59,8 @@ impl Framebuffer for TestPanel {
     fn shift_region(&mut self, _: &Rectangle, _: u8) { unreachable!() }
     fn save(&self, _: &str) -> anyhow::Result<()> { unreachable!() }
     fn set_rotation(&mut self, _: i8) -> anyhow::Result<(u32, u32)> { unreachable!() }
-    fn set_monochrome(&mut self, _: bool) { unreachable!() }
     fn set_dithered(&mut self, _: bool) { unreachable!() }
     fn set_inverted(&mut self, _: bool) { unreachable!() }
-    fn monochrome(&self) -> bool { unreachable!() }
     fn dithered(&self) -> bool { unreachable!() }
     fn inverted(&self) -> bool { unreachable!() }
     fn width(&self) -> u32 { unreachable!() }

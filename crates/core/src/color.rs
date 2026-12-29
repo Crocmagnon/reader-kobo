@@ -108,7 +108,6 @@ pub const TEXT_INVERTED_SOFT: [Color; 3] = [GRAY05, WHITE, WHITE];
 pub const TEXT_INVERTED_HARD: [Color; 3] = [BLACK, WHITE, GRAY06];
 
 pub const SEPARATOR_NORMAL: Color = GRAY10;
-pub const SEPARATOR_STRONG: Color = GRAY07;
 
 pub const KEYBOARD_BG: Color = GRAY12;
 pub const BATTERY_FILL: Color = GRAY12;

@@ -74,7 +74,6 @@ enum TaskId {
 struct HistoryItem {
     view: Box<dyn View>,
     rotation: i8,
-    monochrome: bool,
     dithered: bool,
 }
 
@@ -1053,7 +1052,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     history.push(HistoryItem {
                         view,
                         rotation,
-                        monochrome: context.fb.monochrome(),
                         dithered,
                     });
                     view = next_view;
@@ -1087,7 +1085,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 history.push(HistoryItem {
                     view,
                     rotation: context.display.rotation,
-                    monochrome: context.fb.monochrome(),
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
@@ -1100,14 +1097,12 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 history.push(HistoryItem {
                     view,
                     rotation: context.display.rotation,
-                    monochrome: context.fb.monochrome(),
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
             },
             Event::Select(EntryId::Launch(app_cmd)) => {
                 view.children_mut().retain(|child| !child.is::<Menu>());
-                let monochrome = context.fb.monochrome();
                 let mut next_view: Box<dyn View> = match app_cmd {
                     AppCmd::Dictionary { ref query, ref language } => Box::new(DictionaryApp::new(context.fb.rect(), query,
                                                                                                   language, &tx, &mut rq, &mut context)),
@@ -1129,7 +1124,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 history.push(HistoryItem {
                     view,
                     rotation: context.display.rotation,
-                    monochrome,
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
@@ -1140,9 +1134,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     view = item.view;
                     if view.is::<Home>() {
                         context.settings.resume_in_book = false;
-                    }
-                    if item.monochrome != context.fb.monochrome() {
-                        context.fb.set_monochrome(item.monochrome);
                     }
                     if item.dithered != context.fb.dithered() {
                         context.fb.set_dithered(item.dithered);

@@ -172,7 +172,6 @@ pub struct KoboFramebuffer1 {
     frame_size: libc::size_t, 
     token: u32,
     flags: u32,
-    monochrome: bool,
     dithered: bool,
     inverted: bool,
     transform: ColorTransform,
@@ -231,7 +230,6 @@ impl KoboFramebuffer1 {
                        1
                    },
                    flags: 0,
-                   monochrome: false,
                    dithered: false,
                    inverted: false,
                    transform: transform_identity,
@@ -379,8 +377,7 @@ impl Framebuffer for KoboFramebuffer1 {
         let mark = CURRENT_DEVICE.mark();
         let color_samples = CURRENT_DEVICE.color_samples();
         let mut flags = self.flags;
-        let mut monochrome = self.monochrome;
-        let mut dithered = self.dithered;
+        let dithered = self.dithered;
 
         let (update_mode, mut waveform_mode) = match mode {
             UpdateMode::Gui => (UPDATE_MODE_PARTIAL, WAVEFORM_MODE_AUTO),
@@ -399,7 +396,6 @@ impl Framebuffer for KoboFramebuffer1 {
                 }
             },
             UpdateMode::Full => {
-                monochrome = false;
                 if mark >= 12 && color_samples > 1 && dithered {
                     (UPDATE_MODE_FULL, HWTCON_WAVEFORM_MODE_GCC16)
                 } else {
@@ -424,22 +420,6 @@ impl Framebuffer for KoboFramebuffer1 {
             },
         };
 
-        if monochrome {
-            if mark >= 11 {
-                if waveform_mode != HWTCON_WAVEFORM_MODE_A2 {
-                    waveform_mode = NTX_WFM_MODE_DU;
-                    dithered = true;
-                }
-            } else if mark >= 7 {
-                if waveform_mode != NTX_WFM_MODE_A2 {
-                    waveform_mode = NTX_WFM_MODE_DU;
-                    dithered = true;
-                }
-            } else {
-                waveform_mode = NTX_WFM_MODE_A2;
-            }
-        }
-
         if self.inverted {
             if mark >= 11 {
                 if waveform_mode == HWTCON_WAVEFORM_MODE_GLR16 {
@@ -461,11 +441,7 @@ impl Framebuffer for KoboFramebuffer1 {
 
             if dithered {
                 flags |= HWTCON_FLAG_USE_DITHERING;
-                if monochrome {
-                    dither_mode = HWTCON_FLAG_USE_DITHERING_Y8_Y1_S
-                } else {
-                    dither_mode = HWTCON_FLAG_USE_DITHERING_Y8_Y4_S;
-                }
+                dither_mode = HWTCON_FLAG_USE_DITHERING_Y8_Y4_S;
             }
 
             let update_data = HwtConUpdateData {
@@ -484,9 +460,7 @@ impl Framebuffer for KoboFramebuffer1 {
             let mut dither_mode = EPDC_FLAG_USE_DITHERING_PASSTHROUGH;
 
             if dithered {
-                if monochrome {
-                    flags |= EPDC_FLAG_USE_DITHERING_Y1;
-                } else if mode == UpdateMode::Partial || mode == UpdateMode::Full {
+                if mode == UpdateMode::Partial || mode == UpdateMode::Full {
                     dither_mode = EPDC_FLAG_USE_DITHERING_ORDERED;
                     quant_bit = 7;
                 }
@@ -507,10 +481,6 @@ impl Framebuffer for KoboFramebuffer1 {
                 send_update_v2(self.file.as_raw_fd(), &update_data)
             }
         } else {
-            if monochrome && !dithered {
-                flags |= EPDC_FLAG_FORCE_MONOCHROME;
-            }
-
             let update_data = MxcfbUpdateDataV1 {
                 update_region: (*rect).into(),
                 waveform_mode,
@@ -639,14 +609,6 @@ impl Framebuffer for KoboFramebuffer1 {
 
     fn inverted(&self) -> bool {
         self.inverted
-    }
-
-    fn set_monochrome(&mut self, enable: bool) {
-        self.monochrome = enable;
-    }
-
-    fn monochrome(&self) -> bool {
-        self.monochrome
     }
 
     fn set_dithered(&mut self, enable: bool) {

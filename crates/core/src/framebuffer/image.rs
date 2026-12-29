@@ -234,17 +234,10 @@ impl Framebuffer for Pixmap {
         Err(format_err!("unsupported"))
     }
 
-    fn set_monochrome(&mut self, _enable: bool) {
-    }
-
     fn set_dithered(&mut self, _enable: bool) {
     }
 
     fn set_inverted(&mut self, _enable: bool) {
-    }
-
-    fn monochrome(&self) -> bool {
-        false
     }
 
     fn dithered(&self) -> bool {

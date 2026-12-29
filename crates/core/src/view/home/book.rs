@@ -101,7 +101,7 @@ impl View for Book {
 
         // Dithering/thresholding depends on polarity and pixel position. Keep
         // the existing post-draw inversion for those display transforms.
-        let invert_after_draw = fb.inverted() && (fb.dithered() || fb.monochrome());
+        let invert_after_draw = fb.inverted() && fb.dithered();
         let inverted_preview = fb.inverted() && !invert_after_draw;
         let file_info = &self.info.file;
 
