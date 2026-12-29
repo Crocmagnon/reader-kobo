@@ -127,6 +127,6 @@ Quit             ▸  Restart, Reboot, Quit
 - Sans gyroscope, « Rotation » ne contient que les quatre angles. « SSH » garde sa condition (`context.ssh`). La condition de modèle sur Restart et Reboot reste.
 - Les entrées sont construites dans l'ordre, sans insertion à une position comptée à la main.
 
-- [ ] Tests vus en échec d'abord : contenu du menu à l'accueil et dans un livre, avec et sans gyroscope, boutons et SSH ; ancien `Settings.toml` chargé.
-- [ ] Implémenter ; sous-menu « SSH » dans « System » : affichage et fermeture vérifiés ; `doc/`, `README.md` et `contrib/Settings-sample.toml` à jour ; captures en portrait et en paysage.
+- [x] Tests vus en échec d'abord : contenu du menu à l'accueil et dans un livre, avec et sans gyroscope, boutons et SSH ; ancien `Settings.toml` chargé.
+- [x] Implémenter ; sous-menu « SSH » dans « System » : affichage et fermeture vérifiés ; `doc/`, `README.md` et `contrib/Settings-sample.toml` à jour ; captures en portrait et en paysage.
 - [ ] Relecture, essai sur liseuse.
