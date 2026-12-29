@@ -85,9 +85,9 @@ L'accueil montre déjà cet état en bas à gauche. Dans un livre, il faut aujou
 
 - **Sa propre ligne** : la barre du bas est déjà pleine, et le chapitre ouvre la table des matières. Les deux lignes de réglages retirées laissent la place.
 - **En direct** : elle suit la synchro tant que les barres sont ouvertes.
-- **Un appui** lance la synchro, comme « Synchroniser » dans le menu principal, qui reste. Avant la première synchro, la ligne affiche « Synchroniser ».
+- **Un appui** lance la synchro, comme « Synchroniser » dans le menu principal. Cette entrée quitte le menu ensuite, avec sa réorganisation (#167). Avant la première synchro, la ligne affiche « Synchroniser ».
 - **Notifications** : barres ouvertes, une synchro demandée à la main n'en affiche plus, la ligne suffit. Barres fermées, elles restent, sinon rien ne dirait le résultat.
-- **Absente** sans reader-hub, sur les pages temporaires et dans les PDF.
+- **Présente** quand le livre ouvert vient de reader-hub, c'est-à-dire là où le menu propose « Synchroniser » aujourd'hui : rien ne se perd quand l'entrée part. Absente ailleurs, dans les pages temporaires et pendant une recherche. Un PDF n'est jamais concerné : reader-hub ne livre que des EPUB.
 
 ## Comportement
 

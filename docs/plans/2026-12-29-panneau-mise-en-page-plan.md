@@ -92,9 +92,12 @@
 **Produit :** `SyncLine::new(rect: Rectangle, text: String)`, `update(&mut self, text: String, rq)`.
 
 **Décisions :**
-- Texte : `reader_hub::status_text(context)`, sinon « Synchroniser ». Créée par `toggle_bars` au-dessus du bandeau si `reader_hub::is_active`, livre EPUB ou HTML non temporaire, hors recherche. Le slider s'ouvre au-dessus d'elle.
+- Texte : `reader_hub::status_text(context)`, sinon « Synchroniser ». Créée par `toggle_bars` au-dessus du bandeau si `reader_hub::book_open` et livre non temporaire, hors recherche : la condition de l'entrée « Synchroniser » du menu, qui reste jusqu'à #167. reader-hub ne livre que des EPUB, donc jamais dans un PDF. Le slider s'ouvre au-dessus d'elle.
 - Mise à jour sur `Event::ReaderHub(Notice::Status(_))`, une fois l'état de la session changé. Un appui envoie `Select(EntryId::ReaderHubSync)`.
 - `ManualDone` et le message de départ ne notifient pas quand la vue porte une `SyncLine`. Les barres fermées en cours de synchro, la notification finale s'affiche.
 
+- La suite de bout en bout dépasse déjà sa limite de 3 min 30 par moments : l'alléger d'abord, sans retirer une vérification. Piste : les scénarios de veille attendent les vrais délais (3 s, 15 s, 20 s) ; `Delays` porte déjà les deux premiers, y ajouter la limite de 20 s et laisser l'émulateur lire des délais plus courts dans une variable d'environnement que `run.py` donne. Ensuite seulement, essayer d'autres valeurs de `WORKERS`.
+
+- [ ] Suite allégée, durée avant et après mesurée.
 - [ ] Scénario vu en échec d'abord : barres ouvertes, appui sur la ligne, « Synchronisation… » puis « Synchronisé à … », `notification` toujours nul ; barres fermées, notification présente. `tools/emu state` donne `sync_line`.
 - [ ] Implémenter ; suite complète verte ; relecture, essai de lisibilité sur liseuse.
