@@ -1013,6 +1013,10 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 context.set_frontlight(!context.settings.frontlight);
                 view.handle_event(&Event::ToggleFrontlight, &tx, &mut bus, &mut rq, &mut context);
             },
+            Event::Open(_) | Event::OpenHtml(..) |
+            Event::Select(EntryId::SystemInfo | EntryId::Launch(_)) if sleep.stage().is_some() => {
+                sleep.hold_opening(evt);
+            },
             Event::Open(info) => {
                 let open_toc = info.reader.is_none() && context.settings.open_new_books_at_toc;
                 let rotation = context.display.rotation;

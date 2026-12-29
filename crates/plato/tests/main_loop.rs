@@ -1,6 +1,7 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
-//! charger, a low battery and a reboot from a book. The reader behaves as a Libra Colour, which
-//! does not suspend while charging. The device and the working directory are those of the process: one test at a time.
+//! charger, a view that opens under the sleep screen, a low battery and a reboot from a book. The
+//! reader behaves as a Libra Colour, which does not suspend while charging. The device and the
+//! working directory are those of the process: one test at a time.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -28,9 +29,10 @@ use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::locate;
+use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
 use plato_core::view::reader::Reader;
-use plato_core::view::{EntryId, Event, View};
+use plato_core::view::{AppCmd, EntryId, Event, View};
 use plato_core::wifi::{Action, Radio};
 
 const DELAYS: Delays = Delays { prepare: Duration::from_millis(100), retry: Duration::from_millis(200) };
@@ -384,6 +386,44 @@ fn asleep_on_the_charger_it_waits_until_it_runs_on_battery() {
         send(Event::Select(EntryId::Quit)),
     ]);
     assert!(status == ExitStatus::Quit);
+}
+
+/// The power button pressed while an article downloads is handled before the article opens.
+#[test]
+fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
+    let power = || device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released });
+    let text = "A paragraph of the book.";
+    let file = FileInfo { path: PathBuf::from("book.txt"), kind: "txt".to_string(), size: text.len() as u64 };
+    for opening in [
+        Event::OpenHtml("<p>An article.</p>".to_string(), None),
+        Event::Open(Box::new(Info { file, ..Info::default() })),
+        Event::Select(EntryId::SystemInfo),
+        Event::Select(EntryId::Launch(AppCmd::Dictionary { query: String::new(), language: String::new() })),
+    ] {
+        let name = format!("{opening:?}");
+        let [under, opened, once] = [(); 3].map(|_| name.clone());
+        let (dir, hardware) = reader();
+        fs::write(dir.as_ref().unwrap().join("library/book.txt"), text).unwrap();
+        let suspended = hardware.clone();
+        let status = run(&hardware, vec![
+            power(),
+            send(opening),
+            then(move |seen| assert!(seen.sleep_screen(), "drawn over the sleep screen: {under}")),
+            until("the suspension", move |_| suspended.count(Call::Resume) > 0),
+            power(),
+            then(move |seen| {
+                assert!(!seen.sleep_screen(), "the sleep screen stayed: {opened}");
+                assert!(!seen.view.is::<Home>(), "not opened at the wake-up: {opened}");
+            }),
+            send(Event::Back),
+            until("the library", |seen| seen.view.is::<Home>()),
+            power(),
+            power(),
+            then(move |seen| assert!(seen.view.is::<Home>(), "opened again at the next wake-up: {once}")),
+            send(Event::Select(EntryId::Quit)),
+        ]);
+        assert!(status == ExitStatus::Quit);
+    }
 }
 
 #[test]
