@@ -252,6 +252,12 @@ pub fn install(context: &Context) {
     s.tx.send(Command::Update { install: Some(offer), may_ask_wifi }).ok();
 }
 
+fn update_sync_line(view: &mut dyn View, rq: &mut RenderQueue, context: &Context) {
+    if let Some(reader) = view.downcast_mut::<Reader>() {
+        reader.update_sync_line(rq, context);
+    }
+}
+
 /// What the main loop does before dispatching `evt`, whatever the view: records the status of the
 /// sync and shows it on the sync line of a book, shows the prompts of update notices (the home view
 /// then updates its status line), installs once confirmed, keeps the position received for the open
@@ -260,7 +266,10 @@ pub fn install(context: &Context) {
 pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
     match evt {
         Event::ReaderHub(Notice::Update(update)) => {
-            let Some(prompt) = on_update(context, update) else { return };
+            let prompt = on_update(context, update);
+            // It names the update found.
+            update_sync_line(view, rq, context);
+            let Some(prompt) = prompt else { return };
             // Plato's restart saves the reading position, even asleep.
             if matches!(prompt, Prompt::Restart(_)) {
                 hub.send(Event::Select(EntryId::Restart)).ok();
@@ -274,9 +283,7 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
         Event::ReaderHub(Notice::Status(line)) => {
             let Some(s) = context.reader_hub.as_mut() else { return };
             s.status = Some(line.clone());
-            if let Some(reader) = view.downcast_mut::<Reader>() {
-                reader.update_sync_line(rq, context);
-            }
+            update_sync_line(view, rq, context);
         }
         Event::Select(EntryId::ReaderHubInstall) => install(context),
         Event::ReaderHub(Notice::Proposed(proposal)) => {

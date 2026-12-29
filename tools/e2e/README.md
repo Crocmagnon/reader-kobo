@@ -117,12 +117,13 @@ The full suite must stay under 3 min 30, so that it is run often.
 ```
 $ tools/emu state
 ok {"dirs":["Flux","Livres","Readeck"],"level":null,"light":50.0,"notification":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"level":null,"light":50.0,"notification":"Synchronisation…","page":876,"pages":3360,"layout":{"font_size":11.0,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","view":"reader"}
+ok {"level":null,"light":50.0,"notification":null,"page":876,"pages":3360,"layout":{"font_size":11.0,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","sync_line":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
 `view` is `home`, `reader` or `other`. `notification` and `level` are the texts of the bottom and top
 banners in sight, or null. `question` is null, or the reader-hub position question: its
-`lines` and the centres of its `stay` and `go` buttons. `layout` holds the settings common to every
+`lines` and the centres of its `stay` and `go` buttons. `sync_line` is the text of the sync line of
+the bars, or null without it. `layout` holds the settings common to every
 book, `panel` whether the layout panel is open. `page` and `pages` are Plato's: byte offsets for EPUBs.
 
 `light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).
