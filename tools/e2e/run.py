@@ -39,6 +39,7 @@ MARK_AS_DY = 280              # "Mark As" below a long-pressed row; its "New" en
 NEW_X = 830
 # On the reading view.
 PAGE_CENTER = (632, 840)      # shows the bars
+SYNC_LINE = (632, 1505)       # above the bottom bar
 TOP_TITLE = (400, 52)         # in the top bar: opens the book's menu
 BOOKMARKS_ENTRY = (358, 368)  # "Bookmarks" in that menu
 BOOKMARK_CORNER = (1220, 40)  # top right: bookmarks the page
@@ -1273,6 +1274,29 @@ def wait_no_message():
     wait(lambda: state()["notification"] is None, "the message to leave")
 
 
+def wait_sync_line(prefix):
+    wait(lambda: (state()["sync_line"] or "").startswith(prefix), f"the sync line to read {prefix!r}")
+
+
+@contextlib.contextmanager
+def frozen_hub():
+    """A sync asked meanwhile ends only after."""
+    pid = hub_pid()
+    os.kill(pid, signal.SIGSTOP)
+    try:
+        yield
+    finally:
+        os.kill(pid, signal.SIGCONT)
+
+
+def sync_then_hide_bars():
+    """A sync asked from the reader's menu, the bars closed before it ends: its result is notified."""
+    with frozen_hub():
+        tap_reader_sync()
+        emu("tap", *PAGE_CENTER)
+        wait(lambda: state()["sync_line"] is None, "the bars to close")
+
+
 def notifications_take_turns():
     open_book(KEEPER)
     page = None
@@ -1280,15 +1304,25 @@ def notifications_take_turns():
         page = state()["page"]
         emu("button", "backward")
         pause()
-    pid = hub_pid()
-    os.kill(pid, signal.SIGSTOP)  # else the sync may end before its message is seen
-    try:
-        tap_reader_sync()
-        wait_message("Synchronisation…")
-        shot("over-the-bar")
-    finally:
-        os.kill(pid, signal.SIGCONT)
+    # From the bars, their line tells how the sync goes: no message does.
+    wait_no_message()
+    emu("tap", *PAGE_CENTER)
+    pause()
+    s = state()
+    assert s["sync_line"] == s["status"], s
+    shot("sync-line")
+    with frozen_hub():
+        emu("tap", *SYNC_LINE)
+        wait_sync_line("Synchronisation…")
+        assert state()["notification"] is None, state()
+        shot("syncing")
+    wait_sync_line("Synchronisé à ")
+    pause()  # its end is told just after
+    s = state()
+    assert s["notification"] is None, s
     emu("tap", *PAGE_CENTER)  # hides the bars
+
+    sync_then_hide_bars()
     message = wait_message("Synchronisé à ")["notification"]
     emu("swipe", *LEFT_EDGE_UP)
     s = wait(lambda: (s := state())["level"] and s, "the light level")
@@ -1299,8 +1333,8 @@ def notifications_take_turns():
     shot("both-banners")
     wait_no_message()
 
-    tap_reader_sync()
-    wait_message("Synchronis")
+    sync_then_hide_bars()
+    wait_message("Synchronisé à ")
     emu("rotate", LANDSCAPE)
     time.sleep(2)
     s = state()
@@ -1310,7 +1344,7 @@ def notifications_take_turns():
     time.sleep(2)
     wait_no_message()
 
-    tap_reader_sync()
+    sync_then_hide_bars()
     wait_message("Synchronisé à ")
     press_power()
     s = wait_sleep("preparing")
@@ -1323,8 +1357,8 @@ def notifications_take_turns():
     assert s["notification"] is None and s["level"] is None, s
     shot("awake")
 
-    tap_reader_sync(bars=True)
-    wait_message("Synchronis")
+    sync_then_hide_bars()
+    wait_message("Synchronisé à ")
     emu("button", "home")
     wait(lambda: state()["view"] == "home", "the home view")
     assert state()["notification"], state()
@@ -1334,15 +1368,10 @@ def notifications_take_turns():
 
 def notification_over_the_toc():
     open_book(KEEPER)
-    pid = hub_pid()
-    os.kill(pid, signal.SIGSTOP)  # the sync can't end before the table of contents is open
-    try:
+    with frozen_hub():  # the sync can't end before the table of contents is open
         tap_reader_sync()
-        wait_message("Synchronisation…")
-        emu("tap", *CHAPTER_LABEL)
-        wait_no_message()  # covered
-    finally:
-        os.kill(pid, signal.SIGCONT)
+        emu("tap", *CHAPTER_LABEL)  # closes the bars
+        wait(lambda: state()["sync_line"] is None, "the bars to close")
     wait_message("Synchronisé à ")
     shot("over-the-toc")
     wait_no_message()

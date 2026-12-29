@@ -1,9 +1,11 @@
 pub mod search_results;
 use self::search_results::{Hit, SearchResults};
+use self::sync_line::SyncLine;
 use self::toc_view::TocView;
 use self::footnote_popup::{FootnotePopup, NoteStyle};
 mod tool_bar;
 mod scrubber;
+mod sync_line;
 mod bottom_bar;
 mod results_bar;
 mod margin_cropper;
@@ -342,9 +344,22 @@ impl Reader {
         self.children.iter().all(|child| {
             child.is::<TopBar>() || child.is::<BottomBar>() || child.is::<ToolBar>() ||
             child.is::<Scrubber>() || child.is::<ResultsBar>() || child.is::<SearchBar>() ||
-            child.is::<Filler>() || child.is::<Notification>() ||
+            child.is::<SyncLine>() || child.is::<Filler>() || child.is::<Notification>() ||
             child.view_id() == Some(ViewId::PositionDialog)
         })
+    }
+
+    /// What the sync line of the bars reads, if there is one.
+    pub fn sync_line(&self) -> Option<&str> {
+        let index = locate::<SyncLine>(self)?;
+        self.children[index].downcast_ref::<SyncLine>().map(SyncLine::text)
+    }
+
+    pub fn update_sync_line(&mut self, rq: &mut RenderQueue, context: &Context) {
+        if let Some(index) = locate::<SyncLine>(self) {
+            let line = self.children[index].downcast_mut::<SyncLine>().unwrap();
+            line.update(sync_line::text(context), rq);
+        }
     }
 
     /// Records `offset`, received from another e-reader and on the displayed page, as the
@@ -1935,6 +1950,10 @@ impl Reader {
 
             self.remove_tool_bar(rq);
             self.remove_scrubber(rq);
+            // The search bar takes its place and that of its separator, to the pixel.
+            if let Some(index) = locate::<SyncLine>(self) {
+                self.children.drain(index - 1 ..= index);
+            }
 
             let dpi = CURRENT_DEVICE.dpi;
             let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
@@ -2117,6 +2136,20 @@ impl Reader {
             self.children.insert(index, Box::new(separator) as Box<dyn View>);
             index += 1;
 
+            // As the "Synchroniser" entry of the main menu.
+            if self.search.is_none() && !self.ephemeral && reader_hub::ui::book_open(context) {
+                let y_min = self.rect.max.y - 2 * small_height;
+                let line = SyncLine::new(rect![self.rect.min.x, y_min + big_thickness,
+                                               self.rect.max.x, self.rect.max.y - small_height - small_thickness],
+                                         sync_line::text(context));
+                let separator = Filler::new(rect![self.rect.min.x, y_min - small_thickness,
+                                                  self.rect.max.x, y_min + big_thickness], BLACK);
+                // Above the separator of the bottom bar.
+                self.children.insert(index - 1, Box::new(line) as Box<dyn View>);
+                self.children.insert(index - 1, Box::new(separator) as Box<dyn View>);
+                index += 2;
+            }
+
             let neighbors = Neighbors {
                 has_previous_page: doc.has_neighbor(Location::Previous(self.current_page)),
                 has_next_page: doc.has_neighbor(Location::Next(self.current_page)),
@@ -2146,7 +2179,7 @@ impl Reader {
         }
     }
 
-    /// Shows or hides the page slider above the bottom bar of a book.
+    /// Shows or hides the page slider above the bottom bar of a book, and above its sync line.
     fn toggle_page_slider(&mut self, rq: &mut RenderQueue) {
         if locate::<Scrubber>(self).is_some() {
             self.remove_scrubber(rq);
@@ -2159,15 +2192,15 @@ impl Reader {
         let (small_thickness, big_thickness) = halves(thickness);
         let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
         let height = (small_height + scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32) / 2;
-        let y_max = self.rect.max.y - small_height - small_thickness;
+        // Below the separator of what it opens above, so that closing the bars takes it along.
+        let index = locate::<SyncLine>(self).unwrap_or(bottom_index) - 1;
+        let y_max = self.child(index).rect().min.y;
         let y_min = y_max - height;
 
         let scrubber = Scrubber::new(rect![self.rect.min.x, y_min, self.rect.max.x, y_max],
                                      self.current_page, self.pages_count, self.synthetic, true);
         let separator = Filler::new(rect![self.rect.min.x, y_min - small_thickness,
                                           self.rect.max.x, y_min + big_thickness], BLACK);
-        // Below the separator of the bottom bar, so that closing the bars takes them along.
-        let index = bottom_index - 1;
         self.children.insert(index, Box::new(separator) as Box<dyn View>);
         self.children.insert(index, Box::new(scrubber) as Box<dyn View>);
         for i in index ..= index + 1 {
@@ -3355,6 +3388,8 @@ impl Reader {
                 top_bar.reseed(rq, context);
             }
         }
+
+        self.update_sync_line(rq, context);
 
         rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
     }
@@ -4755,7 +4790,10 @@ impl View for Reader {
                 self.save_reading(context);
                 context.library.flush();
                 reader_hub::ui::sync_from_reader(context);
-                context.notices.push("Synchronisation…".to_string());
+                // The sync line says it already.
+                if locate::<SyncLine>(self).is_none() {
+                    context.notices.push("Synchronisation…".to_string());
+                }
                 true
             },
             Event::Select(EntryId::ReaderHubPosition(choice)) => {

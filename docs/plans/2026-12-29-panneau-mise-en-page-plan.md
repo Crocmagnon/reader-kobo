@@ -98,6 +98,7 @@
 
 - La suite de bout en bout dépasse déjà sa limite de 3 min 30 par moments : l'alléger d'abord, sans retirer une vérification. Piste : les scénarios de veille attendent les vrais délais (3 s, 15 s, 20 s) ; `Delays` porte déjà les deux premiers, y ajouter la limite de 20 s et laisser l'émulateur lire des délais plus courts dans une variable d'environnement que `run.py` donne. Ensuite seulement, essayer d'autres valeurs de `WORKERS`.
 
-- [ ] Suite allégée, durée avant et après mesurée.
-- [ ] Scénario vu en échec d'abord : barres ouvertes, appui sur la ligne, « Synchronisation… » puis « Synchronisé à … », `notification` toujours nul ; barres fermées, notification présente. `tools/emu state` donne `sync_line`.
-- [ ] Implémenter ; suite complète verte ; relecture, essai de lisibilité sur liseuse.
+- [x] Suite allégée, durée avant et après mesurée.
+- [x] Scénario vu en échec d'abord : barres ouvertes, appui sur la ligne, « Synchronisation… » puis « Synchronisé à … », `notification` toujours nul ; barres fermées, notification présente. `tools/emu state` donne `sync_line`.
+- [x] Implémenter ; suite complète verte.
+- [ ] Relecture, essai de lisibilité sur liseuse.
