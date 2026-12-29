@@ -2348,10 +2348,24 @@ impl Reader {
                 return;
             }
             let mut entries = vec![
+                EntryKind::Command("Define".to_string(), EntryId::DefineSelection),
+                EntryKind::Command("Search".to_string(), EntryId::SearchForSelection),
+            ];
+
+            if self.info.reader.as_ref().map_or(false, |r| !r.page_names.is_empty()) {
+                entries.push(EntryKind::Command("Go To".to_string(), EntryId::GoToSelectedPageName));
+            }
+
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::SubMenu("Annotate".to_string(), vec![
                 EntryKind::Command("Highlight".to_string(), EntryId::HighlightSelection),
                 EntryKind::Command("Add Note".to_string(), EntryId::AnnotateSelection),
                 EntryKind::Command("Adjust Selection".to_string(), EntryId::AdjustSelection),
-            ];
+            ]));
+            entries.push(EntryKind::SubMenu("Online".to_string(), vec![
+                EntryKind::Command("Translate".to_string(), EntryId::TranslateSelection),
+                EntryKind::Command("Wikipedia".to_string(), EntryId::WikiSelection),
+            ]));
 
             if self.info.file.kind == "epub" {
                 let has_extra_css = self.info.reader.as_ref().map_or(false, |r| r.extra_css.is_some());
@@ -2371,18 +2385,10 @@ impl Reader {
                     tweaks.push(EntryKind::Command("Undo last".to_string(), EntryId::UndoLastCssTweak));
                     tweaks.push(EntryKind::Command("Undo all".to_string(), EntryId::UndoAllCssTweaks));
                 }
-                entries.push(EntryKind::Command("Inspect".to_string(), EntryId::ShowCssTweaks));
-                entries.push(EntryKind::SubMenu("CSS tweaks".to_string(), tweaks));
-            }
-
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::Command("Define".to_string(), EntryId::DefineSelection));
-            entries.push(EntryKind::Command("Translate".to_string(), EntryId::TranslateSelection));
-            entries.push(EntryKind::Command("Wikipedia".to_string(), EntryId::WikiSelection));
-            entries.push(EntryKind::Command("Search".to_string(), EntryId::SearchForSelection));
-
-            if self.info.reader.as_ref().map_or(false, |r| !r.page_names.is_empty()) {
-                entries.push(EntryKind::Command("Go To".to_string(), EntryId::GoToSelectedPageName));
+                entries.push(EntryKind::SubMenu("Debug".to_string(), vec![
+                    EntryKind::Command("Inspect".to_string(), EntryId::ShowCssTweaks),
+                    EntryKind::SubMenu("CSS tweaks".to_string(), tweaks),
+                ]));
             }
 
             let selection_menu = Menu::new(rect, ViewId::SelectionMenu, MenuKind::Contextual, entries, context);

@@ -44,7 +44,8 @@ BOOKMARKS_ENTRY = (358, 368)  # "Bookmarks" in that menu
 BOOKMARK_CORNER = (1220, 40)  # top right: bookmarks the page
 ANNOTATIONS_ENTRY = BOOKMARKS_ENTRY  # "Annotations", above "Bookmarks" once there is a highlight
 WORD = (400, 600)             # a word of Keeper's second page
-HIGHLIGHT_ENTRY = (340, 676)  # "Highlight" in the menu of the word held
+ANNOTATE_ENTRY = (400, 887)   # "Annotate" in the menu of the word held
+HIGHLIGHT_ENTRY = (725, 887)  # "Highlight" in its submenu
 REMOVE_HIGHLIGHT_ENTRY = (400, 676)  # "Remove Highlight" in the menu of a highlighted word
 MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
 SSH_ENTRY = (1000, 580)       # in that menu, on home
@@ -391,13 +392,14 @@ def open_and_leave_list(entry, name):
     wait(lambda: state()["path"] == book, "the book again")
 
 
-def word_menu(entry, name):
-    """Holds a finger on WORD, then taps `entry` of the menu that shows."""
+def word_menu(name, *entries):
+    """Holds a finger on WORD, then taps `entries`, one per menu level."""
     emu("hold", *WORD)
     pause()
     shot(f"{name}-menu")
-    emu("tap", *entry)
-    pause()
+    for entry in entries:
+        emu("tap", *entry)
+        pause()
     shot(name)
 
 
@@ -424,13 +426,13 @@ def bookmarks_keep_the_book_open():
     move_elsewhere(KEEPER, 0.9)
     rev, synced = adopted_rev(KEEPER), last_sync()
     open_and_leave_list(BOOKMARKS_ENTRY, "bookmarks")
-    word_menu(HIGHLIGHT_ENTRY, "highlighted")
+    word_menu("highlighted", ANNOTATE_ENTRY, HIGHLIGHT_ENTRY)
     open_and_leave_list(ANNOTATIONS_ENTRY, "annotations")  # listed only with a highlight
     time.sleep(3)  # long enough for a sync, which must not happen
     shot("book-again")
     assert adopted_rev(KEEPER) == rev, f"adopted revision {rev} → {adopted_rev(KEEPER)} with the book on screen"
     assert last_sync() == synced, f"synced with the book on screen: {last_sync()}"
-    word_menu(REMOVE_HIGHLIGHT_ENTRY, "removed")  # it would move "Bookmarks" down in the menu
+    word_menu("removed", REMOVE_HIGHLIGHT_ENTRY)  # it would move "Bookmarks" down in the menu
     close_book()
 
 
