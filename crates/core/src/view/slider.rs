@@ -83,8 +83,8 @@ impl Slider {
              self.step, self.min_value, self.max_value)
     }
 
-    /// Takes the value under a finger that moved to `x`, unless it only trembled: what is read
-    /// before lifting is what is obtained. The ends are always reached.
+    /// Takes the value under a finger that moved to `x`, unless it only trembled. The ends are
+    /// always reached.
     fn follow(&mut self, x: i32) -> bool {
         let value = self.value_at(x);
         let jitter = scale_by_dpi(10.0, CURRENT_DEVICE.dpi) as i32;
@@ -157,7 +157,8 @@ impl View for Slider {
                     },
                     FingerStatus::Up if self.active => {
                         self.active = false;
-                        self.follow(position.x);
+                        // The value stays: motions brought it to the finger, which only trembles
+                        // as it lifts.
                         self.draw(RenderData::new(self.id, self.rect, UpdateMode::Gui), rq);
                         bus.push_back(Event::Slider(self.slider_id, self.value, status));
                         true
@@ -316,6 +317,18 @@ mod tests {
         let shown = drag.finger(FingerStatus::Motion, 700).0[0];
         let (values, drawn) = drag.finger(FingerStatus::Up, 704);
         assert_eq!((values, drawn), (vec![shown], true));
+    }
+
+    #[test]
+    fn lifting_close_to_where_the_finger_stopped_keeps_the_value_shown() {
+        let mut drag = Drag::new();
+        drag.slider.max_value = 1000.0;  // a value per pixel
+        drag.finger(FingerStatus::Down, 500);
+        let shown = drag.finger(FingerStatus::Motion, 700).0[0];
+        // The finger stops just inside the tolerance, then trembles past it while lifting.
+        let jitter = scale_by_dpi(10.0, CURRENT_DEVICE.dpi) as i32;
+        assert_eq!(drag.finger(FingerStatus::Motion, 700 + jitter - 1).0, Vec::<f32>::new());
+        assert_eq!(drag.finger(FingerStatus::Up, 700 + jitter + 1).0, vec![shown]);
     }
 
     #[test]
