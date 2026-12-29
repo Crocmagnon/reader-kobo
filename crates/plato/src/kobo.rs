@@ -1,13 +1,13 @@
 use std::env;
 use std::thread;
 use std::process::{Command, Stdio};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use plato_core::wifi::{self, Action, Radio};
 use plato_core::sleep::Stage;
+use plato_core::ssh::{self, Ssh};
 use plato_core::anyhow::{Error, Context as ResultExt};
 use plato_core::chrono::Local;
 #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
@@ -123,6 +123,65 @@ fn log_signal() {
     });
 }
 
+/// One change at a time: two scripts would rewrite the same configuration.
+static SSH_SCRIPT: Mutex<()> = Mutex::new(());
+
+struct KoboSsh;
+
+/// Whether an `sshd` process runs, the server or an open session.
+fn sshd_runs() -> bool {
+    std::fs::read_dir("/proc").is_ok_and(|entries| {
+        entries.flatten().any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim_end() == "sshd"))
+    })
+}
+
+/// The keys in root's `authorized_keys`, those the server accepts.
+fn accepted_keys() -> usize {
+    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    let home = passwd.lines().find_map(|l| l.strip_prefix("root:")?.split(':').nth(4));
+    home.and_then(|home| std::fs::read_to_string(Path::new(home).join(".ssh/authorized_keys")).ok())
+        .map_or(0, |keys| count_keys(&keys))
+}
+
+fn count_keys(authorized_keys: &str) -> usize {
+    authorized_keys.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count()
+}
+
+fn run_ssh_script(on: bool) -> String {
+    let _guard = SSH_SCRIPT.lock();
+    let action = if on { "on" } else { "off" };
+    let mut command = Command::new("/bin/sh");
+    command.args(["scripts/ssh.sh", action]).stdin(Stdio::null());
+    let (success, output) = match ssh::close_files_on_exec(&mut command).output() {
+        Ok(o) => (o.status.success(),
+                  format!("{}{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout))),
+        Err(e) => (false, e.to_string()),
+    };
+    eprintln!("ssh {action}: {}\n{}", if success { "done" } else { "failed" }, output.trim_end());
+    // The script's last line is its outcome.
+    output.lines().rev().find(|l| !l.trim().is_empty())
+          .map_or_else(|| "SSH : échec, voir info.log".to_string(), str::to_string)
+}
+
+impl Ssh for KoboSsh {
+    fn status(&self) -> ssh::Status {
+        let address = Command::new("scripts/ip.sh").output().ok()
+                              .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                              .filter(|a| !a.is_empty());
+        ssh::Status { running: sshd_runs(),
+                      enabled: Path::new("/mnt/onboard/.kobo/ssh-enabled").exists(),
+                      address,
+                      keys: accepted_keys() }
+    }
+
+    fn set(&self, on: bool, hub: &Sender<Event>) {
+        let hub = hub.clone();
+        thread::spawn(move || {
+            hub.send(Event::Notify(run_ssh_script(on))).ok();
+        });
+    }
+}
+
 pub struct Kobo;
 
 impl Platform for Kobo {
@@ -201,6 +260,12 @@ impl Platform for Kobo {
         raw_sender
     }
 
+    fn ssh(&mut self) -> Option<Box<dyn Ssh>> {
+        // Never on the Voyage, whatever a jailbreak put there.
+        (!cfg!(all(target_arch = "arm", target_env = "musl")) && Path::new("/usr/sbin/sshd").exists())
+            .then(|| Box::new(KoboSsh) as Box<dyn Ssh>)
+    }
+
     fn rtc(&mut self) -> Option<Rtc> {
         Rtc::new(RTC_DEVICE)
             .map_err(|e| eprintln!("Can't open RTC device: {:#}.", e))
@@ -258,5 +323,16 @@ impl Platform for Kobo {
         Command::new("scripts/resume.sh")
                 .status()
                 .ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_lines_and_comments_are_not_keys() {
+        assert_eq!(count_keys("ssh-ed25519 AAAA fixe\n\n# portable\nssh-ed25519 BBBB portable\n"), 2);
+        assert_eq!(count_keys(""), 0);
     }
 }

@@ -145,6 +145,10 @@ pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
         }
 
         // After the insertions above, which count the entries.
+        if let Some(status) = context.ssh.as_ref().map(|ssh| ssh.status()) {
+            let wifi = entries.iter().position(|e| matches!(e, EntryKind::SubMenu(name, _) if name == "Wi-Fi"));
+            entries.insert(wifi.map_or(0, |i| i + 1), EntryKind::SubMenu("SSH".to_string(), crate::ssh::menu_entries(&status)));
+        }
         if view.downcast_ref::<Reader>().is_some_and(|r| !r.is_ephemeral()) && reader_hub::book_open(context) {
             entries.insert(0, EntryKind::Command("Synchroniser".to_string(), EntryId::ReaderHubSync));
             entries.insert(1, EntryKind::Separator);

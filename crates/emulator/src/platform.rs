@@ -1,5 +1,6 @@
 use std::env;
 use std::thread;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::Duration;
 use sdl2::{EventPump, VideoSubsystem};
@@ -20,14 +21,31 @@ use plato_core::lightsensor::LightSensor;
 use plato_core::pt;
 use plato_core::rtc::Rtc;
 use plato_core::sleep::Stage;
+use plato_core::ssh::{self, Ssh};
 use plato_core::view::{View, Event, EntryId};
 use plato_core::wifi::{Action, Radio};
 use plato_app::platform::Platform;
 use crate::canvas::FBCanvas;
 use crate::control;
 
+/// An ssh server that only remembers whether it was turned on.
+#[derive(Default)]
+struct FakeSsh(AtomicBool);
+
+impl Ssh for FakeSsh {
+    fn status(&self) -> ssh::Status {
+        let on = self.0.load(Ordering::SeqCst);
+        ssh::Status { running: on, enabled: on, address: Some("192.0.2.1".to_string()), keys: 2 }
+    }
+
+    fn set(&self, on: bool, hub: &Sender<Event>) {
+        self.0.store(on, Ordering::SeqCst);
+        hub.send(Event::Notify(format!("SSH {}", if on { "activé" } else { "désactivé" }))).ok();
+    }
+}
+
 /// The Kobo's main loop in an SDL window, driven by the keyboard, the mouse and `tools/emu`.
-/// The radio and the sleep are simulated.
+/// The radio, the sleep and the ssh server are simulated.
 pub struct EmulatorPlatform {
     video: VideoSubsystem,
     event_pump: EventPump,
@@ -183,6 +201,10 @@ impl Platform for EmulatorPlatform {
         self.inputs = Some(inputs);
         self.hub = Some(hub.clone());
         None
+    }
+
+    fn ssh(&mut self) -> Option<Box<dyn Ssh>> {
+        Some(Box::new(FakeSsh::default()))
     }
 
     fn rtc(&mut self) -> Option<Rtc> {

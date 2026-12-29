@@ -158,8 +158,10 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
     // The Voyage reports its radio through `VoyageWifi`.
     let radio = if VOYAGE { None } else { platform.read_radio() }.unwrap_or(Radio::Off);
     let (wifi, action) = WifiManager::from_settings(&settings, radio, Instant::now());
-    Ok((Context::new(fb, rtc, library, settings,
-                     fonts, battery, frontlight, lightsensor, wifi), action))
+    let mut context = Context::new(fb, rtc, library, settings,
+                                   fonts, battery, frontlight, lightsensor, wifi);
+    context.ssh = platform.ssh();
+    Ok((context, action))
 }
 
 fn schedule_task(id: TaskId, event: Event, delay: Duration, hub: &Sender<Event>, tasks: &mut Vec<Task>) {
@@ -1265,6 +1267,11 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 let read = || if VOYAGE { None } else { platform.read_radio() };
                 let (action, reason) = wifi_events::handle(&evt, &mut context, &tx, read);
                 apply_wifi(action, reason, platform, &tx, &mut context, voyage_wifi.as_ref());
+            },
+            Event::Select(EntryId::SetSsh(on)) => {
+                if let Some(ssh) = &context.ssh {
+                    ssh.set(on, &tx);
+                }
             },
             Event::Select(EntryId::TakeScreenshot) => {
                 let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");

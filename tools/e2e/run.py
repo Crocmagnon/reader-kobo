@@ -47,6 +47,8 @@ WORD = (400, 600)             # a word of Keeper's second page
 HIGHLIGHT_ENTRY = (340, 676)  # "Highlight" in the menu of the word held
 REMOVE_HIGHLIGHT_ENTRY = (400, 676)  # "Remove Highlight" in the menu of a highlighted word
 MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
+SSH_ENTRY = (1000, 580)       # in that menu, on home
+SSH_COMMAND = (636, 684)      # in its submenu: "Activer" or "Désactiver"
 READER_SYNC = (1022, 160)     # "Synchroniser" in that menu
 CHAPTER_LABEL = (400, 1622)   # in the bottom bar: opens the table of contents
 CLOSE_TOC = (1206, 57)
@@ -55,8 +57,8 @@ SIZE_DOWN = (873, 1069)       # on that panel, "Taille −"
 SIZE_UP = (1197, 1069)        # and "Taille +"
 ABOVE_PANEL = (632, 250)
 OUTSIDE_QUESTION = (632, 250)
-APPLICATIONS_ENTRY = (1000, 999)  # in the main menu
-DICTIONARY_ENTRY = (558, 999)     # in its submenu
+APPLICATIONS_ENTRY = (1000, 1104)  # in the main menu
+DICTIONARY_ENTRY = (558, 1104)     # in its submenu
 BACK_ARROW = (55, 52)             # top left of the dictionary
 BOTTOM_BANNER_RIGHT = (1200, 1650)  # in the south-east corner
 LEFT_EDGE_UP = (20, 1000, 20, 600)  # raises the frontlight
@@ -1404,7 +1406,22 @@ def layout_for_every_book():
     close_book()
 
 
-SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
+def ssh_from_menu():
+    """The emulator's ssh server only remembers whether it was turned on."""
+    if state()["view"] != "home":  # the menu has one entry more over a book
+        back_home()
+    for outcome in ("SSH activé", "SSH désactivé"):  # the same place: the command follows the state
+        emu("tap", *MENU_ICON)
+        pause()
+        emu("tap", *SSH_ENTRY)
+        pause()
+        shot("ssh-menu")
+        emu("tap", *SSH_COMMAND)
+        wait_message(outcome)
+        pause()  # the menu closes a moment after the tap
+
+
+SCENARIOS = [ssh_from_menu, first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, book_reopened_after_restart,
              archived_elsewhere, added_elsewhere, new_version_while_open, offline, link_saved_to_readeck,

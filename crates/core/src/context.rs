@@ -22,6 +22,7 @@ use crate::font::Fonts;
 use crate::rtc::Rtc;
 use crate::wifi::{Radio, WifiManager};
 use crate::notices::Notices;
+use crate::ssh::Ssh;
 
 const KEYBOARD_LAYOUTS_DIRNAME: &str = "keyboard-layouts";
 const DICTIONARIES_DIRNAME: &str = "dictionaries";
@@ -50,6 +51,8 @@ pub struct Context {
     pub online: bool,
     pub wifi: WifiManager,
     pub reader_hub: Option<crate::reader_hub::ui::Session>,
+    /// `None`: the machine has no ssh server.
+    pub ssh: Option<Box<dyn Ssh>>,
 }
 
 impl Context {
@@ -67,7 +70,7 @@ impl Context {
                   keyboard_layouts: BTreeMap::new(), input_history: FxHashMap::default(),
                   battery, frontlight, lightsensor,
                   kb_rect: Rectangle::default(), rng, plugged: false, covered: false,
-                  shared: false, online, wifi, reader_hub: None, notices: Notices::default() }
+                  shared: false, online, wifi, reader_hub: None, notices: Notices::default(), ssh: None }
     }
 
     pub fn batch_import(&mut self) {

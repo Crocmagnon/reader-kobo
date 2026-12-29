@@ -56,6 +56,7 @@ another left.
 
 | Scenario | Proves |
 |---|---|
+| `ssh_from_menu` | Main menu → SSH → the command says "SSH activé"; the same place then turns it off. The emulator's server is a fake. |
 | `first_sync` | At start, the status line reads "Synchronisé à …", the library has a "Readeck" directory (next to the stack's Flux and Livres) and lists the titles Readeck has unarchived, among others. |
 | `read_then_close` | Opening "The Keeper of the Northern Light", paging twice and going back home gives Readeck a `read_progress` > 0. (Orchard, listed first, is only two pages long.) |
 | `finish_archives` | Paging past the last page of Orchard returns to the list; Readeck archives it; after "Synchroniser" it is listed once less. |
