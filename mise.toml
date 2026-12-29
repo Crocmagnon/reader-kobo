@@ -1,0 +1,88 @@
+# The tools and tasks of the computer, the commit hooks (.pre-commit-config.yaml) and the CI.
+# System packages: tools/check-system-deps.sh.
+
+[tools]
+# The Kobo release has its own RUST_VERSION (reader-kobo-release.yml): move both.
+rust = { version = "1.99.1", profile = "minimal", components = "clippy", targets = "arm-unknown-linux-gnueabihf" }
+prek = "0.6.1"
+shellcheck = "0.11.0"
+
+# MuPDF as static libraries for the host, one copy for all worktrees. The version is the one
+# crates/core/src/document/mupdf_sys.rs expects. After changing the make options:
+# `mise install --force http:mupdf`.
+# System libraries for everything Arch and Ubuntu ship; lcms2mt, mujs, extract and brotli are
+# bundled into libmupdf-third.a (build.rs doesn't link -lbrotli*).
+[tools."http:mupdf"]
+version = "1.27.0"
+url = "https://casper.mupdf.com/downloads/archive/mupdf-{{ version }}-source.tar.gz"
+checksum = "sha256:ae2442416de499182d37a526c6fa2bacc7a3bed5a888d113ca04844484dfe7c6"
+strip_components = 1
+postinstall = '''
+"$MISE_CONFIG_ROOT/tools/check-system-deps.sh" || exit 1
+make -C "$MISE_TOOL_INSTALL_PATH" -j"$(nproc)" build=release OUT=build/host \
+  USE_SYSTEM_LIBS=yes USE_SYSTEM_BROTLI=no USE_TESSERACT=no USE_ZXINGCPP=no \
+  HAVE_X11=no HAVE_GLUT=no HAVE_WAYLAND=no XCFLAGS=-fPIC libs
+'''
+
+[tasks.setup]
+description = "Check the system packages and install the commit hooks"
+run = [
+  "./tools/check-system-deps.sh",
+  # Hooks are shared by all worktrees of the clone, some on branches without a configuration.
+  "prek install --allow-missing-config",
+]
+
+# What a host `cargo` needs, where crates/core/build.rs looks.
+[tasks.host-libs]
+hide = true
+sources = ["mise.toml", "mupdf_wrapper/build.sh", "mupdf_wrapper/mupdf_wrapper.c"]
+outputs = ["target/mupdf_wrapper/Linux/libmupdf_wrapper.a"]
+run = '''
+set -e
+mupdf=$(mise where http:mupdf)
+(cd mupdf_wrapper && CPPFLAGS="-I$mupdf/include" ./build.sh)
+for lib in libmupdf.a libmupdf-third.a; do
+  ln -sfn "$mupdf/build/host/$lib" "target/mupdf_wrapper/Linux/$lib"
+done
+'''
+
+[tasks.lint]
+description = "shellcheck and Clippy"
+depends = ["lint:shell", "lint:rust"]
+
+[tasks."lint:shell"]
+# Without the Kindle scripts, not maintained here.
+run = "git ls-files -z -- '*.sh' ':!thirdparty' ':!tools/kindle-*' | xargs -0 shellcheck -S warning"
+
+[tasks."lint:rust"]
+depends = ["host-libs"]
+# Flags here, not in Cargo.toml, which stays identical to upstream's.
+run = "cargo clippy --workspace --all-targets --locked -- -D warnings -A clippy::style -A clippy::complexity"
+
+[tasks.test]
+description = "Rust and script tests"
+depends = ["test:rust", "test:scripts"]
+
+[tasks."test:rust"]
+depends = ["host-libs"]
+run = "cargo test --workspace --locked --no-fail-fast"
+
+[tasks."test:scripts"]
+run = [
+  "python3 -m unittest discover -s contrib/tests",
+  "python3 -m unittest discover -s tools/tests",
+]
+
+[tasks.emulator]
+description = "Run the emulator in a window"
+depends = ["host-libs"]
+run = "./run-emulator.sh"
+
+[tasks.e2e]
+description = "End-to-end scenarios (tools/e2e/README.md); takes scenario names"
+depends = ["host-libs"]
+run = "python3 -u tools/e2e/run.py"
+
+[tasks.build]
+description = "Cross-build for the Kobo into dist/ (doc/BUILD.md)"
+run = "./tools/kobo-build.sh"
