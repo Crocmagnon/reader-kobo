@@ -12,14 +12,15 @@ Décidé avec Gabriel le 2026-12-29 : MuPDF installé par mise, CI par mise, hoo
 
 ## PR 1 : poste, hooks, workflows de tests
 
-- [ ] `mise.toml`, outils : Rust 1.99.1 (avec `clippy`), prek 0.6.1, shellcheck 0.11.0, et `http:mupdf` 1.27.0 : sources, `sha256:ae2442416de499182d37a526c6fa2bacc7a3bed5a888d113ca04844484dfe7c6`, `strip_components = 1`, compilées par `postinstall` avec les options `make` de `tools/dev-env.sh`. Une copie pour tous les worktrees (18 s, 300 Mo, essayé).
-- [ ] `mise.toml`, tâches : `setup`, `lint` (`lint:shell`, `lint:rust`), `test` (`test:rust`, `test:scripts`), `emulator`, `e2e`, `build`. Celles qui compilent pour le poste dépendent d'une tâche qui compile `mupdf_wrapper.c` et pose les liens dans `target/mupdf_wrapper/Linux`, sautée quand elle est à jour. `setup` signale les paquets système manquants et lance `prek install --allow-missing-config` : les hooks valent pour tous les worktrees du clone, dont des branches sans configuration. `tools/dev-env.sh` disparaît.
-- [ ] Clippy : `-D warnings -A clippy::style -A clippy::complexity`, options sur la ligne de commande et non dans `Cargo.toml`, qui reste identique à celui de l'amont. Les 52 avertissements sont corrigés dans un commit à part, sans changer le comportement. `misnamed_getters` (`framebuffer/kobo1.rs`, `kobo2.rs`) : `allow` avec sa raison, sauf bug prouvé.
-- [ ] `shellcheck -S warning` sur les scripts shell suivis par git, hors `thirdparty` et `tools/kindle-*` : 5 avertissements à corriger.
-- [ ] `.pre-commit-config.yaml` : hooks locaux qui lancent `mise run lint:shell`, `lint:rust`, `test:rust`, `test:scripts`, filtrés par fichiers.
-- [ ] CI : `jdx/mise-action` épinglée par SHA remplace l'installation de Rust et le cache MuPDF de `host-build`. Le job `cargo-test` garde son nom (contrôle obligatoire) et lance `prek run --all-files`. `contrib tests` ne garde que BusyBox ash. `e2e` passe par `mise run e2e`.
-- [ ] Renovate : gestionnaire `mise` activé.
-- [ ] `doc/BUILD.md`, `README.md`, `tools/e2e/README.md`, `CLAUDE.md` à jour, dont : changer les options `make` de MuPDF demande `mise install --force http:mupdf`.
+- [x] `mise.toml`, outils : Rust 1.99.1 (avec `clippy`), prek 0.6.1, shellcheck 0.11.0, et `http:mupdf` 1.27.0 : sources, `sha256:ae2442416de499182d37a526c6fa2bacc7a3bed5a888d113ca04844484dfe7c6`, `strip_components = 1`, compilées par `postinstall` avec les options `make` de `tools/dev-env.sh`. Une copie pour tous les worktrees (18 s, 300 Mo, essayé).
+- [x] `mise.toml`, tâches : `setup`, `lint` (`lint:shell`, `lint:rust`), `test` (`test:rust`, `test:scripts`), `emulator`, `e2e`, `build`. Celles qui compilent pour le poste dépendent d'une tâche qui compile `mupdf_wrapper.c` et pose les liens dans `target/mupdf_wrapper/Linux`, sautée quand elle est à jour. `setup` signale les paquets système manquants et lance `prek install --allow-missing-config` : les hooks valent pour tous les worktrees du clone, dont des branches sans configuration. `tools/dev-env.sh` disparaît.
+- [x] Clippy : `-D warnings -A clippy::style -A clippy::complexity`, options sur la ligne de commande et non dans `Cargo.toml`, qui reste identique à celui de l'amont. Les 52 avertissements sont corrigés dans un commit à part, sans changer le comportement. `misnamed_getters` (`framebuffer/kobo1.rs`, `kobo2.rs`) : `allow` avec sa raison, sauf bug prouvé.
+- [x] `shellcheck -S warning` sur les scripts shell suivis par git, hors `thirdparty` et `tools/kindle-*` : 5 avertissements à corriger.
+- [x] `.pre-commit-config.yaml` : hooks locaux qui lancent `mise run lint:shell`, `lint:rust`, `test:rust`, `test:scripts`, filtrés par fichiers.
+- [x] CI : `jdx/mise-action` épinglée par SHA remplace l'installation de Rust et le cache MuPDF de `host-build`. Le job `cargo-test` garde son nom (contrôle obligatoire) et lance `prek run --all-files`. `contrib tests` ne garde que BusyBox ash. `e2e` passe par `mise run e2e`.
+- [x] Renovate : gestionnaire `mise` activé.
+- [x] `doc/BUILD.md`, `README.md`, `tools/e2e/README.md`, `CLAUDE.md` à jour, dont : changer les options `make` de MuPDF demande `mise install --force http:mupdf`.
+- [x] `CLAUDE.md` : une section « Commands » courte, par situation, pour que les sessions suivantes sachent quoi utiliser quand (demandé par Gabriel).
 
 ## PR 2 : outils de compilation Kobo
 
