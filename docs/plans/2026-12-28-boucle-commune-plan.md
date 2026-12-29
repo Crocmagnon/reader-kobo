@@ -14,7 +14,7 @@
 - `app.rs` reste à sa place, dans le même ordre : seulement des appels remplacés, pour les fusions depuis `thataboy/plato`. Aucun `if` sur l'émulateur.
 - Voyage (`cfg(all(target_arch = "arm", target_env = "musl"))` et `VOYAGE`) : ses blocs ne bougent pas.
 - Un défaut existant de la boucle de la Kobo se rapporte ; il ne se corrige pas ici.
-- L'émulateur n'exécute aucun script de `scripts/` et n'écrit aucun fichier de `/tmp` lu par le lanceur de la Kobo.
+- L'émulateur n'exécute aucun script de `scripts/` qui agit sur la machine (« System Info » lance `ip.sh`, en lecture seule, depuis `plato_core`, comme avant) et n'écrit aucun fichier de `/tmp` lu par le lanceur de la Kobo.
 - Durée de la suite e2e (local) et du job `e2e` (CI) : mesurée et rapportée, elle ne bloque rien (Gabriel, 2026-12-28). Repères avant ce travail : 194 s et 353 s.
 - Ne jamais committer `state.md`, `Settings.toml`, `.thumbnail-cache/`.
 
@@ -98,7 +98,7 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 **Utilise :** `Platform`, `run`, `ExitStatus` (tâche 1).
 
 **Décisions :**
-- `next_event` boucle : répondre aux requêtes de `control`, lire SDL, puis `events.recv_timeout(20 ms)`. Une seule `EventPump`, gardée dans la structure.
+- `next_event` boucle : lire SDL, rendre un événement déjà en file, sinon répondre aux requêtes de `control`, puis `events.recv_timeout(20 ms)`. Répondre avant d'avoir vidé la file donnerait un `state` en retard (`new_version_while_open` échoue). Une seule `EventPump`, gardée dans la structure.
 - `netup_held` et `asleep` sont des champs. Un `NetUp` est écarté si `netup_held` ou si la radio est `Off`. `asleep` passe à vrai dans `suspend` et à faux dès que `stage` n'est plus `Suspending`. `state` garde les mêmes valeurs de `sleep`.
 - `suspend` rend la main aussitôt, `resume` ne fait rien. La boucle redemande la suspension toutes les 15 s, sans effet visible.
 - `start_inputs` lance `gesture_events` et `control::start`, et rend `None`. Le fil qui transmet les gestes à `hub` envoie `DeviceEvent::UserActivity` après chacun.
@@ -107,35 +107,35 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 - Maj+S, Maj+P et Maj+C sont retirés. Les autres touches ne changent pas.
 - `ExitStatus::Restart` : la plateforme SDL est détruite, puis `exec`, comme aujourd'hui. Les autres valeurs : fin normale.
 
-- [ ] Écrire la plateforme et supprimer l'ancienne boucle. `cargo test --workspace --locked` vert, sans avertissement nouveau.
-- [ ] Essai : `auto-suspend = 1.0` dans `Settings.toml`, un toucher toutes les 20 s pendant 3 min → `sleep` reste `null` ; sans toucher pendant 3 min → l'émulateur s'endort.
-- [ ] Essai : `tools/emu button power 3000` → le processus s'arrête, et `/tmp/power_off` n'existe pas.
-- [ ] Commit.
+- [x] Écrire la plateforme et supprimer l'ancienne boucle. `cargo test --workspace --locked` vert, sans avertissement nouveau.
+- [x] Essai : `auto-suspend = 1.0` dans `Settings.toml`, un toucher toutes les 20 s pendant 3 min → `sleep` reste `null` ; sans toucher pendant 3 min → l'émulateur s'endort.
+- [x] Essai : `tools/emu button power 3000` → le processus s'arrête, et `/tmp/power_off` n'existe pas.
+- [x] Commit.
 
 ### Tâche 4 : les scénarios
 
 **Fichiers :** `tools/e2e/run.py`, `tools/e2e/README.md`
 
-- [ ] Nouveau scénario `book_reopened_after_restart` : Keeper ouvert et une page tournée, arrêt par `stop_emulator` puis `start_emulator` **sans** `write_settings` → `state()` donne `view == "reader"`, le même `path` et la même `page` ; `button home` ramène à l'accueil.
-- [ ] `sleep_and_wake_from_home` : rester endormi 16 s de plus avant le réveil ; `sleep` vaut toujours `asleep`, et le réveil garde ses vérifications actuelles.
-- [ ] `answer_survives_a_crash` : réécrire les réglages (`write_settings`) avant la relance, pour que le livre ne se rouvre pas selon le scénario précédent.
-- [ ] Adapter les scénarios que « Wi-Fi connecté » ou la réouverture dérange. Aucune assertion retirée ni affaiblie ; chaque adaptation est justifiée dans le message de commit.
-- [ ] Suite entière verte deux fois, durées notées. Si la durée s'allonge, le rapporter sans raccourcir de délai ni retirer de scénario.
-- [ ] Preuve : supprimer dans `app.rs` l'affectation de `context.settings.last_book` à l'ouverture → `book_reopened_after_restart` échoue ; annuler.
-- [ ] Commit.
+- [x] Nouveau scénario `book_reopened_after_restart` : Keeper ouvert et une page tournée, arrêt par `stop_emulator` puis `start_emulator` **sans** `write_settings` → `state()` donne `view == "reader"`, le même `path` et la même `page` ; `button home` ramène à l'accueil.
+- [x] `sleep_and_wake_from_home` : rester endormi 16 s de plus avant le réveil ; `sleep` vaut toujours `asleep`, et le réveil garde ses vérifications actuelles.
+- [x] `answer_survives_a_crash` : réécrire les réglages (`write_settings`) avant la relance, pour que le livre ne se rouvre pas selon le scénario précédent.
+- [x] Adapter les scénarios que « Wi-Fi connecté » ou la réouverture dérange. Aucune assertion retirée ni affaiblie ; chaque adaptation est justifiée dans le message de commit.
+- [x] Suite entière verte deux fois, durées notées. Si la durée s'allonge, le rapporter sans raccourcir de délai ni retirer de scénario.
+- [x] Preuve : supprimer dans `app.rs` l'affectation de `context.settings.last_book` à l'ouverture → `book_reopened_after_restart` échoue ; annuler.
+- [x] Commit.
 
 ### Tâche 5 : la règle des essais et la documentation
 
 **Fichiers :** `CLAUDE.md`, `docs/decisions/2026-12-28-essais-delegues-a-l-emulateur.md`, `crates/emulator/src/control.rs` (commentaire d'en-tête), `crates/core/src/sleep.rs` (commentaire d'en-tête, qui parle de deux binaires)
 
-- [ ] `CLAUDE.md` : dans la liste de ce que l'émulateur n'exécute pas, remplacer `crates/plato` par `crates/plato/src/kobo.rs`, `crates/plato/src/main.rs` et les cas de la boucle que l'émulateur ne déclenche pas : étui, charge, batterie, partage USB, horloge de réveil.
-- [ ] ADR : une ligne datée dans « Consequences » : la boucle est commune depuis cette PR.
-- [ ] Commit, PR en brouillon sur `refactor/platform`.
+- [x] `CLAUDE.md` : dans la liste de ce que l'émulateur n'exécute pas, remplacer `crates/plato` par `crates/plato/src/kobo.rs`, `crates/plato/src/main.rs` et les cas de la boucle que l'émulateur ne déclenche pas : étui, charge, batterie, partage USB, horloge de réveil.
+- [x] ADR : une ligne datée dans « Consequences » : la boucle est commune depuis cette PR.
+- [x] Commit, PR en brouillon sur `refactor/platform`.
 
 ## Fusion
 
-- [ ] Relecture indépendante (Opus, skill `relecture`) de chaque PR ; correctifs en commits séparés.
-- [ ] CI verte sur les deux, durée du job `e2e` de la PR 2 rapportée.
-- [ ] Essai de la PR 1 par Gabriel sur la Libra Colour et la H₂O : la liste est dans « Vérification » de la conception. Label `à tester` sur la PR.
-- [ ] Fusion de la PR 1, `git rebase --onto origin/main` de la PR 2, nouveau verdict sur sa tête, fusion. La PR 2 ne change pas ce qui est installé sur la Kobo : pas d'autre essai.
-- [ ] Issue 146 fermée, avec ce qui reste dans « Plus tard ».
+- [x] Relecture indépendante (Opus, skill `relecture`) de chaque PR ; correctifs en commits séparés.
+- [x] CI verte sur les deux, durée du job `e2e` de la PR 2 rapportée. Job `e2e` de la PR 2 : 5 min 41 s (35 scénarios).
+- [x] Essai de la PR 1 par Gabriel sur la Libra Colour et la H₂O : la liste est dans « Vérification » de la conception. Label `à tester` sur la PR. Réussi le 2026-12-29, livre ouvert seulement (le cas le plus risqué) ; toutes les sessions finissent par « status 0 ».
+- [x] Fusion de la PR 1, `git rebase --onto origin/main` de la PR 2, nouveau verdict sur sa tête, fusion. La PR 2 ne change pas ce qui est installé sur la Kobo : pas d'autre essai. PR 1 (#148) fusionnée le 2026-12-29 ; la PR 2 (#152) l'est avec ce plan.
+- [x] Issue 146 fermée, avec ce qui reste dans « Plus tard ». Elle se ferme avec la fusion de #152.

@@ -513,6 +513,7 @@ def answer_survives_a_crash():
     os.kill(pid, signal.SIGKILL)
     wait(lambda: not pathlib.Path(f"/proc/{pid}").exists(), "the emulator to die")
     before = last_sync()
+    write_settings()  # else whether the book reopens depends on the scenarios before
     start_emulator()
     wait(lambda: last_sync() not in (None, before), "the startup sync")
     server = hub_state(KEEPER)
@@ -520,6 +521,22 @@ def answer_survives_a_crash():
     pause()
     open_book(KEEPER)
     assert state()["page"] == there, state()
+    close_book()
+
+
+def book_reopened_after_restart():
+    open_at_start(KEEPER)
+    close_book()  # saves the first page: only the save at exit can then give the second one
+    open_book(KEEPER)
+    forward()
+    left = state()
+    stop_emulator(WORK)
+    before = last_sync()
+    start_emulator()  # on the Settings.toml saved at exit
+    s = state()
+    assert (s["view"], s.get("path"), s.get("page")) == ("reader", left["path"], left["page"]), s
+    shot("reopened")
+    wait(lambda: last_sync() not in (None, before), "the startup sync")
     close_book()
 
 
@@ -816,6 +833,11 @@ def sleep_images():
     return [l for l in (WORK / "emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
 
 
+def suspensions():
+    """How many times the suspension was asked for."""
+    return (WORK / "emu.log").read_text().count("Went to sleep on")
+
+
 def keeper_read():
     """Keeper read and closed, so that the sleep screen is its cover."""
     sync_from_menu()
@@ -834,7 +856,7 @@ def sleep_and_wake_from_home():
     assert s["radio"] != "off" and s["light"] > 0 and s["sleep"] is None, s
     assert s["status"] == "Serveur injoignable", s
     move_elsewhere(KEEPER, 0.9)  # read on another e-reader
-    rev, images = hub_rev(KEEPER), len(sleep_images())
+    rev, images, suspended = hub_rev(KEEPER), len(sleep_images()), suspensions()
     press_power()
     s = wait_sleep("preparing")
     assert s["sleep_screen"] and s["view"] == "home", s
@@ -848,6 +870,8 @@ def sleep_and_wake_from_home():
     assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
     assert s["sleep_status"].startswith("Synchronisé à "), s
     assert len(sleep_images()) == images + 1, sleep_images()[images:]
+    wait(lambda: suspensions() >= suspended + 2, "the suspension to be asked for again", 30)
+    assert state()["sleep"] == "asleep", state()
     press_power()
     s = wait_sleep(None)
     assert not s["sleep_screen"] and s["light"] > 0, s
@@ -1279,8 +1303,9 @@ def notification_over_the_toc():
 
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
-             question_waits_for_the_toc, answer_survives_a_crash, archived_elsewhere, added_elsewhere,
-             new_version_while_open, offline, link_saved_to_readeck, pages_turned_during_a_download,
+             question_waits_for_the_toc, answer_survives_a_crash, book_reopened_after_restart,
+             archived_elsewhere, added_elsewhere, new_version_while_open, offline, link_saved_to_readeck,
+             pages_turned_during_a_download,
              sleep_and_wake_from_home, sleep_during_a_full_sync, sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
              wake_during_the_sleep_sync, question_on_wake, question_after_waking,
