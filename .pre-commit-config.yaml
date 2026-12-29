@@ -1,0 +1,29 @@
+# Run by prek at each commit (`mise run setup` installs it) and on all files by the CI.
+repos:
+  - repo: local
+    hooks:
+      - id: lint-shell
+        name: mise run lint:shell
+        entry: mise run lint:shell
+        language: system
+        files: '\.sh$|^mise\.toml$'
+        pass_filenames: false
+      - id: lint-rust
+        name: mise run lint:rust
+        entry: mise run lint:rust
+        language: system
+        files: '\.rs$|(^|/)Cargo\.(toml|lock)$|^mupdf_wrapper/|^mise\.toml$'
+        pass_filenames: false
+      - id: test-rust
+        name: mise run test:rust
+        entry: mise run test:rust
+        language: system
+        # With the files the tests read: style sheets, fonts, icons, sample settings.
+        files: '^(crates|mupdf_wrapper|css|fonts|icons)/|^Cargo\.(toml|lock)$|^contrib/Settings-sample\.toml$|^mise\.toml$'
+        pass_filenames: false
+      - id: test-scripts
+        name: mise run test:scripts
+        entry: mise run test:scripts
+        language: system
+        files: '^contrib/|^scripts/(ssh|setup-ssh|usb-[^/]*)\.sh$|^tools/(install_dictionaries\.py$|tests/)|^mise\.toml$'
+        pass_filenames: false
