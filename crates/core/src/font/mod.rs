@@ -9,7 +9,7 @@ use std::ptr;
 use std::slice;
 use std::ffi::{CString, CStr};
 use std::os::unix::ffi::OsStrExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use fxhash::FxHashMap;
@@ -463,27 +463,28 @@ pub struct FontFamily {
     pub bold_italic: Font,
 }
 
+// The font files of a directory, without those the Kobo software keeps in its `kobo` folder.
+fn font_paths(search_path: &Path) -> Result<Vec<PathBuf>, Error> {
+    let glob = Glob::new("**/*.[ot]tf")?.compile_matcher();
+    let kobo = search_path.join("kobo");
+    Ok(WalkDir::new(search_path).min_depth(1).into_iter()
+               .filter_entry(|e| !e.is_hidden() && e.path() != kobo)
+               .filter_map(Result::ok)
+               .map(|e| e.into_path())
+               .filter(|path| glob.is_match(path))
+               .collect())
+}
+
 pub fn family_names<P: AsRef<Path>>(search_path: P) -> Result<BTreeSet<String>, Error> {
     if !search_path.as_ref().exists() {
         return Err(format_err!("the search path doesn't exist"));
     }
 
     let opener = FontOpener::new()?;
-    let glob = Glob::new("**/*.[ot]tf")?.compile_matcher();
-
     let mut families = BTreeSet::new();
 
-    for entry in WalkDir::new(search_path.as_ref()).min_depth(1).into_iter()
-                         .filter_entry(|e| !e.is_hidden()) {
-        if entry.is_err() {
-            continue;
-        }
-        let entry = entry.unwrap();
-        let path = entry.path();
-        if !glob.is_match(path) {
-            continue;
-        }
-        if let Ok(font) = opener.open(path).map_err(|e| eprintln!("Can't open '{}': {:#}.", path.display(), e)) {
+    for path in font_paths(search_path.as_ref())? {
+        if let Ok(font) = opener.open(&path).map_err(|e| eprintln!("Can't open '{}': {:#}.", path.display(), e)) {
             if let Some(family_name) = font.family_name() {
                 families.insert(family_name.to_string());
             } else {
@@ -498,24 +499,14 @@ pub fn family_names<P: AsRef<Path>>(search_path: P) -> Result<BTreeSet<String>, 
 impl FontFamily {
     pub fn from_name<P: AsRef<Path>>(family_name: &str, search_path: P) -> Result<FontFamily, Error> {
         let opener = FontOpener::new()?;
-        let glob = Glob::new("**/*.[ot]tf")?.compile_matcher();
         let mut styles = FxHashMap::default();
 
-        for entry in WalkDir::new(search_path.as_ref()).min_depth(1).into_iter()
-                             .filter_entry(|e| !e.is_hidden()) {
-            if entry.is_err() {
-                continue;
-            }
-            let entry = entry.unwrap();
-            let path = entry.path();
-            if !glob.is_match(path) {
-                continue;
-            }
-            if let Ok(font) = opener.open(path).map_err(|e| eprintln!("Can't open '{}': {:#}.", path.display(), e)) {
+        for path in font_paths(search_path.as_ref())? {
+            if let Ok(font) = opener.open(&path).map_err(|e| eprintln!("Can't open '{}': {:#}.", path.display(), e)) {
                 if font.family_name() == Some(family_name) {
                     styles.insert(font.style_name().map(String::from)
                                       .unwrap_or_else(|| "Regular".to_string()),
-                                  path.to_path_buf());
+                                  path);
                 }
             }
         }
@@ -2425,5 +2416,28 @@ impl From<FtError> for FreetypeError {
             0xBA => FreetypeError::CorruptedFontGlyphs,
             _ => FreetypeError::UnknownError(code),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn fonts_of_the_kobo_software_are_ignored() {
+        let dir = std::env::temp_dir().join(format!("plato-kobo-fonts-{}", std::process::id()));
+        let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts");
+        for (font, folder) in [("Delius-Regular.ttf", ""), ("Cormorant-Regular.ttf", "mine"),
+                               ("VarelaRound-Regular.ttf", "kobo"), ("Parisienne-Regular.ttf", "mine/kobo")] {
+            let folder = dir.join(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::copy(fonts.join(font), folder.join(font)).unwrap();
+        }
+        let names = family_names(&dir).unwrap();
+        assert_eq!(names.iter().map(String::as_str).collect::<Vec<_>>(), ["Cormorant", "Delius", "Parisienne"]);
+        assert!(FontFamily::from_name("Delius", &dir).is_ok());
+        assert!(FontFamily::from_name("Varela Round", &dir).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

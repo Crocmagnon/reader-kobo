@@ -147,7 +147,8 @@ east-strip = "next-page"
 strip-width = 0.6
 corner-width = 0.4
 # The path for the user's custom font directory.
-# Note: this does not exist by default.
+# Note: this does not exist by default. Its `kobo` folder, where the Kobo software
+# keeps its own fonts, is ignored.
 font-path = "/mnt/onboard/fonts"
 # The default serif font.
 font-family = "Libertinus Serif"
