@@ -43,7 +43,7 @@ This is a rather trivial example that is not necessary per se, since there's bui
 `CSS Tweaks` provides a way to add CSS styles to individual epubs and override their styles, without resorting to editing books in a program like Calibre.
 
 To enter a style directly in the reader, select text in the element you want to
-change, then choose **CSS tweaks → New**. The New command appears after a
+change, then choose **Debug → CSS tweaks → New**. The New command appears after a
 separator below the existing entries and remains available when no saved styles
 exist.
 
@@ -103,7 +103,7 @@ As you can see, values can be absolute (`2em`) or variables in the form of `%var
 
 ## Applying the CSS styles
 
-To apply a style to a paragraph (block element, to be more precise), select any word in the paragraph by holding down for a short interval. The word will be highlighted and a context menu will pop up. Now select `CSS Tweaks` > `style-name`. That style will then be applied to the paragraph and all other paragraphs having the same class name. (You can apply multiple styles to the same paragraph by repeating the procedure.)
+To apply a style to a paragraph (block element, to be more precise), select any word in the paragraph by holding down for a short interval. The word will be highlighted and a context menu will pop up. Now select `Debug` > `CSS tweaks` > `style-name`. That style will then be applied to the paragraph and all other paragraphs having the same class name. (You can apply multiple styles to the same paragraph by repeating the procedure.)
 
 If we apply `Opening paragraph` to the first paragraph and `Main paragraph` to the second paragraph (or third, take your pick) to the above example, we end up adding the following styles to the book:
 
@@ -159,7 +159,7 @@ css = "font-family:"Open Sans"; margin: 3em 0 2em 0; text-align:right; font-weig
 
 ## Notes and caveats
 
-* You can look at the underlying html code by making a selection then choosing `Inspect` from the pop up menu. You can also access the `CSS Tweaks` menu by tapping anywhere on the north strip (the upper part of the screen).
+* You can look at the underlying html code by making a selection then choosing `Debug` > `Inspect` from the pop up menu. You can also access the `CSS Tweaks` menu by tapping anywhere on the north strip (the upper part of the screen).
 
 * The created CSS rules are saved externally in `.reading-states` (do not edit the files found there). The epubs are left unmodified.
 
