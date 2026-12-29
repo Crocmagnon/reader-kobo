@@ -60,16 +60,19 @@ Les barres d'un livre EPUB ou HTML perdent leurs deux lignes de réglages. En ba
 - **Police et Alignement** ouvrent la liste des choix, sans « Use default ». Toute la ligne se touche.
 - **Zone touchée** : elle noircit en entier, qu'on touche une icône, un signe ou un texte.
 - **Fermer** : un appui hors du panneau, ou le bouton retour s'il existe. Cet appui ne tourne pas la page.
+- **Boutons de page** : ils tournent la page, panneau ouvert, pour juger le réglage sur un autre passage. Les glissements sur le texte sont sans effet.
 - **En paysage** : deux colonnes de trois lignes, pour laisser du texte visible.
 - Les nombres s'écrivent à la française, sans décimale inutile.
 
 ## Comportement
 
 - **Portée.** Chaque changement s'écrit dans la section `[reader]` des réglages. Le livre ouvert le montre tout de suite, les autres à leur prochaine ouverture. `Settings.toml` est enregistré à la fermeture du panneau. Si l'écriture échoue, un message le dit.
-- **Livres déjà réglés à part.** Ils suivent le réglage commun (accord de Gabriel). Leurs valeurs restent dans leurs métadonnées, mais plus rien ne les lit : ni l'ouverture du livre, ni les notes de bas de page, ni la rotation, ni la bascule de la barre de progression. Conséquence : au premier livre ouvert après la mise à jour, la mise en page peut changer ; il suffit de la régler une fois.
-- **Position.** La page affichée à l'ouverture du panneau sert d'ancre à tous les changements jusqu'à sa fermeture. Appuyer sur « + » puis « − » ramène exactement à la même page, et une série d'appuis ne fait pas reculer dans le livre. L'ADR `2026-12-19-ancre-de-position-a-la-rotation.md` décrit ce recul, laissé tel quel pour ces réglages.
-- **Aucun appui perdu.** Aujourd'hui, un réglage est ignoré sans rien dire tant qu'une tâche de fond (recherche, comptage des pages) tient le document. Dans le panneau, la valeur affichée et la page doivent toujours finir d'accord.
-- **Rotation et veille** : le panneau se ferme, réglages enregistrés.
+- **Livres déjà réglés à part.** Ils suivent le réglage commun (accord de Gabriel). Leurs valeurs restent dans leurs métadonnées, mais plus rien ne les lit : ni l'ouverture du livre, ni les notes de bas de page, ni la rotation, ni la bascule de la barre de progression, ni la recherche (ses résultats viseraient une autre page), ni le comptage des pages du chapitre. Conséquence : au premier livre ouvert après la mise à jour, la mise en page peut changer ; il suffit de la régler une fois.
+- **Ce qui reste propre à un livre** : les retouches CSS, faites exprès pour corriger un livre, et l'affichage de la barre de progression. Une retouche qui cite la taille, l'interligne ou l'alignement est réappliquée à chaque changement du panneau.
+- **Pages temporaires** (Wikipédia, liste des annotations, état du CSS) : pas de « Aa », et leur mise en page ne change pas.
+- **Position.** La page affichée à l'ouverture du panneau sert d'ancre à tous les changements jusqu'à sa fermeture ; si on tourne la page entre-temps, la nouvelle page devient l'ancre. Appuyer sur « + » puis « − » ramène exactement à la même page, et une série d'appuis ne fait pas reculer dans le livre. L'ADR `2026-12-19-ancre-de-position-a-la-rotation.md` décrit ce recul, laissé tel quel pour ces réglages.
+- **Aucun appui perdu.** Aujourd'hui, un réglage est ignoré sans rien dire tant qu'une tâche de fond tient le document : préparation des pages voisines, écriture du cache de mise en page. Comme chaque remise en page peut lancer cette préparation, un appui pourrait faire ignorer le suivant. Dans le panneau, la valeur affichée et la page doivent toujours finir d'accord.
+- **Rotation et veille** : le panneau se ferme, réglages enregistrés. Il n'empêche pas la rotation.
 
 ## Thèmes
 
@@ -90,7 +93,7 @@ Disparaissent aussi : l'appui long « définir par défaut », « Use default »
 
 ## Vérification
 
-- **Tests unitaires** : pas, bornes et valeurs hors grille ; retour à la même page après une série d'appuis ; valeurs propres à un livre ignorées à l'ouverture.
+- **Tests unitaires** : pas, bornes et valeurs hors grille ; retour à la même page après une série d'appuis ; valeurs propres à un livre ignorées partout où la mise en page est calculée ; appui pendant la préparation des pages voisines.
 - **Scénario de bout en bout** : ouvrir le panneau, changer la taille, revenir à la même page, fermer, ouvrir un autre livre et y retrouver la taille. La suite complète reste sous 3 min 30.
 - **Captures** en portrait et en paysage.
 - **Essai sur liseuse** : lisibilité, rapidité d'un appui dans un gros livre, traces d'affichage.
@@ -104,6 +107,7 @@ La structure du composant « − valeur + » (la PR 2 le réutilise), le dessin 
 
 - Regrouper les appuis rapides en une seule remise en page, si l'essai montre une attente gênante.
 - Appui maintenu sur « − » ou « + » pour défiler.
+- Écrans qui ne sont pas à 300 ppp (aucune des deux Libra) : la marge de 8 mm y est calculée différemment à l'ouverture et au réglage, donc « + » puis « − » sur les marges peut ne pas redonner la même page.
 - Le mauvais affichage du slider de navigation pendant le glisser.
 - La même remise à plat pour la barre des PDF.
 - Les autres menus à décharger : audit de l'issue [#149](https://github.com/Crocmagnon/reader-kobo/issues/149).
