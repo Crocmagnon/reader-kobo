@@ -134,8 +134,8 @@ et dans `app.rs` : `pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus
 
 ## Fusion
 
-- [ ] Relecture indépendante (Opus, skill `relecture`) de chaque PR ; correctifs en commits séparés.
-- [ ] CI verte sur les deux, durée du job `e2e` de la PR 2 rapportée.
-- [ ] Essai de la PR 1 par Gabriel sur la Libra Colour et la H₂O : la liste est dans « Vérification » de la conception. Label `à tester` sur la PR.
-- [ ] Fusion de la PR 1, `git rebase --onto origin/main` de la PR 2, nouveau verdict sur sa tête, fusion. La PR 2 ne change pas ce qui est installé sur la Kobo : pas d'autre essai.
-- [ ] Issue 146 fermée, avec ce qui reste dans « Plus tard ».
+- [x] Relecture indépendante (Opus, skill `relecture`) de chaque PR ; correctifs en commits séparés.
+- [x] CI verte sur les deux, durée du job `e2e` de la PR 2 rapportée. Job `e2e` de la PR 2 : 5 min 41 s (35 scénarios).
+- [x] Essai de la PR 1 par Gabriel sur la Libra Colour et la H₂O : la liste est dans « Vérification » de la conception. Label `à tester` sur la PR. Réussi le 2026-12-29, livre ouvert seulement (le cas le plus risqué) ; toutes les sessions finissent par « status 0 ».
+- [x] Fusion de la PR 1, `git rebase --onto origin/main` de la PR 2, nouveau verdict sur sa tête, fusion. La PR 2 ne change pas ce qui est installé sur la Kobo : pas d'autre essai. PR 1 (#148) fusionnée le 2026-12-29 ; la PR 2 (#152) l'est avec ce plan.
+- [x] Issue 146 fermée, avec ce qui reste dans « Plus tard ». Elle se ferme avec la fusion de #152.
