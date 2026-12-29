@@ -45,7 +45,7 @@ La ligne du haut est l'état de la synchro, décrit plus bas.
 [Aa]  Chapitre 4 · …      128 / 412 (31 %)  [recherche]
 ```
 
-« n° » ouvre la saisie d'un numéro de page, qui s'ouvrait jusqu'ici en touchant le numéro. L'appui long sur le numéro et le geste du coin en bas à droite ne changent pas. Pendant le glisser, l'écart et le retour s'affichent comme aujourd'hui.
+« n° » ouvre la saisie d'un numéro de page, qui s'ouvrait jusqu'ici en touchant le numéro. L'appui long sur le numéro et le geste du coin en bas à droite ne changent pas. Pendant le glisser, le slider n'affiche que la page visée, en pages entières (avec les décimales pour un document de moins de 10 pages), à droite de la piste, et il n'est redessiné que si elle change, au plus toutes les 250 ms ; le bouton de retour à la page de départ reste. Les autres sliders suivent la même règle, chacun à son pas.
 
 Un appui sur « Aa » ferme les barres et ouvre le panneau en bas de l'écran :
 
@@ -71,6 +71,7 @@ Un appui sur « Aa » ferme les barres et ouvre le panneau en bas de l'écran :
 | Alignement | liste | les alignements existants |
 
 - **« − » et « + »** changent la valeur d'un pas et la page se remet en page aussitôt. Une valeur hors de la grille (11,3) va au multiple voisin dans le sens demandé (11,5 ou 11). À une borne, le bouton est grisé.
+- **Saisie directe** : un appui sur la valeur de Taille, Interligne, Marges ou Graisse ouvre une saisie au clavier numérique. Virgule ou point, signe moins pour la graisse. Une valeur hors bornes est ramenée à la borne, les marges sont entières, une valeur hors pas est gardée, et un texte qui n'est pas un nombre ne change rien. Valider ou annuler ferme la saisie, pas le panneau.
 - **Police et Alignement** ouvrent la liste des choix, sans « Use default ». Toute la ligne se touche.
 - **Zone touchée** : elle noircit en entier, qu'on touche une icône, un signe ou un texte.
 - **Fermer** : un appui hors du panneau, ou le bouton retour s'il existe. Cet appui ne tourne pas la page.
@@ -135,6 +136,5 @@ La structure du composant « − valeur + » (la PR 3 le réutilise), le dessin 
 - Retirer le slider de page s'il ne sert pas.
 - Appui maintenu sur « − » ou « + » pour défiler.
 - Écrans qui ne sont pas à 300 ppp (aucune des deux Libra) : la marge de 8 mm y est calculée différemment à l'ouverture et au réglage, donc « + » puis « − » sur les marges peut ne pas redonner la même page.
-- Le mauvais affichage du slider de navigation pendant le glisser.
 - La même remise à plat pour la barre des PDF.
 - Les autres menus à décharger : audit de l'issue [#149](https://github.com/Crocmagnon/reader-kobo/issues/149).

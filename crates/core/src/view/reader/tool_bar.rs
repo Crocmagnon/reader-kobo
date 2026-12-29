@@ -47,7 +47,8 @@ impl ToolBar {
                                  SliderId::ContrastExponent,
                                  contrast_exponent,
                                  1.0,
-                                 5.0);
+                                 5.0,
+                                 0.1);
         children.push(Box::new(slider) as Box<dyn View>);
 
         let gray_icon_rect = rect![rect.min.x + side + slider_width, rect.min.y,
@@ -64,7 +65,8 @@ impl ToolBar {
                                  SliderId::ContrastGray,
                                  contrast_gray,
                                  0.0,
-                                 255.0);
+                                 255.0,
+                                 1.0);
         children.push(Box::new(slider) as Box<dyn View>);
 
         let filler = Filler::new(rect![rect.max.x - side / 3,

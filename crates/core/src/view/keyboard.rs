@@ -43,11 +43,19 @@ pub struct Keyboard {
 
 impl Keyboard {
     pub fn new(rect: &mut Rectangle, number: bool, context: &mut Context) -> Keyboard {
+        let name = context.settings.keyboard_layout.clone();
+        Keyboard::with_layout(rect, &name, number, context)
+    }
+
+    /// The layout named `name`, or the one of the settings if there is none.
+    pub fn with_layout(rect: &mut Rectangle, name: &str, number: bool, context: &mut Context) -> Keyboard {
         let id = ID_FEEDER.next();
         let mut children = Vec::new();
         let dpi = CURRENT_DEVICE.dpi;
 
-        let layout = context.keyboard_layouts[&context.settings.keyboard_layout].clone();
+        let layout = context.keyboard_layouts.get(name)
+            .unwrap_or_else(|| &context.keyboard_layouts[&context.settings.keyboard_layout])
+            .clone();
 
         let mut state = State::default();
 

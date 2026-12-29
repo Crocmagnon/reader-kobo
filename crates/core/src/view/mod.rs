@@ -451,6 +451,10 @@ pub enum Event {
     ToggleNear(ViewId, Rectangle),
     /// One step up or down of a setting of the layout panel.
     StepLayout(Stepper, bool),
+    /// A tap on a value of the layout panel, to type it.
+    EditLayout(Stepper),
+    /// A dragged slider, held back to spare the screen, is due for drawing.
+    RedrawSlider(Id),
     ToggleInputHistoryMenu(ViewId, Rectangle),
     ToggleBookMenu(Rectangle, usize),
     TogglePresetMenu(Rectangle, usize),
@@ -583,6 +587,8 @@ pub enum ViewId {
     NamePageInput,
     EditNote,
     EditNoteInput,
+    LayoutValue,
+    LayoutValueInput(Stepper),
     EditLanguages,
     EditLanguagesInput,
     HomeSearchInput,

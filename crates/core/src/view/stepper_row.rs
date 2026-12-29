@@ -12,6 +12,7 @@ use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, Align
 
 pub enum Face {
     Icon(&'static str),
+    Text(String),
     /// A label on the left and its value on the right.
     Choice(String, String),
 }
@@ -72,6 +73,13 @@ impl View for TouchZone {
                 let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
                 fb.draw_blended_pixmap(pixmap, self.rect.min + pt!(dx, dy), foreground);
             },
+            Face::Text(ref text) => {
+                let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
+                let plan = font.plan(text, Some(self.rect.width() as i32), None);
+                let dx = (self.rect.width() as i32 - plan.width) / 2;
+                let y = self.rect.max.y - (self.rect.height() as i32 - font.x_heights.0 as i32) / 2;
+                font.render(fb, foreground, &plan, pt!(self.rect.min.x + dx, y));
+            },
             Face::Choice(ref label, ref value) => {
                 let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
                 let padding = font.em() as i32 / 2;
@@ -114,8 +122,10 @@ pub struct StepperRow {
 }
 
 impl StepperRow {
-    /// `down` and `up` are what the buttons send; `None` greys the button.
-    pub fn new(rect: Rectangle, label: String, value: String, down: Option<Event>, up: Option<Event>) -> StepperRow {
+    /// `down` and `up` are what the buttons send; `None` greys the button. A tap on the value
+    /// sends `edit`.
+    pub fn new(rect: Rectangle, label: String, value: String, down: Option<Event>, up: Option<Event>,
+               edit: Event) -> StepperRow {
         let height = rect.height() as i32;
         let (button, shown) = (6 * height / 5, 8 * height / 5);
         let minus_x = rect.max.x - 2 * button - shown;
@@ -124,7 +134,7 @@ impl StepperRow {
         let children: Vec<Box<dyn View>> = vec![
             Box::new(Label::new(rect![rect.min.x, rect.min.y, minus_x, rect.max.y], label, Align::Left(height / 5))),
             Box::new(TouchZone::new(rect![minus_x, rect.min.y, value_x, rect.max.y], Face::Icon("minus"), down)),
-            Box::new(Label::new(rect![value_x, rect.min.y, plus_x, rect.max.y], value, Align::Center)),
+            Box::new(TouchZone::new(rect![value_x, rect.min.y, plus_x, rect.max.y], Face::Text(value), Some(edit))),
             Box::new(TouchZone::new(rect![plus_x, rect.min.y, rect.max.x, rect.max.y], Face::Icon("plus"), up)),
         ];
         StepperRow { id: ID_FEEDER.next(), rect, children }
@@ -181,12 +191,13 @@ mod tests {
     fn each_button_sends_its_event_and_a_greyed_one_nothing() {
         let rect = rect![0, 0, 1000, 100];
         let mut row = StepperRow::new(rect, "Taille".to_string(), "11".to_string(),
-                                      Some(Event::Back), Some(Event::Validate));
+                                      Some(Event::Back), Some(Event::Validate), Event::Cancel);
         let (minus, plus) = (rect.max.x - 340, rect.max.x - 60);
         assert_eq!(tapped(&mut row, minus), ["Back"]);
         assert_eq!(tapped(&mut row, plus), ["Validate"]);
+        assert_eq!(tapped(&mut row, rect.max.x - 200), ["Cancel"]);
 
-        let mut row = StepperRow::new(rect, "Taille".to_string(), "11".to_string(), None, None);
+        let mut row = StepperRow::new(rect, "Taille".to_string(), "11".to_string(), None, None, Event::Cancel);
         assert_eq!(tapped(&mut row, minus), Vec::<String>::new());
         assert_eq!(tapped(&mut row, plus), Vec::<String>::new());
     }

@@ -46,7 +46,7 @@ use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
 use crate::font::family_names;
 use self::margin_cropper::{MarginCropper, BUTTON_DIAMETER};
 use self::layout_panel::LayoutPanel;
-use self::layout_setting::LayoutSetting;
+use self::layout_setting::{LayoutSetting, Stepper};
 use super::top_bar::TopBar;
 use self::tool_bar::ToolBar;
 use self::scrubber::Scrubber;
@@ -1356,14 +1356,6 @@ impl Reader {
         }
     }
 
-    #[inline]
-    fn update_scrubber(&mut self, page: f32, rq: &mut RenderQueue) {
-        if let Some(index) = locate::<Scrubber>(self) {
-            let scrubber = self.children[index].as_mut().downcast_mut::<Scrubber>().unwrap();
-            scrubber.update_value(page, rq);
-        }
-    }
-
     fn update_tool_bar(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate::<ToolBar>(self) {
             let tool_bar = self.children[index].as_mut().downcast_mut::<ToolBar>().unwrap();
@@ -2485,6 +2477,7 @@ impl Reader {
     fn toggle_layout_panel(&mut self, open: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate_by_id(self, ViewId::LayoutPanel) {
             if open { return; }
+            self.close_layout_value(hub, rq, context);
             rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
             self.children.remove(index);
             // A list of the panel has nothing to stay over.
@@ -2503,6 +2496,40 @@ impl Reader {
             rq.add(RenderData::new(panel.id(), *panel.rect(), UpdateMode::Gui));
             self.children.push(Box::new(panel) as Box<dyn View>);
         }
+    }
+
+    /// The entry of a value of the layout panel, over that panel with its own keyboard: the one
+    /// of `toggle_keyboard` goes below the views and moves the bars.
+    fn open_layout_value(&mut self, stepper: Stepper, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        if locate_by_id(self, ViewId::LayoutValue).is_some() {
+            return;
+        }
+        let dpi = CURRENT_DEVICE.dpi;
+        let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
+        let height = 3 * scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32;
+        let mut kb_rect = rect![self.rect.min.x, self.rect.max.y - height, self.rect.max.x, self.rect.max.y];
+        // The numeric keys of other layouts have no decimal comma, point or minus sign.
+        let keyboard = Keyboard::with_layout(&mut kb_rect, "English", true, context);
+        let separator = Filler::new(rect![self.rect.min.x, kb_rect.min.y - thickness,
+                                          self.rect.max.x, kb_rect.min.y], BLACK);
+        let input_id = ViewId::LayoutValueInput(stepper);
+        let input = NamedInput::new(stepper.label().to_string(), ViewId::LayoutValue, input_id, 4, context);
+
+        let children: [Box<dyn View>; 3] = [Box::new(separator), Box::new(keyboard), Box::new(input)];
+        for child in children {
+            rq.add(RenderData::new(child.id(), *child.rect(), UpdateMode::Gui));
+            self.children.push(child);
+        }
+        hub.send(Event::Focus(Some(input_id))).ok();
+    }
+
+    fn close_layout_value(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        let Some(index) = locate_by_id(self, ViewId::LayoutValue) else { return };
+        for child in self.children.drain(index - 2 ..= index) {
+            rq.add(RenderData::expose(*child.rect(), UpdateMode::Gui));
+        }
+        context.kb_rect = Rectangle::default();
+        hub.send(Event::Focus(None)).ok();
     }
 
     /// Writes one of the settings common to all books and lays the open book out again.
@@ -4394,10 +4421,10 @@ impl View for Reader {
                     (page as usize).saturating_sub(1)
                 }.min(self.pages_count.saturating_sub(1));
                 self.go_to_page(loc, true, hub, rq, context);
-                true
-            },
-            Event::Slider(SliderId::Scrubber, page, FingerStatus::Motion) => {
-                self.update_scrubber(page, rq);
+                // The screen reached may start before the page asked for: keep showing that one.
+                if let Some(index) = locate::<Scrubber>(self) {
+                    self.children[index].downcast_mut::<Scrubber>().unwrap().set_target(page, rq);
+                }
                 true
             },
             Event::ToggleNear(ViewId::TitleMenu, rect) => {
@@ -5007,6 +5034,20 @@ impl View for Reader {
                 if let Some(setting) = stepper.next(up, &context.settings.reader) {
                     self.apply_layout(setting, hub, rq, context);
                 }
+                true
+            },
+            Event::EditLayout(stepper) => {
+                self.open_layout_value(stepper, hub, rq, context);
+                true
+            },
+            Event::Submit(ViewId::LayoutValueInput(stepper), ref text) => {
+                if let Some(setting) = stepper.parse(text, &context.settings.reader) {
+                    self.apply_layout(setting, hub, rq, context);
+                }
+                true
+            },
+            Event::Close(ViewId::LayoutValue) => {
+                self.close_layout_value(hub, rq, context);
                 true
             },
             Event::Show(ViewId::LayoutPanel) => {
