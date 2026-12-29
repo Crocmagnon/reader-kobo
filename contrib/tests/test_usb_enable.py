@@ -60,5 +60,40 @@ class MtkEnableTests(unittest.TestCase):
         self.assertIn("  functions/mass_storage.0/lun.0/ro = 1", lines)
 
 
+class LegacyEnableTests(unittest.TestCase):
+    def insmod_arguments(self, platform, module):
+        """What insmod receives when `module` is the only driver of /drivers/`platform`."""
+        with tempfile.TemporaryDirectory(prefix="usb-enable-") as directory:
+            root = Path(directory)
+            (root / "mounts").write_text("/dev/mmcblk0p3 /mnt/onboard vfat rw 0 0\n")
+            driver = root / "drivers" / platform / module
+            driver.parent.mkdir(parents=True)
+            driver.write_text("")
+            commands = root / "commands"
+            commands.mkdir()
+            log = root / "insmod.log"
+            for command in ("sync", "umount", "sleep", "insmod"):
+                body = f'echo "$*" >> "{log}"\n' if command == "insmod" else ""
+                (commands / command).write_text("#!/bin/sh\n" + body)
+                (commands / command).chmod(0o755)
+            script = (SCRIPT.read_text()
+                      .replace(GADGET, str(root / "g1"))
+                      .replace("/proc/mounts", str(root / "mounts"))
+                      .replace("/proc/modules", "/dev/null")
+                      .replace("/drivers/", str(root / "drivers") + "/")
+                      .replace("DISK=/dev/mmcblk", "DISK=" + str(root / "mmcblk")))
+            env = dict(os.environ, PLATFORM=platform, PRODUCT_ID="0x4231",
+                       PATH=str(commands) + os.pathsep + os.environ["PATH"])
+            result = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return log.read_text().splitlines()[-1].split()
+
+    def test_the_sage_never_stalls(self):
+        arguments = self.insmod_arguments("b300-ntx", "g_mass_storage.ko")
+        self.assertTrue(arguments[0].endswith("/b300-ntx/g_mass_storage.ko"))
+        self.assertIn("stall=0", arguments)
+        self.assertIn("idProduct=0x4231", arguments)
+
+
 if __name__ == "__main__":
     unittest.main()
