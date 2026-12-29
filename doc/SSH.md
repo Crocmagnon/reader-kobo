@@ -40,15 +40,20 @@ For an e-reader where reader-kobo is already installed.
 
 1. Build: `tools/kobo-build.sh` ([build guide](BUILD.md)), which fills `dist/`.
 2. Wake the e-reader and turn its Wi-Fi on. reader-kobo may keep running, and you may keep reading.
-3. Send the build. This must end with a line that starts with `ready`; if it does not, the installed version is untouched:
+3. Send the build. This must end with a line that starts with `ready`; if it does not, the installed version is untouched, and the build can be sent again. After interrupting it yourself, wait a minute first:
 
    ```sh
    contrib/ssh/install-build.sh <ip>
    ```
 
-4. **On the e-reader, tap « Restart Plato » in the main menu**, whenever convenient: the new build runs. From Nickel, opening « Reader hub » does the same.
+4. **On the e-reader, tap « Restart Plato » in the main menu**, whenever convenient: the new build runs. From Nickel, opening « Reader hub » does the same, and so does the end of a USB share started from reader-kobo.
+
+   Your files in `.adds/reader-kobo` (dictionaries, styles, `config.sh`) are copied when the build is sent. Do not add or change any between sending and restarting: the new build would not have them.
+5. Check in `info.log` that the build was taken: `update: switched to dev`, then `dev validated` after 30 seconds. `not switching to dev` says why it was not.
 
 A build that does not start is rolled back automatically. `Settings.toml`, the logs, the dictionaries and your other files are kept, and the previous version stays in `reader-kobo.prev`. Do not update reader-kobo from reader-hub while the script runs: both use `reader-kobo.new`.
+
+A change to `contrib/plato.sh` only runs once you quit to Nickel and open « Reader hub » again: « Restart Plato » restarts the program, not this script.
 
 As with an update, the launcher `.adds/reader-kobo-launch.sh` is not replaced. After a change to it, and once the new build runs:
 
@@ -70,13 +75,13 @@ ssh -t root@<ip> tail -f /mnt/onboard/.adds/reader-kobo/info.log
 # the previous log: info.log moves there at a start, once over 256 KiB
 ssh root@<ip> cat /mnt/onboard/.adds/reader-kobo/archive.log > archive.log
 
-# a version that an update rolled back
+# a version that was rolled back; sending a build deletes it, so read it first
 ssh root@<ip> cat /mnt/onboard/.adds/reader-kobo.bad/info.log > bad.log
 
 # the kernel, since the last restart (Wi-Fi, sleep, battery)
 ssh root@<ip> dmesg > dmesg.log
 ```
 
-Stop `tail -f` and leave any open shell before sharing the e-reader over USB: they can keep its storage busy.
+Stop `tail -f` and leave any open shell before sharing the e-reader over USB: they can keep its storage busy, as can a build whose sending was cut short. Restart the e-reader if sharing fails.
 
 The logs name the books read: look at them before sharing them. `Settings.toml` holds the reader-hub token: do not share it.

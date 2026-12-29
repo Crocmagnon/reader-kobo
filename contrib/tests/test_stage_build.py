@@ -129,6 +129,12 @@ class StageTests(unittest.TestCase):
         self.assert_refused(build(), "still on trial")
         self.assertFalse(self.a.dir(".new").exists())
 
+    def test_refuses_when_a_file_of_the_user_cannot_be_copied(self):
+        cp = self.root / "commands" / "cp"
+        cp.write_text("#!/bin/sh\nexit 1\n")
+        cp.chmod(0o755)
+        self.assert_refused(build(), "cannot copy")
+
     def test_the_supervisor_switches_to_the_staged_build(self):
         self.assertEqual(self.stage(build()).returncode, 0)
         # Staged while Plato runs: it appears before the restart, not before the start.
