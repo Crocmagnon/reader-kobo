@@ -537,6 +537,20 @@ def book_reopened_after_restart():
     assert (s["view"], s.get("path"), s.get("page")) == ("reader", left["path"], left["page"]), s
     shot("reopened")
     wait(lambda: last_sync() not in (None, before), "the startup sync")
+
+    # The same asked from outside, as contrib/ssh/restart.sh does. The emulator restarts in place.
+    page = state()["page"]
+    emu("button", "backward")  # the settings on disk hold `page`
+    wait(lambda: state()["page"] != page, "the previous page")
+    left, before = state(), last_sync()
+    log = lambda: (WORK / "emu.log").read_text()
+    os.kill(int((WORK / "emu.pid").read_text()), signal.SIGUSR1)
+    wait(lambda: log().count("is running on") == 2, "the restart")
+    assert "Restart asked from outside (SIGUSR1)." in log()
+    s = state()
+    assert (s["view"], s.get("path"), s.get("page")) == ("reader", left["path"], left["page"]), s
+    shot("restarted")
+    wait(lambda: last_sync() not in (None, before), "the sync after the restart")
     close_book()
 
 

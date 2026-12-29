@@ -8,6 +8,8 @@ use plato_core::wifi::{Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
 use plato_core::sleep::{NetUp, Sleep, Stage, SUSPEND_WAIT_DELAY};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
+use signal_hook::consts::SIGUSR1;
+use signal_hook::iterator::Signals;
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
 use plato_core::view::{View, Event, EntryId, EntryKind, ViewId, AppCmd, RenderData, RenderQueue, UpdateData};
@@ -432,6 +434,17 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     let mut last_stock_activity: Option<Instant> = None;
     let mut next_event = startup_book.map(|book| Event::Open(Box::new(book)));
+    // The Voyage does not handle Restart.
+    if !VOYAGE {
+        let mut signals = Signals::new([SIGUSR1]).context("can't listen for SIGUSR1")?;
+        let hub = tx.clone();
+        thread::spawn(move || {
+            for _ in signals.forever() {
+                println!("Restart asked from outside (SIGUSR1).");
+                hub.send(Event::Select(EntryId::Restart)).ok();
+            }
+        });
+    }
     // The radio check runs once the previous event is fully handled, whichever way its arm ended.
     let mut signal_logged = !VOYAGE && matches!(context.wifi.radio(), Radio::Connected(_));
     if signal_logged {

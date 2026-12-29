@@ -22,4 +22,5 @@ uncached-glyphs = ["plato-core/uncached-glyphs"]
 
 [dependencies]
 plato-core = { path = "../core" }
+signal-hook = "0.4.1"
 tracing = { version = "0.1.44", optional = true, default-features = false, features = ["std"] }
