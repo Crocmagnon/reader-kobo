@@ -320,7 +320,7 @@ fn closing_the_cover_suspends_and_opening_it_wakes_up() {
     let [asleep, suspended, awake] = [(); 3].map(|_| hardware.clone());
     let suspensions = Rc::new(Cell::new(0));
     let before = suspensions.clone();
-    let after = hardware.clone();
+    let [after, awake_since] = [(); 2].map(|_| hardware.clone());
     let status = run(&hardware, vec![
         then(move |_| assert_eq!(lit(&asleep), (40.0, 20.0))),
         device(DeviceEvent::CoverOn),
@@ -347,17 +347,21 @@ fn closing_the_cover_suspends_and_opening_it_wakes_up() {
             before.set(after.count(Call::Suspend));
         }),
         Step::Pause(SEVERAL_RETRIES),
+        then(move |_| assert_eq!(awake_since.count(Call::Suspend), suspensions.get(), "suspended again after the wake-up")),
+        device(DeviceEvent::CoverOn),
+        then(|seen| assert!(seen.sleep_screen(), "the cover works only once")),
+        device(DeviceEvent::CoverOff),
+        then(|seen| assert_eq!(seen.stage, None, "still asleep after the second opening")),
         send(Event::Select(EntryId::Quit)),
     ]);
     assert!(status == ExitStatus::Quit);
-    assert_eq!(hardware.count(Call::Suspend), suspensions.get(), "suspended again after the wake-up");
 }
 
 #[test]
-fn asleep_on_the_charger_it_waits_for_the_charge_to_end() {
+fn asleep_on_the_charger_it_waits_until_it_runs_on_battery() {
     let (_dir, hardware) = reader();
     hardware.status.set(Status::Charging);
-    let [charging, charged, suspended] = [(); 3].map(|_| hardware.clone());
+    let [charging, unplugged, suspended] = [(); 3].map(|_| hardware.clone());
     let status = run(&hardware, vec![
         device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released }),
         until("the end of the preparation", |seen| seen.stage == Some(Stage::Suspending)),
@@ -366,9 +370,9 @@ fn asleep_on_the_charger_it_waits_for_the_charge_to_end() {
             assert_eq!(seen.stage, Some(Stage::Suspending));
             assert!(seen.sleep_screen());
             assert_eq!(charging.count(Call::Suspend), 0, "suspended while charging");
-            charged.status.set(Status::Discharging);
+            unplugged.status.set(Status::Discharging);
         }),
-        until("the suspension once the charge is over", move |_| suspended.count(Call::Suspend) > 0),
+        until("the suspension once on battery", move |_| suspended.count(Call::Suspend) > 0),
         send(Event::Select(EntryId::Quit)),
     ]);
     assert!(status == ExitStatus::Quit);
