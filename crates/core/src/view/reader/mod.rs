@@ -541,7 +541,7 @@ impl Reader {
                 progress_bar,
                 new_css_tweak: None,
                 managed_css_style: None,
-                    loading_indicator_shown: Cell::new(false),
+                loading_indicator_shown: Cell::new(false),
                 chapter_count_layout: None,
                 chapter_counts: BTreeMap::new(),
                 chapter_count_generation: 0,
@@ -2665,7 +2665,6 @@ impl Reader {
         }
     }
 
-    /// stash newly created theme away while getting theme name
     fn toggle_margin_width_menu(&mut self, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate_by_id(self, ViewId::MarginWidthMenu) {
             if let Some(true) = enable {

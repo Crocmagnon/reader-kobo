@@ -12,10 +12,10 @@ Chaque livre gardait ses propres taille, police, graisse, marges, interligne et 
 - Les valeurs propres à un livre déjà enregistrées sont ignorées partout, mais conservées : rien n'est effacé, revenir en arrière reste possible. Restent par livre les retouches CSS et l'affichage de la barre de progression.
 - Les thèmes sortent de l'interface. La liste `themes` de `Settings.toml` est conservée, lue et réécrite telle quelle.
 
-## Rejected options et pourquoi
+## Options rejetées et pourquoi
 
-- **Réglage par livre avec un défaut global plus visible** (B) : garde deux niveaux à comprendre pour un besoin qui n'existe pas.
-- **Réglage global avec des exceptions par livre** (C) : ajoute un état de plus (ce livre suit-il le réglage commun ?) à afficher et à défaire, sans usage vu.
+- **Une page de réglages à part, avec un extrait** (B) : plus de place, mais l'aperçu ne serait pas le livre.
+- **Garder la barre et l'uniformiser** (C) : moins de travail, mais des réglages rarement touchés resteraient affichés à chaque ouverture.
 
 ## Consequences
 
