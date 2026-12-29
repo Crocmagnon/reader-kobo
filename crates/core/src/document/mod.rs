@@ -46,7 +46,8 @@ pub struct RelayoutAnchor {
 /// `page`, of a layout of `count` pages, in one of `new_count` pages. For documents whose
 /// locations are page numbers. A `count` that doesn't hold `page` says nothing: only bounded.
 pub fn scaled_page(page: usize, count: usize, new_count: usize) -> usize {
-    let scaled = if page < count && count != new_count {
+    // The first page stays first, even when it becomes several.
+    let scaled = if 0 < page && page < count && count != new_count {
         // Where the middle of the page falls.
         (2 * page + 1) * new_count / (2 * count)
     } else {
@@ -700,7 +701,9 @@ mod page_number_tests {
         assert_eq!(scaled_page(250, 467, 467), 250);
         assert_eq!(scaled_page(466, 467, 230), 229);
         assert_eq!(scaled_page(0, 467, 230), 0);
+        assert_eq!(scaled_page(0, 230, 467), 0);
         // A count that was never set.
+        assert_eq!(scaled_page(0, 1, 230), 0);
         assert_eq!(scaled_page(3, 1, 230), 3);
         assert_eq!(scaled_page(250, 1, 230), 229);
         assert_eq!(scaled_page(5, 10, 0), 0);
