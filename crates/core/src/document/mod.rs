@@ -34,23 +34,49 @@ use crate::device::CURRENT_DEVICE;
 
 pub const BYTES_PER_PAGE: f64 = 2048.0;
 
+/// What `relayout_position` comes back to for as long as the reader stays on `page`.
+#[derive(Debug, Clone, Copy)]
+pub struct RelayoutAnchor {
+    location: usize,
+    // The layout `location` was read in: it gives a page number its meaning.
+    pages_count: usize,
+    page: usize,
+}
+
+/// `page`, of a layout of `count` pages, in one of `new_count` pages. For documents whose
+/// locations are page numbers. A `count` that doesn't hold `page` says nothing: only bounded.
+pub fn scaled_page(page: usize, count: usize, new_count: usize) -> usize {
+    let scaled = if page < count && count != new_count {
+        // Where the middle of the page falls.
+        (2 * page + 1) * new_count / (2 * count)
+    } else {
+        page
+    };
+    scaled.min(new_count.saturating_sub(1))
+}
+
 /// Position to show after a relayout of a reflowable document, given the
-/// offset `current` of the page now displayed.
+/// location `current` of the page displayed and the `pages_count` of its layout.
 ///
 /// Resolving an offset gives the start of the page containing it, which can
 /// precede the offset. Feeding that result into the next relayout would drift
-/// backwards at each rotation, so the offset the reader first had is kept as
-/// `anchor` (with the page it produced) for as long as the reader stays on that
-/// page. Returns the new position and the anchor to pass to the next call.
-pub fn relayout_position(doc: &mut dyn Document, current: usize,
-                         anchor: Option<(usize, usize)>) -> (usize, Option<(usize, usize)>) {
+/// backwards at each rotation, so the location the reader first had is kept as
+/// an anchor for as long as the reader stays on the page it produced. Returns
+/// the new position and the anchor to pass to the next call.
+pub fn relayout_position(doc: &mut dyn Document, current: usize, pages_count: usize,
+                         anchor: Option<RelayoutAnchor>) -> (usize, Option<RelayoutAnchor>) {
     let anchor = match anchor {
-        Some((anchor, page)) if page == current => anchor,
-        _ => current,
+        Some(anchor) if anchor.page == current => anchor,
+        _ => RelayoutAnchor { location: current, pages_count, page: current },
     };
-    let target = anchor.min(doc.pages_count().saturating_sub(1));
+    let new_count = doc.pages_count();
+    let target = if doc.has_synthetic_page_numbers() {
+        anchor.location.min(new_count.saturating_sub(1))
+    } else {
+        scaled_page(anchor.location, anchor.pages_count, new_count)
+    };
     let new = doc.resolve_location(Location::Exact(target)).unwrap_or(current);
-    (new, Some((anchor, new)))
+    (new, Some(RelayoutAnchor { page: new, ..anchor }))
 }
 
 /// Position to record for the page at offset `current`: `saved`, the one already recorded,
@@ -658,4 +684,62 @@ pub fn sys_info_as_html() -> String {
 
     buf.push_str("\t\t</table>\n\t</body>\n</html>");
     buf
+}
+
+#[cfg(test)]
+mod page_number_tests {
+    use std::fs;
+    use super::*;
+    use super::pdf::PdfOpener;
+    use crate::reader_hub::test_support::TempDir;
+
+    #[test]
+    fn a_page_number_keeps_its_place_in_another_page_count() {
+        assert_eq!(scaled_page(250, 467, 230), 123);
+        assert_eq!(scaled_page(123, 230, 467), 250);
+        assert_eq!(scaled_page(250, 467, 467), 250);
+        assert_eq!(scaled_page(466, 467, 230), 229);
+        assert_eq!(scaled_page(0, 467, 230), 0);
+        // A count that was never set.
+        assert_eq!(scaled_page(3, 1, 230), 3);
+        assert_eq!(scaled_page(250, 1, 230), 229);
+        assert_eq!(scaled_page(5, 10, 0), 0);
+    }
+
+    /// The numbers of the paragraphs starting on `page`.
+    fn paragraphs(doc: &mut dyn Document, page: usize) -> Vec<usize> {
+        let (words, _) = doc.words(Location::Exact(page)).unwrap();
+        words.iter().filter_map(|w| w.text.strip_prefix('#')?.parse().ok()).collect()
+    }
+
+    #[test]
+    fn a_relayout_of_a_fictionbook_stays_at_the_same_place() {
+        let dir = TempDir::new("relayout-fb2");
+        let path = dir.join("book.fb2");
+        let body: String = (0..600)
+            .map(|n| format!("<p>#{n} the quick brown fox jumps over the lazy dog on its way home.</p>"))
+            .collect();
+        fs::write(&path, format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\
+                  <FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\">\
+                  <body><section>{body}</section></body></FictionBook>")).unwrap();
+        let mut doc = PdfOpener::new().unwrap().open(&path).unwrap();
+        doc.layout(600, 800, 12.5, 300);
+        let count = doc.pages_count();
+        let start = count * 250 / 467;
+        let first = paragraphs(&mut doc, start)[0];
+
+        doc.layout(600, 800, 9.5, 300);
+        let (page, _) = relayout_position(&mut doc, start, count, None);
+        let last = (page + 1).min(doc.pages_count() - 1);
+        let around: Vec<usize> = (page.saturating_sub(1) ..= last).flat_map(|p| paragraphs(&mut doc, p)).collect();
+        assert!(around.contains(&first), "page {page}/{}: {around:?}, not {first}", doc.pages_count());
+
+        let (mut current, mut current_count, mut anchor) = (start, count, None);
+        for size in [13.0, 13.5, 14.0, 14.5, 15.0, 14.5, 14.0, 13.5, 13.0, 12.5] {
+            doc.layout(600, 800, size, 300);
+            (current, anchor) = relayout_position(&mut doc, current, current_count, anchor);
+            current_count = doc.pages_count();
+        }
+        assert_eq!(current, start);
+    }
 }

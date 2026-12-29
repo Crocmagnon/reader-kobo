@@ -69,7 +69,7 @@ use crate::settings::{CssStyle, SETTINGS_PATH};
 use crate::helpers::save_toml;
 use crate::frontlight::LightLevels;
 use crate::gesture::GestureEvent;
-use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE, relayout_position, kept_position};
+use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE, relayout_position, RelayoutAnchor, scaled_page, kept_position};
 use crate::document::{TocEntry, SimpleTocEntry, TocLocation, annotations_as_html, bookmarks_as_html};
 use crate::document::html::HtmlDocument;
 use crate::metadata::{Info, FileInfo, ReaderInfo, Annotation, TextAlign, ZoomMode, ScrollMode, PageScheme};
@@ -138,8 +138,8 @@ pub struct Reader {
     state: State,
     info: Info,
     current_page: usize,
-    // (offset kept across rotations, page it resolved to), see `relayout_position`.
-    relayout_anchor: Option<(usize, usize)>,
+    // Kept across rotations and panel changes, see `relayout_position`.
+    relayout_anchor: Option<RelayoutAnchor>,
     pages_count: usize,
     view_port: ViewPort,
     contrast: Contrast,
@@ -442,6 +442,12 @@ impl Reader {
                     r.finished = false;
                     r.current_page = 0;
                     r.page_offset = None;
+                }
+
+                // Without synthetic page numbers, a location is a page of the layout it was saved in.
+                if reflowable && !synthetic {
+                    r.current_page = scaled_page(r.current_page, r.pages_count, pages_count);
+                    r.pages_count = pages_count;
                 }
 
                 // need to do this before resolving location
@@ -2538,7 +2544,8 @@ impl Reader {
                 self.loading_indicator_shown.set(true);
             }
 
-            let (page, anchor) = relayout_position(&mut **doc, self.current_page, self.relayout_anchor);
+            let (page, anchor) = relayout_position(&mut **doc, self.current_page, self.pages_count,
+                                                   self.relayout_anchor);
             self.current_page = page;
             self.relayout_anchor = anchor;
             self.pages_count = doc.pages_count();
@@ -5327,11 +5334,12 @@ impl View for Reader {
             let mut doc = self.doc.lock().unwrap();
             doc.layout(rect.width(), rect.height(), font_size, CURRENT_DEVICE.dpi);
             let start = self.current_page;
-            let (page, anchor) = relayout_position(&mut **doc, start, self.relayout_anchor);
+            let (page, anchor) = relayout_position(&mut **doc, start, self.pages_count, self.relayout_anchor);
             eprintln!("Reader resize {:?} -> {:?}: page {} anchor {:?} -> page {}",
-                      old_rect, rect, start, anchor.map(|(a, _)| a), page);
+                      old_rect, rect, start, anchor, page);
             self.current_page = page;
             self.relayout_anchor = anchor;
+            self.pages_count = doc.pages_count();
             self.text.clear();
         }
 

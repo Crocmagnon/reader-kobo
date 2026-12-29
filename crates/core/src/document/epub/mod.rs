@@ -2196,13 +2196,15 @@ mod relayout_position_tests {
             current = doc.resolve_location(Location::Next(current)).unwrap();
         }
         let start = current;
+        // Offsets don't depend on the pages count.
+        let count = doc.pages_count();
         let mut anchor = None;
         let mut portrait_offsets = vec![start];
         for _ in 0..5 {
             doc.layout(800, 600, 11.0, 300);
-            (current, anchor) = relayout_position(&mut doc, current, anchor);
+            (current, anchor) = relayout_position(&mut doc, current, count, anchor);
             doc.layout(600, 800, 11.0, 300);
-            (current, anchor) = relayout_position(&mut doc, current, anchor);
+            (current, anchor) = relayout_position(&mut doc, current, count, anchor);
             portrait_offsets.push(current);
         }
         assert_eq!(portrait_offsets, vec![start; 6]);
@@ -2219,18 +2221,20 @@ mod relayout_position_tests {
             current = doc.resolve_location(Location::Next(current)).unwrap();
         }
         let start = current;
+        // Offsets don't depend on the pages count.
+        let count = doc.pages_count();
         let mut anchor = None;
         for size in [11.5, 12.0, 12.5, 13.0, 13.5, 13.0, 12.5, 12.0, 11.5, 11.0] {
             doc.layout(600, 800, size, 300);
-            (current, anchor) = relayout_position(&mut doc, current, anchor);
+            (current, anchor) = relayout_position(&mut doc, current, count, anchor);
         }
         assert_eq!(current, start);
 
         // A page turned while the panel is open becomes the anchor.
         let turned = doc.resolve_location(Location::Next(current)).unwrap();
         doc.layout(600, 800, 11.5, 300);
-        let (_, anchor) = relayout_position(&mut doc, turned, anchor);
-        assert_eq!(anchor.map(|(offset, _)| offset), Some(turned));
+        let (_, anchor) = relayout_position(&mut doc, turned, count, anchor);
+        assert_eq!(anchor.map(|a| a.location), Some(turned));
     }
 }
 
