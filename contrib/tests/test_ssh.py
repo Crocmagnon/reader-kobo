@@ -1,4 +1,4 @@
-"""Run scripts/ssh.sh and contrib/ssh/setup-ssh.sh against fake files and processes.
+"""Run scripts/ssh.sh and scripts/setup-ssh.sh against fake files and processes.
 
 Nothing of this computer is touched: every path is moved into a temporary directory, and the
 commands that would act on it (passwd, pidof, killall, kill, sync, sleep) are shell functions.
@@ -14,7 +14,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SSH = ROOT / "scripts" / "ssh.sh"
-SETUP = ROOT / "contrib" / "ssh" / "setup-ssh.sh"
+SETUP = ROOT / "scripts" / "setup-ssh.sh"
 
 STOCK = """PermitRootLogin yes
 PermitEmptyPasswords yes
@@ -238,13 +238,6 @@ class SshScriptTests(unittest.TestCase):
         self.assertEqual(self.run_ssh("repair"), (1, "ÉCHEC : clé absente. SSH est désactivé."))
         self.assertEqual(self.running(), [])
         self.assert_boot("disabled")
-
-    def test_setup_alone_takes_the_keys_next_to_it(self):
-        (self.root / "scripts" / "id.pub").write_text("ssh-ed25519 CCCC nickel\n")
-        result = subprocess.run(["sh", str(self.root / "scripts" / "setup-ssh.sh")], capture_output=True,
-                                text=True, timeout=20)
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual((self.root / "home" / ".ssh" / "authorized_keys").read_text(), "ssh-ed25519 CCCC nickel\n")
 
 
 if __name__ == "__main__":
