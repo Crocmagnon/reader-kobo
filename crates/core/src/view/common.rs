@@ -229,8 +229,7 @@ pub fn toggle_input_history_menu(view: &mut dyn View, id: ViewId, rect: Rectangl
             let menu_kind = match id {
                 ViewId::HomeSearchInput |
                 ViewId::ReaderSearchInput |
-                ViewId::DictionarySearchInput |
-                ViewId::CalculatorInput => MenuKind::DropDown,
+                ViewId::DictionarySearchInput => MenuKind::DropDown,
                 _ => MenuKind::Contextual,
             };
             let input_history_menu = Menu::new(rect, ViewId::InputHistoryMenu, menu_kind, entries, context);
