@@ -1,6 +1,6 @@
 # Mise en page : un panneau, un seul réglage pour tous les livres
 
-Date : 2026-12-29 · Statut : à approuver · Issues : [#155](https://github.com/Crocmagnon/reader-kobo/issues/155), puis [#156](https://github.com/Crocmagnon/reader-kobo/issues/156)
+Date : 2026-12-29 · Statut : approuvée par Gabriel le 2026-12-29, flèches et slider revus à sa demande · Issues : [#155](https://github.com/Crocmagnon/reader-kobo/issues/155), puis [#156](https://github.com/Crocmagnon/reader-kobo/issues/156)
 
 ## Intention
 
@@ -18,7 +18,7 @@ La barre actuelle fait l'inverse : sept réglages présentés de trois façons, 
 
 ## Non-objectifs
 
-- Les PDF, DjVu et images : leur barre (contraste, gris, recadrage, marge) ne change pas, ces réglages dépendent du document.
+- Les PDF, DjVu et images : leurs barres (contraste, gris, recadrage, marge, slider, flèches) ne changent pas, ces réglages dépendent du document.
 - La calculatrice, qui a ses propres menus de taille et de marge.
 - La modale de luminosité : seconde PR, voir plus bas.
 - Traduire le reste de l'interface.
@@ -31,13 +31,23 @@ Les barres d'un livre EPUB ou HTML perdent leurs deux lignes de réglages. En ba
 
 ```
         Synchronisé à 19 h 42
-[Aa] ──────────●───────────────────── [recherche]
- ‹   Chapitre 4 · …            128 / 412 (31 %)  ›
+[Aa]  Chapitre 4 · …      128 / 412 (31 %)  [recherche]
 ```
 
 La ligne du haut est l'état de la synchro, décrit plus bas.
 
-« Aa » prend la place de l'icône des thèmes. Un appui ferme les barres et ouvre le panneau en bas de l'écran :
+« Aa » et la recherche prennent la place des flèches de page, inutiles dans ce bandeau (Gabriel). Un appui sur le chapitre ouvre toujours la table des matières.
+
+**Le slider de page passe au second niveau** : Gabriel n'est pas sûr qu'il lui serve, mais veut le garder accessible. Un appui sur le numéro de page le fait apparaître au-dessus du bandeau, un second le retire :
+
+```
+[n°] ──────────●─────────────────────
+[Aa]  Chapitre 4 · …      128 / 412 (31 %)  [recherche]
+```
+
+« n° » ouvre la saisie d'un numéro de page, qui s'ouvrait jusqu'ici en touchant le numéro. L'appui long sur le numéro et le geste du coin en bas à droite ne changent pas. Pendant le glisser, l'écart et le retour s'affichent comme aujourd'hui.
+
+Un appui sur « Aa » ferme les barres et ouvre le panneau en bas de l'écran :
 
 ```
 │  …le texte du livre…                   │
@@ -72,7 +82,7 @@ La ligne du haut est l'état de la synchro, décrit plus bas.
 
 L'accueil montre déjà cet état en bas à gauche. Dans un livre, il faut aujourd'hui attendre une notification. Les barres du livre gagnent donc une ligne permanente, avec les mêmes textes que l'accueil : « Synchronisé à 19 h 42 », « Synchronisation… », « Hors ligne · 2 en attente », « Serveur injoignable »…
 
-- **Sa propre ligne** : la barre du bas est déjà pleine, et son côté gauche ouvre la table des matières. Les deux lignes de réglages retirées laissent la place.
+- **Sa propre ligne** : la barre du bas est déjà pleine, et le chapitre ouvre la table des matières. Les deux lignes de réglages retirées laissent la place.
 - **En direct** : elle suit la synchro tant que les barres sont ouvertes.
 - **Un appui** lance la synchro, comme « Synchroniser » dans le menu principal, qui reste. Avant la première synchro, la ligne affiche « Synchroniser ».
 - **Notifications** : barres ouvertes, une synchro demandée à la main n'en affiche plus, la ligne suffit. Barres fermées, elles restent, sinon rien ne dirait le résultat.
@@ -122,6 +132,7 @@ La structure du composant « − valeur + » (la PR 3 le réutilise), le dessin 
 ## Plus tard
 
 - Regrouper les appuis rapides en une seule remise en page, si l'essai montre une attente gênante.
+- Retirer le slider de page s'il ne sert pas.
 - Appui maintenu sur « − » ou « + » pour défiler.
 - Écrans qui ne sont pas à 300 ppp (aucune des deux Libra) : la marge de 8 mm y est calculée différemment à l'ouverture et au réglage, donc « + » puis « − » sur les marges peut ne pas redonner la même page.
 - Le mauvais affichage du slider de navigation pendant le glisser.
