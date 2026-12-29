@@ -761,6 +761,7 @@ pub enum EntryId {
     ToggleInverted,
     ToggleDithered,
     SetWifiMode(WifiMode),
+    SetSsh(bool),
     Rotate(i8),
     Launch(AppCmd),
     SetPenSize(i32),

@@ -6,7 +6,7 @@ CONF=/etc/ssh/sshd_config
 KOBO=/mnt/onboard/.kobo
 fail() { echo "ÉCHEC : $*. SSH n'est pas réglé."; exit 1; }
 
-KEY=$(cat "$HERE/id.pub") && [ -n "$KEY" ] || fail "clé absente"
+KEY=$(cat "${1:-$HERE/id.pub}") && [ -n "$KEY" ] || fail "clé absente"
 [ -x /usr/sbin/sshd ] && [ -f "$CONF" ] || fail "sshd absent de ce firmware"
 HOME_DIR=$(awk -F: '$1 == "root" { print $6; exit }' /etc/passwd)
 DIR=${HOME_DIR%/}/.ssh

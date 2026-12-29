@@ -12,6 +12,7 @@ use plato_core::input::InputEvent;
 use plato_core::lightsensor::LightSensor;
 use plato_core::rtc::Rtc;
 use plato_core::sleep::Stage;
+use plato_core::ssh::Ssh;
 use plato_core::view::{Event, View};
 use plato_core::wifi::{Action, Radio};
 
@@ -28,6 +29,8 @@ pub trait Platform {
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn start_inputs(&mut self, context: &Context, hub: &Sender<Event>) -> Option<Sender<InputEvent>>;
 
+    /// `None`: the machine has no ssh server.
+    fn ssh(&mut self) -> Option<Box<dyn Ssh>>;
     fn rtc(&mut self) -> Option<Rtc>;
     fn light_sensor(&mut self) -> Result<Box<dyn LightSensor>, Error>;
     /// The next event; `None` if the queue is closed.
