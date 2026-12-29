@@ -91,6 +91,7 @@ another left.
 | `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |
 | `notifications_take_turns` | With Keeper open, "Synchroniser" shows "Synchronisation…", then "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
 | `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents over "Synchronisation…"; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
+| `layout_for_every_book` | With Keeper on its second page, "Aa" opens the panel: three "+" on the size without waiting make it 1.5 larger, three "−" give back the same page; after a "+", a page turned with the panel open, "−" then "+" come back to that page. A tap above the panel closes it without turning the page, and `Settings.toml` has the new size. A second book, whose reading state is given another size (the emulator restarted), opens with the common one. A rotation closes the panel. |
 
 ## Adding a scenario
 
@@ -110,12 +111,13 @@ The full suite must stay under 3 min 30, so that it is run often.
 ```
 $ tools/emu state
 ok {"dirs":["Flux","Livres","Readeck"],"level":null,"light":50.0,"notification":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"level":null,"light":50.0,"notification":"Synchronisation…","page":876,"pages":3360,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","view":"reader"}
+ok {"level":null,"light":50.0,"notification":"Synchronisation…","page":876,"pages":3360,"layout":{"font_size":11.0,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
 `view` is `home`, `reader` or `other`. `notification` and `level` are the texts of the bottom and top
 banners in sight, or null. `question` is null, or the reader-hub position question: its
-`lines` and the centres of its `stay` and `go` buttons. `page` and `pages` are Plato's: byte offsets for EPUBs.
+`lines` and the centres of its `stay` and `go` buttons. `layout` holds the settings common to every
+book, `panel` whether the layout panel is open. `page` and `pages` are Plato's: byte offsets for EPUBs.
 
 `light` is the frontlight's intensity, `radio` the simulated radio (`off`, `on` or `connected`).
 `sleep` is null, `preparing`, `syncing` (the sleep sync),

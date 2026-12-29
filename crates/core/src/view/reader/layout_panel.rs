@@ -82,8 +82,10 @@ impl LayoutPanel {
                        ("Alignement", settings.text_align.label().to_string(), ViewId::TextAlignMenu)];
         for (n, (label, value, menu)) in choices.into_iter().enumerate() {
             let rect = cell(4 + n as i32);
+            // The menu points at the value, not at the blank middle of the row.
+            let shown = rect![rect.max.x - rect.width() as i32 / 3, rect.min.y, rect.max.x, rect.max.y];
             children.push(Box::new(TouchZone::new(rect, Face::Choice(label.to_string(), value),
-                                                  Some(Event::ToggleNear(menu, rect)))));
+                                                  Some(Event::ToggleNear(menu, shown)))));
         }
         self.children = children;
     }

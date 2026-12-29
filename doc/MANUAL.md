@@ -12,7 +12,7 @@ Table of Contents
 * [Reader](#reader)
    * [Viewer](#viewer)
       * [Text Selection](#text-selection)
-   * [Changing settings and defaults](#changing-settings-and-defaults)
+   * [Layout panel](#layout-panel)
    * [Bottom bar](#bottom-bar-1)
    * [Top bar](#top-bar)
 * [Home &amp; Reader](#home--reader)
@@ -172,13 +172,17 @@ To select text, tap and hold the first or last word of the selection. Wait for t
 
 In EPUB and HTML books, tap and hold an image to show it as large as the screen allows, in the book's orientation. On devices with a gyroscope, the image turns when you turn the device, as the rotation lock allows, so a landscape image fills more of the screen when you turn the device sideways. Tap, swipe or press a page button to go back to the book; if you turned the device, the book then takes its new orientation.
 
-## Changing settings and defaults
+## Layout panel
 
-When you change the margin width / font family / font size / font weight / line height / text align setting via the user interface, the change only applies to the book you are reading; the default setting is unchanged. This is by design and it's usually the behavior you want. To save a setting as the default, tap and hold on the corresponding icon. The new default will apply to subsequent books you open.
+In EPUB and HTML books, *Aa* in the bottom bar opens the layout panel: size, line height, margins, weight, font and alignment. The page above shows each change. Tap above the panel to close it; the page buttons still turn pages while it is open, and a rotation or going to sleep closes it. Changes come back to the page shown when the panel was opened, unless you turned pages since.
 
-Conversely, you can set all the above settings to use default values via the book menu.
+These settings are common to all books and saved in the `[reader]` section of `Settings.toml` when the panel closes. The values a book was given by an earlier version are kept in its reading state and ignored. CSS tweaks and the display of the progress bar remain per book.
+
+*Weight* goes from -3.0 to +3.0 in 0.5 steps: negative lightens, positive boldens, and zero keeps the font's original strokes. It preserves the text layout. Its units are pixels at 300 DPI, scaled for the device.
 
 ## Bottom bar
+
+In EPUB and HTML books it holds *Aa*, the chapter, the page number and search. Tap the page number to show or hide the page slider above it; on the slider, *n°* asks for a page number. Pages made on the fly (Wikipedia, list of annotations) have no *Aa*.
 
 For EPUBs, the chapter count shows additional page turns to the chapter's last
 screen (zero on that screen). It stays blank when an exact count is unavailable.
@@ -200,7 +204,7 @@ roughly 150 ms or longer. The prediction uses uncached HTML size; actual time
 also depends on styles, images, and typography. The dial has a filled face and overlays the page without an outer background and disappears when the
 page is drawn.
 
-Tap and hold the next/previous page icon to go the next/previous chapter.
+In other documents, tap and hold the next/previous page icon to go to the next/previous chapter.
 
 ## Top bar
 
@@ -325,14 +329,6 @@ Tap and hold inside an input field to bring up the input history menu.
 	S '   Ś       O :   Ö       ' 1   ′       t m   ™
 	C '   Ć       U :   Ü       ' 2   ″       
 	N '   Ń       Y :   Ÿ       [ [   ⟦       
-
-### Font weight
-
-For EPUB and HTML books, tap the stacked WT weight icon and signed value to the right of the font size slider. Choose -3.0 through +3.0 in 0.5 steps; negative lightens, positive boldens, and zero restores the font’s original strokes. Changes are saved per book and preserve text layout. Hold the weight icon to make the current value the global default. Resetting reader settings restores that default. Font weight can also be saved in themes.
-
-The `[reader]` `font-weight` setting supplies the default for books without an override. Its units are pixels at 300 DPI, scaled for the device. Both manual configuration and the UI support -3.0 to +3.0.
-
-Themes is centered in the space left of the location seek bar; Search is on its right. Starting a seek hides both icons and shows the seek offset and return control instead. Reopening the reader bars restores the icons.
 
 Menus use the available space above or below their anchor, with a small screen-edge clearance. Additional columns and a “More” submenu appear only when entries exceed the available height and width.
 

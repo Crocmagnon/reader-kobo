@@ -78,11 +78,11 @@
 
 **Fichiers :** `tools/e2e/run.py`, `tools/e2e/README.md`, `crates/emulator/src/control.rs`, `doc/MANUAL.md`, `doc/THEMES.md` (supprimé, liens compris), `README.md`, `docs/decisions/2026-12-29-mise-en-page-unique.md`.
 
-- [ ] `tools/emu state` donne `layout` (`font_size`, `line_height`, `margin_width`) et `panel` (booléen) dans un livre.
-- [ ] Scénario `layout_for_every_book` : panneau ouvert ; trois « + » sur la taille : +1,5 ; trois « − » : même `page` ; un « + » ; bouton de page, puis « − » et « + » : même page ; appui dehors : panneau fermé, page inchangée, `Settings.toml` à jour ; un second livre dont les métadonnées portent une autre taille s'ouvre avec le réglage commun ; rotation panneau ouvert : fermé. Adapter les coordonnées des scénarios existants.
-- [ ] ADR : réglage unique, valeurs par livre ignorées mais gardées, thèmes retirés ; options B et C rejetées. Compléter l'ADR de l'ancre : elle sert aussi au panneau.
-- [ ] Captures regardées : barres, slider ouvert, panneau, en portrait et en paysage.
-- [ ] Suite complète verte et sous 3 min 30, durée avant et après dans la PR ; PR brouillon vers `Crocmagnon/reader-kobo`.
+- [x] `tools/emu state` donne `layout` (`font_size`, `line_height`, `margin_width`) et `panel` (booléen) dans un livre.
+- [x] Scénario `layout_for_every_book` : panneau ouvert ; trois « + » sur la taille : +1,5 ; trois « − » : même `page` ; un « + » ; bouton de page, puis « − » et « + » : même page ; appui dehors : panneau fermé, page inchangée, `Settings.toml` à jour ; un second livre dont les métadonnées portent une autre taille s'ouvre avec le réglage commun ; rotation panneau ouvert : fermé. Adapter les coordonnées des scénarios existants.
+- [x] ADR : réglage unique, valeurs par livre ignorées mais gardées, thèmes retirés ; options B et C rejetées. Compléter l'ADR de l'ancre : elle sert aussi au panneau.
+- [x] Captures regardées : barres, slider ouvert, panneau, en portrait et en paysage.
+- [x] Suite complète verte et sous 3 min 30, durée avant et après dans la PR ; PR brouillon vers `Crocmagnon/reader-kobo`.
 - [ ] Relecture indépendante, puis essai de Gabriel sur liseuse : lisibilité, rapidité d'un appui dans un gros livre, traces d'affichage.
 
 ### Tâche 5 : l'état de la synchro, PR 2

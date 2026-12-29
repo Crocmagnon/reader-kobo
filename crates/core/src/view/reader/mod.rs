@@ -2574,7 +2574,7 @@ impl Reader {
             let entries: Vec<EntryKind> = families.iter().map(|f| EntryKind::RadioButton(f.clone(),
                                                                      EntryId::SetFontFamily(f.clone()),
                                                                      f == current_family)).collect();
-            let font_family_menu = Menu::new(rect, ViewId::FontFamilyMenu, MenuKind::DropDown, entries, context);
+            let font_family_menu = Menu::new(rect, ViewId::FontFamilyMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(font_family_menu.id(), *font_family_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(font_family_menu) as Box<dyn View>);
         }

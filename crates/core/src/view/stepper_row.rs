@@ -122,7 +122,7 @@ impl StepperRow {
         let value_x = minus_x + button;
         let plus_x = value_x + shown;
         let children: Vec<Box<dyn View>> = vec![
-            Box::new(Label::new(rect![rect.min.x, rect.min.y, minus_x, rect.max.y], label, Align::Left(0))),
+            Box::new(Label::new(rect![rect.min.x, rect.min.y, minus_x, rect.max.y], label, Align::Left(height / 5))),
             Box::new(TouchZone::new(rect![minus_x, rect.min.y, value_x, rect.max.y], Face::Icon("minus"), down)),
             Box::new(Label::new(rect![value_x, rect.min.y, plus_x, rect.max.y], value, Align::Center)),
             Box::new(TouchZone::new(rect![plus_x, rect.min.y, rect.max.x, rect.max.y], Face::Icon("plus"), up)),

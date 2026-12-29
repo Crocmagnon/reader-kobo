@@ -80,15 +80,15 @@ The settings are read from `Settings.toml`: edit it when reader-kobo is not runn
 - The hyphenation bounds of a language can be overridden by a file `LANGUAGE_CODE.bounds` in `hyphenation-patterns`: the minimum number of letters before the hyphenation point, relative to the beginning and to the end of the word, separated by a space.
 - Dictionaries in the *dictd* or *StarDict* format go in `dictionaries`.
 - The scripts `scripts/wifi-{pre,post}-{up,down}.sh` can be created to run before or after the Wi-Fi is enabled or disabled.
-- [Themes](doc/THEMES.md) set several reader settings at once; [CSS tweaks](doc/CSS_TWEAKS.md) adjust the styles of one EPUB.
+- [CSS tweaks](doc/CSS_TWEAKS.md) adjust the styles of one EPUB.
 
 ## Inherited from Plato
 
 - Formats: PDF, CBZ, FB2, MOBI, XPS and TXT via [MuPDF](https://mupdf.com/index.html); EPUB through a built-in renderer; DJVU via [DjVuLibre](http://djvu.sourceforge.net/index.html).
-- Reader: margin cropping, continuous fit-to-width zoom, rotation, contrast, annotations, highlights and bookmarks, dictionaries, themes and CSS tweaking, page scrubber, cover view in the library.
+- Reader: margin cropping, continuous fit-to-width zoom, rotation, contrast, annotations, highlights and bookmarks, dictionaries, one layout for all books, CSS tweaking, page scrubber, cover view in the library.
 - Articles from other online sources through [hooks](doc/HOOKS.md) (an example *wallabag* [article fetcher](doc/ARTICLE_FETCHER.md) is provided).
 
 ## Documentation
 
-- [User manual](doc/MANUAL.md), [navigation](doc/NAVIGATION.md), [library](doc/LIBRARY.md), [themes](doc/THEMES.md), [CSS tweaks](doc/CSS_TWEAKS.md), [hooks](doc/HOOKS.md), [article fetcher](doc/ARTICLE_FETCHER.md).
+- [User manual](doc/MANUAL.md), [navigation](doc/NAVIGATION.md), [library](doc/LIBRARY.md), [CSS tweaks](doc/CSS_TWEAKS.md), [hooks](doc/HOOKS.md), [article fetcher](doc/ARTICLE_FETCHER.md).
 - Development: [build guide](doc/BUILD.md); [installing a build and reading the logs over SSH](doc/SSH.md); profiling of [EPUB layout](notes/EPUB_LAYOUT_PROFILING.md), [prefetch](notes/PREFETCH_PROFILING.md), [glyph rasterization](notes/RASTER_PROFILING.md) and [tap-to-display timing](doc/PAGE_PROFILING.md); the [EPUB layout cache](notes/LAYOUT_CACHE.md); the [Kindle Voyage port](notes/KINDLE_VOYAGE_PORT.md) and [line spacing](notes/SPACING.md) notes.
