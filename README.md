@@ -60,6 +60,8 @@ One binary for both devices, each with its own reader-hub device token:
    ignore-document-css = true  # recommended: Readeck article CSS is replaced by css/epub-user.css
    ```
 
+[SSH access](doc/SSH.md) (optional): install a build and read the logs over Wi-Fi, without a cable.
+
 ## Updates
 
 From then on, reader-kobo updates itself through reader-hub: after a sync finds a newer release, the bottom bar starts with « màj · » and the status menu offers « Mettre à jour (<version>) ». Once confirmed, the e-reader downloads the package, checks it, and restarts reader-kobo on the new version.
@@ -89,4 +91,4 @@ The settings are read from `Settings.toml`: edit it when reader-kobo is not runn
 ## Documentation
 
 - [User manual](doc/MANUAL.md), [navigation](doc/NAVIGATION.md), [library](doc/LIBRARY.md), [themes](doc/THEMES.md), [CSS tweaks](doc/CSS_TWEAKS.md), [hooks](doc/HOOKS.md), [article fetcher](doc/ARTICLE_FETCHER.md).
-- Development: [build guide](doc/BUILD.md); profiling of [EPUB layout](notes/EPUB_LAYOUT_PROFILING.md), [prefetch](notes/PREFETCH_PROFILING.md), [glyph rasterization](notes/RASTER_PROFILING.md) and [tap-to-display timing](doc/PAGE_PROFILING.md); the [EPUB layout cache](notes/LAYOUT_CACHE.md); the [Kindle Voyage port](notes/KINDLE_VOYAGE_PORT.md) and [line spacing](notes/SPACING.md) notes.
+- Development: [build guide](doc/BUILD.md); [installing a build and reading the logs over SSH](doc/SSH.md); profiling of [EPUB layout](notes/EPUB_LAYOUT_PROFILING.md), [prefetch](notes/PREFETCH_PROFILING.md), [glyph rasterization](notes/RASTER_PROFILING.md) and [tap-to-display timing](doc/PAGE_PROFILING.md); the [EPUB layout cache](notes/LAYOUT_CACHE.md); the [Kindle Voyage port](notes/KINDLE_VOYAGE_PORT.md) and [line spacing](notes/SPACING.md) notes.

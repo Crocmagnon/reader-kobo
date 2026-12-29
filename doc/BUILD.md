@@ -106,7 +106,7 @@ You can install the importer with:
 
 ## Reproducible Kobo build (reader-kobo)
 
-`tools/kobo-build.sh` sets up the environment and runs `./build.sh` then `./dist.sh`, producing `dist/`. It reads `KOBO_TC_BIN` (default `~/.cache/kobo-tc/tcbin`, the `arm-linux-gnueabihf-*` binaries) and `PATCHELF_BIN` (default `~/.cache/kobo-tc/pbin`, holding `patchelf`). `~/.cache/kobo-tc` was built by unpacking the koxtoolchain `kobov4` release into `tc4/`, symlinking its `arm-kobov4-linux-gnueabihf-*` binaries as `tcbin/arm-linux-gnueabihf-*`, and putting a `patchelf` binary in `pbin/`.
+`tools/kobo-build.sh` sets up the environment and runs `./build.sh` then `./dist.sh`, producing `dist/`. [SSH access](SSH.md#installing-a-build) says how to install it on an e-reader without a cable. It reads `KOBO_TC_BIN` (default `~/.cache/kobo-tc/tcbin`, the `arm-linux-gnueabihf-*` binaries) and `PATCHELF_BIN` (default `~/.cache/kobo-tc/pbin`, holding `patchelf`). `~/.cache/kobo-tc` was built by unpacking the koxtoolchain `kobov4` release into `tc4/`, symlinking its `arm-kobov4-linux-gnueabihf-*` binaries as `tcbin/arm-linux-gnueabihf-*`, and putting a `patchelf` binary in `pbin/`.
 
 `READER_KOBO_VERSION=AAAA.M.N` sets the version shown in « À propos » and sent to reader-hub; without it the build is `dev`. `dist.sh` writes `dist/MANIFEST` (`sha256sum` format, every shipped file): the over-the-air update checks the files against it and keeps, as the user's, any file it does not list.
 
