@@ -36,7 +36,12 @@ run = [
 [tasks.host-libs]
 hide = true
 sources = ["mise.toml", "mupdf_wrapper/build.sh", "mupdf_wrapper/mupdf_wrapper.c"]
-outputs = ["target/mupdf_wrapper/Linux/libmupdf_wrapper.a"]
+# The links too: service.sh may have built the wrapper alone.
+outputs = [
+  "target/mupdf_wrapper/Linux/libmupdf_wrapper.a",
+  "target/mupdf_wrapper/Linux/libmupdf.a",
+  "target/mupdf_wrapper/Linux/libmupdf-third.a",
+]
 run = '''
 set -e
 mupdf=$(mise where http:mupdf)

@@ -18,8 +18,8 @@ repos:
         name: mise run test:rust
         entry: mise run test:rust
         language: system
-        # With the files the tests read: style sheets, fonts, icons, sample settings.
-        files: '^(crates|mupdf_wrapper|css|fonts|icons)/|^Cargo\.(toml|lock)$|^contrib/Settings-sample\.toml$|^mise\.toml$'
+        # With the files the tests read: style sheets, fonts, keyboard layouts, sample settings…
+        files: '^(crates|mupdf_wrapper|css|fonts|icons|keyboard-layouts)/|^Cargo\.(toml|lock)$|^contrib/(Settings-sample\.toml|unicode_test\.epub)$|^mise\.toml$'
         pass_filenames: false
       - id: test-scripts
         name: mise run test:scripts

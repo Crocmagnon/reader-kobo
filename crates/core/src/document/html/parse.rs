@@ -11,7 +11,6 @@ use crate::unit::{POINTS_PER_INCH, PICAS_PER_INCH, MILLIMETERS_PER_INCH, CENTIME
 const SIZE_FACTOR: f32 = 1.26;
 const ABSOLUTE_SIZE_KEYWORDS: [&str; 7] = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
 const RELATIVE_SIZE_KEYWORDS: [&str; 2] = ["smaller", "larger"];
-// Map to: 0.25, 0.5 and 1.0 pt.
 
 // CSS absolute lengths are converted to points before device scaling.
 // TODO: font-metric (ex/ch), viewport units and calc().

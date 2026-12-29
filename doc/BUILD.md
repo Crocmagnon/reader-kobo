@@ -91,6 +91,7 @@ See [Host development](#host-development) for what `cargo test` and the emulator
 
 You can install the importer with:
 ```sh
+mise run host-libs
 ./install-importer.sh
 ```
 
