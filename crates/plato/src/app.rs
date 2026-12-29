@@ -1307,19 +1307,17 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
             Event::Select(EntryId::ConnectUsb) if VOYAGE => {
                 ask_voyage_usb(view.as_mut(), &mut rq, &mut context, true);
             },
-            Event::Select(EntryId::Restart | EntryId::Quit) if !VOYAGE => {
+            Event::Select(EntryId::Restart | EntryId::Reboot | EntryId::Quit) if !VOYAGE => {
                 // Save the current position even if another view covers the reader.
                 view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
                 for item in &mut history {
                     item.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
                 }
-                if matches!(evt, Event::Select(EntryId::Restart)) {
-                    exit_status = ExitStatus::Restart;
+                match evt {
+                    Event::Select(EntryId::Restart) => exit_status = ExitStatus::Restart,
+                    Event::Select(EntryId::Reboot) => exit_status = ExitStatus::Reboot,
+                    _ => {},
                 }
-                break;
-            },
-            Event::Select(EntryId::Reboot) => {
-                exit_status = ExitStatus::Reboot;
                 break;
             },
             Event::MightSuspend if context.settings.auto_suspend > 0.0 => {
