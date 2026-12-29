@@ -46,14 +46,20 @@ For an e-reader where reader-kobo is already installed.
    contrib/ssh/install-build.sh <ip>
    ```
 
-4. **On the e-reader, tap « Restart Plato » in the main menu**, whenever convenient: the new build runs. From Nickel, opening « Reader hub » does the same, and so does the end of a USB share started from reader-kobo.
+4. Restart reader-kobo, whenever convenient: the new build runs.
+
+   ```sh
+   contrib/ssh/restart.sh <ip>
+   ```
+
+   It saves the reading position and the settings, a book open included, and ends with a line that starts with `restarted`. It refuses when the running reader-kobo is too old for it: then, and at any time, tap « Restart Plato » in the main menu. From Nickel, opening « Reader hub » does the same, and so does the end of a USB share started from reader-kobo.
 
    Your files in `.adds/reader-kobo` (dictionaries, styles, `config.sh`) are copied when the build is sent. Do not add or change any between sending and restarting: the new build would not have them.
 5. Check in `info.log` that the build was taken: `update: switched to dev`, then `dev validated` after 30 seconds. `not switching to dev` says why it was not.
 
 A build that does not start is rolled back automatically. `Settings.toml`, the logs, the dictionaries and your other files are kept, and the previous version stays in `reader-kobo.prev`. Do not update reader-kobo from reader-hub while the script runs: both use `reader-kobo.new`.
 
-A change to `contrib/plato.sh` only runs once you quit to Nickel and open « Reader hub » again: « Restart Plato » restarts the program, not this script.
+A change to `contrib/plato.sh` only runs once you quit to Nickel and open « Reader hub » again: a restart, from the menu or from `restart.sh`, restarts the program only, not this script.
 
 As with an update, the launcher `.adds/reader-kobo-launch.sh` is not replaced. After a change to it, and once the new build runs:
 
