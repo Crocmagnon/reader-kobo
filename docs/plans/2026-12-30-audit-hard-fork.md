@@ -23,18 +23,31 @@ Lignes mesurées ou estimées (≈), sur environ 66 000 lignes de Rust. Déjà p
 | Ordre | Quoi | Lignes | Difficulté | À savoir |
 |---|---|---|---|---|
 | 1 | Translate et Wikipedia | ≈ 2 100 | faible | isolés, déjà décidés |
-| 2 | Téléchargeur d'articles, importeur en ligne de commande, « hooks » de dossiers | ≈ 1 000 | faible | 8 dépendances et 2,1 Mo installés en moins |
+| 2 | Téléchargeur d'articles, importeur en ligne de commande, « hooks » (programmes lancés en ouvrant un dossier) | ≈ 1 000 | faible | une dizaine de dépendances et 2,1 Mo installés en moins |
 | 3 | Kindle (code, outils, notes) | ≈ 4 800 | moyenne | le plus gros gain ; touche la boucle principale |
 | 4 | DjVu | ≈ 675 | faible | une bibliothèque native et 1,1 Mo en moins |
 | 5 | Mesures de vitesse intégrées, code mort | ≈ 1 100 | faible | à garder si des mesures sont prévues |
 | 6 | Restes des thèmes, CSS tweaks | ≈ 750 | moyenne | les livres déjà retouchés perdent leur retouche |
 | 7 | Écrans « Touch Events » et « Rotation Values » | ≈ 330 | faible | conseil : garder, utiles pour un diagnostic |
-| 8 | Mode « fichiers » des bibliothèques, copie et déplacement, barre d'adresse | ≈ 400 | moyenne | garder le choix de bibliothèque, pour les EPUB de test |
-| 9 | PDF, CBZ, FB2, MOBI, XPS, TXT, zoom, défilement, rognage | ≈ 1 000 | forte | deux PR : fermer l'entrée, puis simplifier le lecteur |
+| 8 | Mode « fichiers » des bibliothèques, menus « Copy To » et « Move To », barre d'adresse | ≈ 400 | moyenne | garder le choix de bibliothèque, pour les EPUB de test |
+| 9 | Autres formats (PDF, CBZ, FB2, MOBI, XPS, TXT), zoom, modes de défilement, rognage | ≈ 1 000 | forte | deux PR : refuser ces fichiers et retirer les menus, puis simplifier le lecteur |
 | 10 | Autres modèles de Kobo | ≈ 480 | moyenne | peu de gain, essai sur chaque liseuse |
 
-Total : ≈ 12 600 lignes, dont ≈ 9 000 de Rust (14 %). Les étapes 1 à 5 en donnent ≈ 9 700. Paquet
-installé : ≈ 3,3 Mo de moins sur ≈ 48.
+Total : ≈ 12 600 lignes si tout part, dont ≈ 9 000 de Rust (14 %) ; ≈ 12 300 en gardant les deux
+écrans de diagnostic (7), ≈ 10 600 en gardant aussi les CSS tweaks et les autres formats (6 et 9). Les
+étapes 1 à 5 en donnent ≈ 9 700. Paquet installé : ≈ 3,3 Mo de moins sur ≈ 48.
+
+### Menus allégés
+
+| Suppression | Entrées retirées |
+|---|---|
+| Translate et Wikipedia (1) | sous-menu « Online » de l'appui long |
+| CSS tweaks (6) | « CSS tweaks » dans le menu du livre et, à l'appui long, le sous-menu « Debug » |
+| Bibliothèques (8) | « Copy To », « Move To » sur un livre ; « Filesystem » dans le menu de la bibliothèque |
+| Zoom et défilement (9) | « Zoom Mode » et « Scroll Mode » dans le menu du livre |
+
+Le zoom et le défilement sont visibles aussi dans un EPUB : les retirer allège l'usage même si les
+autres formats restent. Un pincement en diagonale ne zoomerait plus.
 
 ### Ce qui doit rester, malgré les apparences
 
@@ -52,9 +65,14 @@ installé : ≈ 3,3 Mo de moins sur ≈ 48.
 - Un réglage retiré, lui, est ignoré, puis effacé à l'enregistrement suivant.
 - Les formats acceptés sont déjà écrits dans `Settings.toml` : changer la valeur par défaut ne suffit
   pas, il faut filtrer à l'import, sinon des livres resteraient listés sans s'ouvrir.
-- Les annotations de documents paginés doivent rester lisibles, sinon la bibliothèque qui en
-  contient une ne se charge plus.
-- Supposé, non vérifié : aucune des trois liseuses n'a de bibliothèque en mode « fichiers » ni de hook.
+- Même piège pour ce qui est enregistré livre par livre (mode de zoom, de défilement, annotations de
+  PDF) : si l'ancienne valeur n'est plus comprise, reader-kobo démarre, mais ce livre perd sans message
+  sa position, ses surlignages, ses notes et ses marque-pages.
+- Mettre un livre à la corbeille utilise le même code que « Move To » : retirer les menus, pas ce code.
+- Réglages lus sur la Sage le 2026-12-30 : une bibliothèque en mode normal, aucun hook, les autres
+  formats encore acceptés, aucune retouche CSS trouvée. La H₂O et la Colour ne répondaient pas : à lire
+  avant les suppressions 2, 6, 8 et 9. Le fichier d'exemple du dépôt contient un hook : elles peuvent en avoir
+  un, sans danger pour le démarrage.
 
 ## Qualité et fiabilité
 
@@ -66,15 +84,16 @@ essayé sur liseuse.
 
 ### Défauts trouvés
 
-| Gravité | Défaut | Ce que tu verrais | Preuve |
+| Gravité | Défaut | Ce qu'on verrait | Preuve |
 |---|---|---|---|
-| haute, mais rare | Les réglages, la bibliothèque et les positions de lecture sont réécrits par-dessus l'ancien fichier (`helpers.rs:78`, `:95`) | batterie vide ou disque plein au mauvais moment : fichier coupé, reader-kobo ne démarre plus et rend la main à Nickel, jusqu'à une réparation par USB ou SSH | refus du fichier coupé prouvé ; suite de l'enchaînement lue dans le code |
-| moyenne | Un `Settings.toml` vide est accepté | réglages perdus sans message, dont ceux de reader-hub | lu |
+| haute, mais rare | Les réglages et la liste des livres sont réécrits par-dessus l'ancien fichier (`helpers.rs:78`, `:95`) | batterie vide ou disque plein au mauvais moment : fichier coupé, reader-kobo ne démarre plus et rend la main à Nickel, jusqu'à une réparation par USB ou SSH | refus du fichier coupé prouvé ; suite de l'enchaînement lue dans le code |
+| haute, mais rare | Même écriture fragile pour l'état de lecture de chaque livre | reader-kobo démarre, mais ce livre perd sans message sa position, ses surlignages, ses notes et ses marque-pages | prouvé |
+| moyenne | Un `Settings.toml` vide est accepté | réglages perdus sans message, dont ceux de reader-hub | prouvé |
 | moyenne | Disque plein : l'erreur est perdue ou seulement notée, et la bibliothèque se croit enregistrée (`library.rs:943`) | des changements disparaissent au redémarrage | prouvé pour l'erreur perdue |
-| moyenne | Une feuille CSS qui s'arrête au milieu d'un sélecteur fait planter (`style.rs:77`) | le livre fait quitter reader-kobo | prouvé |
-| moyenne | La position n'est enregistrée qu'à la fermeture du livre, à la veille, à une synchro demandée depuis le livre ou à la sortie | après un plantage, les pages tournées depuis sont perdues | lu |
-| faible | Taille de police CSS démesurée (30 000 px), ou 10 000 balises imbriquées | plantage | prouvé sur PC |
-| faible | Un livre effacé du disque pendant l'import peut faire planter (`library.rs:505`, `:830`, `:852`, `:862`) | plantage | soupçonné |
+| moyenne | Une feuille CSS qui s'arrête au milieu d'un sélecteur fait planter (`style.rs:77`) | le livre fait quitter reader-kobo, sauf si `ignore-document-css` est actif : c'est le cas de la Sage | prouvé |
+| moyenne | La position, les surlignages, les notes et les marque-pages ne sont enregistrés qu'à certains moments : surtout fermeture du livre, veille, synchro demandée depuis le livre, sortie | après un plantage, tout ce qui a été lu ou annoté depuis est perdu | lu |
+| faible | Livre anormal : police de 30 000 px, ou 10 000 balises HTML les unes dans les autres | plantage | prouvé sur PC |
+| faible | Un livre disparu du disque peut faire planter quand on l'ajoute, l'ouvre ou change son état (`library.rs:505`, `:830`, `:852`, `:862`) | plantage | soupçonné |
 
 Ce qui résiste : chapitre vide, texte mal encodé, image absente, tableau vide, marges énormes. À la
 lecture, aucune coupure du réseau ne semble pouvoir faire planter, et un téléchargement interrompu ne
@@ -90,7 +109,7 @@ d'étendre sa méthode aux autres fichiers.
 
 ### Tests
 
-Environ 530 tests, 11 tests de la boucle principale et 37 scénarios de bout en bout. Bien couverts : la
+Environ 530 tests, dont 11 de la boucle principale, et 37 scénarios de bout en bout. Bien couverts : la
 synchro, les EPUB, le moteur de mise en page. Peu ou pas couverts : fichiers abîmés au démarrage et
 disque plein, EPUB abîmés, écran de lecture et bibliothèque, code propre au matériel, et l'aspect de
 l'image affichée.
@@ -98,7 +117,9 @@ l'image affichée.
 Le scénario de veille qui échoue parfois en CI (`wake_while_preparing`) : l'étape attendue dure 2 s, et
 l'émulateur ne peut pas répondre pendant qu'il dessine l'écran de veille. Si le dessin dépasse 2 s,
 l'étape est déjà passée. C'est l'explication la plus probable ; la durée du dessin n'a pas été mesurée.
-Le remède est d'attendre « endormi, quel que soit le stade », pas d'allonger l'attente.
+Remède pour les scénarios où le stade n'importe pas : attendre « endormi, quel que soit le stade ».
+`wake_while_preparing`, lui, vérifie justement un réveil pendant cette étape : il faut y allonger
+l'étape, ou envoyer les deux appuis à la suite, sans perdre ce qu'il teste.
 
 ### Dépendances
 
@@ -123,26 +144,28 @@ Faits au 2026-12-30 :
 
 | | Continuer à suivre | Hard fork |
 |---|---|---|
-| Gain | améliorations de vitesse reçues sans les écrire | suppressions, découpage et `rustfmt` (3 504 écarts) possibles sans crainte |
+| Gain | améliorations de vitesse reçues sans les écrire | suppressions, découpage et mise en forme automatique du code (`rustfmt`) possibles sans crainte |
 | Coût | chaque suppression devient une source de conflits à la fusion suivante | plus d'améliorations reçues d'office ; recopier un commit devient plus dur à mesure que le code s'éloigne |
 | Retour en arrière | — | possible au début, de moins en moins ensuite |
 
 > [!TIP]
-> Recommandation : hard fork. Les fusions n'ont pas encore coûté une journée, mais retirer environ
-> 12 600 lignes et découper les gros fichiers revient à la réécriture prévue par la règle. L'amont
+> Recommandation : hard fork. Les fusions n'ont pas encore coûté une journée, mais retirer 10 000 à
+> 12 000 lignes et découper les gros fichiers revient à la réécriture prévue par la règle. L'amont
 > ralentit, et il n'y a rien en attente : c'est un bon moment.
 
-En pratique : l'écrire dans une décision (`docs/decisions/`) et dans `docs/roadmap.md`, garder l'accès à
-`thataboy/plato` pour y lire les nouveautés de temps en temps, reformater tout le code en une PR.
+En pratique : l'écrire dans une décision (`docs/decisions/`), `docs/roadmap.md` et le `README.md` (qui
+promet de rester proche de l'amont) ; retirer de `renovate.json` la règle qui garde `Cargo.toml`
+identique à celui de thataboy ; reformater tout le code en une PR, puis ajouter `cargo fmt --check` aux
+contrôles de chaque commit ; garder l'accès à `thataboy/plato` pour y lire les nouveautés de temps en temps.
 
 ## Ordre proposé
 
 1. Écriture sûre des fichiers, erreurs remontées, et fichier illisible mis de côté au lieu de quitter.
-2. CSS coupée, tailles et imbrications bornées, test avec des EPUB abîmés.
+2. Livres anormaux : CSS coupée, tailles et imbrications bornées, test avec des EPUB abîmés.
 3. Attentes de veille des scénarios.
-4. Enregistrement de la position pendant la lecture (après 1, pour ne pas multiplier des écritures
-   fragiles).
-5. Hard fork si tu dis oui : décision écrite, puis `rustfmt`.
+4. Enregistrement de la position pendant la lecture, et des surlignages, notes et marque-pages dès leur
+   création (après 1, pour ne pas multiplier des écritures fragiles).
+5. Hard fork, si Gabriel dit oui : décision écrite, puis `rustfmt`.
 6. Suppressions, dans l'ordre du premier tableau.
 7. Découpage de l'écran de lecture et de la boucle principale.
 
@@ -154,7 +177,8 @@ Les étapes 1 à 4 ne dépendent pas du hard fork. Translate, Wikipedia et le t�
 > [!IMPORTANT]
 > 1. Hard fork : oui ou non ?
 > 2. Corriger la fiabilité d'abord (étapes 1 à 4) : d'accord ?
-> 3. PDF, bandes dessinées (CBZ), FB2, MOBI, TXT : supprimer aussi ? C'est la suppression la plus
->    délicate, pour environ 1 000 lignes.
-> 4. CSS tweaks : supprimer, en perdant les retouches déjà faites sur des livres ?
-> 5. « Touch Events » et « Rotation Values » : je conseille de les garder.
+> 3. Zoom et modes de défilement : supprimer ? Je conseille oui, ils encombrent aussi les EPUB.
+> 4. Autres formats (PDF, CBZ, FB2, MOBI, XPS, TXT) : supprimer aussi ? C'est la suppression la plus
+>    délicate ; avec le zoom et le défilement, environ 1 000 lignes. Je conseille oui, mais en dernier.
+> 5. CSS tweaks : supprimer, en perdant les retouches déjà faites sur des livres ? Je conseille oui.
+> 6. « Touch Events » et « Rotation Values » : je conseille de les garder.
