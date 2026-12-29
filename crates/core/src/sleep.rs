@@ -63,6 +63,9 @@ pub struct Sleep {
     /// A `NetUp` the views haven't got, heard under the sleep screen: a view waiting for the
     /// network would act over it.
     held_net_up: bool,
+    /// The event that opens a view, heard under the sleep screen: that view would replace the one
+    /// carrying the screen. Only the last one is kept.
+    held_opening: Option<Event>,
 }
 
 impl Sleep {
@@ -108,6 +111,12 @@ impl Sleep {
             eprintln!("reader-hub: sleep: replaying NetUp");
             hub.send(Event::Device(DeviceEvent::NetUp)).ok();
         }
+    }
+
+    /// Keeps an event that opens a view, sent again at the wake-up.
+    pub fn hold_opening(&mut self, event: Event) {
+        eprintln!("sleep: a view waits for the wake-up to open");
+        self.held_opening = Some(event);
     }
 
     /// Whether going to sleep has turned the light off: its levels must not be read then.
@@ -222,6 +231,15 @@ impl Sleep {
         hub.send(Event::ClockTick).ok();
         hub.send(Event::BatteryTick).ok();
         self.replay_net_up(context.online, hub);
+        if let Some(mut event) = self.held_opening.take() {
+            // The sync may have received another position since the tap.
+            if let Event::Open(info) = &mut event {
+                if let Some(current) = context.library.book(&info.file.path) {
+                    **info = current;
+                }
+            }
+            hub.send(event).ok();
+        }
         action
     }
 

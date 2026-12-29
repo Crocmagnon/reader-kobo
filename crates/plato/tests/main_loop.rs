@@ -1,6 +1,7 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
-//! charger, a low battery and a reboot from a book. The reader behaves as a Libra Colour, which
-//! does not suspend while charging. The device and the working directory are those of the process: one test at a time.
+//! charger, a view that opens under the sleep screen, a low battery and a reboot from a book. The
+//! reader behaves as a Libra Colour, which does not suspend while charging. The device and the
+//! working directory are those of the process: one test at a time.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -23,14 +24,15 @@ use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::geom::CycleDir;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
 use plato_core::lightsensor::LightSensor;
-use plato_core::metadata::{FileInfo, Info};
+use plato_core::metadata::{FileInfo, Info, ReaderInfo};
 use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::locate;
+use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
 use plato_core::view::reader::Reader;
-use plato_core::view::{EntryId, Event, View};
+use plato_core::view::{AppCmd, EntryId, Event, View};
 use plato_core::wifi::{Action, Radio};
 
 const DELAYS: Delays = Delays { prepare: Duration::from_millis(100), retry: Duration::from_millis(200) };
@@ -128,6 +130,8 @@ enum Step {
     /// Lets time pass, the loop running.
     Pause(Duration),
     Do(Box<dyn FnMut(&Seen)>),
+    /// Writes a reading position in the library, as a sync does for a closed book.
+    Sync(PathBuf, ReaderInfo),
 }
 
 fn send(event: Event) -> Step {
@@ -220,6 +224,11 @@ impl Platform for TestPlatform {
                 },
                 Some(Step::Do(action)) => {
                     action(&seen);
+                    self.next_step();
+                    continue;
+                },
+                Some(Step::Sync(path, reader)) => {
+                    context.library.sync_reader_info(path, reader);
                     self.next_step();
                     continue;
                 },
@@ -384,6 +393,64 @@ fn asleep_on_the_charger_it_waits_until_it_runs_on_battery() {
         send(Event::Select(EntryId::Quit)),
     ]);
     assert!(status == ExitStatus::Quit);
+}
+
+/// The power button pressed while an article downloads is handled before the article opens.
+#[test]
+fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
+    let power = || device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released });
+    let text = "A paragraph of the book.";
+    let file = FileInfo { path: PathBuf::from("book.txt"), kind: "txt".to_string(), size: text.len() as u64 };
+    for opening in [
+        Event::OpenHtml("<p>An article.</p>".to_string(), None),
+        Event::Open(Box::new(Info { file, ..Info::default() })),
+        Event::Select(EntryId::SystemInfo),
+        Event::Select(EntryId::Launch(AppCmd::Dictionary { query: String::new(), language: String::new() })),
+    ] {
+        let name = format!("{opening:?}");
+        let [under, opened, once] = [(); 3].map(|_| name.clone());
+        let (dir, hardware) = reader();
+        fs::write(dir.as_ref().unwrap().join("library/book.txt"), text).unwrap();
+        let suspended = hardware.clone();
+        let status = run(&hardware, vec![
+            power(),
+            send(opening),
+            then(move |seen| assert!(seen.sleep_screen(), "drawn over the sleep screen: {under}")),
+            until("the suspension", move |_| suspended.count(Call::Resume) > 0),
+            power(),
+            then(move |seen| {
+                assert!(!seen.sleep_screen(), "the sleep screen stayed: {opened}");
+                assert!(!seen.view.is::<Home>(), "not opened at the wake-up: {opened}");
+            }),
+            send(Event::Back),
+            until("the library", |seen| seen.view.is::<Home>()),
+            power(),
+            power(),
+            then(move |seen| assert!(seen.view.is::<Home>(), "opened again at the next wake-up: {once}")),
+            send(Event::Select(EntryId::Quit)),
+        ]);
+        assert!(status == ExitStatus::Quit);
+    }
+}
+
+#[test]
+fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
+    const RECEIVED: usize = 5;
+    let power = || device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released });
+    let (dir, hardware) = reader();
+    let text = "A paragraph of the book.\n\n".repeat(500);
+    fs::write(dir.as_ref().unwrap().join("library/book.txt"), &text).unwrap();
+    let path = PathBuf::from("book.txt");
+    let file = FileInfo { path: path.clone(), kind: "txt".to_string(), size: text.len() as u64 };
+    let at = |current_page| ReaderInfo { current_page, ..ReaderInfo::default() };
+    run(&hardware, vec![
+        power(),
+        send(Event::Open(Box::new(Info { file, reader: Some(at(0)), ..Info::default() }))),
+        Step::Sync(path, at(RECEIVED)),
+        power(),
+        then(|seen| assert_eq!(seen.page(), Some(RECEIVED), "not the page received")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
 }
 
 #[test]
