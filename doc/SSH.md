@@ -16,7 +16,7 @@ The commands below run on the computer, from the repository, in bash or fish. Re
    ```
 
    Do not rename `.kobo/ssh-disabled` by hand: the server would start without the key.
-2. Eject the e-reader, then tap « Activer SSH » in NickelMenu (restart the e-reader if the entry does not show up). It says « SSH prêt, par clé seulement » and, when the Wi-Fi is on, the address.
+2. Eject the e-reader, then tap « Activer SSH » in NickelMenu (restart the e-reader if the entry does not show up). It says « SSH prêt, par clé seulement » and, when the Wi-Fi is on, the address. If it says « ÉCHEC », do not restart: fix what it names and tap again.
 3. Restart the e-reader: the server only starts with it. Then, with the Wi-Fi on, `ssh root@<ip>` opens a shell.
 
 Check that nobody gets in without the key; this must answer « Permission denied (publickey) »:
@@ -28,7 +28,8 @@ ssh -o PubkeyAuthentication=no root@<ip>
 Good to know:
 
 - The server answers only while the e-reader is awake with its Wi-Fi on. Reserve its address in the router to keep it.
-- A Kobo firmware update may bring the original configuration back: tap « Activer SSH » again, then restart.
+- A Kobo firmware update may bring the original configuration back, which lets anyone on the network in as root. Before updating, turn the server off (next point); after, tap « Activer SSH », then restart.
+- To change the key, replace `.adds/ssh/id.pub` and tap « Activer SSH »: only the new key is accepted.
 - To turn it off, rename `.kobo/ssh-enabled` to `ssh-disabled` and restart. To turn it on again, use « Activer SSH », not the file.
 - `scp` and `rsync` do not work: the e-reader has neither, nor an sftp server. Use `tar` and `cat` as below.
 - The three e-readers tried share the same host key, which comes with the firmware: it does not tell one from another. `ssh root@<ip> cat /mnt/onboard/.kobo/version` does (the last digits are the model: 383 Sage, 384 Libra H₂O, 390 Libra Colour).
@@ -39,7 +40,7 @@ For an e-reader where reader-kobo is already installed.
 
 1. Build: `tools/kobo-build.sh` ([build guide](BUILD.md)), which fills `dist/`.
 2. **On the e-reader, quit reader-kobo** to go back to Nickel, and turn the Wi-Fi on there: Nickel starts with it off.
-3. Copy. Nothing is copied while reader-kobo runs:
+3. Copy. This must end with `copied`; nothing is copied while reader-kobo runs:
 
    ```sh
    tar cz --owner=0 --group=0 -C dist . | ssh root@<ip> 'if pidof plato > /dev/null; then echo "reader-kobo is running: quit it first"; exit 1; fi; tar xzf - -C /mnt/onboard/.adds/reader-kobo && cp /mnt/onboard/.adds/reader-kobo/reader-kobo-launch.sh /mnt/onboard/.adds/ && sync && echo copied'
@@ -48,7 +49,7 @@ For an e-reader where reader-kobo is already installed.
 4. Check every file; this must print only `checked`:
 
    ```sh
-   ssh root@<ip> 'cd /mnt/onboard/.adds/reader-kobo && sha256sum -c MANIFEST > /tmp/check; grep -v ": OK$" /tmp/check || echo checked'
+   ssh root@<ip> 'cd /mnt/onboard/.adds/reader-kobo && if sha256sum -c MANIFEST > /tmp/check; then echo checked; else grep -v ": OK$" /tmp/check; fi'
    ```
 
    If the copy was cut short or a file differs, copy again before starting reader-kobo.
@@ -65,7 +66,7 @@ These work whether reader-kobo runs or not:
 ```sh
 # the current log, then what is added to it as it comes (Ctrl-C to stop)
 ssh root@<ip> cat /mnt/onboard/.adds/reader-kobo/info.log > info.log
-ssh root@<ip> tail -f /mnt/onboard/.adds/reader-kobo/info.log
+ssh -t root@<ip> tail -f /mnt/onboard/.adds/reader-kobo/info.log
 
 # the previous log: info.log moves there at a start, once over 256 KiB
 ssh root@<ip> cat /mnt/onboard/.adds/reader-kobo/archive.log > archive.log
@@ -76,5 +77,7 @@ ssh root@<ip> cat /mnt/onboard/.adds/reader-kobo.bad/info.log > bad.log
 # the kernel, since the last restart (Wi-Fi, sleep, battery)
 ssh root@<ip> dmesg > dmesg.log
 ```
+
+Stop `tail -f` and leave any open shell before sharing the e-reader over USB: they can keep its storage busy.
 
 The logs name the books read: look at them before sharing them. `Settings.toml` holds the reader-hub token: do not share it.

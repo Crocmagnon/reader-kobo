@@ -11,7 +11,7 @@ KEY=$(cat "$HERE/id.pub") && [ -n "$KEY" ] || fail "clé absente"
 HOME_DIR=$(awk -F: '$1 == "root" { print $6; exit }' /etc/passwd)
 DIR=${HOME_DIR%/}/.ssh
 mkdir -p "$DIR" && chmod 700 "$DIR" || fail "dossier $DIR"
-grep -qxF "$KEY" "$DIR/authorized_keys" 2>/dev/null || echo "$KEY" >> "$DIR/authorized_keys" || fail "clé non écrite"
+echo "$KEY" > "$DIR/authorized_keys" || fail "clé non écrite"
 chmod 600 "$DIR/authorized_keys"
 
 # sshd keeps the first value it reads, except that a Match block wins over it. Kobo's
@@ -33,8 +33,12 @@ PASS=$(head -c 32 /dev/urandom | sha256sum | cut -c1-40)
 printf '%s\n%s\n' "$PASS" "$PASS" | passwd root > /dev/null 2>&1 || fail "mot de passe"
 touch /.login_pass_set || fail "/.login_pass_set"
 
+# The two files are on different partitions: the server must never be on with the old configuration.
+sync
 if [ -e "$KOBO/ssh-disabled" ]; then
 	mv "$KOBO/ssh-disabled" "$KOBO/ssh-enabled" || fail "ssh-enabled"
+else
+	touch "$KOBO/ssh-enabled" || fail "ssh-enabled"
 fi
 sync
 echo "SSH prêt, par clé seulement. Redémarre la liseuse."
