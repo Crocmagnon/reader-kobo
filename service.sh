@@ -13,12 +13,12 @@ if ! [ -e "target/${WRAPPER_PATH}/${TARGET_OS}/libmupdf_wrapper.a" ]; then
 	if ! [ -e thirdparty/mupdf/include ]; then
 		cd thirdparty || exit 1
 		./download.sh mupdf
-		cd -
+		cd - || exit 1
 	fi
 
 	cd "$WRAPPER_PATH" || exit 1
 	./build.sh
-	cd -
+	cd - || exit 1
 fi
 
 CMD=$1
