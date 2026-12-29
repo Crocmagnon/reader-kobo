@@ -1,6 +1,6 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
-//! charger and a low battery. The reader behaves as a Libra Colour, which does not suspend while
-//! charging. The device and the working directory are those of the process: one test at a time.
+//! charger, a low battery and a reboot from a book. The reader behaves as a Libra Colour, which
+//! does not suspend while charging. The device and the working directory are those of the process: one test at a time.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -20,13 +20,16 @@ use plato_core::battery::{Battery, Status};
 use plato_core::context::Context;
 use plato_core::framebuffer::{Framebuffer, Pixmap};
 use plato_core::frontlight::{Frontlight, LightLevels};
+use plato_core::geom::CycleDir;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
 use plato_core::lightsensor::LightSensor;
+use plato_core::metadata::{FileInfo, Info};
 use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::locate;
 use plato_core::view::intermission::Intermission;
+use plato_core::view::reader::Reader;
 use plato_core::view::{EntryId, Event, View};
 use plato_core::wifi::{Action, Radio};
 
@@ -110,6 +113,11 @@ struct Seen<'a> {
 impl Seen<'_> {
     fn sleep_screen(&self) -> bool {
         locate::<Intermission>(self.view).is_some()
+    }
+
+    /// The page of the open book.
+    fn page(&self) -> Option<usize> {
+        self.view.downcast_ref::<Reader>().map(|reader| reader.location().1)
     }
 }
 
@@ -397,4 +405,40 @@ fn a_low_battery_warns_then_powers_off() {
         send(Event::CheckBattery),
     ]);
     assert!(status == ExitStatus::PowerOff);
+}
+
+#[test]
+fn rebooting_from_a_book_keeps_its_page() {
+    let (dir, hardware) = reader();
+    let book = "A paragraph of the book.\n\n".repeat(500);
+    fs::write(dir.as_ref().unwrap().join("library/book.txt"), &book).unwrap();
+    let file = FileInfo { path: PathBuf::from("book.txt"), kind: "txt".to_string(), size: book.len() as u64 };
+    let page = Rc::new(Cell::new(None));
+    let [opened, first, turned, reopened] = [(); 4].map(|_| page.clone());
+
+    // Saves the first page: only the reboot can then save the second one.
+    run(&hardware, vec![
+        send(Event::Open(Box::new(Info { file, ..Info::default() }))),
+        then(move |seen| {
+            opened.set(seen.page());
+            assert!(seen.page().is_some(), "the book did not open");
+        }),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+
+    let status = run(&hardware, vec![
+        then(move |seen| assert_eq!(seen.page(), first.get(), "the book did not reopen")),
+        send(Event::Page(CycleDir::Next)),
+        then(move |seen| {
+            assert!(seen.page() > turned.get(), "still on the first page");
+            turned.set(seen.page());
+        }),
+        send(Event::Select(EntryId::Reboot)),
+    ]);
+    assert!(status == ExitStatus::Reboot);
+
+    run(&hardware, vec![
+        then(move |seen| assert_eq!(seen.page(), reopened.get(), "not the page left at the reboot")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
 }
