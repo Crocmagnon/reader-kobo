@@ -733,7 +733,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         context.notices.push(wifi_connected(&essid));
                         if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
                             view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
-                        } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>()) {
+                        } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>()) {
                             let (tx, _rx) = mpsc::channel();
                             entry.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
                         }
