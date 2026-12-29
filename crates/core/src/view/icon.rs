@@ -25,10 +25,9 @@ lazy_static! {
                      "return", "shift", "combine", "alternate", "delete-backward", "delete-forward",
                      "move-backward", "move-backward-short", "move-forward", "move-forward-short",
                      "close", "close-small", "check_mark-small", "check_mark", "check_mark-large", "bullet",
-                     "arrow-left", "arrow-right", "angle-down", "angle-up", "crop", "toc", "font_family",
-                     "font_size", "font_weight", "line_height", "align-justify", "align-left", "align-right",
-                     "double_angle-left", "double_angle-right", "download", "read", "themes", "stop", "close2", "exit", "vertical-dots",
-                     "align-center", "margin", "minus", "plus", "plug", "cover", "enclosed_menu", "contrast", "gray",
+                     "arrow-left", "arrow-right", "angle-down", "angle-up", "crop", "toc", "font_size", "aa", "page-number",
+                     "double_angle-left", "double_angle-right", "download", "read", "stop", "close2", "exit", "vertical-dots",
+                     "margin", "minus", "plus", "plug", "cover", "enclosed_menu", "contrast", "gray",
                      "wifi-1", "wifi-2", "wifi-connected", "wifi-searching", "wifi-off"].iter().cloned() {
             let path = dir.join(&format!("{}.svg", if name == "close-small" { "close" } else { name }));
             let doc = PdfOpener::new().and_then(|o| o.open(path)).unwrap();

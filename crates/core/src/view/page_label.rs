@@ -16,6 +16,7 @@ pub struct PageLabel {
     pages_count: usize,
     synthetic: bool,
     show_percent: bool,
+    tap: Event,
 }
 
 impl PageLabel {
@@ -28,9 +29,11 @@ impl PageLabel {
             pages_count,
             synthetic,
             show_percent: true,
+            tap: Event::Toggle(ViewId::GoToPage),
         }
     }
 
+    pub fn on_tap(&mut self, event: Event) { self.tap = event; }
     pub fn hide_percent(&mut self) { self.show_percent = false; }
     pub fn without_percent(mut self) -> Self { self.hide_percent(); self }
 
@@ -86,7 +89,7 @@ impl View for PageLabel {
     fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
         match *evt {
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
-                bus.push_back(Event::Toggle(ViewId::GoToPage));
+                bus.push_back(self.tap.clone());
                 true
             },
             Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => {

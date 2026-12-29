@@ -485,7 +485,7 @@ mod tests {
 
     #[test]
     fn extra_row_avoids_more_only_when_entries_fit() {
-        let entries = vec![EntryKind::Command("Item".into(), super::super::EntryId::SaveTheme); 10];
+        let entries = vec![EntryKind::Command("Item".into(), super::super::EntryId::Quit); 10];
         let widths = vec![250; entries.len()];
         let columns = menu_columns(&widths, &entries, 5, 900, 150, 2, 2, 90);
         assert_eq!(columns.len(), 2);

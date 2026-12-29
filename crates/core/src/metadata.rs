@@ -184,15 +184,6 @@ impl TextAlign {
             TextAlign::Center => "Centré",
         }
     }
-
-    pub fn icon_name(&self) -> &str {
-        match self {
-            TextAlign::Justify => "align-justify",
-            TextAlign::Left => "align-left",
-            TextAlign::Right => "align-right",
-            TextAlign::Center => "align-center",
-        }
-    }
 }
 
 impl fmt::Display for TextAlign {

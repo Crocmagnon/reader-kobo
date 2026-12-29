@@ -62,11 +62,10 @@ use crate::view::keyboard::Keyboard;
 use crate::view::menu::{Menu, MenuKind};
 use crate::view::menu_entry::MenuEntry;
 use crate::view::notification::Notification;
-use crate::view::theme::{ThemeDialog, ThemeProp};
 use crate::settings::{guess_frontlight, FinishedAction, SouthEastCornerAction, BottomRightGestureAction, SouthStripAction, WestStripAction, EastStripAction, ProgressBarSettings};
-use crate::settings::{DEFAULT_FONT_FAMILY, DEFAULT_TEXT_ALIGN, DEFAULT_LINE_HEIGHT, DEFAULT_MARGIN_WIDTH, MIN_LINE_HEIGHT_GRADIENT, MAX_LINE_HEIGHT_GRADIENT};
+use crate::settings::{DEFAULT_FONT_FAMILY, DEFAULT_TEXT_ALIGN, DEFAULT_LINE_HEIGHT, DEFAULT_MARGIN_WIDTH};
 use crate::settings::{HYPHEN_PENALTY, STRETCH_TOLERANCE};
-use crate::settings::{Theme, CssStyle, SETTINGS_PATH};
+use crate::settings::{CssStyle, SETTINGS_PATH};
 use crate::helpers::save_toml;
 use crate::frontlight::LightLevels;
 use crate::gesture::GestureEvent;
@@ -90,14 +89,7 @@ const RECT_DIST_JITTER: f32 = 24.0;
 const ANNOTATION_DRIFT: u8 =  0x44;
 const HIGHLIGHT_DRIFT: u8 =  0x22;
 const MEM_SCHEME: &str = "mem:";
-const ON_INVERTED: &str = "__inverted";
-const ON_UNINVERTED: &str = "__uninverted";
 const MAX_SEARCH_RESULTS: usize = 200;
-
-enum ThemeStash {
-    New(Theme),
-    Existing(usize),
-}
 
 struct Chapter {
     pub title: String,
@@ -159,7 +151,6 @@ pub struct Reader {
     progress_bar: ProgressBarSettings,
     new_css_tweak: Option<(usize, String)>,
     managed_css_style: Option<usize>,
-    theme: Option<ThemeStash>, // temporarily store selection in theme dialog
     chapter: RefCell<Chapter>, // cache chapter info
     time_format: String,
     dirty_clock: RefCell<bool>,
@@ -382,15 +373,14 @@ impl Reader {
         #[cfg(feature = "prefetch-profiling")]
         tracing::info!(target: "plato_prefetch", stage = "open-start", reader = id,
             book = %path.display());
-        let font_size = info.reader.as_ref().and_then(|r| r.font_size)
-                            .unwrap_or(settings.reader.font_size);
+        let font_size = settings.reader.font_size;
 
         let reader = open(&path).and_then(|mut doc| {
             doc.set_layout_cache_root(&context.library.home);
             let (width, height) = context.display.dims;
 
             doc.layout(width, height, font_size, CURRENT_DEVICE.dpi);
-            doc.set_font_weight(info.reader.as_ref().and_then(|r| r.font_weight).unwrap_or(settings.reader.font_weight));
+            doc.set_font_weight(settings.reader.font_weight);
 
             let synthetic = doc.has_synthetic_page_numbers();
             let reflowable = doc.is_reflowable();
@@ -399,29 +389,25 @@ impl Reader {
             progress_bar.enabled = info.reader.as_ref().and_then(|r| r.show_progress_bar)
                                        .unwrap_or(progress_bar.enabled);
 
-            let margin_width = info.reader.as_ref().and_then(|r| r.margin_width)
-                                   .unwrap_or(settings.reader.margin_width);
+            let margin_width = settings.reader.margin_width;
 
             if margin_width != DEFAULT_MARGIN_WIDTH {
                 doc.set_margin_width(margin_width, synthetic && progress_bar.enabled);
             }
 
-            let font_family = info.reader.as_ref().and_then(|r| r.font_family.as_ref())
-                                  .unwrap_or(&settings.reader.font_family);
+            let font_family = &settings.reader.font_family;
 
             if font_family != DEFAULT_FONT_FAMILY {
                 doc.set_font_family(font_family, &settings.reader.font_path);
             }
 
-            let line_height = info.reader.as_ref().and_then(|r| r.line_height)
-                                  .unwrap_or(settings.reader.line_height);
+            let line_height = settings.reader.line_height;
 
             if (line_height - DEFAULT_LINE_HEIGHT).abs() > f32::EPSILON {
                 doc.set_line_height(line_height);
             }
 
-            let text_align = info.reader.as_ref().and_then(|r| r.text_align)
-                                 .unwrap_or(settings.reader.text_align);
+            let text_align = settings.reader.text_align;
 
             if text_align != DEFAULT_TEXT_ALIGN {
                 doc.set_text_align(text_align);
@@ -549,8 +535,7 @@ impl Reader {
                 progress_bar,
                 new_css_tweak: None,
                 managed_css_style: None,
-                theme: None,
-                loading_indicator_shown: Cell::new(false),
+                    loading_indicator_shown: Cell::new(false),
                 chapter_count_layout: None,
                 chapter_counts: BTreeMap::new(),
                 chapter_count_generation: 0,
@@ -644,7 +629,6 @@ impl Reader {
             progress_bar,
             new_css_tweak: None,
             managed_css_style: None,
-            theme: None,
             loading_indicator_shown: Cell::new(false),
             chapter_count_layout: None,
             chapter_counts: BTreeMap::new(),
@@ -772,14 +756,14 @@ impl Reader {
             cache_root: context.library.home.clone(),
             dims: (self.rect.width(), self.rect.height()),
             dpi: CURRENT_DEVICE.dpi,
-            font_size: reader.and_then(|r| r.font_size).unwrap_or(defaults.font_size),
-            font_family: reader.and_then(|r| r.font_family.clone()).unwrap_or_else(|| defaults.font_family.clone()),
+            font_size: defaults.font_size,
+            font_family: defaults.font_family.clone(),
             font_path: defaults.font_path.clone(),
-            margin_width: reader.and_then(|r| r.margin_width).unwrap_or(defaults.margin_width),
+            margin_width: defaults.margin_width,
             margin_applied: self.margin_applied,
             progress_bar: self.synthetic && self.progress_bar.enabled,
-            line_height: reader.and_then(|r| r.line_height).unwrap_or(defaults.line_height),
-            text_align: reader.and_then(|r| r.text_align).unwrap_or(defaults.text_align),
+            line_height: defaults.line_height,
+            text_align: defaults.text_align,
             hyphen_penalty: defaults.paragraph_breaker.hyphen_penalty,
             stretch_tolerance: defaults.paragraph_breaker.stretch_tolerance,
             ignore_document_css: self.ignore_document_css,
@@ -1374,36 +1358,12 @@ impl Reader {
         }
     }
 
-    fn update_tool_bar(&mut self, rq: &mut RenderQueue, context: &mut Context) {
+    fn update_tool_bar(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate::<ToolBar>(self) {
             let tool_bar = self.children[index].as_mut().downcast_mut::<ToolBar>().unwrap();
-            let settings = &context.settings;
-            if self.reflowable {
-                let font_family = self.info.reader.as_ref()
-                                      .and_then(|r| r.font_family.clone())
-                                      .unwrap_or_else(|| settings.reader.font_family.clone());
-                tool_bar.update_font_family(font_family, rq);
-                let font_size = self.info.reader.as_ref()
-                                    .and_then(|r| r.font_size)
-                                    .unwrap_or(settings.reader.font_size);
-                tool_bar.update_font_size_slider(font_size, rq);
-                tool_bar.update_font_weight(self.info.reader.as_ref().and_then(|r| r.font_weight).unwrap_or(settings.reader.font_weight), rq);
-                let text_align = self.info.reader.as_ref()
-                                    .and_then(|r| r.text_align)
-                                    .unwrap_or(settings.reader.text_align);
-                tool_bar.update_text_align_icon(text_align, rq);
-                let line_height = self.info.reader.as_ref()
-                                      .and_then(|r| r.line_height)
-                                      .unwrap_or(settings.reader.line_height);
-                tool_bar.update_line_height(line_height, rq);
-            } else {
-                tool_bar.update_contrast_exponent_slider(self.contrast.exponent, rq);
-                tool_bar.update_contrast_gray_slider(self.contrast.gray, rq);
-            }
-            let reflowable = self.reflowable;
-            let margin_width = self.info.reader.as_ref()
-                                   .and_then(|r| if reflowable { r.margin_width } else { r.screen_margin_width })
-                                   .unwrap_or_else(|| if reflowable { settings.reader.margin_width } else { 0 });
+            tool_bar.update_contrast_exponent_slider(self.contrast.exponent, rq);
+            tool_bar.update_contrast_gray_slider(self.contrast.gray, rq);
+            let margin_width = self.info.reader.as_ref().and_then(|r| r.screen_margin_width).unwrap_or(0);
             tool_bar.update_margin_width(margin_width, rq);
         }
     }
@@ -1696,11 +1656,11 @@ impl Reader {
             let independent = open(&path).map(|mut doc| {
                 let defaults = &settings.reader;
                 doc.layout(dims.0, dims.1, font_size, CURRENT_DEVICE.dpi);
-                doc.set_margin_width(reader.margin_width.unwrap_or(defaults.margin_width), synthetic && show_progress);
-                let family = reader.font_family.as_deref().unwrap_or(&defaults.font_family);
+                doc.set_margin_width(defaults.margin_width, synthetic && show_progress);
+                let family = &defaults.font_family;
                 if family != DEFAULT_FONT_FAMILY { doc.set_font_family(family, &defaults.font_path); }
-                doc.set_line_height(reader.line_height.unwrap_or(defaults.line_height));
-                doc.set_text_align(reader.text_align.unwrap_or(defaults.text_align));
+                doc.set_line_height(defaults.line_height);
+                doc.set_text_align(defaults.text_align);
                 doc.set_hyphen_penalty(defaults.paragraph_breaker.hyphen_penalty);
                 doc.set_stretch_tolerance(defaults.paragraph_breaker.stretch_tolerance);
                 doc.set_ignore_document_css(defaults.ignore_document_css);
@@ -2105,14 +2065,14 @@ impl Reader {
                     self.children.insert(index, Box::new(search_bar) as Box<dyn View>);
                     index += 1;
                 }
-            } else {
+            } else if !self.reflowable {
                 let med_height = (small_height + big_height) / 2;
                 let mut y_top = self.rect.max.y - (med_height + small_height) as i32 - big_thickness;
                 let scrubber = Scrubber::new(rect![self.rect.min.x,
                                                   y_top,
                                                   self.rect.max.x,
                                                   y_top + med_height as i32],
-                                             self.current_page, self.pages_count, self.synthetic, context);
+                                             self.current_page, self.pages_count, self.synthetic, false);
                 self.children.insert(index, Box::new(scrubber) as Box<dyn View>);
                 index += 1;
 
@@ -2122,10 +2082,7 @@ impl Reader {
                                                   y_top,
                                                   self.rect.max.x,
                                                   y_top + tb_height],
-                                            self.reflowable,
-                                            self.synthetic,
-                                            self.info.reader.as_ref(),
-                                            context);
+                                            self.info.reader.as_ref());
                 self.children.insert(index, Box::new(tool_bar) as Box<dyn View>);
                 index += 1;
 
@@ -2156,7 +2113,7 @@ impl Reader {
 
             let bottom_bar = {
                 let (title, remain) = self.chapter_info();
-                BottomBar::new(rect![self.rect.min.x,
+                let bar = BottomBar::new(rect![self.rect.min.x,
                                      self.rect.max.y - small_height + big_thickness,
                                      self.rect.max.x,
                                      self.rect.max.y],
@@ -2165,13 +2122,43 @@ impl Reader {
                                title,
                                remain,
                                &neighbors,
-                               self.synthetic).search_mode(self.search.is_some())
+                               self.synthetic).search_mode(self.search.is_some());
+                if self.reflowable { bar.for_book(!self.ephemeral) } else { bar }
             };
             self.children.insert(index, Box::new(bottom_bar) as Box<dyn View>);
 
             for i in 0..=index {
                 rq.add(RenderData::new(self.child(i).id(), *self.child(i).rect(), UpdateMode::Gui));
             }
+        }
+    }
+
+    /// Shows or hides the page slider above the bottom bar of a book.
+    fn toggle_page_slider(&mut self, rq: &mut RenderQueue) {
+        if locate::<Scrubber>(self).is_some() {
+            self.remove_scrubber(rq);
+            return;
+        }
+
+        let Some(bottom_index) = locate::<BottomBar>(self) else { return };
+        let dpi = CURRENT_DEVICE.dpi;
+        let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
+        let (small_thickness, big_thickness) = halves(thickness);
+        let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
+        let height = (small_height + scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32) / 2;
+        let y_max = self.rect.max.y - small_height - small_thickness;
+        let y_min = y_max - height;
+
+        let scrubber = Scrubber::new(rect![self.rect.min.x, y_min, self.rect.max.x, y_max],
+                                     self.current_page, self.pages_count, self.synthetic, true);
+        let separator = Filler::new(rect![self.rect.min.x, y_min - small_thickness,
+                                          self.rect.max.x, y_min + big_thickness], BLACK);
+        // Below the separator of the bottom bar, so that closing the bars takes them along.
+        let index = bottom_index - 1;
+        self.children.insert(index, Box::new(separator) as Box<dyn View>);
+        self.children.insert(index, Box::new(scrubber) as Box<dyn View>);
+        for i in index ..= index + 1 {
+            rq.add(RenderData::new(self.child(i).id(), *self.child(i).rect(), UpdateMode::Gui));
         }
     }
 
@@ -2261,8 +2248,11 @@ impl Reader {
 
     fn remove_scrubber(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate::<Scrubber>(self) {
-            let rect = *self.child(index).rect();
-            self.children.drain(index..=index);
+            // A book's slider comes with its own separator.
+            let end = if self.reflowable { index + 1 } else { index };
+            let mut rect = *self.child(index).rect();
+            rect.absorb(self.child(end).rect());
+            self.children.drain(index ..= end);
             rq.add(RenderData::expose(rect, UpdateMode::Gui));
         }
     }
@@ -2455,32 +2445,6 @@ impl Reader {
                                              context.fb.dithered()));
 
             if self.synthetic {
-                if self.info.reader.as_ref().map_or(false,
-                                                    |r| r.font_family.is_some()
-                                                    || r.font_size.is_some()
-                                                    || r.font_weight.is_some()
-                                                    || r.margin_width.is_some()
-                                                    || r.text_align.is_some()
-                                                    || r.line_height.is_some()) {
-                    entries.push(EntryKind::Command("Use default settings".to_string(), EntryId::ResetToDefaults));
-                }
-                let mut themes = context.settings.themes.iter().enumerate()
-                                    // .filter(|(_, x)| !x.name.trim_start().starts_with("__"))
-                                    .map(|(i, x)| { EntryKind::CommandEx(x.name.clone(),
-                                                                       EntryId::ApplyTheme(i),
-                                                                       vec![EntryKind::Command("Rename".to_string(), EntryId::RenameTheme(i)),
-                                                                            EntryKind::Command("Delete".to_string(), EntryId::DeleteTheme(i)),
-                                                                            EntryKind::Command("Overwrite".to_string(), EntryId::OverwriteTheme(i)),
-                                                                       ])
-                }).collect::<Vec<EntryKind>>();
-                if !themes.is_empty() {
-                    themes.push(EntryKind::Separator);
-                    themes.push(EntryKind::Command("New theme...".to_string(), EntryId::SaveTheme));
-                    entries.push(EntryKind::SubMenu("Themes".to_string(), themes));
-                } else {
-                    entries.push(EntryKind::Command("Save settings as theme".to_string(), EntryId::SaveTheme));
-                }
-
                 if self.info.file.kind == "epub" {
                     if self.info.reader.as_ref().map_or(false, |r| r.extra_css.is_some()) {
                         let tweaks = vec![
@@ -2616,43 +2580,6 @@ impl Reader {
         }
     }
 
-    fn toggle_font_size_menu(&mut self, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
-        if let Some(index) = locate_by_id(self, ViewId::FontSizeMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let font_size = self.info.reader.as_ref().and_then(|r| r.font_size)
-                                .unwrap_or(context.settings.reader.font_size);
-            let min_font_size = context.settings.reader.font_size / 2.0;
-            let max_font_size = 3.0 * context.settings.reader.font_size / 2.0;
-            let has_override = self.info.reader.as_ref().and_then(|r| r.font_size).is_some();
-            let mut entries: Vec<EntryKind> = (0..=20).filter_map(|v| {
-                let fs = font_size - 1.0 + v as f32 / 10.0;
-                if fs >= min_font_size && fs <= max_font_size {
-                    Some(EntryKind::RadioButton(format!("{:.1}", fs),
-                                                EntryId::SetFontSize(v),
-                                                has_override && (fs - font_size).abs() < 0.05))
-                } else {
-                    None
-                }
-            }).collect();
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(format!("Use default ({:.1})", context.settings.reader.font_size),
-                                                EntryId::UseReaderDefault(ViewId::FontSizeMenu), !has_override));
-            let font_size_menu = Menu::new(rect, ViewId::FontSizeMenu, MenuKind::Contextual, entries, context);
-            rq.add(RenderData::new(font_size_menu.id(), *font_size_menu.rect(), UpdateMode::Gui));
-            self.children.push(Box::new(font_size_menu) as Box<dyn View>);
-        }
-    }
-
     fn toggle_text_align_menu(&mut self, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate_by_id(self, ViewId::TextAlignMenu) {
             if let Some(true) = enable {
@@ -2674,70 +2601,6 @@ impl Reader {
             let text_align_menu = Menu::new(rect, ViewId::TextAlignMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(text_align_menu.id(), *text_align_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(text_align_menu) as Box<dyn View>);
-        }
-    }
-
-    fn toggle_font_weight_menu(&mut self, rect: Rectangle, rq: &mut RenderQueue, context: &mut Context) {
-        if let Some(index) = locate_by_id(self, ViewId::FontWeightMenu) {
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
-            self.children.remove(index);
-        } else {
-            let weight = self.info.reader.as_ref().and_then(|r| r.font_weight).unwrap_or(context.settings.reader.font_weight);
-            let has_override = self.info.reader.as_ref().and_then(|r| r.font_weight).is_some();
-            let mut entries: Vec<EntryKind> = (-6..=6).map(|v| EntryKind::RadioButton(format!("{:+.1}", v as f32 / 2.0), EntryId::SetFontWeight(v), has_override && (weight - v as f32 / 2.0).abs() < 0.01)).collect();
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(format!("Use default ({:+.1})", context.settings.reader.font_weight),
-                                                EntryId::UseReaderDefault(ViewId::FontWeightMenu), !has_override));
-            let menu = Menu::new(rect, ViewId::FontWeightMenu, MenuKind::DropDown, entries, context);
-            rq.add(RenderData::new(menu.id(), *menu.rect(), UpdateMode::Gui));
-            self.children.push(Box::new(menu));
-        }
-    }
-
-    fn set_font_weight(&mut self, weight: f32, redraw: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        let weight = (weight.clamp(-3.0, 3.0) * 2.0).round() / 2.0;
-        if let Some(ref mut r) = self.info.reader { r.font_weight = Some(weight); }
-        self.doc.lock().unwrap().set_font_weight(weight);
-        self.relayout_anchor = None;
-        self.cache.clear();
-        if redraw {
-            self.update(Some(UpdateMode::Partial), hub, rq, context);
-            self.update_tool_bar(rq, context);
-        }
-    }
-
-    fn toggle_line_height_menu(&mut self, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
-        if let Some(index) = locate_by_id(self, ViewId::LineHeightMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-            let line_height = self.info.reader.as_ref()
-                                  .and_then(|r| r.line_height).unwrap_or(context.settings.reader.line_height);
-            let lh_gradient = context.settings.reader.line_height_gradient.clamp(MIN_LINE_HEIGHT_GRADIENT, MAX_LINE_HEIGHT_GRADIENT);
-            let epsilon = lh_gradient / 2.0;
-            // line heights go from 1.0 - 2.5
-            // capped at 25 choices in case user chose a very fine line_height_gradient
-            let cnt = ((1.5 / lh_gradient) as i32).min(25);
-            let has_override = self.info.reader.as_ref().and_then(|r| r.line_height).is_some();
-            let mut entries: Vec<EntryKind> = (0..=cnt).map(|x| {
-                let lh = 1.0 + x as f32 * lh_gradient;
-                EntryKind::RadioButton(format!("{:.3}", lh),
-                                       EntryId::SetLineHeight(x),
-                                       has_override && (lh - line_height).abs() < epsilon)
-            }).collect();
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(format!("Use default ({:.3})", context.settings.reader.line_height),
-                                                EntryId::UseReaderDefault(ViewId::LineHeightMenu), !has_override));
-            let line_height_menu = Menu::new(rect, ViewId::LineHeightMenu, MenuKind::DropDown, entries, context);
-            rq.add(RenderData::new(line_height_menu.id(), *line_height_menu.rect(), UpdateMode::Gui));
-            self.children.push(Box::new(line_height_menu) as Box<dyn View>);
         }
     }
 
@@ -2791,151 +2654,7 @@ impl Reader {
         }
     }
 
-    fn toggle_theme_menu(&mut self, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
-        if let Some(index) = locate_by_id(self, ViewId::ThemeMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-            let mut entries = context.settings.themes.iter().enumerate()
-                                // .filter(|(_, x)| !x.name.trim_start().starts_with("__"))
-                                .map(|(i, x)| { EntryKind::CommandEx(x.name.clone(),
-                                                                     EntryId::ApplyTheme(i),
-                                                                     vec![EntryKind::Command("Rename".to_string(), EntryId::RenameTheme(i)),
-                                                                          EntryKind::Command("Delete".to_string(), EntryId::DeleteTheme(i)),
-                                                                          EntryKind::Command("Overwrite".to_string(), EntryId::OverwriteTheme(i)),
-                                                                     ])
-
-            }).collect::<Vec<EntryKind>>();
-            if !entries.is_empty() {
-                entries.push(EntryKind::Separator);
-            }
-            entries.push(EntryKind::Command("New theme...".to_string(), EntryId::SaveTheme));
-            let theme_menu = Menu::new(rect, ViewId::ThemeMenu, MenuKind::Contextual, entries, context);
-            rq.add(RenderData::new(theme_menu.id(), *theme_menu.rect(), UpdateMode::Gui));
-            self.children.push(Box::new(theme_menu) as Box<dyn View>);
-        }
-    }
-
-    fn toggle_theme_dialog(&mut self, enable: bool, idx: Option<usize>, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if let Some(index) = locate::<ThemeDialog>(self) {
-            if enable { return; }
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
-            self.children.remove(index);
-        } else {
-            if !enable { return; }
-            self.toggle_bars(Some(false), hub, rq, context);
-            let font_size = self.info.reader.as_ref().and_then(|r| r.font_size)
-                                .unwrap_or(context.settings.reader.font_size);
-            let has_relative_fs = (font_size - context.settings.reader.font_size).abs() > f32::EPSILON;
-            let selected = crate::view::theme::initial_selection(idx.and_then(|i| context.settings.themes.get(i)), self.info.reader.as_ref(), &context.settings.reader);
-            let thd = ThemeDialog::new(has_relative_fs, idx, &selected, context);
-            rq.add(RenderData::new(thd.id(), *thd.rect(), UpdateMode::Gui));
-            self.children.push(Box::new(thd) as Box<dyn View>);
-        }
-    }
-
-    fn toggle_name_theme(&mut self, enable: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if let Some(index) = locate_by_id(self, ViewId::NameTheme) {
-            if enable { return; }
-
-            rq.add(RenderData::expose(*self.child(index).rect(), UpdateMode::Gui));
-            self.children.remove(index);
-
-            self.toggle_keyboard(false, None, hub, rq, context);
-        } else {
-            if !enable { return; }
-
-            let mut name_theme = NamedInput::new("Name theme".to_string(),
-                                             ViewId::NameTheme, ViewId::NameThemeInput, 21, context);
-            if let Some(ThemeStash::Existing(idx)) = self.theme {
-                let name = context.settings.themes[idx].name.clone();
-                name_theme.set_text(&name, rq, context);
-            }
-            rq.add(RenderData::new(name_theme.id(), *name_theme.rect(), UpdateMode::Gui));
-            hub.send(Event::Focus(Some(ViewId::NameThemeInput))).ok();
-
-            self.children.push(Box::new(name_theme) as Box<dyn View>);
-        }
-    }
-
     /// stash newly created theme away while getting theme name
-    fn stash_theme(&mut self, context: &mut Context) {
-        if let Some(index) = locate::<ThemeDialog>(self) {
-            if let Some(thd) = self.child(index).downcast_ref::<ThemeDialog>() {
-                let mut theme = Theme::default();
-                if thd.is_on(ThemeProp::FontFamily) {
-                    theme.font_family = Some(self.info.reader.as_ref()
-                        .and_then(|r| r.font_family.clone())
-                        .unwrap_or(context.settings.reader.font_family.clone()));
-                }
-                if thd.is_on(ThemeProp::RelativeFontSize) {
-                    theme.font_size = Some(self.info.reader.as_ref()
-                            .and_then(|r| r.font_size)
-                            .unwrap_or(context.settings.reader.font_size)
-                        - context.settings.reader.font_size);
-                    theme.font_size_relative = Some(true);
-                } else if thd.is_on(ThemeProp::FontSize) {
-                    theme.font_size = Some(self.info.reader.as_ref()
-                        .and_then(|r| r.font_size)
-                        .unwrap_or(context.settings.reader.font_size));
-                }
-                if thd.is_on(ThemeProp::MarginWidth) {
-                    theme.margin_width = Some(self.info.reader.as_ref()
-                        .and_then(|r| r.margin_width)
-                        .unwrap_or(context.settings.reader.margin_width));
-                }
-                if thd.is_on(ThemeProp::LineSpacing) {
-                    theme.line_height = Some(self.info.reader.as_ref()
-                        .and_then(|r| r.line_height)
-                        .unwrap_or(context.settings.reader.line_height));
-                }
-                if thd.is_on(ThemeProp::TextAlign) {
-                    theme.text_align = Some(self.info.reader.as_ref()
-                        .and_then(|r| r.text_align)
-                        .unwrap_or(context.settings.reader.text_align));
-                }
-                if thd.is_on(ThemeProp::FrontLight) {
-                    theme.frontlight = Some(context.settings.frontlight);
-                    theme.frontlight_levels = Some(context.frontlight.levels());
-                }
-                if thd.is_on(ThemeProp::InvertedMode) {
-                    theme.inverted = Some(context.fb.inverted());
-                }
-                // if thd.is_on(ThemeProp::IgnoreDocumentCss) {
-                //     theme.ignore_document_css = Some(true);
-                // }
-                if thd.is_on(ThemeProp::FontWeight) {
-                    theme.font_weight = Some(self.info.reader.as_ref().and_then(|r| r.font_weight).unwrap_or(context.settings.reader.font_weight));
-                }
-                self.theme = Some(ThemeStash::New(theme));
-            }
-        }
-    }
-
-    fn save_theme(&mut self, name: &str, hub: &Hub, context: &mut Context) {
-        if let Some(ThemeStash::New(ref mut theme)) = self.theme {
-            theme.name = name.trim().to_string();
-            let mode = if let Some(index) = context.settings.themes
-                                .iter()
-                                .position(|x| x.name.to_lowercase() == theme.name.to_lowercase()) {
-                context.settings.themes[index] = theme.clone();
-                "Replaced"
-            } else {
-                context.settings.themes.push(theme.clone());
-                "Created"
-            };
-            hub.send(Event::Notify(format!("{} theme {}", mode, theme.name))).ok();
-        }
-        self.theme = None;
-    }
-
     fn toggle_margin_width_menu(&mut self, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate_by_id(self, ViewId::MarginWidthMenu) {
             if let Some(true) = enable {
@@ -2949,22 +2668,17 @@ impl Reader {
                 return;
             }
 
-            let reflowable = self.reflowable;
-            let margin_width = self.info.reader.as_ref()
-                                   .and_then(|r| if reflowable { r.margin_width } else { r.screen_margin_width })
-                                   .unwrap_or_else(|| if reflowable { context.settings.reader.margin_width } else { 0 });
+            let screen_margin_width = self.info.reader.as_ref().and_then(|r| r.screen_margin_width);
             let min_margin_width = context.settings.reader.min_margin_width;
             let max_margin_width = context.settings.reader.max_margin_width;
-            let has_override = self.info.reader.as_ref().and_then(|r| if reflowable { r.margin_width } else { r.screen_margin_width }).is_some();
             let mut entries: Vec<EntryKind> = (min_margin_width..=max_margin_width).map(|mw|
                 EntryKind::RadioButton(format!("{}", mw),
                                        EntryId::SetMarginWidth(mw),
-                                       has_override && mw == margin_width)
+                                       screen_margin_width == Some(mw))
             ).collect();
-            let default_width = if reflowable { context.settings.reader.margin_width } else { 0 };
             entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(format!("Use default ({})", default_width),
-                                                EntryId::UseReaderDefault(ViewId::MarginWidthMenu), !has_override));
+            entries.push(EntryKind::RadioButton("Use default (0)".to_string(),
+                                                EntryId::SetMarginWidth(0), screen_margin_width.is_none()));
             let margin_width_menu = Menu::new(rect, ViewId::MarginWidthMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(margin_width_menu.id(), *margin_width_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(margin_width_menu) as Box<dyn View>);
@@ -3069,283 +2783,6 @@ impl Reader {
             let search_menu = Menu::new(rect, ViewId::SearchMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(search_menu.id(), *search_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(search_menu) as Box<dyn View>);
-        }
-    }
-
-    fn set_font_size(&mut self, font_size: f32, redraw: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if Arc::strong_count(&self.doc) > 1 {
-            return;
-        }
-
-        if let Some(ref mut r) = self.info.reader {
-            r.font_size = Some(font_size);
-        }
-
-        let (width, height) = context.display.dims;
-        {
-            let mut doc = self.doc.lock().unwrap();
-
-            doc.layout(width, height, font_size, CURRENT_DEVICE.dpi);
-            self.relayout_anchor = None;
-
-            if !redraw { return; }
-            if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(self.current_page), &[], 0)) {
-                super::loading::show(context);
-                self.loading_indicator_shown.set(true);
-            }
-
-            if self.synthetic {
-                let current_page = self.current_page.min(doc.pages_count() - 1);
-                if let Some(location) = doc.resolve_location(Location::Exact(current_page)) {
-                    self.current_page = location;
-                }
-            } else {
-                let ratio = doc.pages_count() / self.pages_count;
-                self.pages_count = doc.pages_count();
-                self.current_page = (ratio * self.current_page).min(self.pages_count - 1);
-            }
-        }
-        self.font_size = font_size;
-        self.cache.clear();
-        self.text.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq, context);
-        self.update_bottom_bar(rq);
-    }
-
-    fn use_reader_default(&mut self, setting: ViewId, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if Arc::strong_count(&self.doc) > 1 || self.info.reader.is_none() {
-            return;
-        }
-
-        let defaults = &context.settings.reader;
-        match setting {
-            ViewId::FontFamilyMenu => {
-                let value = defaults.font_family.clone();
-                self.set_font_family(&value, true, hub, rq, context);
-                self.info.reader.as_mut().unwrap().font_family = None;
-            },
-            ViewId::FontSizeMenu => {
-                self.set_font_size(defaults.font_size, true, hub, rq, context);
-                self.info.reader.as_mut().unwrap().font_size = None;
-            },
-            ViewId::FontWeightMenu => {
-                self.set_font_weight(defaults.font_weight, true, hub, rq, context);
-                self.info.reader.as_mut().unwrap().font_weight = None;
-            },
-            ViewId::LineHeightMenu => {
-                self.set_line_height(defaults.line_height, true, hub, rq, context);
-                self.info.reader.as_mut().unwrap().line_height = None;
-            },
-            ViewId::MarginWidthMenu => {
-                let width = if self.reflowable { defaults.margin_width } else { 0 };
-                self.set_margin_width(width, true, hub, rq, context);
-                if self.reflowable {
-                    self.info.reader.as_mut().unwrap().margin_width = None;
-                } else {
-                    self.info.reader.as_mut().unwrap().screen_margin_width = None;
-                }
-            },
-            ViewId::TextAlignMenu => {
-                self.set_text_align(defaults.text_align, true, hub, rq, context);
-                self.info.reader.as_mut().unwrap().text_align = None;
-            },
-            _ => unreachable!("unsupported reader default"),
-        }
-    }
-
-    fn set_default(&mut self, prop: &ThemeProp, hub: &Hub, context: &mut Context) {
-        let mut changed = false;
-        if let Some(ref r) = self.info.reader {
-            let defaults = &mut context.settings.reader;
-            match *prop {
-                ThemeProp::FontFamily => if let Some(ref font) = r.font_family {
-                    let font_family = font.to_string();
-                    if defaults.font_family != font_family {
-                        defaults.font_family = font_family;
-                        changed = true;
-                    }
-                },
-                ThemeProp::FontWeight => if let Some(weight) = r.font_weight {
-                    if defaults.font_weight != weight {
-                        defaults.font_weight = weight;
-                        changed = true;
-                    }
-                },
-                ThemeProp::FontSize => if let Some(font_size) = r.font_size {
-                    if defaults.font_size != font_size {
-                        defaults.font_size = font_size;
-                        changed = true;
-                    }
-                },
-                ThemeProp::MarginWidth => if let Some(margin_width) = r.margin_width {
-                    if defaults.margin_width != margin_width {
-                        defaults.margin_width = margin_width;
-                        changed = true;
-                    }
-                },
-                ThemeProp::TextAlign => if let Some(text_align) = r.text_align {
-                    if defaults.text_align != text_align {
-                        defaults.text_align = text_align;
-                        changed = true;
-                    }
-                },
-                ThemeProp::LineSpacing => if let Some(line_height) = r.line_height {
-                    if defaults.line_height != line_height {
-                        defaults.line_height = line_height;
-                        changed = true;
-                    }
-                },
-                _ => (),
-            };
-        }
-        let msg = if changed {
-            format!("Default {} set", *prop)
-        } else {
-            "Already the default".to_string()
-        };
-        hub.send(Event::Notify(msg)).ok();
-    }
-
-    fn reset_to_defaults(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        let r = self.info.reader.clone();
-        let defaults = &context.settings.reader.clone();
-        if let Some(ref r) = r {
-            if self.reflowable {
-                self.set_font_weight(defaults.font_weight, false, hub, rq, context);
-                if let Some(ref font) = r.font_family {
-                    if &defaults.font_family[..] != font {
-                        self.set_font_family(&defaults.font_family[..], false, hub, rq, context);
-                    }
-                }
-                if let Some(font_size) = r.font_size {
-                    if defaults.font_size != font_size {
-                        self.set_font_size(defaults.font_size, false, hub, rq, context);
-                    }
-                }
-                if let Some(margin_width) = r.margin_width {
-                    if defaults.margin_width != margin_width {
-                        self.set_margin_width(defaults.margin_width, false, hub, rq, context);
-                    }
-                }
-                if let Some(text_align) = r.text_align {
-                    if defaults.text_align != text_align {
-                        self.set_text_align(defaults.text_align, false, hub, rq, context);
-                    }
-                }
-                if let Some(line_height) = r.line_height {
-                    if defaults.line_height != line_height {
-                        self.set_line_height(defaults.line_height, false, hub, rq, context);
-                    }
-                }
-            }
-        }
-        if let Some(ref mut r) = self.info.reader {
-            r.font_family = None;
-            r.font_size = None;
-            r.font_weight = None;
-            r.margin_width = None;
-            r.text_align = None;
-            r.line_height = None;
-        }
-        {
-            let mut doc = self.doc.lock().unwrap();
-            let current_page = self.current_page.min(doc.pages_count() - 1);
-            if let Some(location) =  doc.resolve_location(Location::Exact(current_page)) {
-                self.current_page = location;
-            }
-        }
-        self.cache.clear();
-        self.text.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq, context);
-        self.update_bottom_bar(rq);
-    }
-
-    fn apply_theme(&mut self, idx: usize, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if Arc::strong_count(&self.doc) > 1 {
-            return;
-        }
-
-        if let Some(theme) = context.settings.themes.get(idx) {
-            let theme = theme.clone(); // make borrow checker happy
-            if theme.dismiss.unwrap_or(true) {
-                self.toggle_bars(Some(false), hub, rq, context);
-            }
-            let mut dirty = false;
-            if let Some(ref v) = theme.font_family {
-                self.set_font_family(v, false, hub, rq, context);
-                dirty = true;
-            }
-            if let Some(v) = theme.font_size {
-                let v = if v < 0.0 || theme.font_size_relative.unwrap_or(false) {
-                    let font_size = self.info.reader.as_ref().and_then(|r| r.font_size)
-                                        .unwrap_or(context.settings.reader.font_size);
-                    v + font_size
-                } else {
-                    v
-                };
-                let min_font_size = context.settings.reader.font_size / 2.0;
-                let max_font_size = 3.0 * context.settings.reader.font_size / 2.0;
-                self.set_font_size(v.clamp(min_font_size, max_font_size), false, hub, rq, context);
-                dirty = true;
-            }
-            if let Some(v) = theme.text_align {
-                self.set_text_align(v, false, hub, rq, context);
-                dirty = true;
-            }
-            if let Some(v) = theme.margin_width {
-                let min_margin_width = context.settings.reader.min_margin_width;
-                let max_margin_width = context.settings.reader.max_margin_width;
-                let mw = v.clamp(min_margin_width, max_margin_width);
-                self.set_margin_width(mw, false, hub, rq, context);
-                dirty = true;
-            }
-            if let Some(v) = theme.font_weight {
-                self.set_font_weight(v, false, hub, rq, context);
-                dirty = true;
-            }
-            if let Some(v) = theme.line_height {
-                self.set_line_height(v.clamp(0.5, 2.0), false, hub, rq, context);
-                dirty = true;
-            }
-            if let Some(v) = theme.frontlight {
-                if context.settings.frontlight != v {
-                    hub.send(Event::ToggleFrontlight).ok();
-                }
-            }
-            if let Some(ref v) = theme.frontlight_levels {
-                context.frontlight.set_intensity(v.intensity);
-                context.frontlight.set_warmth(v.warmth);
-            }
-            if let Some(v) = theme.inverted {
-                if v != context.fb.inverted()
-                   && theme.name.trim() != ON_INVERTED && theme.name.trim() != ON_UNINVERTED {
-                    hub.send(Event::Select(EntryId::ToggleInverted)).ok();
-                }
-            }
-            if let Some(v) = theme.ignore_document_css {
-                self.ignore_document_css = v;
-                {
-                    let mut doc = self.doc.lock().unwrap();
-                    doc.set_ignore_document_css(v);
-                    self.relayout_anchor = None;
-                }
-                dirty = true;
-            }
-            if dirty {
-                {
-                    let mut doc = self.doc.lock().unwrap();
-                    let current_page = self.current_page.min(doc.pages_count() - 1);
-                    if let Some(location) =  doc.resolve_location(Location::Exact(current_page)) {
-                        self.current_page = location;
-                    }
-                }
-                self.cache.clear();
-                self.text.clear();
-                self.update(Some(UpdateMode::Partial), hub, rq, context);
-                self.update_bottom_bar(rq);
-            }
         }
     }
 
@@ -3539,167 +2976,32 @@ impl Reader {
         }
     }
 
-    fn set_text_align(&mut self, text_align: TextAlign, redraw: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+    fn set_margin_width(&mut self, width: i32, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         if Arc::strong_count(&self.doc) > 1 {
             return;
         }
 
         if let Some(ref mut r) = self.info.reader {
-            r.text_align = Some(text_align);
+            r.screen_margin_width = (width != 0).then_some(width);
         }
 
-        {
-            let mut doc = self.doc.lock().unwrap();
-            doc.set_text_align(text_align);
-            self.relayout_anchor = None;
-
-            if !redraw { return; }
-
-            if self.synthetic {
-                let current_page = self.current_page.min(doc.pages_count() - 1);
-                if let Some(location) =  doc.resolve_location(Location::Exact(current_page)) {
-                    self.current_page = location;
-                }
-            } else {
-                self.pages_count = doc.pages_count();
-                self.current_page = self.current_page.min(self.pages_count - 1);
-            }
-        }
-
-        self.cache.clear();
-        self.text.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq, context);
-        self.update_bottom_bar(rq);
-    }
-
-    fn set_font_family(&mut self, font_family: &str, redraw: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if Arc::strong_count(&self.doc) > 1 {
-            return;
-        }
-
-        if let Some(ref mut r) = self.info.reader {
-            r.font_family = Some(font_family.to_string());
-        }
-
-        {
-            let mut doc = self.doc.lock().unwrap();
-            let font_path = if font_family == DEFAULT_FONT_FAMILY {
-                "fonts"
-            } else {
-                &context.settings.reader.font_path
-            };
-
-            doc.set_font_family(font_family, font_path);
-            self.relayout_anchor = None;
-
-            if !redraw { return; }
-
-            if self.synthetic {
-                let current_page = self.current_page.min(doc.pages_count() - 1);
-                if let Some(location) =  doc.resolve_location(Location::Exact(current_page)) {
-                    self.current_page = location;
-                }
-            } else {
-                self.pages_count = doc.pages_count();
-                self.current_page = self.current_page.min(self.pages_count - 1);
-            }
-        }
-
-        self.cache.clear();
-        self.text.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq, context);
-        self.update_bottom_bar(rq);
-    }
-
-    fn set_line_height(&mut self, line_height: f32, redraw: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if Arc::strong_count(&self.doc) > 1 {
-            return;
-        }
-
-        if let Some(ref mut r) = self.info.reader {
-            r.line_height = Some(line_height);
-        }
-
-        {
-            let mut doc = self.doc.lock().unwrap();
-            doc.set_line_height(line_height);
-            self.relayout_anchor = None;
-
-            if !redraw { return; }
-
-            if self.synthetic {
-                let current_page = self.current_page.min(doc.pages_count() - 1);
-                if let Some(location) =  doc.resolve_location(Location::Exact(current_page)) {
-                    self.current_page = location;
-                }
-            } else {
-                self.pages_count = doc.pages_count();
-                self.current_page = self.current_page.min(self.pages_count - 1);
-            }
-        }
-
-        self.cache.clear();
-        self.text.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq, context);
-        self.update_bottom_bar(rq);
-    }
-
-    fn set_margin_width(&mut self, width: i32, redraw: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        if Arc::strong_count(&self.doc) > 1 {
-            return;
-        }
-
-        if let Some(ref mut r) = self.info.reader {
-            if self.reflowable {
-                r.margin_width = Some(width);
-            } else {
-                if width == 0 {
-                    r.screen_margin_width = None;
-                } else {
-                    r.screen_margin_width = Some(width);
-                }
-            }
-        }
-
-        if self.reflowable {
-            self.margin_applied = true;
-            let mut doc = self.doc.lock().unwrap();
-            doc.set_margin_width(width, self.synthetic & self.progress_bar.enabled);
-            self.relayout_anchor = None;
-
-            if self.synthetic {
-                let current_page = self.current_page.min(doc.pages_count() - 1);
-                if let Some(location) =  doc.resolve_location(Location::Exact(current_page)) {
-                    self.current_page = location;
-                }
-            } else {
-                self.pages_count = doc.pages_count();
-                self.current_page = self.current_page.min(self.pages_count - 1);
-            }
+        let next_margin_width = mm_to_px(width as f32, CURRENT_DEVICE.dpi) as i32;
+        if self.view_port.zoom_mode == ZoomMode::FitToWidth {
+            // Apply the scale change.
+            let ratio = (self.rect.width() as i32 - 2 * next_margin_width) as f32 /
+                        (self.rect.width() as i32 - 2 * self.view_port.margin_width) as f32;
+            self.view_port.page_offset.y = (self.view_port.page_offset.y as f32 * ratio) as i32;
         } else {
-            let next_margin_width = mm_to_px(width as f32, CURRENT_DEVICE.dpi) as i32;
-            if self.view_port.zoom_mode == ZoomMode::FitToWidth {
-                // Apply the scale change.
-                let ratio = (self.rect.width() as i32 - 2 * next_margin_width) as f32 /
-                            (self.rect.width() as i32 - 2 * self.view_port.margin_width) as f32;
-                self.view_port.page_offset.y = (self.view_port.page_offset.y as f32 * ratio) as i32;
-            } else {
-                // Keep the center still.
-                self.view_port.page_offset += pt!(next_margin_width - self.view_port.margin_width);
-            }
-            self.view_port.margin_width = next_margin_width;
+            // Keep the center still.
+            self.view_port.page_offset += pt!(next_margin_width - self.view_port.margin_width);
         }
+        self.view_port.margin_width = next_margin_width;
 
-        if redraw {
-            self.text.clear();
-            self.cache.clear();
-            self.update(Some(UpdateMode::Partial), hub, rq, context);
-            self.update_tool_bar(rq, context);
-            self.update_bottom_bar(rq);
-        }
+        self.text.clear();
+        self.cache.clear();
+        self.update(Some(UpdateMode::Partial), hub, rq, context);
+        self.update_tool_bar(rq);
+        self.update_bottom_bar(rq);
     }
 
     fn toggle_bookmark(&mut self, rq: &mut RenderQueue) {
@@ -3720,7 +3022,7 @@ impl Reader {
         }
         self.contrast.exponent = exponent;
         self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq, context);
+        self.update_tool_bar(rq);
     }
 
     fn set_contrast_gray(&mut self, gray: f32, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
@@ -3729,7 +3031,7 @@ impl Reader {
         }
         self.contrast.gray = gray;
         self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq, context);
+        self.update_tool_bar(rq);
     }
 
     fn set_zoom_mode(&mut self, zoom_mode: ZoomMode, reset_page_offset: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
@@ -3752,17 +3054,12 @@ impl Reader {
         self.update(Some(UpdateMode::Partial), hub, rq, context);
     }
 
-    fn toggle_inverted(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+    fn toggle_inverted(&mut self, rq: &mut RenderQueue, context: &mut Context) {
         let inverted = !context.fb.inverted();
         self.update_noninverted_regions(inverted);
         context.fb.toggle_inverted();
         context.settings.inverted = inverted;
         rq.add(RenderData::new(self.id(), context.fb.rect(), UpdateMode::Full));
-        if let Some(idx) = context.settings.themes.iter()
-                            .position(|x| x.name.trim()
-                                          == if inverted { ON_INVERTED } else { ON_UNINVERTED }) {
-            self.apply_theme(idx, hub, rq, context);
-        }
     }
 
     fn set_scroll_mode(&mut self, scroll_mode: ScrollMode, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
@@ -4162,7 +3459,7 @@ impl View for Reader {
                     self.directional_scroll(start - end, hub, rq, context);
                 } else {
                     match dir {
-                        DiagDir::NorthEast => self.toggle_inverted(hub, rq, context),
+                        DiagDir::NorthEast => self.toggle_inverted(rq, context),
                         DiagDir::SouthWest => { self.quit(context); hub.send(Event::Back).ok(); },
                         DiagDir::NorthWest | DiagDir::SouthEast => {
                             let delta = if dir == DiagDir::NorthWest {-1} else {1};
@@ -4239,7 +3536,7 @@ impl View for Reader {
                             hub.send(Event::Select(EntryId::ToggleDithered)).ok();
                         },
                         BottomRightGestureAction::ToggleInverted => {
-                            self.toggle_inverted(hub, rq, context);
+                            self.toggle_inverted(rq, context);
                         },
                     },
                     DiagDir::SouthWest => {
@@ -4582,14 +3879,10 @@ impl View for Reader {
                     } else {
                         let note = self.doc.lock().unwrap().note_html(self.current_page, &link.text);
                         if let Some(note) = note {
-                            let reader = self.info.reader.as_ref();
-                            let font_family = reader.and_then(|r| r.font_family.as_deref())
-                                                    .unwrap_or(&context.settings.reader.font_family).to_string();
-                            let font_weight = reader.and_then(|r| r.font_weight)
-                                                    .unwrap_or(context.settings.reader.font_weight);
-                            let margin_width = reader.and_then(|r| r.margin_width)
-                                                     .unwrap_or(context.settings.reader.margin_width);
-                            let style = NoteStyle { font_size: self.font_size, font_family: &font_family, font_weight, margin_width };
+                            let defaults = &context.settings.reader;
+                            let font_family = defaults.font_family.clone();
+                            let style = NoteStyle { font_size: self.font_size, font_family: &font_family,
+                                                    font_weight: defaults.font_weight, margin_width: defaults.margin_width };
                             if let Some(popup) = FootnotePopup::new(self.rect, &note, &style, rq, context) {
                                 eprintln!("Note ouverte : {} ({} octets de HTML, image {:?}, {} pages).",
                                           link.text, note.html.len(), note.image, popup.pages());
@@ -4734,14 +4027,11 @@ impl View for Reader {
                                              && center.y > self.rect.max.y
                                                            - scale_by_dpi(70.0, CURRENT_DEVICE.dpi) as i32 {
                                 self.progress_bar.enabled = !self.progress_bar.enabled;
-                                let mut margin_width = context.settings.reader.margin_width;
                                 if let Some(ref mut r) = self.info.reader {
                                     r.show_progress_bar = Some(self.progress_bar.enabled);
-                                    if let Some(mw) = r.margin_width {
-                                        margin_width = mw;
-                                    }
                                 }
-                                self.set_margin_width(margin_width, true, hub, rq, context);
+                                let margin_width = context.settings.reader.margin_width;
+                                self.apply_layout(LayoutSetting::MarginWidth(margin_width), hub, rq, context);
                             } else {
                                 match context.settings.reader.south_strip {
                                     SouthStripAction::ToggleBars => {
@@ -5060,16 +4350,16 @@ impl View for Reader {
                 self.toggle_bars(None, hub, rq, context);
                 true
             },
+            Event::Toggle(ViewId::Scrubber) => {
+                self.toggle_page_slider(rq);
+                true
+            },
             Event::Toggle(ViewId::GoToPage) => {
                 self.toggle_go_to_page(None, ViewId::GoToPage, hub, rq, context);
                 true
             },
             Event::Toggle(ViewId::GoToResultsPage) => {
                 self.toggle_go_to_page(None, ViewId::GoToResultsPage, hub, rq, context);
-                true
-            },
-            Event::Slider(SliderId::FontSize, font_size, FingerStatus::Up) => {
-                self.set_font_size(font_size, true, hub, rq, context);
                 true
             },
             Event::Slider(SliderId::ContrastExponent, exponent, FingerStatus::Up) => {
@@ -5132,10 +4422,6 @@ impl View for Reader {
                 self.toggle_font_family_menu(rect, None, rq, context);
                 true
             },
-            Event::ToggleNear(ViewId::FontSizeMenu, rect) => {
-                self.toggle_font_size_menu(rect, None, rq, context);
-                true
-            },
             Event::ToggleNear(ViewId::TextAlignMenu, rect) => {
                 self.toggle_text_align_menu(rect, None, rq, context);
                 true
@@ -5144,86 +4430,12 @@ impl View for Reader {
                 self.toggle_margin_width_menu(rect, None, rq, context);
                 true
             },
-            Event::ToggleNear(ViewId::FontWeightMenu, rect) => {
-                self.toggle_font_weight_menu(rect, rq, context);
-                true
-            },
-            Event::ToggleNear(ViewId::LineHeightMenu, rect) => {
-                self.toggle_line_height_menu(rect, None, rq, context);
-                true
-            },
             Event::ToggleNear(ViewId::ContrastExponentMenu, rect) => {
                 self.toggle_contrast_exponent_menu(rect, None, rq, context);
                 true
             },
             Event::ToggleNear(ViewId::ContrastGrayMenu, rect) => {
                 self.toggle_contrast_gray_menu(rect, None, rq, context);
-                true
-            },
-            Event::SetDefault(ref prop) => {
-                self.set_default(prop, hub, context);
-                true
-            },
-            Event::Select(EntryId::ResetToDefaults) => {
-                self.reset_to_defaults(hub, rq, context);
-                true
-            },
-            Event::ToggleNear(ViewId::ThemeMenu, rect) => {
-                self.toggle_theme_menu(rect, None, rq, context);
-                true
-            },
-            Event::Show(ViewId::ThemeDialog) | Event::Select(EntryId::SaveTheme) => {
-                self.toggle_theme_dialog(true, None, hub, rq, context);
-                true
-            },
-            Event::Close(ViewId::ThemeDialog) => {
-                self.toggle_theme_dialog(false, None, hub, rq, context);
-                true
-            },
-            Event::SaveTheme => {
-                self.stash_theme(context);
-                self.toggle_theme_dialog(false, None, hub, rq, context);
-                self.toggle_name_theme(true, hub, rq, context);
-                true
-            },
-            Event::OverwriteTheme(idx) => {
-                let name = context.settings.themes.get(idx).unwrap().name.clone();
-                self.stash_theme(context);
-                self.toggle_theme_dialog(false, None, hub, rq, context);
-                self.save_theme(&name, hub, context);
-                true
-            }
-            Event::Select(EntryId::RenameTheme(idx)) => {
-                self.toggle_bars(Some(false), hub, rq, context);
-                self.theme = Some(ThemeStash::Existing(idx));
-                self.toggle_name_theme(true, hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::DeleteTheme(idx)) => {
-                self.toggle_bars(Some(false), hub, rq, context);
-                if let Some(ref theme) = context.settings.themes.get(idx) {
-                    hub.send(Event::Notify(format!("Deleted theme {}", theme.name))).ok();
-                    context.settings.themes.remove(idx);
-                }
-                true
-            }
-            Event::Select(EntryId::OverwriteTheme(idx)) => {
-                self.toggle_theme_dialog(true, Some(idx), hub, rq, context);
-                true
-            },
-            Event::Submit(ViewId::NameThemeInput, ref text) => {
-                let text = text.trim();
-                if !text.is_empty() {
-                    match self.theme {
-                        Some(ThemeStash::New(_)) => self.save_theme(text, hub, context),
-                        Some(ThemeStash::Existing(idx)) => if idx < context.settings.themes.len() {
-                            context.settings.themes[idx].name = text.to_string();
-                            hub.send(Event::Notify(format!("Theme renamed to {}", text))).ok();
-                        },
-                        _ => (),
-                    }
-                }
-                self.toggle_name_theme(false, hub, rq, context);
                 true
             },
             Event::ToggleNear(ViewId::PageMenu, rect) => {
@@ -5777,10 +4989,6 @@ impl View for Reader {
                 self.apply_layout(LayoutSetting::FontFamily(font_family.clone()), hub, rq, context);
                 true
             },
-            Event::Select(EntryId::UseReaderDefault(setting)) => {
-                self.use_reader_default(setting, hub, rq, context);
-                true
-            },
             Event::Select(EntryId::SetTextAlign(text_align)) => {
                 self.apply_layout(LayoutSetting::TextAlign(text_align), hub, rq, context);
                 true
@@ -5799,26 +5007,8 @@ impl View for Reader {
                 self.toggle_layout_panel(false, hub, rq, context);
                 true
             },
-            Event::Select(EntryId::SetFontWeight(v)) => {
-                self.set_font_weight(v as f32 / 2.0, true, hub, rq, context);
-                true
-            },
-            Event::Select(EntryId::SetFontSize(v)) => {
-                let font_size = self.info.reader.as_ref()
-                                    .and_then(|r| r.font_size)
-                                    .unwrap_or(context.settings.reader.font_size);
-                let font_size = font_size - 1.0 + v as f32 / 10.0;
-                self.set_font_size(font_size, true, hub, rq, context);
-                true
-            },
             Event::Select(EntryId::SetMarginWidth(width)) => {
-                self.set_margin_width(width, true, hub, rq, context);
-                true
-            },
-            Event::Select(EntryId::SetLineHeight(v)) => {
-                let lh_gradient = context.settings.reader.line_height_gradient.clamp(MIN_LINE_HEIGHT_GRADIENT, MAX_LINE_HEIGHT_GRADIENT);
-                let line_height = 1.0 + v as f32 * lh_gradient;
-                self.set_line_height(line_height, true, hub, rq, context);
+                self.set_margin_width(width, hub, rq, context);
                 true
             },
             Event::Select(EntryId::SetContrastExponent(v)) => {
@@ -5842,11 +5032,7 @@ impl View for Reader {
                 true
             },
             Event::Select(EntryId::ToggleInverted) => {
-                self.toggle_inverted(hub, rq, context);
-                true
-            },
-            Event::Select(EntryId::ApplyTheme(idx)) => {
-                self.apply_theme(idx, hub, rq, context);
+                self.toggle_inverted(rq, context);
                 true
             },
             Event::Reseed => {
@@ -6137,9 +5323,7 @@ impl View for Reader {
         self.rect = rect;
 
         if self.reflowable {
-            let font_size = self.info.reader.as_ref()
-                                .and_then(|r| r.font_size)
-                                .unwrap_or(context.settings.reader.font_size);
+            let font_size = context.settings.reader.font_size;
             let mut doc = self.doc.lock().unwrap();
             doc.layout(rect.width(), rect.height(), font_size, CURRENT_DEVICE.dpi);
             let start = self.current_page;
@@ -6162,7 +5346,6 @@ impl View for Reader {
 
     fn might_rotate(&self) -> bool {
         self.search.is_none()
-            && locate::<ThemeDialog>(self).is_none()
             && locate_by_id(self, ViewId::FootnotePopup).is_none()
     }
 

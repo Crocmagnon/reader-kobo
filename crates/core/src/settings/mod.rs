@@ -39,8 +39,6 @@ pub const DEFAULT_FONT_FAMILY: &str = "Libertinus Serif";
 pub const DEFAULT_TEXT_ALIGN: TextAlign = TextAlign::Left;
 pub const HYPHEN_PENALTY: i32 = 50;
 pub const STRETCH_TOLERANCE: f32 = 1.26;
-pub const MIN_LINE_HEIGHT_GRADIENT: f32 = 0.0125;
-pub const MAX_LINE_HEIGHT_GRADIENT: f32 = 0.25;
 // Minimum bottom margin in mm when progress bar is present
 pub const PROGRESS_BAR_PADDING: f32 = 2.0;
 
@@ -488,7 +486,6 @@ pub struct ReaderSettings {
     #[serde(alias = "chapter-page-count-extra-files")]
     pub chapter_endpoint_lookahead_files: usize,
     pub continuous_fit_to_width: bool,
-    pub line_height_gradient: f32,
     pub ignore_document_css: bool,
     pub dithered_kinds: FxHashSet<String>,
     pub paragraph_breaker: ParagraphBreakerSettings,
@@ -620,7 +617,6 @@ impl Default for ReaderSettings {
             line_height: DEFAULT_LINE_HEIGHT,
             chapter_endpoint_lookahead_files: 3,
             continuous_fit_to_width: true,
-            line_height_gradient: 0.1,
             ignore_document_css: false,
             dithered_kinds: ["cbz", "png", "jpg", "jpeg"].iter().map(|k| k.to_string()).collect(),
             paragraph_breaker: ParagraphBreakerSettings::default(),
@@ -785,6 +781,18 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The reader has no themes any more: the list is kept for who goes back to Plato.
+    #[test]
+    fn themes_survive_and_the_line_height_gradient_is_forgotten() {
+        let settings: Settings = toml::from_str(
+            "[reader]\nline-height-gradient = 0.05\n\n[[themes]]\nname = \"Mine\"\nfont-size = 14.0\n").unwrap();
+        let saved = toml::to_string(&settings).unwrap();
+        assert!(!saved.contains("line-height-gradient"), "{saved}");
+        let reread: Settings = toml::from_str(&saved).unwrap();
+        assert_eq!(reread.themes.len(), 1);
+        assert_eq!((reread.themes[0].name.as_str(), reread.themes[0].font_size), ("Mine", Some(14.0)));
+    }
 
     #[test]
     fn wifi_parses_off() {

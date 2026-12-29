@@ -41,7 +41,7 @@
 - Tous les calculs de mise en page lisent `settings.reader` : ouverture, `resize`, recherche, comptage des pages, notes de bas de page, bascule de la barre de progression. `screen_margin_width`, `extra_css` et `show_progress_bar` restent propres au livre.
 
 - [x] Tests vus en échec d'abord : `Stepper::next` pour 11,3 → 11,5 et 11,0 ; 11,5 → 12,0 ; bornes → `None` ; 1,2 → 1,3 sans dérive après 13 pas ; textes « 11,5 », « 12 », « 1,2 », « 5 mm », « 0 », « +0,5 », « −1 ». Au niveau du document, sur `contrib/unicode_test.epub` : cinq « + » puis cinq « − » de taille rendent le même offset ; après un changement de page, l'ancre est la nouvelle page.
-- [ ] Implémenter ; `grep` ne trouve plus de lecture de `r.font_size`, `font_family`, `font_weight`, `margin_width`, `text_align`, `line_height` d'un `ReaderInfo` dans `view/reader/` ; `cargo test -p plato-core` vert ; commit.
+- [x] Implémenter ; `grep` ne trouve plus de lecture de `r.font_size`, `font_family`, `font_weight`, `margin_width`, `text_align`, `line_height` d'un `ReaderInfo` dans `view/reader/` ; `cargo test -p plato-core` vert ; commit.
 
 ### Tâche 2 : le panneau
 
@@ -71,8 +71,8 @@
 - Supprimer la branche « reflowable » de `ToolBar`, les menus de valeurs du lecteur devenus inaccessibles, `SetDefault`, `UseReaderDefault`, `ResetToDefaults`, `line_height_gradient`, tout le code des thèmes, `__inverted` et `__uninverted` compris. Garder `Theme` et `Settings::themes` pour ne pas perdre la liste.
 - Une zone touchée noircit en entier : `LabeledIcon` compris, encore utilisé par les PDF et la calculatrice.
 
-- [ ] Test vu en échec d'abord : un `Settings.toml` avec des `themes` et `line-height-gradient` se charge, et les thèmes survivent à un enregistrement.
-- [ ] Implémenter ; `cargo test --workspace` vert, sans nouvel avertissement ; commit.
+- [x] Test vu en échec d'abord : un `Settings.toml` avec des `themes` et `line-height-gradient` se charge, et les thèmes survivent à un enregistrement.
+- [x] Implémenter ; `cargo test --workspace` vert, sans nouvel avertissement ; commit.
 
 ### Tâche 4 : scénario, documentation, PR 1
 

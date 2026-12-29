@@ -1,64 +1,66 @@
-use crate::framebuffer::Framebuffer;
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, Align};
-use crate::view::icon::Icon;
-use crate::view::label::Label;
+use crate::color::{TEXT_INVERTED_HARD, TEXT_NORMAL};
+use crate::device::CURRENT_DEVICE;
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
+use crate::view::icon::ICONS_PIXMAPS;
+use crate::gesture::GestureEvent;
+use crate::input::{DeviceEvent, FingerStatus};
 use crate::geom::Rectangle;
-use crate::font::Fonts;
+use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
 use crate::context::Context;
 
+/// An icon and its value, touched and inverted as one.
 #[derive(Debug)]
 pub struct LabeledIcon {
     id: Id,
     rect: Rectangle,
     children: Vec<Box<dyn View>>,
+    name: &'static str,
+    text: String,
     event: Event,
+    active: bool,
 }
 
 impl LabeledIcon {
-    pub fn new(name: &str, rect: Rectangle, event: Event, text: String) -> LabeledIcon {
-        let id = ID_FEEDER.next();
-        let mut children = Vec::new();
-        let side = rect.height() as i32;
-
-        let icon = Icon::new(name,
-                             rect![rect.min.x, rect.min.y,
-                                   rect.min.x + side, rect.max.y],
-                             Event::Validate);
-        children.push(Box::new(icon) as Box<dyn View>);
-
-        let label = Label::new(rect![rect.min.x + side, rect.min.y,
-                                     rect.max.x, rect.max.y],
-                               text,
-                               Align::Left(0))
-                          .event(Some(Event::Validate));
-        children.push(Box::new(label) as Box<dyn View>);
-
+    pub fn new(name: &'static str, rect: Rectangle, event: Event, text: String) -> LabeledIcon {
         LabeledIcon {
-            id,
+            id: ID_FEEDER.next(),
             rect,
-            children,
+            children: Vec::new(),
+            name,
+            text,
             event,
+            active: false,
         }
     }
 
     pub fn update(&mut self, text: &str, rq: &mut RenderQueue) {
-        if let Some(label) = self.children[1].downcast_mut::<Label>() {
-            label.update(text, rq);
+        if self.text != text {
+            self.text = text.to_string();
+            rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
         }
-    }
-
-    pub fn hold(mut self, event: Event) -> LabeledIcon {
-        if let Some(icon) = self.children[0].downcast_mut::<Icon>() {
-            icon.hold = Some(event);
-        }
-        self
     }
 }
 
 impl View for LabeledIcon {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
         match *evt {
-            Event::Validate => {
+            Event::Device(DeviceEvent::Finger { status, position, .. }) => {
+                match status {
+                    FingerStatus::Down if self.rect.includes(position) => {
+                        self.active = true;
+                        rq.add(RenderData::new(self.id, self.rect, UpdateMode::Fast));
+                        true
+                    },
+                    FingerStatus::Up if self.active => {
+                        self.active = false;
+                        rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
+                        true
+                    },
+                    _ => false,
+                }
+            },
+            Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
                 if let Event::Show(view_id) = self.event {
                     bus.push_back(Event::ToggleNear(view_id, self.rect));
                 } else {
@@ -66,25 +68,25 @@ impl View for LabeledIcon {
                 }
                 true
             },
+            Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => true,
             _ => false,
         }
     }
 
-    fn render(&self, _fb: &mut dyn Framebuffer, _rect: Rectangle, _fonts: &mut Fonts) {
-    }
+    fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
+        let scheme = if self.active { TEXT_INVERTED_HARD } else { TEXT_NORMAL };
+        fb.draw_rectangle(&self.rect, scheme[0]);
 
-    fn resize(&mut self, rect: Rectangle, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        let side = rect.height() as i32;
-        self.children[0].resize(rect![rect.min.x, rect.min.y,
-                                      rect.min.x + side, rect.max.y],
-                                hub, rq, context);
-        self.children[1].resize(rect![rect.min.x + side, rect.min.y,
-                                     rect.max.x, rect.max.y],
-                                hub, rq, context);
-        if let Event::ToggleNear(_, ref mut event_rect) = self.event {
-            *event_rect = rect;
-        }
-        self.rect = rect;
+        let side = self.rect.height() as i32;
+        let pixmap = &ICONS_PIXMAPS[self.name];
+        let offset = pt!((side - pixmap.width as i32) / 2, (side - pixmap.height as i32) / 2);
+        fb.draw_blended_pixmap(pixmap, self.rect.min + offset, scheme[1]);
+
+        let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
+        let max_width = self.rect.width() as i32 - side - font.em() as i32;
+        let plan = font.plan(&self.text, Some(max_width), None);
+        let dy = (side - font.x_heights.0 as i32) / 2;
+        font.render(fb, scheme[1], &plan, pt!(self.rect.min.x + side, self.rect.max.y - dy));
     }
 
     fn rect(&self) -> &Rectangle {
@@ -93,6 +95,10 @@ impl View for LabeledIcon {
 
     fn rect_mut(&mut self) -> &mut Rectangle {
         &mut self.rect
+    }
+
+    fn resize(&mut self, rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, _context: &mut Context) {
+        self.rect = rect;
     }
 
     fn children(&self) -> &Vec<Box<dyn View>> {

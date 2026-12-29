@@ -34,7 +34,6 @@ pub mod frontlight;
 pub mod light_gesture;
 pub mod presets_list;
 pub mod preset;
-pub mod theme;
 pub mod stepper_row;
 pub mod menu;
 pub mod menu_entry;
@@ -77,7 +76,6 @@ use self::calculator::LineOrigin;
 use self::key::KeyKind;
 use self::menu::MenuKind;
 use self::notification::Band;
-use self::theme::ThemeProp;
 use self::reader::layout_setting::Stepper;
 use crate::context::Context;
 use crate::wifi::{Use, WifiMode};
@@ -456,9 +454,6 @@ pub enum Event {
     ToggleInputHistoryMenu(ViewId, Rectangle),
     ToggleBookMenu(Rectangle, usize),
     TogglePresetMenu(Rectangle, usize),
-    SaveTheme,
-    OverwriteTheme(usize),
-    SetDefault(ThemeProp),
     SubMenu(Rectangle, Vec<EntryKind>, MenuKind),
     ProcessLine(LineOrigin, String),
     History(CycleDir, bool),
@@ -562,13 +557,11 @@ pub enum ViewId {
     Frontlight,
     Dictionary,
     FontSizeMenu,
-    FontWeightMenu,
     TextAlignMenu,
     FontFamilyMenu,
     MarginWidthMenu,
     ContrastExponentMenu,
     ContrastGrayMenu,
-    LineHeightMenu,
     DirectoryMenu,
     BookMenu,
     LibraryMenu,
@@ -611,9 +604,6 @@ pub enum ViewId {
     TableOfContents,
     SubMenu(u8),
     Scrubber,
-    ThemeMenu,
-    EditThemeMenu,
-    ThemeDialog,
     LayoutPanel,
     CssSelectorMenu,
     NewCssTweak,
@@ -622,15 +612,11 @@ pub enum ViewId {
     NameCssTweakInput,
     ManageCssStyle,
     EditCssStyleInput,
-    RenameCssStyleInput,
-    NameTheme,
-    NameThemeInput,
-    EditTheme(usize)
+    RenameCssStyleInput
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum SliderId {
-    FontSize,
     LightIntensity,
     LightWarmth,
     ContrastExponent,
@@ -643,7 +629,6 @@ impl SliderId {
         match self {
             SliderId::LightIntensity => "Intensity".to_string(),
             SliderId::LightWarmth => "Warmth".to_string(),
-            SliderId::FontSize => "Font Size".to_string(),
             SliderId::ContrastExponent => "Contrast Exponent".to_string(),
             SliderId::ContrastGray => "Contrast Gray".to_string(),
             SliderId::Scrubber => "Scrubber".to_string(),
@@ -751,19 +736,10 @@ pub enum EntryId {
     SetButtonScheme(ButtonScheme),
     SetFontFamily(String),
     SetFontSize(i32),
-    SetFontWeight(i32),
     SetTextAlign(TextAlign),
     SetMarginWidth(i32),
-    SetLineHeight(i32),
-    UseReaderDefault(ViewId),
     SetContrastExponent(i32),
     SetContrastGray(i32),
-    ResetToDefaults,
-    ApplyTheme(usize),
-    RenameTheme(usize),
-    DeleteTheme(usize),
-    OverwriteTheme(usize),
-    SaveTheme,
     SetCssTweak(usize),
     SetCssTweakEx(String, String, String),
     NewCssTweak,
