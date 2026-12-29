@@ -391,6 +391,10 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     let mut rq = RenderQueue::new();
     let mut updating = Vec::new();
     if startup_book.is_some() {
+        if !context.fb.starts_with_screen_content() {
+            // The loading timer is sent with what surrounds it in memory.
+            context.fb.clear(plato_core::color::WHITE);
+        }
         let mut splash = plato_core::view::filler::Filler::new(context.fb.rect(), plato_core::color::WHITE);
         let notif = Notification::new("Resume reading...".to_string(), Band::Bottom, &mut context);
         rq.add(RenderData::new(notif.id(), *notif.rect(), UpdateMode::Gui));

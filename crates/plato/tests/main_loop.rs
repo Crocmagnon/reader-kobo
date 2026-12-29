@@ -22,9 +22,10 @@ use plato_app::platform::Platform;
 use plato_core::anyhow::Error;
 use plato_core::battery::{Battery, Status};
 use plato_core::context::Context;
-use plato_core::framebuffer::{Framebuffer, Pixmap};
+use plato_core::color::{Color, BLACK};
+use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
-use plato_core::geom::CycleDir;
+use plato_core::geom::{CycleDir, Rectangle};
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
 use plato_core::lightsensor::LightSensor;
 use plato_core::metadata::{FileInfo, Info, ReaderInfo};
@@ -37,6 +38,7 @@ use plato_core::view::intermission::Intermission;
 use plato_core::view::reader::Reader;
 use plato_core::view::{AppCmd, EntryId, Event, View};
 use plato_core::wifi::{Action, Radio};
+use plato_core::{pt, rect};
 
 const DELAYS: Delays = Delays { prepare: Duration::from_millis(100), retry: Duration::from_millis(200) };
 /// Several retries of the suspension.
@@ -153,7 +155,51 @@ fn then(action: impl FnMut(&Seen) + 'static) -> Step {
     Step::Do(Box::new(action))
 }
 
+/// An update of the screen: its zone and the gray level of its top left corner.
+type Update = (Rectangle, u8);
+
+/// The screen of the Sage: its memory is black at the start, whatever the panel shows.
+struct BlankScreen {
+    pixmap: Pixmap,
+    updates: Rc<RefCell<Vec<Update>>>,
+}
+
+impl BlankScreen {
+    fn new(updates: Rc<RefCell<Vec<Update>>>) -> BlankScreen {
+        let mut pixmap = Pixmap::new(1264, 1680, 1);
+        pixmap.clear(BLACK);
+        BlankScreen { pixmap, updates }
+    }
+}
+
+impl Framebuffer for BlankScreen {
+    fn starts_with_screen_content(&self) -> bool { false }
+    fn update(&mut self, rect: &Rectangle, mode: UpdateMode) -> Result<u32, Error> {
+        let corner = self.pixmap.get_pixel(rect.min.x as u32, rect.min.y as u32).gray();
+        self.updates.borrow_mut().push((*rect, corner));
+        self.pixmap.update(rect, mode)
+    }
+    fn wait(&self, token: u32) -> Result<i32, Error> { self.pixmap.wait(token) }
+    fn set_pixel(&mut self, x: u32, y: u32, color: Color) { self.pixmap.set_pixel(x, y, color) }
+    fn set_blended_pixel(&mut self, x: u32, y: u32, color: Color, alpha: f32) {
+        self.pixmap.set_blended_pixel(x, y, color, alpha)
+    }
+    fn invert_region(&mut self, rect: &Rectangle) { self.pixmap.invert_region(rect) }
+    fn shift_region(&mut self, rect: &Rectangle, drift: u8) { self.pixmap.shift_region(rect, drift) }
+    fn save(&self, path: &str) -> Result<(), Error> { self.pixmap.save(path) }
+    fn set_rotation(&mut self, n: i8) -> Result<(u32, u32), Error> { self.pixmap.set_rotation(n) }
+    fn set_monochrome(&mut self, enable: bool) { self.pixmap.set_monochrome(enable) }
+    fn set_dithered(&mut self, enable: bool) { self.pixmap.set_dithered(enable) }
+    fn set_inverted(&mut self, enable: bool) { self.pixmap.set_inverted(enable) }
+    fn monochrome(&self) -> bool { self.pixmap.monochrome() }
+    fn dithered(&self) -> bool { self.pixmap.dithered() }
+    fn inverted(&self) -> bool { self.pixmap.inverted() }
+    fn width(&self) -> u32 { self.pixmap.width() }
+    fn height(&self) -> u32 { self.pixmap.height() }
+}
+
 struct TestPlatform {
+    screen: Option<Box<dyn Framebuffer>>,
     hardware: Hardware,
     steps: VecDeque<Step>,
     step_started: Instant,
@@ -168,7 +214,7 @@ impl TestPlatform {
 
 impl Platform for TestPlatform {
     fn framebuffer(&mut self) -> Result<Box<dyn Framebuffer>, Error> {
-        Ok(Box::new(Pixmap::new(1264, 1680, 1)))
+        Ok(self.screen.take().unwrap())
     }
 
     fn battery(&mut self) -> Result<Box<dyn Battery>, Error> {
@@ -338,7 +384,11 @@ mode = "database"
 }
 
 fn run(hardware: &Hardware, steps: Vec<Step>) -> ExitStatus {
-    let mut platform = TestPlatform { hardware: hardware.clone(), steps: steps.into(), step_started: Instant::now() };
+    run_on(Box::new(Pixmap::new(1264, 1680, 1)), hardware, steps)
+}
+
+fn run_on(screen: Box<dyn Framebuffer>, hardware: &Hardware, steps: Vec<Step>) -> ExitStatus {
+    let mut platform = TestPlatform { screen: Some(screen), hardware: hardware.clone(), steps: steps.into(), step_started: Instant::now() };
     let status = app::run(&mut platform).unwrap();
     assert!(platform.steps.is_empty(), "the loop ended {} steps before the end of the scenario",
             platform.steps.len());
@@ -579,4 +629,33 @@ fn rebooting_from_a_book_keeps_its_page() {
         then(move |seen| assert_eq!(seen.page(), reopened.get(), "not the page left at the reboot")),
         send(Event::Select(EntryId::Quit)),
     ]);
+}
+
+#[test]
+fn a_book_that_reopens_slowly_shows_the_timer_on_white() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let epub = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contrib/unicode_test.epub");
+    let size = fs::copy(epub, library.join("book.epub")).unwrap();
+    let file = FileInfo { path: PathBuf::from("book.epub"), kind: "epub".to_string(), size };
+    let in_long_chapter = ReaderInfo { current_page: 20_000, ..ReaderInfo::default() };
+    let in_book = || until("the book", |seen| seen.page().is_some());
+    run(&hardware, vec![
+        send(Event::Open(Box::new(Info { file, reader: Some(in_long_chapter), ..Info::default() }))),
+        in_book(),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    // With its layout in the cache, the book opens at once, without the timer.
+    fs::remove_dir_all(library.join(".layout-cache")).unwrap();
+
+    let updates = Rc::new(RefCell::new(Vec::new()));
+    run_on(Box::new(BlankScreen::new(updates.clone())), &hardware, vec![
+        in_book(),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    let center = pt!(1264 / 2, 1680 / 2);
+    let timer = rect![center - pt!(84, 84), center + pt!(84, 84)];
+    let updates = updates.borrow();
+    let corner = updates.iter().find(|(rect, _)| *rect == timer).map(|(_, corner)| *corner);
+    assert_eq!(corner, Some(255), "none: no timer; 0: on a black square; {updates:?}");
 }
