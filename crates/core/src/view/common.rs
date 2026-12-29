@@ -73,7 +73,6 @@ fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
         let choice = |label: &str, value: Option<RotationLock>|
             EntryKind::RadioButton(label.to_string(), EntryId::SetRotationLock(value), lock == value);
         rotate.extend([choice("Auto", None),
-                       EntryKind::Separator,
                        choice("Portrait", Some(RotationLock::Portrait)),
                        choice("Landscape", Some(RotationLock::Landscape)),
                        choice("Ignore", Some(RotationLock::Current)),
@@ -330,7 +329,7 @@ mod tests {
     }
 
     const ROTATE: &str = "0, 90, 180, 270";
-    const GYRO: &str = "Auto, -, Portrait, Landscape, Ignore, -";
+    const GYRO: &str = "Auto, Portrait, Landscape, Ignore, -";
     const SYSTEM: &str = "About, System Info, Touch Events, Rotation Values";
     const QUIT: &str = "Quit[Restart, Reboot, Quit]";
 

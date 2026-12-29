@@ -109,7 +109,7 @@ Conception : « Modale de luminosité ».
 
 - [x] Scénario de bout en bout ou test vu en échec d'abord : modale ouverte, « Invert Colors » bascule l'inversion et son état affiché, modale toujours ouverte ; un `Settings.toml` avec `frontlight-presets` se charge ; le geste de coin bascule la lumière même avec deux préréglages dans le fichier.
 - [x] Implémenter ; retirer le code des préréglages, `doc/` à jour ; captures en portrait et en paysage.
-- [ ] Relecture, essai sur liseuse.
+- [x] Relecture, essai sur liseuse (Sage, 2026-12-30 ; #190).
 
 ### Tâche 7 : le menu hamburger, PR 4 (#167), empilée sur la PR 3
 
@@ -129,4 +129,4 @@ Quit             ▸  Restart, Reboot, Quit
 
 - [x] Tests vus en échec d'abord : contenu du menu à l'accueil et dans un livre, avec et sans gyroscope, boutons et SSH ; ancien `Settings.toml` chargé.
 - [x] Implémenter ; sous-menu « SSH » dans « System » : affichage et fermeture vérifiés ; `doc/`, `README.md` et `contrib/Settings-sample.toml` à jour ; captures en portrait et en paysage.
-- [ ] Relecture, essai sur liseuse.
+- [x] Relecture, essai sur liseuse (Sage, 2026-12-30 ; #191).
