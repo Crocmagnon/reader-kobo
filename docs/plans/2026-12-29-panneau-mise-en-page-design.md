@@ -13,7 +13,8 @@ La barre actuelle fait l'inverse : sept réglages présentés de trois façons, 
 - Une seule mise en page pour tous les EPUB et HTML.
 - La régler depuis un livre, avec la page sous les yeux.
 - Tous les réglages présentés et touchés de la même manière.
-- Rien de tout cela à l'écran quand on veut seulement tourner les pages, chercher ou ouvrir la table des matières.
+- Voir l'état de la synchro dans les barres du livre, sans dépendre d'une notification (demande de Gabriel).
+- Aucun réglage de mise en page à l'écran quand on veut seulement tourner les pages, chercher ou ouvrir la table des matières.
 
 ## Non-objectifs
 
@@ -29,9 +30,12 @@ La barre actuelle fait l'inverse : sept réglages présentés de trois façons, 
 Les barres d'un livre EPUB ou HTML perdent leurs deux lignes de réglages. En bas, il reste :
 
 ```
+        Synchronisé à 19 h 42
 [Aa] ──────────●───────────────────── [recherche]
  ‹   Chapitre 4 · …            128 / 412 (31 %)  ›
 ```
+
+La ligne du haut est l'état de la synchro, décrit plus bas.
 
 « Aa » prend la place de l'icône des thèmes. Un appui ferme les barres et ouvre le panneau en bas de l'écran :
 
@@ -64,6 +68,16 @@ Les barres d'un livre EPUB ou HTML perdent leurs deux lignes de réglages. En ba
 - **En paysage** : deux colonnes de trois lignes, pour laisser du texte visible.
 - Les nombres s'écrivent à la française, sans décimale inutile.
 
+## État de la synchro
+
+L'accueil montre déjà cet état en bas à gauche. Dans un livre, il faut aujourd'hui attendre une notification. Les barres du livre gagnent donc une ligne permanente, avec les mêmes textes que l'accueil : « Synchronisé à 19 h 42 », « Synchronisation… », « Hors ligne · 2 en attente », « Serveur injoignable »…
+
+- **Sa propre ligne** : la barre du bas est déjà pleine, et son côté gauche ouvre la table des matières. Les deux lignes de réglages retirées laissent la place.
+- **En direct** : elle suit la synchro tant que les barres sont ouvertes.
+- **Un appui** lance la synchro, comme « Synchroniser » dans le menu principal, qui reste. Avant la première synchro, la ligne affiche « Synchroniser ».
+- **Notifications** : barres ouvertes, une synchro demandée à la main n'en affiche plus, la ligne suffit. Barres fermées, elles restent, sinon rien ne dirait le résultat.
+- **Absente** sans reader-hub, sur les pages temporaires et dans les PDF.
+
 ## Comportement
 
 - **Portée.** Chaque changement s'écrit dans la section `[reader]` des réglages. Le livre ouvert le montre tout de suite, les autres à leur prochaine ouverture. `Settings.toml` est enregistré à la fermeture du panneau. Si l'écriture échoue, un message le dit.
@@ -88,20 +102,22 @@ Disparaissent aussi : l'appui long « définir par défaut », « Use default »
 
 ## Livraison
 
-1. **PR 1 : le panneau de mise en page** (#155 pour le livre) : tout ce qui précède.
-2. **PR 2 : la modale de luminosité** (#156, et #155 pour la lumière). Intensité et chaleur reprennent la ligne « − valeur + », en valeurs entières. Le sort des préréglages et de « Guess » reste à décider avec Gabriel ; cette PR aura sa propre conception courte.
+1. **PR 1 : le panneau de mise en page** (#155 pour le livre) : tout ce qui précède, sauf l'état de la synchro.
+2. **PR 2 : l'état de la synchro** dans les barres du livre.
+3. **PR 3 : la modale de luminosité** (#156, et #155 pour la lumière). Intensité et chaleur reprennent la ligne « − valeur + », en valeurs entières. Le sort des préréglages et de « Guess » reste à décider avec Gabriel ; cette PR aura sa propre conception courte.
 
 ## Vérification
 
 - **Tests unitaires** : pas, bornes et valeurs hors grille ; retour à la même page après une série d'appuis ; valeurs propres à un livre ignorées partout où la mise en page est calculée ; appui pendant la préparation des pages voisines.
 - **Scénario de bout en bout** : ouvrir le panneau, changer la taille, revenir à la même page, fermer, ouvrir un autre livre et y retrouver la taille. La suite complète reste sous 3 min 30.
+- **Scénario de la synchro** : barres ouvertes, un appui sur la ligne, « Synchronisation… » puis « Synchronisé à … », sans notification ; barres fermées, la notification reste. Le scénario `notifications_take_turns` est adapté si besoin.
 - **Captures** en portrait et en paysage.
 - **Essai sur liseuse** : lisibilité, rapidité d'un appui dans un gros livre, traces d'affichage.
 - `doc/MANUAL.md`, `doc/THEMES.md` et `README.md` suivent le changement.
 
 ## Laissé au constructeur
 
-La structure du composant « − valeur + » (la PR 2 le réutilise), le dessin de l'icône « Aa », les dimensions exactes, et la façon d'attendre les tâches de fond.
+La structure du composant « − valeur + » (la PR 3 le réutilise), le dessin de l'icône « Aa », les dimensions exactes, et la façon d'attendre les tâches de fond.
 
 ## Plus tard
 
