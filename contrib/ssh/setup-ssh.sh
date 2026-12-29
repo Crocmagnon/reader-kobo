@@ -1,5 +1,5 @@
 #! /bin/sh
-# Turns on Kobo's own ssh server for the key in id.pub only (doc/SSH.md). Run it again after a
+# Turns on Kobo's own ssh server for the keys in id.pub only (doc/SSH.md). Run it again after a
 # firmware update, which may restore the default configuration: root without a password.
 HERE=$(cd "$(dirname "$0")" && pwd) || exit 1
 CONF=/etc/ssh/sshd_config
