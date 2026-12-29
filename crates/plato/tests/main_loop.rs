@@ -1,7 +1,8 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
 //! charger, a view that opens under the sleep screen, a request that waits for the network, a low
-//! battery and a reboot from a book. The reader behaves as a Libra Colour, which does not suspend
-//! while charging. The device and the working directory are those of the process: one test at a time.
+//! battery, a reboot from a book and the frontlight window. The reader behaves as a Libra Colour,
+//! which does not suspend while charging. The device and the working directory are those of the
+//! process: one test at a time.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -25,18 +26,20 @@ use plato_core::context::Context;
 use plato_core::color::{Color, BLACK};
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
-use plato_core::geom::{CycleDir, Rectangle};
+use plato_core::geom::{CycleDir, DiagDir, Rectangle};
+use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
-use plato_core::lightsensor::LightSensor;
 use plato_core::metadata::{FileInfo, Info, ReaderInfo};
 use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::locate;
+use plato_core::view::frontlight::FrontlightWindow;
 use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
 use plato_core::view::reader::Reader;
-use plato_core::view::{AppCmd, EntryId, Event, View};
+use plato_core::view::stepper_row::TouchZone;
+use plato_core::view::{AppCmd, EntryId, Event, View, ViewId};
 use plato_core::wifi::{Action, Radio};
 use plato_core::{pt, rect};
 
@@ -136,6 +139,8 @@ enum Step {
     Send(Event),
     /// Waits for the condition, described for the failure message.
     Until(&'static str, Box<dyn FnMut(&Seen) -> bool>),
+    /// Sends the event made from what the step sees.
+    SendSeen(Box<dyn FnMut(&Seen) -> Event>),
     /// Lets time pass, the loop running.
     Pause(Duration),
     Do(Box<dyn FnMut(&Seen)>),
@@ -166,13 +171,15 @@ type Update = (Rectangle, u8);
 struct BlankScreen {
     pixmap: Pixmap,
     updates: Rc<RefCell<Vec<Update>>>,
+    /// Kept here: a pixmap has no inversion.
+    inverted: bool,
 }
 
 impl BlankScreen {
     fn new(updates: Rc<RefCell<Vec<Update>>>) -> BlankScreen {
         let mut pixmap = Pixmap::new(1264, 1680, 1);
         pixmap.clear(BLACK);
-        BlankScreen { pixmap, updates }
+        BlankScreen { pixmap, updates, inverted: false }
     }
 }
 
@@ -194,10 +201,10 @@ impl Framebuffer for BlankScreen {
     fn set_rotation(&mut self, n: i8) -> Result<(u32, u32), Error> { self.pixmap.set_rotation(n) }
     fn set_monochrome(&mut self, enable: bool) { self.pixmap.set_monochrome(enable) }
     fn set_dithered(&mut self, enable: bool) { self.pixmap.set_dithered(enable) }
-    fn set_inverted(&mut self, enable: bool) { self.pixmap.set_inverted(enable) }
+    fn set_inverted(&mut self, enable: bool) { self.inverted = enable }
     fn monochrome(&self) -> bool { self.pixmap.monochrome() }
     fn dithered(&self) -> bool { self.pixmap.dithered() }
-    fn inverted(&self) -> bool { self.pixmap.inverted() }
+    fn inverted(&self) -> bool { self.inverted }
     fn width(&self) -> u32 { self.pixmap.width() }
     fn height(&self) -> u32 { self.pixmap.height() }
 }
@@ -242,10 +249,6 @@ impl Platform for TestPlatform {
         None
     }
 
-    fn light_sensor(&mut self) -> Result<Box<dyn LightSensor>, Error> {
-        Ok(Box::new(0u16))
-    }
-
     fn next_event(&mut self, events: &Receiver<Event>, view: &dyn View, stage: Option<Stage>,
                   context: &mut Context) -> Option<Event> {
         loop {
@@ -264,6 +267,11 @@ impl Platform for TestPlatform {
             match self.steps.front_mut() {
                 Some(Step::Send(event)) => {
                     let event = event.clone();
+                    self.next_step();
+                    return Some(event);
+                },
+                Some(Step::SendSeen(event)) => {
+                    let event = event(&seen);
                     self.next_step();
                     return Some(event);
                 },
@@ -663,4 +671,95 @@ fn a_book_that_reopens_slowly_shows_the_timer_on_white() {
     let updates = updates.borrow();
     let corner = updates.iter().find(|(rect, _)| *rect == timer).map(|(_, corner)| *corner);
     assert_eq!(corner, Some(255), "none: no timer; 0: on a black square; {updates:?}");
+}
+
+/// The line of the frontlight window that inverts the colours.
+fn invert_row(seen: &Seen) -> Rectangle {
+    let window = locate::<FrontlightWindow>(seen.view).expect("the frontlight window is closed");
+    *seen.view.child(window).children().iter()
+         .find(|child| child.is::<TouchZone>())
+         .expect("no line to invert the colours")
+         .rect()
+}
+
+fn tap_invert_row() -> Step {
+    Step::SendSeen(Box::new(|seen| {
+        let rect = invert_row(seen);
+        Event::Gesture(GestureEvent::Tap(pt!((rect.min.x + rect.max.x) / 2, (rect.min.y + rect.max.y) / 2)))
+    }))
+}
+
+/// Checks that the colours are `inverted` and keeps what the line then shows.
+fn colours(inverted: bool, shown: Rc<RefCell<Vec<Vec<u8>>>>) -> Step {
+    then(move |seen| {
+        assert_eq!((seen.context.fb.inverted(), seen.context.settings.inverted), (inverted, inverted));
+        let rect = invert_row(seen);
+        seen.context.fb.save("screen.png").unwrap();
+        let screen = Pixmap::from_png("screen.png").unwrap();
+        let stride = screen.data.len() / screen.height as usize;
+        let pixel = stride / screen.width as usize;
+        shown.borrow_mut().push((rect.min.y..rect.max.y).flat_map(|y| {
+            let line = y as usize * stride;
+            screen.data[line + rect.min.x as usize * pixel..line + rect.max.x as usize * pixel].to_vec()
+        }).collect());
+    })
+}
+
+/// A long book in the library.
+fn text_book(dir: &Option<PathBuf>) -> Info {
+    let text = "A paragraph of the book.\n\n".repeat(500);
+    fs::write(dir.as_ref().unwrap().join("library/book.txt"), &text).unwrap();
+    let file = FileInfo { path: PathBuf::from("book.txt"), kind: "txt".to_string(), size: text.len() as u64 };
+    Info { file, ..Info::default() }
+}
+
+#[test]
+fn the_frontlight_window_inverts_the_colours_and_shows_it() {
+    for in_book in [false, true] {
+        let (dir, hardware) = reader();
+        let book = text_book(&dir);
+        let shown = Rc::new(RefCell::new(Vec::new()));
+        let mut steps = Vec::new();
+        if in_book {
+            steps.push(send(Event::Open(Box::new(book))));
+        }
+        steps.extend([
+            send(Event::Show(ViewId::Frontlight)),
+            colours(false, shown.clone()),
+            tap_invert_row(),
+            colours(true, shown.clone()),
+            tap_invert_row(),
+            colours(false, shown.clone()),
+            // Changed from elsewhere, as by the main menu.
+            send(Event::Select(EntryId::ToggleInverted)),
+            colours(true, shown.clone()),
+            send(Event::Select(EntryId::Quit)),
+        ]);
+        run_on(Box::new(BlankScreen::new(Rc::default())), &hardware, steps);
+        let shown = shown.borrow();
+        assert!(shown[0] != shown[1], "the line does not show the inversion (in a book: {in_book})");
+        assert!(shown[2] == shown[0] && shown[3] == shown[1], "the line lies (in a book: {in_book})");
+        assert!(fs::read_to_string("Settings.toml").unwrap().contains("\ninverted = true"));
+    }
+}
+
+#[test]
+fn the_corner_gesture_toggles_the_light_whatever_presets_the_settings_hold() {
+    let (dir, hardware) = reader();
+    let book = text_book(&dir);
+    let mut settings = fs::read_to_string("Settings.toml").unwrap();
+    for (timestamp, intensity) in [(480, 10.0), (1200, 80.0)] {
+        settings += &format!("\n[[frontlight-presets]]\ntimestamp = {timestamp}\n\
+                              [frontlight-presets.frontlightLevels]\nintensity = {intensity:.1}\nwarmth = 0.0\n");
+    }
+    fs::write("Settings.toml", settings).unwrap();
+    let corner = || send(Event::Gesture(GestureEvent::Corner { dir: DiagDir::SouthWest, start: pt!(300, 1400), end: pt!(20, 1660) }));
+    run(&hardware, vec![
+        send(Event::Open(Box::new(book))),
+        corner(),
+        then(|seen| assert!(!seen.context.settings.frontlight, "the light stayed on")),
+        corner(),
+        then(|seen| assert!(seen.context.settings.frontlight, "the light stayed off")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
 }

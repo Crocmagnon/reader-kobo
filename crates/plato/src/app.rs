@@ -12,13 +12,13 @@ use signal_hook::consts::SIGUSR1;
 use signal_hook::iterator::Signals;
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
-use plato_core::view::{View, Event, EntryId, EntryKind, ViewId, AppCmd, RenderData, RenderQueue, UpdateData};
+use plato_core::view::{View, Event, EntryId, ViewId, AppCmd, RenderData, RenderQueue, UpdateData};
 use plato_core::view::{handle_event, process_render_queue, wait_for_all};
 use plato_core::view::image_viewer::ImageViewer;
 use plato_core::view::common::{locate, locate_by_id, transfer_notifications, overlapping_rectangle};
 use plato_core::view::common::{toggle_input_history_menu, toggle_keyboard_layout_menu};
 use plato_core::view::frontlight::FrontlightWindow;
-use plato_core::view::menu::{Menu, MenuKind};
+use plato_core::view::menu::Menu;
 use plato_core::view::dictionary::Dictionary as DictionaryApp;
 use plato_core::view::calculator::Calculator;
 use plato_core::view::sketch::Sketch;
@@ -137,7 +137,6 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let battery = platform.battery()?;
 
-    let lightsensor = platform.light_sensor()?;
 
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let levels = settings.frontlight_levels;
@@ -159,7 +158,7 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
     let radio = if VOYAGE { None } else { platform.read_radio() }.unwrap_or(Radio::Off);
     let (wifi, action) = WifiManager::from_settings(&settings, radio, Instant::now());
     let mut context = Context::new(fb, rtc, library, settings,
-                                   fonts, battery, frontlight, lightsensor, wifi);
+                                   fonts, battery, frontlight, wifi);
     context.ssh = platform.ssh();
     Ok((context, action))
 }
@@ -1169,20 +1168,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     }
                 } else if !view.is::<Home>() {
                     break;
-                }
-            },
-            Event::TogglePresetMenu(rect, index) => {
-                if let Some(index) = locate_by_id(view.as_ref(), ViewId::PresetMenu) {
-                    let rect = *view.child(index).rect();
-                    view.children_mut().remove(index);
-                    rq.add(RenderData::expose(rect, UpdateMode::Gui));
-                } else {
-                    let preset_menu = Menu::new(rect, ViewId::PresetMenu, MenuKind::Contextual,
-                                                vec![EntryKind::Command("Remove".to_string(),
-                                                                        EntryId::RemovePreset(index))],
-                                                &mut context);
-                    rq.add(RenderData::new(preset_menu.id(), *preset_menu.rect(), UpdateMode::Gui));
-                    view.children_mut().push(Box::new(preset_menu) as Box<dyn View>);
                 }
             },
             Event::Show(ViewId::Frontlight) => {

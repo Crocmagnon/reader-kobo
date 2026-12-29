@@ -13,7 +13,6 @@ use crate::view::ViewId;
 use crate::helpers::{load_json, IsHidden};
 use crate::settings::Settings;
 use crate::frontlight::Frontlight;
-use crate::lightsensor::LightSensor;
 use crate::battery::Battery;
 use crate::geom::Rectangle;
 use crate::device::CURRENT_DEVICE;
@@ -41,7 +40,6 @@ pub struct Context {
     pub input_history: FxHashMap<ViewId, VecDeque<String>>,
     pub frontlight: Box<dyn Frontlight>,
     pub battery: Box<dyn Battery>,
-    pub lightsensor: Box<dyn LightSensor>,
     pub notices: Notices,
     pub kb_rect: Rectangle,
     pub rng: Xoroshiro128Plus,
@@ -58,7 +56,7 @@ pub struct Context {
 impl Context {
     pub fn new(fb: Box<dyn Framebuffer>, rtc: Option<Rtc>, library: Library,
                settings: Settings, fonts: Fonts, battery: Box<dyn Battery>,
-               frontlight: Box<dyn Frontlight>, lightsensor: Box<dyn LightSensor>,
+               frontlight: Box<dyn Frontlight>,
                wifi: WifiManager) -> Context {
         let dims = fb.dims();
         let rotation = CURRENT_DEVICE.transformed_rotation(fb.rotation());
@@ -68,7 +66,7 @@ impl Context {
         Context { fb, rtc, display: Display { dims, rotation },
                   library, settings, fonts, dictionaries: BTreeMap::new(),
                   keyboard_layouts: BTreeMap::new(), input_history: FxHashMap::default(),
-                  battery, frontlight, lightsensor,
+                  battery, frontlight,
                   kb_rect: Rectangle::default(), rng, plugged: false, covered: false,
                   shared: false, online, wifi, reader_hub: None, notices: Notices::default(), ssh: None }
     }

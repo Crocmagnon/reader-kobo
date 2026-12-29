@@ -340,17 +340,6 @@ pub fn lerp(a: f32, b: f32, t: f32) -> f32 {
     (1.0 - t) * a + t * b
 }
 
-// Returns the clockwise and anti-clockwise modulo p distance from a to b.
-#[inline]
-pub fn circular_distances(a: u16, mut b: u16, p: u16) -> (u16, u16) {
-    if b < a {
-        b += p;
-    }
-    let d0 = b - a;
-    let d1 = p - d0;
-    (d0, d1)
-}
-
 impl Point {
     pub fn new(x: i32, y: i32) -> Point {
         Point { x, y }

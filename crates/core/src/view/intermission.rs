@@ -594,7 +594,7 @@ pub(in crate::view) mod tests {
         let wifi = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::Off, Instant::now()).0;
         Context::new(Box::new(Pixmap::new(WIDTH as u32, HEIGHT as u32, 1)), None,
                      Library::new(library, LibraryMode::Database).unwrap(), Settings::default(), fonts(),
-                     Box::new(FakeBattery::new()), Box::new(LightLevels::default()), Box::new(0u16), wifi)
+                     Box::new(FakeBattery::new()), Box::new(LightLevels::default()), wifi)
     }
 
     /// The rectangles the screen is told to update for what `rq` holds.

@@ -3,18 +3,21 @@ use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
 use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::geom::Rectangle;
+use crate::geom::{Rectangle, BorderSpec};
+use crate::unit::scale_by_dpi;
 use crate::gesture::GestureEvent;
 use crate::input::{DeviceEvent, FingerStatus};
 use super::icon::ICONS_PIXMAPS;
 use super::label::Label;
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, Align};
+use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, Align, THICKNESS_MEDIUM};
 
 pub enum Face {
     Icon(&'static str),
     Text(String),
     /// A label on the left and its value on the right.
     Choice(String, String),
+    /// A label and a box, ticked while the screen is inverted.
+    Inversion(String),
 }
 
 /// A zone that inverts whole when touched, whatever it shows. Without an event it is greyed.
@@ -89,6 +92,27 @@ impl View for TouchZone {
                 let max_width = self.rect.width() as i32 - label.width - 3 * padding;
                 let value = font.plan(&format!("{value}  ›"), Some(max_width), None);
                 font.render(fb, foreground, &value, pt!(self.rect.max.x - padding - value.width, y));
+            },
+            Face::Inversion(ref label) => {
+                let dpi = CURRENT_DEVICE.dpi;
+                let ticked = fb.inverted();
+                let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
+                let padding = font.em() as i32;
+                let height = self.rect.height() as i32;
+                let y = self.rect.max.y - (height - font.x_heights.0 as i32) / 2;
+                let label = font.plan(label, None, None);
+                font.render(fb, foreground, &label, pt!(self.rect.min.x + padding, y));
+                let side = 2 * height / 5;
+                let corner = pt!(self.rect.max.x - padding - side, self.rect.min.y + (height - side) / 2);
+                fb.draw_rectangle_outline(&rect![corner, corner + pt!(side, side)],
+                                          &BorderSpec { thickness: scale_by_dpi(THICKNESS_MEDIUM, dpi) as u16,
+                                                        color: foreground });
+                if ticked {
+                    let pixmap = &ICONS_PIXMAPS["check_mark"];
+                    let dx = (side - pixmap.width as i32) / 2;
+                    let dy = (side - pixmap.height as i32) / 2;
+                    fb.draw_blended_pixmap(pixmap, corner + pt!(dx, dy), foreground);
+                }
             },
         }
     }

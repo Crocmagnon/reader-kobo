@@ -9,7 +9,6 @@ use plato_core::framebuffer::Framebuffer;
 use plato_core::frontlight::{Frontlight, LightLevels};
 #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::input::InputEvent;
-use plato_core::lightsensor::LightSensor;
 use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
@@ -32,7 +31,6 @@ pub trait Platform {
     /// `None`: the machine has no ssh server.
     fn ssh(&mut self) -> Option<Box<dyn Ssh>>;
     fn rtc(&mut self) -> Option<Rtc>;
-    fn light_sensor(&mut self) -> Result<Box<dyn LightSensor>, Error>;
     /// The next event; `None` if the queue is closed.
     fn next_event(&mut self, events: &Receiver<Event>, view: &dyn View, stage: Option<Stage>,
                   context: &mut Context) -> Option<Event>;
