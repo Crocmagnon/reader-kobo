@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
-use plato_core::sleep::{NetUp, Sleep, Stage, SUSPEND_WAIT_DELAY};
+use plato_core::sleep::{NetUp, Sleep, Stage};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use signal_hook::consts::SIGUSR1;
 use signal_hook::iterator::Signals;
@@ -376,7 +376,8 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     }
 
     let mut tasks: Vec<Task> = Vec::new();
-    let mut sleep = Sleep::default();
+    let sleep_delays = platform.sleep_delays();
+    let mut sleep = Sleep::new(sleep_delays);
     let mut history: Vec<HistoryItem> = Vec::new();
     let startup_book = if context.settings.resume_reading && context.settings.resume_in_book {
         context.settings.last_book.as_ref()
@@ -881,7 +882,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 if !CURRENT_DEVICE.may_suspend(charging) {
                     if !suspend_deferred {
                         println!("Not suspending while charging (battery: {:?}); retrying every {}s.",
-                                 status.ok().map(|v| v[0]), SUSPEND_WAIT_DELAY.as_secs());
+                                 status.ok().map(|v| v[0]), sleep_delays.retry.as_secs_f32());
                         suspend_deferred = true;
                     }
                     sleep.retry_suspend(&tx);
@@ -944,7 +945,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
 
                 context.shared = true;
                 tasks.clear();
-                sleep = Sleep::default();
+                sleep = Sleep::new(sleep_delays);
                 view.handle_event(&Event::Back, &tx, &mut bus, &mut rq, &mut context);
                 while let Some(mut item) = history.pop() {
                     item.view.handle_event(&Event::Back, &tx, &mut bus, &mut rq, &mut context);

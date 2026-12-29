@@ -1,0 +1,400 @@
+//! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
+//! charger and a low battery. The reader behaves as a Libra Colour, which does not suspend while
+//! charging. The device and the working directory are those of the process: one test at a time.
+
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
+use std::env;
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use plato_app::app::{self, ExitStatus};
+use plato_app::platform::Platform;
+use plato_core::anyhow::Error;
+use plato_core::battery::{Battery, Status};
+use plato_core::context::Context;
+use plato_core::framebuffer::{Framebuffer, Pixmap};
+use plato_core::frontlight::{Frontlight, LightLevels};
+use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
+use plato_core::lightsensor::LightSensor;
+use plato_core::rtc::Rtc;
+use plato_core::sleep::{Delays, Stage};
+use plato_core::ssh::Ssh;
+use plato_core::view::common::locate;
+use plato_core::view::intermission::Intermission;
+use plato_core::view::{EntryId, Event, View};
+use plato_core::wifi::{Action, Radio};
+
+const DELAYS: Delays = Delays { prepare: Duration::from_millis(100), retry: Duration::from_millis(200) };
+/// Several retries of the suspension.
+const SEVERAL_RETRIES: Duration = Duration::from_millis(1000);
+/// How long a step of a scenario may wait.
+const STEP_LIMIT: Duration = Duration::from_secs(10);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Call {
+    ApplyWifi(Action),
+    WaitForWifi,
+    Suspend,
+    Resume,
+}
+
+/// What the test and the reader's hardware share.
+#[derive(Clone)]
+struct Hardware {
+    capacity: Rc<Cell<f32>>,
+    status: Rc<Cell<Status>>,
+    light: Rc<Cell<LightLevels>>,
+    calls: Rc<RefCell<Vec<Call>>>,
+}
+
+impl Hardware {
+    fn new() -> Hardware {
+        Hardware {
+            capacity: Rc::new(Cell::new(50.0)),
+            status: Rc::new(Cell::new(Status::Discharging)),
+            light: Rc::default(),
+            calls: Rc::default(),
+        }
+    }
+
+    fn calls(&self) -> Vec<Call> {
+        self.calls.borrow().clone()
+    }
+
+    fn count(&self, call: Call) -> usize {
+        self.calls.borrow().iter().filter(|&&c| c == call).count()
+    }
+}
+
+struct TestBattery(Hardware);
+
+impl Battery for TestBattery {
+    fn capacity(&mut self) -> Result<Vec<f32>, Error> {
+        Ok(vec![self.0.capacity.get()])
+    }
+
+    fn status(&mut self) -> Result<Vec<Status>, Error> {
+        Ok(vec![self.0.status.get()])
+    }
+}
+
+struct TestFrontlight(Hardware);
+
+impl Frontlight for TestFrontlight {
+    fn set_intensity(&mut self, intensity: f32) {
+        self.0.light.set(LightLevels { intensity, ..self.0.light.get() });
+    }
+
+    fn set_warmth(&mut self, warmth: f32) {
+        self.0.light.set(LightLevels { warmth, ..self.0.light.get() });
+    }
+
+    fn levels(&self) -> LightLevels {
+        self.0.light.get()
+    }
+}
+
+/// What a step of a scenario sees, once the loop has nothing left to handle.
+struct Seen<'a> {
+    view: &'a dyn View,
+    stage: Option<Stage>,
+    context: &'a Context,
+}
+
+impl Seen<'_> {
+    fn sleep_screen(&self) -> bool {
+        locate::<Intermission>(self.view).is_some()
+    }
+}
+
+enum Step {
+    Send(Event),
+    /// Waits for the condition, described for the failure message.
+    Until(&'static str, Box<dyn FnMut(&Seen) -> bool>),
+    /// Lets time pass, the loop running.
+    Pause(Duration),
+    Do(Box<dyn FnMut(&Seen)>),
+}
+
+fn send(event: Event) -> Step {
+    Step::Send(event)
+}
+
+fn device(event: DeviceEvent) -> Step {
+    send(Event::Device(event))
+}
+
+fn until(what: &'static str, condition: impl FnMut(&Seen) -> bool + 'static) -> Step {
+    Step::Until(what, Box::new(condition))
+}
+
+fn then(action: impl FnMut(&Seen) + 'static) -> Step {
+    Step::Do(Box::new(action))
+}
+
+struct TestPlatform {
+    hardware: Hardware,
+    steps: VecDeque<Step>,
+    step_started: Instant,
+}
+
+impl TestPlatform {
+    fn next_step(&mut self) {
+        self.steps.pop_front();
+        self.step_started = Instant::now();
+    }
+}
+
+impl Platform for TestPlatform {
+    fn framebuffer(&mut self) -> Result<Box<dyn Framebuffer>, Error> {
+        Ok(Box::new(Pixmap::new(1264, 1680, 1)))
+    }
+
+    fn battery(&mut self) -> Result<Box<dyn Battery>, Error> {
+        Ok(Box::new(TestBattery(self.hardware.clone())))
+    }
+
+    fn frontlight(&mut self, levels: LightLevels) -> Result<Box<dyn Frontlight>, Error> {
+        self.hardware.light.set(levels);
+        Ok(Box::new(TestFrontlight(self.hardware.clone())))
+    }
+
+    fn start_inputs(&mut self, _context: &Context, _hub: &Sender<Event>) -> Option<Sender<InputEvent>> {
+        None
+    }
+
+    fn ssh(&mut self) -> Option<Box<dyn Ssh>> {
+        None
+    }
+
+    fn rtc(&mut self) -> Option<Rtc> {
+        None
+    }
+
+    fn light_sensor(&mut self) -> Result<Box<dyn LightSensor>, Error> {
+        Ok(Box::new(0u16))
+    }
+
+    fn next_event(&mut self, events: &Receiver<Event>, view: &dyn View, stage: Option<Stage>,
+                  context: &mut Context) -> Option<Event> {
+        loop {
+            let what = match self.steps.front() {
+                Some(Step::Until(what, _)) => what,
+                _ => "the queue of events to empty",
+            };
+            assert!(self.step_started.elapsed() < STEP_LIMIT,
+                    "stuck for {STEP_LIMIT:?} waiting for {what}; sleep stage {stage:?}, calls {:?}",
+                    self.hardware.calls());
+            // A step sees the result of all that happened before it.
+            if let Ok(event) = events.try_recv() {
+                return Some(event);
+            }
+            let seen = Seen { view, stage, context };
+            match self.steps.front_mut() {
+                Some(Step::Send(event)) => {
+                    let event = event.clone();
+                    self.next_step();
+                    return Some(event);
+                },
+                Some(Step::Until(_, condition)) => if condition(&seen) {
+                    self.next_step();
+                    continue;
+                },
+                Some(Step::Pause(duration)) => if self.step_started.elapsed() >= *duration {
+                    self.next_step();
+                    continue;
+                },
+                Some(Step::Do(action)) => {
+                    action(&seen);
+                    self.next_step();
+                    continue;
+                },
+                None => panic!("the loop goes on after the last step of the scenario"),
+            }
+            if let Ok(event) = events.recv_timeout(Duration::from_millis(5)) {
+                return Some(event);
+            }
+        }
+    }
+
+    fn apply_wifi(&mut self, action: Action, _hub: &Sender<Event>) {
+        self.hardware.calls.borrow_mut().push(Call::ApplyWifi(action));
+    }
+
+    fn wait_for_wifi(&mut self) {
+        self.hardware.calls.borrow_mut().push(Call::WaitForWifi);
+    }
+
+    fn read_radio(&self) -> Option<Radio> {
+        None
+    }
+
+    fn log_signal(&self) {}
+
+    fn essid(&self) -> String {
+        String::new()
+    }
+
+    fn sleep_delays(&self) -> Delays {
+        DELAYS
+    }
+
+    fn suspend(&mut self) {
+        self.hardware.calls.borrow_mut().push(Call::Suspend);
+    }
+
+    fn resume(&mut self) {
+        self.hardware.calls.borrow_mut().push(Call::Resume);
+    }
+}
+
+/// The reader of this process, alone to run, with new settings and an empty library in its
+/// working directory.
+fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
+    static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let mut dir = DIR.lock().unwrap_or_else(PoisonError::into_inner);
+    let path = dir.get_or_insert_with(|| {
+        // Before anything reads `CURRENT_DEVICE`.
+        env::set_var("PRODUCT", "monza");
+        env::set_var("MODEL_NUMBER", "390");
+        for name in ["PLATO_USB_RESULT", "PLATO_UPDATE_REFUSED", "READER_KOBO_DIR"] {
+            env::remove_var(name);
+        }
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("main_loop");
+        fs::remove_dir_all(&path).ok();
+        fs::create_dir_all(&path).unwrap();
+        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for name in ["css", "fonts", "icons", "keyboard-layouts"] {
+            symlink(repository.join(name), path.join(name)).unwrap();
+        }
+        env::set_current_dir(&path).unwrap();
+        path
+    });
+    let library = path.join("library");
+    fs::remove_dir_all(&library).ok();
+    fs::create_dir(&library).unwrap();
+    fs::write("Settings.toml", format!(r#"
+selected-library = 0
+wifi = "always"
+frontlight = true
+sleep-cover = true
+
+[frontlight-levels]
+intensity = 40.0
+warmth = 20.0
+
+[battery]
+warn = 10.0
+power-off = 3.0
+
+[[libraries]]
+name = "Test"
+path = "{}"
+mode = "database"
+"#, library.display())).unwrap();
+    (dir, Hardware::new())
+}
+
+fn run(hardware: &Hardware, steps: Vec<Step>) -> ExitStatus {
+    let mut platform = TestPlatform { hardware: hardware.clone(), steps: steps.into(), step_started: Instant::now() };
+    let status = app::run(&mut platform).unwrap();
+    assert!(platform.steps.is_empty(), "the loop ended {} steps before the end of the scenario",
+            platform.steps.len());
+    status
+}
+
+fn lit(hardware: &Hardware) -> (f32, f32) {
+    let levels = hardware.light.get();
+    (levels.intensity, levels.warmth)
+}
+
+#[test]
+fn closing_the_cover_suspends_and_opening_it_wakes_up() {
+    let (_dir, hardware) = reader();
+    let [asleep, suspended, awake] = [(); 3].map(|_| hardware.clone());
+    let suspensions = Rc::new(Cell::new(0));
+    let before = suspensions.clone();
+    let [after, awake_since] = [(); 2].map(|_| hardware.clone());
+    let status = run(&hardware, vec![
+        then(move |_| assert_eq!(lit(&asleep), (40.0, 20.0))),
+        device(DeviceEvent::CoverOn),
+        then(|seen| assert!(seen.sleep_screen(), "no sleep screen over the closed cover")),
+        until("the suspension", move |_| suspended.count(Call::Resume) > 0),
+        then(move |seen| {
+            assert!(seen.sleep_screen());
+            assert_eq!(lit(&awake), (0.0, 0.0), "the light stayed on");
+            let calls = awake.calls();
+            assert!(calls.starts_with(&[
+                Call::ApplyWifi(Action::SwitchOn),
+                Call::ApplyWifi(Action::SwitchOff),
+                Call::WaitForWifi,
+                Call::Suspend,
+                Call::Resume,
+            ]), "{calls:?}");
+        }),
+        device(DeviceEvent::CoverOff),
+        then(move |seen| {
+            assert_eq!(seen.stage, None, "still asleep with the cover open");
+            assert!(!seen.sleep_screen(), "the sleep screen stayed");
+            assert_eq!(lit(&after), (40.0, 20.0), "the light did not come back");
+            assert_eq!(after.calls().last(), Some(&Call::ApplyWifi(Action::SwitchOn)));
+            before.set(after.count(Call::Suspend));
+        }),
+        Step::Pause(SEVERAL_RETRIES),
+        then(move |_| assert_eq!(awake_since.count(Call::Suspend), suspensions.get(), "suspended again after the wake-up")),
+        device(DeviceEvent::CoverOn),
+        then(|seen| assert!(seen.sleep_screen(), "the cover works only once")),
+        device(DeviceEvent::CoverOff),
+        then(|seen| assert_eq!(seen.stage, None, "still asleep after the second opening")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    assert!(status == ExitStatus::Quit);
+}
+
+#[test]
+fn asleep_on_the_charger_it_waits_until_it_runs_on_battery() {
+    let (_dir, hardware) = reader();
+    hardware.status.set(Status::Charging);
+    let [charging, unplugged, suspended] = [(); 3].map(|_| hardware.clone());
+    let status = run(&hardware, vec![
+        device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released }),
+        until("the end of the preparation", |seen| seen.stage == Some(Stage::Suspending)),
+        Step::Pause(SEVERAL_RETRIES),
+        then(move |seen| {
+            assert_eq!(seen.stage, Some(Stage::Suspending));
+            assert!(seen.sleep_screen());
+            assert_eq!(charging.count(Call::Suspend), 0, "suspended while charging");
+            unplugged.status.set(Status::Discharging);
+        }),
+        until("the suspension once on battery", move |_| suspended.count(Call::Suspend) > 0),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    assert!(status == ExitStatus::Quit);
+}
+
+#[test]
+fn a_low_battery_warns_then_powers_off() {
+    const WARNING: &str = "The battery capacity is getting low.";
+    let (_dir, hardware) = reader();
+    let [low, empty] = [(); 2].map(|_| hardware.clone());
+    let status = run(&hardware, vec![
+        send(Event::CheckBattery),
+        then(move |seen| {
+            assert_eq!(seen.context.notices.message(), None, "warned with half a battery");
+            low.capacity.set(8.0);
+        }),
+        send(Event::CheckBattery),
+        then(move |seen| {
+            assert_eq!(seen.context.notices.message(), Some(WARNING));
+            empty.capacity.set(2.0);
+        }),
+        send(Event::CheckBattery),
+    ]);
+    assert!(status == ExitStatus::PowerOff);
+}
