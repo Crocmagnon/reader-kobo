@@ -17,7 +17,6 @@ use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::geom::Axis;
 use plato_core::gesture::{GestureEvent, gesture_events};
 use plato_core::input::{DeviceEvent, FingerStatus, ButtonCode, ButtonStatus, InputEvent};
-use plato_core::lightsensor::LightSensor;
 use plato_core::pt;
 use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
@@ -219,10 +218,6 @@ impl Platform for EmulatorPlatform {
 
     fn rtc(&mut self) -> Option<Rtc> {
         None
-    }
-
-    fn light_sensor(&mut self) -> Result<Box<dyn LightSensor>, Error> {
-        Ok(Box::new(0u16))
     }
 
     fn next_event(&mut self, events: &Receiver<Event>, view: &dyn View, stage: Option<Stage>,

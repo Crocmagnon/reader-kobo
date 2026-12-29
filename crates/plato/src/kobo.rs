@@ -19,7 +19,6 @@ use plato_core::input::{InputEvent, usb_events, raw_events, device_events};
 use plato_core::gesture::gesture_events;
 #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::frontlight::{Frontlight, LightLevels, StandardFrontlight, NaturalFrontlight, PremixedFrontlight};
-use plato_core::lightsensor::{LightSensor, KoboLightSensor};
 #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::battery::{Battery, KoboBattery};
 use plato_core::device::CURRENT_DEVICE;
@@ -284,15 +283,6 @@ impl Platform for Kobo {
         Rtc::new(RTC_DEVICE)
             .map_err(|e| eprintln!("Can't open RTC device: {:#}.", e))
             .ok()
-    }
-
-    fn light_sensor(&mut self) -> Result<Box<dyn LightSensor>, Error> {
-        let lightsensor = if CURRENT_DEVICE.has_lightsensor() {
-            Box::new(KoboLightSensor::new().context("can't create light sensor")?) as Box<dyn LightSensor>
-        } else {
-            Box::new(0u16) as Box<dyn LightSensor>
-        };
-        Ok(lightsensor)
     }
 
     fn next_event(&mut self, events: &Receiver<Event>, _view: &dyn View, _stage: Option<Stage>,

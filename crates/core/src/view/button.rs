@@ -17,7 +17,6 @@ pub struct Button {
     event: Event,
     text: String,
     active: bool,
-    pub disabled: bool,
     toggled: Option<bool>,
 }
 
@@ -30,14 +29,8 @@ impl Button {
             event,
             text,
             active: false,
-            disabled: false,
             toggled: None,
         }
-    }
-
-    pub fn disabled(mut self, value: bool) -> Button {
-        self.disabled = value;
-        self
     }
 
     pub fn toggle(mut self, value: bool) -> Button {
@@ -53,7 +46,7 @@ impl Button {
 impl View for Button {
     fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
         match *evt {
-            Event::Device(DeviceEvent::Finger { status, position, .. }) if !self.disabled => {
+            Event::Device(DeviceEvent::Finger { status, position, .. }) => {
                 match status {
                     FingerStatus::Down if self.rect.includes(position) => {
                         self.active = true;
@@ -72,9 +65,7 @@ impl View for Button {
                 }
             },
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
-                if !self.disabled {
-                    bus.push_back(self.event.clone());
-                }
+                bus.push_back(self.event.clone());
                 true
             },
             _ => false,
@@ -89,7 +80,7 @@ impl View for Button {
         } else {
             TEXT_NORMAL
         };
-        let foreground = if self.disabled { scheme[2] } else { scheme[1] };
+        let foreground = scheme[1];
 
         let border_radius = scale_by_dpi(BORDER_RADIUS_LARGE, dpi) as i32;
         let border_thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as u16;

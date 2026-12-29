@@ -1,5 +1,3 @@
-mod preset;
-
 use std::env;
 use std::ops::Index;
 use std::fmt::{self, Debug};
@@ -14,8 +12,6 @@ use crate::color::{Color, BLACK};
 use crate::device::CURRENT_DEVICE;
 use crate::unit::mm_to_px;
 use crate::wifi::WifiMode;
-
-pub use self::preset::{LightPreset, guess_frontlight};
 
 pub const SETTINGS_PATH: &str = "Settings.toml";
 #[cfg(all(target_arch = "arm", target_env = "musl"))]
@@ -145,8 +141,6 @@ pub struct Settings {
     #[serde(serialize_with = "persisted_libraries")]
     pub libraries: Vec<LibrarySettings>,
     pub intermissions: Intermissions,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub frontlight_presets: Vec<LightPreset>,
     pub home: HomeSettings,
     pub reader: ReaderSettings,
     pub import: ImportSettings,
@@ -724,7 +718,6 @@ impl Default for Settings {
             calculator: CalculatorSettings::default(),
             battery: BatterySettings::default(),
             frontlight_levels: LightLevels::default(),
-            frontlight_presets: Vec::new(),
             max_warmth: 100.0,
             google_translate_server: "https://translate.googleapis.com".to_string(),
             save_to_library: None,
@@ -781,6 +774,14 @@ impl Default for Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frontlight_presets_of_an_earlier_version_load_and_are_forgotten() {
+        let settings: Settings = toml::from_str(
+            "[[frontlight-presets]]\ntimestamp = 480\n\n\
+             [frontlight-presets.frontlightLevels]\nintensity = 10.0\nwarmth = 0.0\n").unwrap();
+        assert!(!toml::to_string(&settings).unwrap().contains("frontlight-presets"));
+    }
 
     /// The reader has no themes any more: the list is kept for who goes back to Plato.
     #[test]

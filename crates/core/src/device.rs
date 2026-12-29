@@ -277,11 +277,6 @@ impl Device {
         self.frontlight_kind() != FrontlightKind::Standard
     }
 
-    pub fn has_lightsensor(&self) -> bool {
-        matches!(self.model,
-                 Model::AuraONE | Model::AuraONELimEd)
-    }
-
     pub fn has_gyroscope(&self) -> bool {
         matches!(self.model,
                  Model::Forma | Model::Forma32GB | Model::LibraH2O | Model::Elipsa |

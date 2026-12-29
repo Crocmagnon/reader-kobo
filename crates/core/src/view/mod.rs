@@ -32,8 +32,6 @@ pub mod intermission;
 pub mod sleep_status;
 pub mod frontlight;
 pub mod light_gesture;
-pub mod presets_list;
-pub mod preset;
 pub mod stepper_row;
 pub mod menu;
 pub mod menu_entry;
@@ -493,7 +491,6 @@ pub enum Event {
     RedrawSlider(Id),
     ToggleInputHistoryMenu(ViewId, Rectangle),
     ToggleBookMenu(Rectangle, usize),
-    TogglePresetMenu(Rectangle, usize),
     SubMenu(Rectangle, Vec<EntryKind>, MenuKind),
     ProcessLine(LineOrigin, String),
     History(CycleDir, bool),
@@ -528,10 +525,7 @@ pub enum Event {
     BatteryTick,
     ToggleFrontlight,
     Load(PathBuf),
-    LoadPreset(usize),
     Scroll(i32),
-    Save,
-    Guess,
     CheckBattery,
     /// A one-off use of the network: switches the radio on if the use allows it.
     RequestNetwork(Use),
@@ -606,7 +600,6 @@ pub enum ViewId {
     BookMenu,
     LibraryMenu,
     PageMenu,
-    PresetMenu,
     MarginCropperMenu,
     SearchMenu,
     QrCode,
@@ -751,7 +744,6 @@ pub enum EntryId {
     ToggleSelectDirectory(PathBuf),
     SetStatus(PathBuf, SimpleStatus),
     SearchAuthor(String),
-    RemovePreset(usize),
     FirstColumn(FirstColumn),
     LibraryView(LibraryView),
     ApplyCroppings(usize, PageScheme),

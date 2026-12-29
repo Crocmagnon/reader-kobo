@@ -6,7 +6,6 @@ use serde::{Serialize, Deserialize};
 pub use self::standard::StandardFrontlight;
 pub use self::natural::NaturalFrontlight;
 pub use self::premixed::PremixedFrontlight;
-use crate::geom::lerp;
 
 #[derive(Debug, Copy, Clone, Serialize, Deserialize)]
 pub struct LightLevels {
@@ -19,15 +18,6 @@ impl Default for LightLevels {
         LightLevels {
             intensity: 50.0,
             warmth: 0.0,
-        }
-    }
-}
-
-impl LightLevels {
-    pub fn interpolate(self, other: Self, t: f32) -> Self {
-        LightLevels {
-            intensity: lerp(self.intensity, other.intensity, t),
-            warmth: lerp(self.warmth, other.warmth, t),
         }
     }
 }

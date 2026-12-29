@@ -63,13 +63,13 @@ use crate::view::search_bar::SearchBar;
 use crate::view::keyboard::Keyboard;
 use crate::view::menu::{Menu, MenuKind};
 use crate::view::menu_entry::MenuEntry;
+use crate::view::frontlight::FrontlightWindow;
 use crate::view::notification::Notification;
-use crate::settings::{guess_frontlight, FinishedAction, SouthEastCornerAction, BottomRightGestureAction, SouthStripAction, WestStripAction, EastStripAction, ProgressBarSettings};
+use crate::settings::{FinishedAction, SouthEastCornerAction, BottomRightGestureAction, SouthStripAction, WestStripAction, EastStripAction, ProgressBarSettings};
 use crate::settings::{DEFAULT_FONT_FAMILY, DEFAULT_TEXT_ALIGN, DEFAULT_LINE_HEIGHT, DEFAULT_MARGIN_WIDTH};
 use crate::settings::{HYPHEN_PENALTY, STRETCH_TOLERANCE};
 use crate::settings::{CssStyle, SETTINGS_PATH};
 use crate::helpers::save_toml;
-use crate::frontlight::LightLevels;
 use crate::gesture::GestureEvent;
 use crate::document::{Document, open, Location, TextLocation, BoundedText, Neighbors, BYTES_PER_PAGE, relayout_position, RelayoutAnchor, scaled_page, kept_position};
 use crate::document::{TocEntry, SimpleTocEntry, TocLocation, annotations_as_html, bookmarks_as_html};
@@ -3639,22 +3639,7 @@ impl View for Reader {
                         },
                     },
                     DiagDir::SouthWest => {
-                        if context.settings.frontlight_presets.len() > 1 {
-                            if context.settings.frontlight {
-                                let lightsensor_level = if CURRENT_DEVICE.has_lightsensor() {
-                                    context.lightsensor.level().ok()
-                                } else {
-                                    None
-                                };
-                                if let Some(ref frontlight_levels) = guess_frontlight(lightsensor_level, &context.settings.frontlight_presets) {
-                                    let LightLevels { intensity, warmth } = *frontlight_levels;
-                                    context.frontlight.set_intensity(intensity);
-                                    context.frontlight.set_warmth(warmth);
-                                }
-                            }
-                        } else {
-                            hub.send(Event::ToggleFrontlight).ok();
-                        }
+                        hub.send(Event::ToggleFrontlight).ok();
                     },
                 };
                 true
@@ -5452,6 +5437,9 @@ impl View for Reader {
 
         // Otherwise a box laid out in landscape would leave its buttons off a portrait screen.
         if let Some(index) = locate_by_id(self, ViewId::PositionDialog) {
+            self.children[index].resize(rect, hub, rq, context);
+        }
+        if let Some(index) = locate::<FrontlightWindow>(self) {
             self.children[index].resize(rect, hub, rq, context);
         }
 

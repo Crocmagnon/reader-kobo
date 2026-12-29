@@ -148,7 +148,7 @@ The following swipe sequences are recognized:
 - Arrow west/east: go to the previous/next chapter in normal mode, the first/last results in search mode.
 - Arrow north/south: start searching text backward/forward.
 - Top left/right corner: go to the previous/next bookmark.
-- Bottom left corner: guess the frontlight if there's more than two frontlight presets defined, toggle the frontlight otherwise.
+- Bottom left corner: toggle the frontlight.
 - Bottom right corner: toggle the dithering mode.
 
 When **not** in *custom* zoom mode, the following diagonal swipe sequences are recognized:
@@ -224,7 +224,7 @@ You can select a menu entry *without closing the menu* by tapping and holding it
 
 ## Top bar
 
-The frontlight can be toggled by holding the frontlight icon.
+The frontlight can be toggled by holding the frontlight icon. Tapping it opens the frontlight window: the intensity and warmth sliders, and *Invert Colors*. Tap outside the window to close it.
 
 ## Bottom bar
 
