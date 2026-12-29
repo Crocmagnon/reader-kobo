@@ -274,7 +274,8 @@ mod tests {
     impl Drag {
         /// 0 to 100 over a track 1000 px wide.
         fn new() -> Drag {
-            let library = TempDir::new("slider");
+            // Unique: tests of one process run side by side.
+            let library = TempDir::new(&format!("slider-{}", ID_FEEDER.next()));
             let context = context(&library);
             let width = 1000 + scale_by_dpi(VALUE_WIDTH, CURRENT_DEVICE.dpi) as i32;
             let slider = Slider::new(rect![0, 0, width, 100], SliderId::LightIntensity, 0.0, 0.0, 100.0, 1.0);
