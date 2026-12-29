@@ -98,6 +98,9 @@ impl View for LabeledIcon {
     }
 
     fn resize(&mut self, rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, _context: &mut Context) {
+        if let Event::ToggleNear(_, ref mut event_rect) = self.event {
+            *event_rect = rect;
+        }
         self.rect = rect;
     }
 
@@ -111,5 +114,28 @@ impl View for LabeledIcon {
 
     fn id(&self) -> Id {
         self.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::ViewId;
+    use crate::view::intermission::tests::context;
+
+    #[test]
+    fn a_menu_opens_where_the_icon_was_moved() {
+        let (hub, _events) = std::sync::mpsc::channel();
+        let (mut bus, mut rq) = (Bus::new(), RenderQueue::new());
+        let library = TempDir::new("labeled-icon");
+        let mut context = context(&library);
+        let (old, new) = (rect![0, 0, 300, 100], rect![500, 700, 800, 800]);
+        let mut icon = LabeledIcon::new("margin", old, Event::ToggleNear(ViewId::MarginWidthMenu, old),
+                                        "8".to_string());
+        icon.resize(new, &hub, &mut rq, &mut context);
+        let tap = Event::Gesture(GestureEvent::Tap(pt!(600, 750)));
+        crate::view::handle_event(&mut icon, &tap, &hub, &mut bus, &mut rq, &mut context);
+        assert!(matches!(bus.front(), Some(Event::ToggleNear(_, rect)) if *rect == new), "{bus:?}");
     }
 }
