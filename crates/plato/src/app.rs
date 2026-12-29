@@ -134,7 +134,6 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let battery = platform.battery()?;
 
-
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let levels = settings.frontlight_levels;
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]

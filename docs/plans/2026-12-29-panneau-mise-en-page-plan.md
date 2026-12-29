@@ -108,7 +108,7 @@
 Conception : « Modale de luminosité ».
 
 - [x] Scénario de bout en bout ou test vu en échec d'abord : modale ouverte, « Invert Colors » bascule l'inversion et son état affiché, modale toujours ouverte ; un `Settings.toml` avec `frontlight-presets` se charge ; le geste de coin bascule la lumière même avec deux préréglages dans le fichier.
-- [x] Implémenter ; retirer le code des préréglages, `doc/` et `CHANGELOG.md` à jour ; captures en portrait et en paysage.
+- [x] Implémenter ; retirer le code des préréglages, `doc/` à jour ; captures en portrait et en paysage.
 - [ ] Relecture, essai sur liseuse.
 
 ### Tâche 7 : le menu hamburger, PR 4 (#167), empilée sur la PR 3
