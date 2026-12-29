@@ -46,7 +46,9 @@ pub struct Slider {
     /// The value of the last drawing asked for, and when.
     drawn: f32,
     drawn_at: Instant,
-    redraw_scheduled: bool,
+    /// The drawing after which a later one was asked for. Not a flag to clear on receipt: going
+    /// to sleep, the sleep screen takes the event.
+    redraw_after: Option<Instant>,
 }
 
 impl Slider {
@@ -64,7 +66,7 @@ impl Slider {
             last_x: -1,
             drawn: value,
             drawn_at: Instant::now(),
-            redraw_scheduled: false,
+            redraw_after: None,
         }
     }
 
@@ -111,8 +113,8 @@ impl Slider {
         let wait = REDRAW_INTERVAL.saturating_sub(self.drawn_at.elapsed());
         if wait.is_zero() {
             self.draw(RenderData::no_wait(self.id, self.rect, UpdateMode::FastMono), rq);
-        } else if !self.redraw_scheduled {
-            self.redraw_scheduled = true;
+        } else if self.redraw_after != Some(self.drawn_at) {
+            self.redraw_after = Some(self.drawn_at);
             let (hub, id) = (hub.clone(), self.id);
             thread::spawn(move || {
                 thread::sleep(wait);
@@ -167,7 +169,6 @@ impl View for Slider {
                 }
             },
             Event::RedrawSlider(id) if id == self.id => {
-                self.redraw_scheduled = false;
                 if self.active {
                     self.draw_dragged(hub, rq);
                 }
@@ -329,6 +330,18 @@ mod tests {
         let jitter = scale_by_dpi(10.0, CURRENT_DEVICE.dpi) as i32;
         assert_eq!(drag.finger(FingerStatus::Motion, 700 + jitter - 1).0, Vec::<f32>::new());
         assert_eq!(drag.finger(FingerStatus::Up, 700 + jitter + 1).0, vec![shown]);
+    }
+
+    #[test]
+    fn a_redraw_taken_by_the_sleep_screen_does_not_silence_the_next_ones() {
+        let mut drag = Drag::new();
+        drag.finger(FingerStatus::Down, 500);
+        drag.finger(FingerStatus::Motion, 600);
+        drag.events.recv_timeout(Duration::from_secs(5)).expect("a redraw, never delivered");
+        drag.finger(FingerStatus::Up, 600);
+        drag.finger(FingerStatus::Down, 700);
+        drag.finger(FingerStatus::Motion, 800);
+        drag.events.recv_timeout(Duration::from_secs(5)).expect("a redraw to be asked for");
     }
 
     #[test]
