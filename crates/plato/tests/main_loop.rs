@@ -639,14 +639,15 @@ fn a_book_that_reopens_slowly_shows_the_timer_on_white() {
     let size = fs::copy(epub, library.join("book.epub")).unwrap();
     let file = FileInfo { path: PathBuf::from("book.epub"), kind: "epub".to_string(), size };
     let in_long_chapter = ReaderInfo { current_page: 20_000, ..ReaderInfo::default() };
+    // With its layout in the cache, the book would open at once, without the timer:
+    // a file in place of the cache's directory prevents any write to it.
+    fs::write(library.join(".layout-cache"), "").unwrap();
     let in_book = || until("the book", |seen| seen.page().is_some());
     run(&hardware, vec![
         send(Event::Open(Box::new(Info { file, reader: Some(in_long_chapter), ..Info::default() }))),
         in_book(),
         send(Event::Select(EntryId::Quit)),
     ]);
-    // With its layout in the cache, the book opens at once, without the timer.
-    fs::remove_dir_all(library.join(".layout-cache")).unwrap();
 
     let updates = Rc::new(RefCell::new(Vec::new()));
     run_on(Box::new(BlankScreen::new(updates.clone())), &hardware, vec![
