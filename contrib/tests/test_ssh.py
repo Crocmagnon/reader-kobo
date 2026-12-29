@@ -167,6 +167,17 @@ class SshScriptTests(unittest.TestCase):
         self.assertEqual(self.running(), [])
         self.assert_boot("disabled")
 
+    def test_a_failed_setup_stops_the_server_even_if_reader_kobo_is_gone(self):
+        self.boot("enabled")
+        self.process(100, "sshd: /usr/sbin/sshd [listener]")
+        self.keys.unlink()
+        reader, writer = os.pipe()
+        os.close(reader)
+        self.addCleanup(os.close, writer)
+        subprocess.run(["sh", str(self.root / "scripts" / "ssh.sh"), "on"], stdout=writer, stderr=writer, timeout=20)
+        self.assertEqual(self.running(), [])
+        self.assert_boot("disabled")
+
     def test_a_server_that_does_not_start_is_not_left_for_the_next_boot(self):
         (self.root / "init-fails").write_text("")
         self.assertEqual(self.run_ssh("on"), (1, "ÉCHEC : sshd ne démarre pas. SSH est désactivé."))

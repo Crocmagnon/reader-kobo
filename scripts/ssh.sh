@@ -51,15 +51,15 @@ disable() {
 }
 
 # A server that could not be set up is turned off: its configuration may be the original one,
-# which lets anyone in.
+# which lets anyone in. Nothing is printed before: if reader-kobo is gone, printing ends the script.
 abort() {
-	disable && echo "ÉCHEC : $1. SSH est désactivé."
+	MESSAGE=$(disable) && MESSAGE="ÉCHEC : $1. SSH est désactivé."
+	printf '%s\n' "$OUTPUT" "$MESSAGE"
 	exit 1
 }
 
 start() {
 	if ! OUTPUT=$(sh "$HERE/setup-ssh.sh" "$KEYS" 2>&1); then
-		printf '%s\n' "$OUTPUT"
 		REASON=$(printf '%s\n' "$OUTPUT" | sed -n 's/^ÉCHEC : \(.*\)\. SSH n.est pas réglé\.$/\1/p')
 		abort "${REASON:-réglage impossible}"
 	fi
