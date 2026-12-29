@@ -1,21 +1,15 @@
-use std::fs::File;
 use std::env;
 use std::thread;
-use std::process::{Command, Stdio};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::LazyLock;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
-use plato_core::wifi::{self, Action, Radio, WifiManager};
+use plato_core::wifi::{Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
 use plato_core::sleep::{NetUp, Sleep, Stage, SUSPEND_WAIT_DELAY};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use plato_core::chrono::Local;
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-use plato_core::framebuffer::{KoboFramebuffer1, KoboFramebuffer2};
 use plato_core::view::{View, Event, EntryId, EntryKind, ViewId, AppCmd, RenderData, RenderQueue, UpdateData};
 use plato_core::view::{handle_event, process_render_queue, wait_for_all};
 use plato_core::view::image_viewer::ImageViewer;
@@ -30,19 +24,16 @@ use plato_core::view::touch_events::TouchEvents;
 use plato_core::view::rotation_values::RotationValues;
 use plato_core::document::sys_info_as_html;
 use plato_core::input::{DeviceEvent, FingerStatus, PowerSource, ButtonCode, ButtonStatus, VAL_RELEASE, VAL_PRESS};
-use plato_core::input::{usb_events, display_rotate_event, button_scheme_event};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-use plato_core::input::{raw_events, device_events};
-use plato_core::gesture::{GestureEvent, gesture_events};
+use plato_core::input::{display_rotate_event, button_scheme_event};
+use plato_core::gesture::GestureEvent;
+#[cfg(all(target_arch = "arm", target_env = "musl"))]
+use plato_core::gesture::gesture_events;
 use plato_core::helpers::{load_toml, save_toml};
 use plato_core::settings::{LastBook, ButtonScheme, Settings, SETTINGS_PATH, RotationLock, IntermKind};
+#[cfg(all(target_arch = "arm", target_env = "musl"))]
 use plato_core::frontlight::Frontlight;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-use plato_core::frontlight::{StandardFrontlight, NaturalFrontlight, PremixedFrontlight};
-use plato_core::lightsensor::{LightSensor, KoboLightSensor};
+#[cfg(all(target_arch = "arm", target_env = "musl"))]
 use plato_core::battery::Battery;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-use plato_core::battery::KoboBattery;
 use plato_core::geom::{Rectangle, DiagDir, Region};
 use plato_core::view::home::Home;
 use plato_core::view::reader::Reader;
@@ -50,40 +41,19 @@ use plato_core::view::dialog::Dialog;
 use plato_core::view::intermission::Intermission;
 use plato_core::view::notification::{self, wifi_connected, Band, Notification};
 use plato_core::device::{CURRENT_DEVICE, Orientation};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-use plato_core::device::FrontlightKind;
 use plato_core::library::Library;
 use plato_core::font::Fonts;
-use plato_core::rtc::Rtc;
 use plato_core::context::Context;
 use plato_core::reader_hub::{ui as reader_hub, worker::Notice};
 use plato_core::view::translate::Translate;
 use plato_core::view::wikipedia::Wiki;
+use crate::platform::Platform;
 
 #[cfg(all(target_arch = "arm", target_env = "musl"))]
 use plato_core::framebuffer::voyage::VoyageFramebuffer;
 
 const VOYAGE: bool = cfg!(all(target_arch = "arm", target_env = "musl"));
 pub const APP_NAME: &str = "Plato";
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-const FB_DEVICE: &str = "/dev/fb0";
-const RTC_DEVICE: &str = "/dev/rtc0";
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-const TOUCH_INPUTS: [&str; 5] = ["/dev/input/by-path/platform-2-0010-event",
-                                 "/dev/input/by-path/platform-1-0038-event",
-                                 "/dev/input/by-path/platform-1-0010-event",
-                                 "/dev/input/by-path/platform-0-0010-event",
-                                 "/dev/input/event1"];
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-const BUTTON_INPUTS: [&str; 4] = ["/dev/input/by-path/platform-gpio-keys-event",
-                                  "/dev/input/by-path/platform-ntx_event0-event",
-                                  "/dev/input/by-path/platform-mxckpd-event",
-                                  "/dev/input/event0"];
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-const POWER_INPUTS: [&str; 3] = ["/dev/input/by-path/platform-bd71828-pwrkey.6.auto-event",
-                                 "/dev/input/by-path/platform-bd71828-pwrkey.4.auto-event",
-                                 "/dev/input/by-path/platform-bd71828-pwrkey-event"];
-
 
 const BATTERY_REFRESH_INTERVAL: Duration = Duration::from_secs(299);
 /// A version on trial after an update validates itself once its first screen has been up this
@@ -109,10 +79,8 @@ struct HistoryItem {
 }
 
 /// Also the action to carry out for the Wi-Fi manager's start.
-fn build_context(fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), Error> {
-    let rtc = if VOYAGE { None } else { Rtc::new(RTC_DEVICE)
-                  .map_err(|e| eprintln!("Can't open RTC device: {:#}.", e))
-                  .ok() };
+fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), Error> {
+    let rtc = if VOYAGE { None } else { platform.rtc() };
     let path = Path::new(SETTINGS_PATH);
     let mut settings = if path.exists() {
         load_toml::<Settings, _>(path).context("can't load settings")?
@@ -165,25 +133,14 @@ fn build_context(fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), 
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     let battery: Box<dyn Battery> = Box::new(crate::kindle::KindleBattery::new()?);
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-    let battery = Box::new(KoboBattery::new().context("can't create battery")?) as Box<dyn Battery>;
+    let battery = platform.battery()?;
 
-    let lightsensor = if CURRENT_DEVICE.has_lightsensor() {
-        Box::new(KoboLightSensor::new().context("can't create light sensor")?) as Box<dyn LightSensor>
-    } else {
-        Box::new(0u16) as Box<dyn LightSensor>
-    };
+    let lightsensor = platform.light_sensor()?;
 
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     let levels = settings.frontlight_levels;
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-    let frontlight = match CURRENT_DEVICE.frontlight_kind() {
-        FrontlightKind::Standard => Box::new(StandardFrontlight::new(levels.intensity)
-                                        .context("can't create standard frontlight")?) as Box<dyn Frontlight>,
-        FrontlightKind::Natural => Box::new(NaturalFrontlight::new(levels.intensity, levels.warmth)
-                                        .context("can't create natural frontlight")?) as Box<dyn Frontlight>,
-        FrontlightKind::Premixed => Box::new(PremixedFrontlight::new(levels.intensity, levels.warmth)
-                                        .context("can't create premixed frontlight")?) as Box<dyn Frontlight>,
-    };
+    let frontlight = platform.frontlight(levels)?;
 
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     let frontlight = {
@@ -197,7 +154,7 @@ fn build_context(fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), 
     };
 
     // The Voyage reports its radio through `VoyageWifi`.
-    let radio = if VOYAGE { Radio::Off } else { read_radio() };
+    let radio = if VOYAGE { None } else { platform.read_radio() }.unwrap_or(Radio::Off);
     let (wifi, action) = WifiManager::from_settings(&settings, radio, Instant::now());
     Ok((Context::new(fb, rtc, library, settings,
                      fonts, battery, frontlight, lightsensor, wifi), action))
@@ -216,9 +173,9 @@ fn schedule_task(id: TaskId, event: Event, delay: Duration, hub: &Sender<Event>,
     });
 }
 
-fn wake(sleep: &mut Sleep, view: &mut dyn View, hub: &Sender<Event>, rq: &mut RenderQueue, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
+fn wake(sleep: &mut Sleep, view: &mut dyn View, platform: &mut dyn Platform, hub: &Sender<Event>, rq: &mut RenderQueue, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
     let action = sleep.wake(view, hub, rq, context);
-    apply_wifi(action, "wake-up", context, voyage_wifi);
+    apply_wifi(action, "wake-up", platform, hub, context, voyage_wifi);
 }
 
 fn power_off(view: &mut dyn View, history: &mut Vec<HistoryItem>, updating: &mut Vec<UpdateData>, context: &mut Context) {
@@ -233,28 +190,9 @@ fn power_off(view: &mut dyn View, history: &mut Vec<HistoryItem>, updating: &mut
     context.fb.update(interm.rect(), UpdateMode::Full).ok();
 }
 
-type Job = Box<dyn FnOnce() + Send>;
-
-/// Runs the Kobo's Wi-Fi scripts one after the other, off the UI thread: switching the radio on
-/// takes seconds.
-static WIFI_SCRIPTS: LazyLock<Sender<Job>> = LazyLock::new(|| {
-    let (tx, rx) = mpsc::channel::<Job>();
-    thread::spawn(move || rx.into_iter().for_each(|job| job()));
-    tx
-});
-/// Scripts sent and not finished yet: meanwhile the interface's state is in flux.
-static WIFI_SCRIPTS_PENDING: AtomicUsize = AtomicUsize::new(0);
-
-/// Waits until the Wi-Fi scripts sent so far have run.
-fn wait_for_wifi_scripts() {
-    let (done, finished) = mpsc::channel();
-    WIFI_SCRIPTS.send(Box::new(move || { done.send(()).ok(); })).ok();
-    finished.recv().ok();
-}
-
 /// Carries out what the Wi-Fi manager decided, and logs it with its `reason`. The manager's
 /// state is updated at once; the Kobo's scripts run later, in order, on their own thread.
-fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
+fn apply_wifi(action: Option<Action>, reason: &str, platform: &mut dyn Platform, hub: &Sender<Event>, context: &mut Context, voyage_wifi: Option<&Sender<bool>>) {
     let Some(action) = action else { return };
     wifi_events::announce(action, reason, context);
     if let Some(wifi) = voyage_wifi {
@@ -264,67 +202,7 @@ fn apply_wifi(action: Option<Action>, reason: &str, context: &mut Context, voyag
         }
         return;
     }
-    WIFI_SCRIPTS_PENDING.fetch_add(1, Ordering::SeqCst);
-    WIFI_SCRIPTS.send(Box::new(move || {
-        run_wifi_script(action);
-        WIFI_SCRIPTS_PENDING.fetch_sub(1, Ordering::SeqCst);
-    })).ok();
-}
-
-fn run_wifi_script(action: Action) {
-    match action {
-        Action::SwitchOn => {
-            Command::new("scripts/wifi-enable.sh").status().ok();
-        },
-        Action::SwitchOff => {
-            Command::new("scripts/wifi-disable.sh").status().ok();
-        },
-        Action::Scan => {
-            // Fails quietly if the interface is still coming up.
-            let interface = env::var("INTERFACE").unwrap_or_default();
-            for command in ["scan", "reassociate"] {
-                Command::new("wpa_cli").args(["-i", &interface, command])
-                       .stdout(Stdio::null()).stderr(Stdio::null())
-                       .status().ok();
-            }
-        },
-    }
-}
-
-/// The Kobo's radio: on when its interface is up, connected when it has a default route.
-fn read_radio() -> Radio {
-    let Ok(interface) = env::var("INTERFACE") else { return Radio::Off };
-    let up = std::fs::read_to_string(format!("/sys/class/net/{interface}/flags")).ok()
-                .and_then(|f| i64::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok())
-                .is_some_and(|flags| flags & 1 != 0);
-    if !up {
-        return Radio::Off;
-    }
-    let routed = std::fs::read_to_string("/proc/net/route")
-                     .is_ok_and(|r| wifi::has_default_route(&r, &interface));
-    if routed {
-        let level = std::fs::read_to_string("/proc/net/wireless").ok()
-                        .and_then(|w| wifi::signal_level(&w, &interface));
-        Radio::Connected(level)
-    } else {
-        Radio::On
-    }
-}
-
-/// Logs what the driver reports about the signal, once per connection: the signal level shown
-/// comes from `/proc/net/wireless`, whose scale differs between Wi-Fi drivers.
-fn log_signal() {
-    thread::spawn(|| {
-        let interface = env::var("INTERFACE").unwrap_or_default();
-        let wireless = std::fs::read_to_string("/proc/net/wireless").unwrap_or_default();
-        let line = wireless.lines().find(|l| l.trim_start().starts_with(&format!("{interface}:")))
-                           .unwrap_or("none").trim().to_string();
-        let poll = Command::new("wpa_cli").args(["-i", &interface, "signal_poll"]).output()
-                          .map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
-                          .unwrap_or_default();
-        eprintln!("wifi: {} signal: /proc/net/wireless: {line}; signal_poll: {poll}",
-                  Local::now().format("%Y-%m-%d %H:%M:%S"));
-    });
+    platform.apply_wifi(action, hub);
 }
 
 #[derive(PartialEq, Eq)]
@@ -356,7 +234,7 @@ fn ask_voyage_usb(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Conte
 }
 
 #[derive(PartialEq)]
-enum ExitStatus {
+pub enum ExitStatus {
     Quit,
     VoyageUsb { reenter: bool },
     Restart,
@@ -365,7 +243,7 @@ enum ExitStatus {
     PowerOff,
 }
 
-pub fn run() -> Result<(), Error> {
+pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     let mut inactive_since = Instant::now();
     // Set while a MediaTek Kobo waits for its cable to go before sleeping.
     let mut suspend_deferred = false;
@@ -378,11 +256,7 @@ pub fn run() -> Result<(), Error> {
         (Box::new(framebuffer) as Box<dyn Framebuffer>, rotation)
     };
     #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-    let mut fb: Box<dyn Framebuffer> = if CURRENT_DEVICE.mark() != 8 {
-        Box::new(KoboFramebuffer1::new(FB_DEVICE).context("can't create framebuffer")?)
-    } else {
-        Box::new(KoboFramebuffer2::new(FB_DEVICE).context("can't create framebuffer")?)
-    };
+    let mut fb = platform.framebuffer()?;
 
     let initial_rotation = CURRENT_DEVICE.transformed_rotation(fb.rotation());
     let startup_rotation = CURRENT_DEVICE.startup_rotation();
@@ -392,7 +266,7 @@ pub fn run() -> Result<(), Error> {
 
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     let plato_sleep = env::var("PLATO_VOYAGE_POWER").as_deref() == Ok("plato-sleep");
-    let (mut context, wifi_action) = build_context(fb).context("can't build context")?;
+    let (mut context, wifi_action) = build_context(platform, fb).context("can't build context")?;
 
     context.plugged = context.battery.status().is_ok_and(|v| v[0].is_wired());
 
@@ -417,32 +291,6 @@ pub fn run() -> Result<(), Error> {
         None::<Sender<plato_core::input::InputEvent>>,
         gesture_events(plato_core::input::voyage::events(plato_core::device::kindle::current()?, voyage_buttons.clone(), voyage_rotation)?),
     );
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
-    let (raw_sender, touch_screen) = {
-        let mut paths = Vec::new();
-        for ti in &TOUCH_INPUTS {
-            if Path::new(ti).exists() {
-                paths.push(ti.to_string());
-                break;
-            }
-        }
-        for bi in &BUTTON_INPUTS {
-            if Path::new(bi).exists() {
-                paths.push(bi.to_string());
-                break;
-            }
-        }
-        for pi in &POWER_INPUTS {
-            if Path::new(pi).exists() {
-                paths.push(pi.to_string());
-                break;
-            }
-        }
-
-        let (sender, raw_receiver) = raw_events(paths);
-        (Some(sender), gesture_events(device_events(raw_receiver, context.display, context.settings.button_scheme)))
-
-    };
 
     let (tx, rx) = mpsc::channel();
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
@@ -465,20 +313,15 @@ pub fn run() -> Result<(), Error> {
         });
         listeners
     };
-    let tx2 = tx.clone();
+    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
+    let raw_sender = platform.start_inputs(&context, &tx);
+    #[cfg(all(target_arch = "arm", target_env = "musl"))]
+    {
+        let tx2 = tx.clone();
 
-    thread::spawn(move || {
-        while let Ok(evt) = touch_screen.recv() {
-            tx2.send(evt).ok();
-        }
-    });
-
-    if !VOYAGE {
-        let usb_port = usb_events();
-        let tx3 = tx.clone();
         thread::spawn(move || {
-            while let Ok(evt) = usb_port.recv() {
-                tx3.send(Event::Device(evt)).ok();
+            while let Ok(evt) = touch_screen.recv() {
+                tx2.send(evt).ok();
             }
         });
     }
@@ -511,7 +354,7 @@ pub fn run() -> Result<(), Error> {
 
     context.fb.set_inverted(context.settings.inverted);
 
-    apply_wifi(wifi_action, "start", &mut context, voyage_wifi.as_ref());
+    apply_wifi(wifi_action, "start", platform, &tx, &mut context, voyage_wifi.as_ref());
     let mut radio_watch = RadioWatch::new(context.wifi.radio(), tx.clone());
 
     if !VOYAGE {
@@ -592,18 +435,18 @@ pub fn run() -> Result<(), Error> {
     // The radio check runs once the previous event is fully handled, whichever way its arm ended.
     let mut signal_logged = !VOYAGE && matches!(context.wifi.radio(), Radio::Connected(_));
     if signal_logged {
-        log_signal();
+        platform.log_signal();
     }
     while let Some(mut evt) = next_event.take().or_else(|| {
         if radio_watch.changed(context.wifi.radio()) {
             let connected = matches!(context.wifi.radio(), Radio::Connected(_));
             if connected && !signal_logged && !VOYAGE {
-                log_signal();
+                platform.log_signal();
             }
             signal_logged = connected;
             return Some(Event::WifiChanged);
         }
-        rx.recv().ok()
+        platform.next_event(&rx, view.as_ref(), sleep.stage(), &mut context)
     }) {
         #[cfg(feature = "page-profiling")]
         let _tap = if let Event::ProfileTap(point, released) = evt {
@@ -814,7 +657,7 @@ pub fn run() -> Result<(), Error> {
                         }
 
                         if sleep.stage().is_some() {
-                            wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                            wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         } else {
                             sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
                                               &tx, &mut bus, &mut rq, &mut context);
@@ -849,7 +692,7 @@ pub fn run() -> Result<(), Error> {
                         }
 
                         if sleep.stage().is_some() {
-                            wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                            wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                         }
                     },
                     DeviceEvent::NetUp => {
@@ -867,13 +710,7 @@ pub fn run() -> Result<(), Error> {
                         if reach == NetUp::Worker {
                             continue;
                         }
-                        let essid = if VOYAGE {
-                            String::new()
-                        } else {
-                            Command::new("scripts/essid.sh").output()
-                                    .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                                    .unwrap_or_default()
-                        };
+                        let essid = if VOYAGE { String::new() } else { platform.essid() };
                         context.notices.push(wifi_connected(&essid));
                         if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
                             view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
@@ -903,7 +740,7 @@ pub fn run() -> Result<(), Error> {
                             },
                             PowerSource::Host => {
                                 if sleep.stage().is_some() {
-                                    wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                                    wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                                 }
 
                                 if context.settings.auto_share {
@@ -935,7 +772,7 @@ pub fn run() -> Result<(), Error> {
                             if suspend_deferred {
                                 tx.send(Event::Suspend).ok();
                             } else if !context.covered {
-                                wake(&mut sleep, view.as_mut(), &tx, &mut rq, &mut context, voyage_wifi.as_ref());
+                                wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context, voyage_wifi.as_ref());
                             }
                         } else {
                             tx.send(Event::BatteryTick).ok();
@@ -1005,15 +842,15 @@ pub fn run() -> Result<(), Error> {
                     trial.validate();
                 }
                 let action = sleep.prepare(view.as_mut(), &tx, &mut rq, &mut context);
-                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
+                apply_wifi(action, "suspend", platform, &tx, &mut context, voyage_wifi.as_ref());
             },
             Event::ReaderHub(Notice::SleepDone(seq, status)) => {
                 let action = sleep.sync_over(seq, status, view.as_mut(), &tx, &mut rq, &mut context);
-                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
+                apply_wifi(action, "suspend", platform, &tx, &mut context, voyage_wifi.as_ref());
             },
             Event::SleepSyncLimit(seq) => {
                 let action = sleep.sync_limit(seq, view.as_mut(), &tx, &mut rq, &mut context);
-                apply_wifi(action, "suspend", &mut context, voyage_wifi.as_ref());
+                apply_wifi(action, "suspend", platform, &tx, &mut context, voyage_wifi.as_ref());
             },
             Event::Suspend => {
                 if sleep.stage() != Some(Stage::Suspending) {
@@ -1044,17 +881,13 @@ pub fn run() -> Result<(), Error> {
                     });
                 }
                 // The radio switched off at PrepareSuspend must be off before sleeping.
-                wait_for_wifi_scripts();
+                platform.wait_for_wifi();
                 let before = Local::now();
                 println!("{}", before.format("Went to sleep on %B %-d, %Y at %H:%M:%S."));
-                Command::new("scripts/suspend.sh")
-                        .status()
-                        .ok();
+                platform.suspend();
                 let after = Local::now();
                 println!("{}", after.format("Woke up on %B %-d, %Y at %H:%M:%S."));
-                Command::new("scripts/resume.sh")
-                        .status()
-                        .ok();
+                platform.resume();
                 inactive_since = Instant::now();
                 // If the wake is legitimate, the retry will be cancelled by `wake`.
                 sleep.retry_suspend(&tx);
@@ -1108,7 +941,7 @@ pub fn run() -> Result<(), Error> {
                     view = item.view;
                 }
                 let action = context.wifi.suspend();
-                apply_wifi(action, "USB sharing", &mut context, voyage_wifi.as_ref());
+                apply_wifi(action, "USB sharing", platform, &tx, &mut context, voyage_wifi.as_ref());
 
                 let interm = Intermission::new(context.fb.rect(), IntermKind::Share, &context);
                 rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
@@ -1415,11 +1248,10 @@ pub fn run() -> Result<(), Error> {
             },
             Event::RequestNetwork(..) | Event::WifiPoll | Event::Select(EntryId::SetWifiMode(..)) |
             Event::ReaderHub(Notice::WantWifi { .. }) => {
-                // The Voyage reports its radio by itself; while a script runs, the interface may
-                // not show its result yet.
-                let read = || (!VOYAGE && WIFI_SCRIPTS_PENDING.load(Ordering::SeqCst) == 0).then(read_radio);
+                // The Voyage reports its radio by itself.
+                let read = || if VOYAGE { None } else { platform.read_radio() };
                 let (action, reason) = wifi_events::handle(&evt, &mut context, &tx, read);
-                apply_wifi(action, reason, &mut context, voyage_wifi.as_ref());
+                apply_wifi(action, reason, platform, &tx, &mut context, voyage_wifi.as_ref());
             },
             Event::Select(EntryId::TakeScreenshot) => {
                 let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");
@@ -1505,7 +1337,7 @@ pub fn run() -> Result<(), Error> {
     }
 
     // USB sharing, restart, power off: the scripts already decided run before Plato exits.
-    wait_for_wifi_scripts();
+    platform.wait_for_wifi();
 
     if exit_status == ExitStatus::Restart {
         wait_for_all(&mut updating, &mut context);
@@ -1530,32 +1362,11 @@ pub fn run() -> Result<(), Error> {
     let path = Path::new(SETTINGS_PATH);
     save_toml(&context.settings, path).context("can't save settings")?;
 
-    match exit_status {
-        ExitStatus::VoyageUsb { reenter } => {
-            let path = env::var_os("PLATO_VOYAGE_USB_REQUEST")
-                .context("Voyage launcher cannot request USB storage")?;
-            std::fs::write(path, if reenter { "reenter" } else { "connect" })
-                .context("requesting stock USB storage")?;
-        },
-        ExitStatus::Share => {
-            File::create("/tmp/plato_usb_share").context("can't request USB sharing")?;
-            // Settings already contain the live levels for the next launch.
-            if context.settings.frontlight {
-                context.frontlight.set_intensity(0.0);
-                context.frontlight.set_warmth(0.0);
-            }
-        },
-        ExitStatus::Restart => {
-            File::create("/tmp/plato_restart").context("can't request Plato restart")?;
-        },
-        ExitStatus::Reboot => {
-            File::create("/tmp/reboot").ok();
-        },
-        ExitStatus::PowerOff => {
-            File::create("/tmp/power_off").ok();
-        },
-        _ => (),
+    // Settings already contain the live levels for the next launch.
+    if exit_status == ExitStatus::Share && context.settings.frontlight {
+        context.frontlight.set_intensity(0.0);
+        context.frontlight.set_warmth(0.0);
     }
 
-    Ok(())
+    Ok(exit_status)
 }

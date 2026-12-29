@@ -4,6 +4,10 @@ name = "plato"
 version = "0.9.45"
 edition = "2021"
 
+[lib]
+name = "plato_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "plato"
 path = "src/main.rs"
