@@ -8,7 +8,7 @@ use crate::view::slider::Slider;
 use crate::view::icon::Icon;
 use crate::view::labeled_icon::LabeledIcon;
 use crate::gesture::GestureEvent;
-use crate::input::DeviceEvent;
+use crate::input::{DeviceEvent, FingerStatus};
 use crate::unit::scale_by_dpi;
 use crate::geom::Rectangle;
 use crate::font::Fonts;
@@ -152,7 +152,9 @@ impl View for ToolBar {
             Event::Gesture(GestureEvent::Tap(center)) |
             Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => true,
             Event::Gesture(GestureEvent::Swipe { start, .. }) if self.rect.includes(start) => true,
-            Event::Device(DeviceEvent::Finger { position, .. }) if self.rect.includes(position) => true,
+            // Not the lifts: a slider dragged from above the bar waits for its own.
+            Event::Device(DeviceEvent::Finger { status, position, .. })
+                if status != FingerStatus::Up && self.rect.includes(position) => true,
             _ => false,
         }
     }

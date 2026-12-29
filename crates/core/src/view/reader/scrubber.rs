@@ -201,7 +201,11 @@ impl View for Scrubber {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::Neighbors;
+    use crate::input::FingerStatus;
     use crate::reader_hub::test_support::TempDir;
+    use crate::view::reader::bottom_bar::BottomBar;
+    use crate::view::reader::tool_bar::ToolBar;
     use crate::view::intermission::tests::context;
 
     #[test]
@@ -219,6 +223,32 @@ mod tests {
             let tap = Event::Gesture(GestureEvent::Tap(pt!(rect.max.x - 50, 60)));
             crate::view::handle_event(&mut scrubber, &tap, &hub, &mut bus, &mut rq, &mut context);
             assert!(matches!(bus.front(), Some(Event::GoTo(4))), "{synthetic}: {bus:?}");
+        }
+    }
+
+    #[test]
+    fn a_drag_lifted_over_another_bar_ends_on_the_slider() {
+        let library = TempDir::new("scrubber-lift");
+        let mut context = context(&library);
+        let (hub, _events) = std::sync::mpsc::channel();
+        let neighbors = Neighbors { has_previous_page: true, has_next_page: true };
+        let below = rect![0, 100, 1000, 300];
+        let bars: [Box<dyn View>; 2] = [
+            Box::new(BottomBar::new(below, 4, 100, String::new(), None, &neighbors, false)),
+            Box::new(ToolBar::new(below, None)),
+        ];
+        for mut bar in bars {
+            let mut scrubber = Scrubber::new(rect![0, 0, 1000, 100], 4, 100, false, true);
+            let mut bus = Bus::new();
+            for (status, y) in [(FingerStatus::Down, 50), (FingerStatus::Up, 150)] {
+                let event = Event::Device(DeviceEvent::Finger { id: 0, status, position: pt!(400, y), time: 0.0 });
+                // As the reader does: the bar, added after the slider, is asked first.
+                let mut rq = RenderQueue::new();
+                if !crate::view::handle_event(bar.as_mut(), &event, &hub, &mut bus, &mut rq, &mut context) {
+                    crate::view::handle_event(&mut scrubber, &event, &hub, &mut bus, &mut rq, &mut context);
+                }
+            }
+            assert!(matches!(bus.back(), Some(Event::Slider(_, _, FingerStatus::Up))), "{bus:?}");
         }
     }
 }
