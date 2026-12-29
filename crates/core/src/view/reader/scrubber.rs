@@ -29,7 +29,9 @@ pub struct Scrubber {
 }
 
 impl Scrubber {
-    pub fn new(rect: Rectangle, current_loc: usize, pages_count: usize, synthetic: bool, context: &Context) -> Scrubber {
+    /// `book`: the slider of a book, whose left button asks for a page number and which leaves
+    /// the search to the bottom bar.
+    pub fn new(rect: Rectangle, current_loc: usize, pages_count: usize, synthetic: bool, book: bool) -> Scrubber {
         let id = ID_FEEDER.next();
         let mut children = Vec::new();
         let dpi = CURRENT_DEVICE.dpi;
@@ -43,11 +45,12 @@ impl Scrubber {
 
         let label_width = 3 * side / 2;
         let left_rect = rect![rect.min.x, y, rect.min.x + label_width, rect.max.y];
-        let event = if synthetic {
-            if context.settings.themes.is_empty() { Event::Show(ViewId::ThemeDialog) }
-            else { Event::ToggleNear(ViewId::ThemeMenu, left_rect) }
-        } else { Event::Show(ViewId::TableOfContents) };
-        children.push(Box::new(Icon::new(if synthetic { "themes" } else { "toc" }, left_rect, event)) as Box<dyn View>);
+        let (name, event) = if book {
+            ("page-number", Event::Toggle(ViewId::GoToPage))
+        } else {
+            ("toc", Event::Show(ViewId::TableOfContents))
+        };
+        children.push(Box::new(Icon::new(name, left_rect, event)) as Box<dyn View>);
 
         let current_loc = if synthetic { current_loc } else { current_loc + 1 };
         let (current_page, pcount, min) =
@@ -76,8 +79,11 @@ impl Scrubber {
 
         let back_rect = rect![pt!(rect.max.x - side, y),
                               pt!(rect.max.x, rect.max.y)];
-        let back_icon = Icon::new("search", back_rect, Event::Show(ViewId::SearchBar));
-        children.push(Box::new(back_icon) as Box<dyn View>);
+        children.push(if book {
+            Box::new(Filler::new(back_rect, WHITE)) as Box<dyn View>
+        } else {
+            Box::new(Icon::new("search", back_rect, Event::Show(ViewId::SearchBar))) as Box<dyn View>
+        });
 
         Scrubber {
             id,

@@ -21,3 +21,7 @@ Le lecteur garde `relayout_anchor: Option<(ancre, page obtenue)>`. `relayout_pos
 - Il reste un recul d'une fraction de page à la première rotation après avoir tourné des pages, mais il n'est plus cumulatif.
 - Les autres relayouts (police, marges, alignement : `reader/mod.rs` ~2984, 3139, 3224, 3441, 3480, 3513, 3553) ont le même motif de recul ; leur calcul de position n'est pas changé ici.
 - L'ancre est oubliée à tout autre relayout (police, marges, alignement, interligne, graisse, CSS), parce qu'elle a été calculée dans une autre mise en page et pourrait faire sauter du texte.
+
+## Complément du 2026-12-29 : le panneau de mise en page
+
+L'ancre sert aussi aux changements faits dans le panneau de mise en page. Elle est oubliée à l'ouverture du panneau, puis réutilisée à chaque changement : la page de référence est celle affichée à l'ouverture, et cinq « + » suivis de cinq « − » y reviennent. Tourner une page panneau ouvert fait de la nouvelle page la référence. Le recul après les autres relayouts (retouches CSS) reste tel que décrit ci-dessus.

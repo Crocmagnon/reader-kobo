@@ -50,6 +50,10 @@ MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
 READER_SYNC = (1022, 160)     # "Synchroniser" in that menu
 CHAPTER_LABEL = (400, 1622)   # in the bottom bar: opens the table of contents
 CLOSE_TOC = (1206, 57)
+LAYOUT_BUTTON = (55, 1622)    # "Aa" in the bottom bar: opens the layout panel
+SIZE_DOWN = (873, 1069)       # on that panel, "Taille −"
+SIZE_UP = (1197, 1069)        # and "Taille +"
+ABOVE_PANEL = (632, 250)
 OUTSIDE_QUESTION = (632, 250)
 APPLICATIONS_ENTRY = (1000, 999)  # in the main menu
 DICTIONARY_ENTRY = (558, 999)     # in its submenu
@@ -212,6 +216,29 @@ def keeper_asks(ahead=None):
     pause()
     open_book(KEEPER)
     return here
+
+
+def open_layout_panel():
+    emu("tap", *PAGE_CENTER)
+    pause()
+    emu("tap", *LAYOUT_BUTTON)
+    wait(lambda: state()["panel"], "the layout panel")
+    pause()
+    shot("panel")
+
+
+def close_layout_panel():
+    emu("tap", *ABOVE_PANEL)
+    wait(lambda: not state()["panel"], "the panel to close")
+
+
+def font_size():
+    return state()["layout"]["font_size"]
+
+
+def step_size(button, size):
+    emu("tap", *button)
+    wait(lambda: font_size() == size, f"font size {size}")
 
 
 # --- reader-hub.
@@ -1315,6 +1342,68 @@ def notification_over_the_toc():
     close_book()
 
 
+def layout_for_every_book():
+    open_at_start(KEEPER)
+    forward()
+    page, size = state()["page"], font_size()
+    open_layout_panel()
+    assert state()["page"] == page, state()
+
+    # Tapped without waiting: none is lost, and going back gives the same page.
+    for _ in range(3):
+        emu("tap", *SIZE_UP)
+    wait(lambda: font_size() == size + 1.5, "three larger sizes")
+    shot("larger")
+    for _ in range(3):
+        emu("tap", *SIZE_DOWN)
+    wait(lambda: font_size() == size, "three smaller sizes")
+    assert state()["page"] == page, (page, state())
+
+    step_size(SIZE_UP, size + 0.5)
+    here = state()["page"]
+    forward()
+    page = state()["page"]
+    assert page != here and state()["panel"], state()
+    step_size(SIZE_DOWN, size)
+    step_size(SIZE_UP, size + 0.5)
+    assert state()["page"] == page, (page, state())
+
+    close_layout_panel()
+    pause()
+    shot("closed")
+    assert state()["page"] == page, (page, state())
+    saved = (WORK / "Settings.toml").read_text()
+    assert f"\nfont-size = {size + 0.5}\n" in saved, saved
+
+    # Another book, with a size of its own left by an earlier version: ignored.
+    close_book()
+    open_at_start(CLOCKMAKER)
+    forward()
+    path, page = state()["path"], state()["page"]
+    close_book()
+    stop_emulator(WORK)
+    books = json.loads((LIBRARY / ".metadata.json").read_text())
+    fp = next(fp for fp, book in books.items() if book["file"]["path"] == path)
+    state_file = LIBRARY / ".reading-states" / f"{fp}.json"
+    state_file.write_text(json.dumps({**json.loads(state_file.read_text()), "fontSize": 2 * size}))
+    before = last_sync()
+    start_emulator()
+    wait(lambda: last_sync() not in (None, before), "the startup sync")
+    pause()
+    open_at_start(CLOCKMAKER)
+    assert (state()["path"], font_size()) == (path, size + 0.5), state()
+    forward()
+    assert state()["page"] == page, (page, state())
+
+    open_layout_panel()
+    step_size(SIZE_DOWN, size)  # as the other scenarios expect it
+    emu("rotate", LANDSCAPE)
+    wait(lambda: not state()["panel"], "the rotation to close the panel")
+    emu("rotate", PORTRAIT)
+    time.sleep(2)
+    close_book()
+
+
 SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, book_reopened_after_restart,
@@ -1324,7 +1413,7 @@ SCENARIOS = [first_sync, read_then_close, finish_archives, mark_new_from_menu, r
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
              wake_during_the_sleep_sync, question_on_wake, question_after_waking,
              sleep_under_the_dictionary, sleep_cover_fills, notifications_take_turns,
-             notification_over_the_toc]
+             notification_over_the_toc, layout_for_every_book]
 
 
 # --- Setup and teardown.

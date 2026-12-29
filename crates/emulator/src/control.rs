@@ -13,9 +13,10 @@
 //!   radio is on)
 //! - `state` (one JSON line, read-only: `view` is `home`, `reader` or `other`; `status` is the
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
-//!   library's top directories); reader adds `path`, `page`, `pages` and `question`: null, or
-//!   the reader-hub position question, its `lines` and the centres of its `stay` and `go`
-//!   buttons). Every view has `notification` and `level` (the text of the bottom and top banners in
+//!   library's top directories); reader adds `path`, `page`, `pages`, `layout` (the settings
+//!   common to every book: `font_size`, `line_height`, `margin_width`), `panel` (the layout
+//!   panel is open) and `question`: null, or the reader-hub position question, its `lines` and
+//!   the centres of its `stay` and `go` buttons). Every view has `notification` and `level` (the text of the bottom and top banners in
 //!   sight, or null), `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
 //!   `sleep_screen` (shown over the view), `sleep_status` (the text of its banner, or null),
 //!   `light` (current intensity) and `radio` (`off`, `on` or `connected`)
@@ -99,10 +100,16 @@ fn state(view: &dyn View, context: &Context) -> serde_json::Value {
                 json!({"lines": dialog.lines(), "stay": centre(&buttons[0]), "go": centre(&buttons[1])})
             });
         json!({"view": "reader", "status": status, "path": path, "page": page, "pages": pages,
-               "question": question})
+               "question": question, "layout": layout(context),
+               "panel": locate_by_id(reader, ViewId::LayoutPanel).is_some()})
     } else {
         json!({"view": "other", "status": status})
     }
+}
+
+fn layout(context: &Context) -> serde_json::Value {
+    let reader = &context.settings.reader;
+    json!({"font_size": reader.font_size, "line_height": reader.line_height, "margin_width": reader.margin_width})
 }
 
 pub fn start(path: &str, ty: Sender<DeviceEvent>) -> Receiver<Request> {

@@ -1,5 +1,5 @@
 use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
+use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, ViewId};
 use crate::view::icon::Icon;
 use crate::view::filler::Filler;
 use crate::view::page_label::PageLabel;
@@ -18,6 +18,8 @@ pub struct BottomBar {
     rect: Rectangle,
     children: Vec<Box<dyn View>>,
     search_mode: bool,
+    /// The bar of a book: no page arrows.
+    book: bool,
     is_prev_disabled: bool,
     is_next_disabled: bool,
 }
@@ -78,6 +80,7 @@ impl BottomBar {
             rect,
             children,
             search_mode: false,
+            book: false,
             is_prev_disabled,
             is_next_disabled,
         }
@@ -95,6 +98,23 @@ impl BottomBar {
         self
     }
 
+    /// The layout panel, if `layout`, and the search take the place of the page arrows, and a
+    /// tap on the page number shows the page slider. The bar of a search stays as it is.
+    pub fn for_book(mut self, layout: bool) -> Self {
+        if self.search_mode { return self; }
+        self.book = true;
+        let rect = *self.children[0].rect();
+        self.children[0] = if layout {
+            Box::new(Icon::new("aa", rect, Event::Show(ViewId::LayoutPanel)))
+        } else {
+            Box::new(Filler::new(rect, WHITE))
+        };
+        let rect = *self.children[3].rect();
+        self.children[3] = Box::new(Icon::new("search", rect, Event::Show(ViewId::SearchBar)));
+        self.children[2].downcast_mut::<PageLabel>().unwrap().on_tap(Event::Toggle(ViewId::Scrubber));
+        self
+    }
+
     pub fn update_chapter_label(&mut self, title: String, progress: Option<f32>, rq: &mut RenderQueue) {
         let chapter_label = self.child_mut(1).downcast_mut::<ChapterLabel>().unwrap();
         chapter_label.update(title, progress, rq);
@@ -106,7 +126,7 @@ impl BottomBar {
     }
 
     pub fn update_icons(&mut self, neighbors: &Neighbors, rq: &mut RenderQueue) {
-        if self.search_mode { return; }
+        if self.search_mode || self.book { return; }
         let is_prev_disabled = !neighbors.has_previous_page;
 
         if self.is_prev_disabled != is_prev_disabled {

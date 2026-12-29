@@ -1,0 +1,159 @@
+use crate::metadata::TextAlign;
+use crate::settings::ReaderSettings;
+
+const MIN_LINE_HEIGHT: f32 = 1.0;
+const MAX_LINE_HEIGHT: f32 = 2.5;
+const MAX_FONT_WEIGHT: f32 = 3.0;
+const EPSILON: f32 = 1e-3;
+
+/// One of the `[reader]` settings that shape the pages of a book.
+#[derive(Debug, Clone, PartialEq)]
+pub enum LayoutSetting {
+    FontSize(f32),
+    LineHeight(f32),
+    MarginWidth(i32),
+    FontWeight(f32),
+    FontFamily(String),
+    TextAlign(TextAlign),
+}
+
+/// The settings changed one step at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stepper {
+    FontSize,
+    LineHeight,
+    MarginWidth,
+    FontWeight,
+}
+
+impl Stepper {
+    /// The neighbouring multiple of the step above or below the current value; `None` at the
+    /// bound.
+    pub fn next(self, up: bool, settings: &ReaderSettings) -> Option<LayoutSetting> {
+        let (value, min, max) = match self {
+            Stepper::FontSize => (settings.font_size, settings.min_font_size, settings.max_font_size),
+            Stepper::LineHeight => (settings.line_height, MIN_LINE_HEIGHT, MAX_LINE_HEIGHT),
+            Stepper::MarginWidth => (settings.margin_width as f32, settings.min_margin_width as f32,
+                                     settings.max_margin_width as f32),
+            Stepper::FontWeight => (settings.font_weight, -MAX_FONT_WEIGHT, MAX_FONT_WEIGHT),
+        };
+        if (up && value >= max - EPSILON) || (!up && value <= min + EPSILON) {
+            return None;
+        }
+        // Counted in steps: adding the step over and over would drift.
+        let per_unit = match self {
+            Stepper::FontSize | Stepper::FontWeight => 2.0,
+            Stepper::LineHeight => 10.0,
+            Stepper::MarginWidth => 1.0,
+        };
+        let steps = value * per_unit;
+        let steps = if up { (steps + EPSILON).floor() + 1.0 } else { (steps - EPSILON).ceil() - 1.0 };
+        let value = (steps / per_unit).clamp(min, max);
+        Some(match self {
+            Stepper::FontSize => LayoutSetting::FontSize(value),
+            Stepper::LineHeight => LayoutSetting::LineHeight(value),
+            Stepper::MarginWidth => LayoutSetting::MarginWidth(value as i32),
+            Stepper::FontWeight => LayoutSetting::FontWeight(value),
+        })
+    }
+
+    /// The current value, as shown in French.
+    pub fn text(self, settings: &ReaderSettings) -> String {
+        match self {
+            Stepper::FontSize => number(settings.font_size),
+            Stepper::LineHeight => number(settings.line_height),
+            Stepper::MarginWidth => format!("{} mm", settings.margin_width),
+            Stepper::FontWeight if settings.font_weight > 0.0 => format!("+{}", number(settings.font_weight)),
+            Stepper::FontWeight => number(settings.font_weight),
+        }
+    }
+}
+
+/// At most two decimals, none useless, a decimal comma and a true minus sign.
+fn number(value: f32) -> String {
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').replace('.', ",").replace('-', "\u{2212}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn settings(change: impl FnOnce(&mut ReaderSettings)) -> ReaderSettings {
+        let mut settings = ReaderSettings::default();
+        change(&mut settings);
+        settings
+    }
+
+    #[test]
+    fn an_off_grid_size_goes_to_the_neighbouring_multiple() {
+        let from = |size| settings(|s| s.font_size = size);
+        assert_eq!(Stepper::FontSize.next(true, &from(11.3)), Some(LayoutSetting::FontSize(11.5)));
+        assert_eq!(Stepper::FontSize.next(false, &from(11.3)), Some(LayoutSetting::FontSize(11.0)));
+        assert_eq!(Stepper::FontSize.next(true, &from(11.5)), Some(LayoutSetting::FontSize(12.0)));
+        assert_eq!(Stepper::FontSize.next(false, &from(11.5)), Some(LayoutSetting::FontSize(11.0)));
+    }
+
+    #[test]
+    fn nothing_beyond_the_bounds() {
+        let s = settings(|s| {
+            s.font_size = s.max_font_size;
+            s.line_height = 2.5;
+            s.margin_width = s.max_margin_width;
+            s.font_weight = 3.0;
+        });
+        let low = settings(|s| {
+            s.font_size = s.min_font_size;
+            s.line_height = 1.0;
+            s.margin_width = s.min_margin_width;
+            s.font_weight = -3.0;
+        });
+        for stepper in [Stepper::FontSize, Stepper::LineHeight, Stepper::MarginWidth, Stepper::FontWeight] {
+            assert_eq!(stepper.next(true, &s), None, "{stepper:?}");
+            assert!(stepper.next(false, &s).is_some(), "{stepper:?}");
+            assert_eq!(stepper.next(false, &low), None, "{stepper:?}");
+            assert!(stepper.next(true, &low).is_some(), "{stepper:?}");
+        }
+    }
+
+    #[test]
+    fn line_height_steps_do_not_drift() {
+        let mut s = settings(|s| s.line_height = 1.2);
+        let mut shown = Vec::new();
+        for _ in 0..13 {
+            match Stepper::LineHeight.next(true, &s) {
+                Some(LayoutSetting::LineHeight(value)) => s.line_height = value,
+                other => panic!("{other:?}"),
+            }
+            shown.push(Stepper::LineHeight.text(&s));
+        }
+        assert_eq!(shown[0], "1,3");
+        assert_eq!(s.line_height, 2.5);
+        assert_eq!(shown[12], "2,5");
+    }
+
+    #[test]
+    fn margins_and_weight_step_by_one_and_a_half() {
+        let s = settings(|s| {
+            s.margin_width = 5;
+            s.font_weight = 0.0;
+        });
+        assert_eq!(Stepper::MarginWidth.next(true, &s), Some(LayoutSetting::MarginWidth(6)));
+        assert_eq!(Stepper::MarginWidth.next(false, &s), Some(LayoutSetting::MarginWidth(4)));
+        assert_eq!(Stepper::FontWeight.next(true, &s), Some(LayoutSetting::FontWeight(0.5)));
+        assert_eq!(Stepper::FontWeight.next(false, &s), Some(LayoutSetting::FontWeight(-0.5)));
+    }
+
+    #[test]
+    fn values_are_written_in_french_without_useless_decimals() {
+        let text = |stepper: Stepper, s: ReaderSettings| stepper.text(&s);
+        assert_eq!(text(Stepper::FontSize, settings(|s| s.font_size = 11.5)), "11,5");
+        assert_eq!(text(Stepper::FontSize, settings(|s| s.font_size = 12.0)), "12");
+        assert_eq!(text(Stepper::FontSize, settings(|s| s.font_size = 11.25)), "11,25");
+        assert_eq!(text(Stepper::LineHeight, settings(|s| s.line_height = 1.2)), "1,2");
+        assert_eq!(text(Stepper::MarginWidth, settings(|s| s.margin_width = 5)), "5 mm");
+        assert_eq!(text(Stepper::FontWeight, settings(|s| s.font_weight = 0.0)), "0");
+        assert_eq!(text(Stepper::FontWeight, settings(|s| s.font_weight = 0.5)), "+0,5");
+        assert_eq!(text(Stepper::FontWeight, settings(|s| s.font_weight = -1.0)), "−1");
+    }
+}
