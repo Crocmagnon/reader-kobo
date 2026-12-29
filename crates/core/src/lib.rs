@@ -9,7 +9,7 @@ pub mod lightsensor;
 pub mod battery;
 pub mod input;
 pub mod helpers;
-mod dictionary;
+pub mod dictionary;
 mod translate;
 mod wikipedia;
 pub mod document;
