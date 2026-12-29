@@ -1,5 +1,5 @@
 #! /bin/sh
-# Restarts reader-kobo on the e-reader over ssh, as "Restart Plato" does (doc/SSH.md).
+# Restarts reader-kobo on the e-reader over ssh, as the main menu's "Restart" does (doc/SSH.md).
 [ $# -eq 1 ] || { echo "usage: $0 <ip>" >&2; exit 2; }
 # The remote command: it runs under busybox, nothing to install on the e-reader.
 # shellcheck disable=SC2016
@@ -12,7 +12,7 @@ CAUGHT=$(sed -n "s/^SigCgt:[[:space:]]*//p" "/proc/$OLD/status")
 # The mask is 64 bits, ash may only do 32: the low digits are enough. 0x200 is SIGUSR1 (10).
 LOW=${CAUGHT#"${CAUGHT%????}"}
 [ $((0x$LOW & 0x200)) -ne 0 ] ||
-	fail "this reader-kobo would be killed without saving: tap \"Restart Plato\" in the main menu instead"
+	fail "this reader-kobo would be killed without saving: tap \"Quit\" > \"Restart\" in the main menu instead"
 kill -USR1 "$OLD" || fail "cannot signal plato"
 i=0
 while [ $i -lt "${WAIT:-60}" ]; do

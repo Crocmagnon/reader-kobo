@@ -17,12 +17,11 @@ Table of Contents
    * [Top bar](#top-bar)
 * [Home &amp; Reader](#home--reader)
    * [Menus](#menus)
+   * [Main menu](#main-menu)
    * [Top bar](#top-bar-1)
    * [Bottom bar](#bottom-bar-2)
    * [Keyboard](#keyboard)
-* [Applications](#applications)
-   * [Dictionary](#dictionary)
-   * [Calculator](#calculator)
+* [Dictionary](#dictionary)
 * [Input Fields](#input-fields)
 * [Annex](#annex)
    * [Combination Sequences](#combination-sequences)
@@ -222,6 +221,18 @@ Tap the bottom left (SW) and top right (NE) corners together to take a screensho
 
 You can select a menu entry *without closing the menu* by tapping and holding it.
 
+## Main menu
+
+The menu icon at the right of the top bar opens it:
+
+- *Rotation*: what the gyroscope may do (*Auto*, *Portrait*, *Landscape*, *Ignore*; on devices that have one), and the screen orientation.
+- *Button Scheme*, on devices with page turn buttons.
+- *USB Connect*.
+- *System*: *About*, *System Info*, *SSH* ([if the firmware has the server](SSH.md)), and two troubleshooting screens, *Touch Events* and *Rotation Values*. The top-left *back arrow* leads back from those.
+- *Quit*: *Restart*, *Reboot* and *Quit*.
+
+The Wi-Fi setting is behind the Wi-Fi icon of the top bar, *Invert Colors* in the frontlight window.
+
 ## Top bar
 
 The frontlight can be toggled by holding the frontlight icon. Tapping it opens the frontlight window: the intensity and warmth sliders, and *Invert Colors*. Tap outside the window to close it.
@@ -247,15 +258,9 @@ Keyboard layouts are described through a JSON object with the following keys:
 - *keys*: description of each key on the keyboard. The following special key names (and abbreviations) are recognized: *Shift* (*Sft*), *Return* (*Ret*), *Alternate* (*Alt*), *Combine* (*Cmb*), *MoveFwd* (*MoveF*, *MF*), *MoveBwd* (*MoveB*, *MB*), *DelFwd* (*DelF*, *DF*), *DelBwd* (*DelB*, *DB*), *Space* (*Spc*). *▢* is used to indicate an output key.
 - *widths*: width/height ratio for each key. The key gap's ratio is 0.06.
 
-# Applications
+# Dictionary
 
-Applications can be launched from the *Applications* submenu of the main menu.
-
-You can go back to the previous view by tapping the top-left *back arrow*.
-
-## Dictionary
-
-*Dictionary* can be launched from the *Reader* view by tapping and holding a word or by making a text selection and tapping *Define* in the selection menu.
+*Dictionary* is launched from the *Reader* view by tapping and holding a word or by making a text selection and tapping *Define* in the selection menu. The top-left *back arrow* leads back to the book.
 
 Dictionaries will be searched recursively in the `dictionaries` directory. The supported format is *dictd*: `.dict.dz` (or `.dict`) and `.index`. The dictionary definitions can be styled by creating a stylesheet at `css/dictionary-user.css`. The definitions that aren't formatted with XML are wrapped inside a *pre* tag. The font size and margin width can be changed in the `[dictionary]` section of `Settings.toml`.
 
@@ -264,24 +269,6 @@ On a Kobo, `tools/install_dictionaries.py`, run on a computer while the e-reader
 You can select the search target by tapping the label in the bottom bar. You can set the input languages of a dictionary by tapping and holding the target's label. You can then provide a comma-separated list of IETF language tags (e.g.: *en, en-US, en-GB*). The book's language is compared by its primary language, ignoring case: *fr-FR*, *fra* and *French* all match *fr*.
 
 You can toggle the fuzzy search mode by tapping the related entry in the search menu (brought up by tapping the search icon). If it's enabled, the headwords that differ only slightly ([Levenshtein distance](https://en.wikipedia.org/wiki/Levenshtein_distance) ≤ 1) from the current query will be considered matches.
-
-## Calculator
-
-*Calculator* is a thin wrapper around [ivy](https://github.com/robpike/ivy), an APL-like calculator. A keyboard on the bottom accepts input. Pressing return sends the input to `ivy` and the response is displayed on the screen.
-
-To learn more about how to use `ivy`, type `)help`. For an introduction, type `)help intro`. To run the interactive demo, type `)demo`. An important point to keep in mind is that all binary operations are right-associative (like in APL or J), so `3*5+7` is parsed as `3*(5+7)` not `(3*5)+7`.
-
-You can back and forth in history by tapping on the buttons to the left and right of the input field respectively. `ivy`'s output can also be scrolled up or down.
-
-You can adjust the margin and font size by tapping on the buttons in the bottom bar.
-
-Here is an example of `ivy` code showing its conciseness. The code below appears in one of the screenshots of upstream Plato. It defines a binary operator `lab` that takes two inputs `a` and `b` and displays an `a` by `b` grid of Unicode characters.
-
-```j
-op a lab b = char 9584 + ? a b rho 2
-```
-
-You can add custom operators in a file called `lib.ivy` (alongside the `ivy` binary), if it exists, it will be loaded when the application starts.
 
 # Input Fields
 

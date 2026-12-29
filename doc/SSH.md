@@ -6,7 +6,7 @@ The commands below run on the computer, from the repository, in bash or fish. Re
 
 ## Turning it on
 
-The main menu's « SSH » entry, only there if the firmware has the server, says whether it is on, the address when the Wi-Fi is connected, and how many keys it accepts. It needs your public keys in `.adds/ssh/id.pub`, one per line (one per computer), put there once over USB:
+The « SSH » entry of the main menu's « System », only there if the firmware has the server, says whether it is on, the address when the Wi-Fi is connected, and how many keys it accepts. It needs your public keys in `.adds/ssh/id.pub`, one per line (one per computer), put there once over USB:
 
 ```sh
 mkdir -p <mount>/.adds/ssh
@@ -50,7 +50,7 @@ For an e-reader where reader-kobo is already installed.
    contrib/ssh/restart.sh <ip>
    ```
 
-   It saves the reading position and the settings, a book open included, and ends with a line that starts with `restarted`. It refuses when the running reader-kobo is too old for it: then, and at any time, tap « Restart Plato » in the main menu. From Nickel, opening « Reader hub » does the same, and so does the end of a USB share started from reader-kobo.
+   It saves the reading position and the settings, a book open included, and ends with a line that starts with `restarted`. It refuses when the running reader-kobo is too old for it: then, and at any time, tap « Quit » > « Restart » in the main menu. From Nickel, opening « Reader hub » does the same, and so does the end of a USB share started from reader-kobo.
 
    Your files in `.adds/reader-kobo` (dictionaries, styles, `config.sh`) are copied when the build is sent. Do not add or change any between sending and restarting: the new build would not have them.
 5. Check in `info.log` that the build was taken: `update: switched to dev`, then `dev validated` after 30 seconds. `not switching to dev` says why it was not.
