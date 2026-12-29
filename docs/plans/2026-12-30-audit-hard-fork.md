@@ -42,11 +42,12 @@ Total : ≈ 12 600 lignes si tout part, dont ≈ 9 000 de Rust (14 %) ; ≈ 12 3
 | Suppression | Entrées retirées |
 |---|---|
 | Translate et Wikipedia (1) | sous-menu « Online » de l'appui long |
+| Hooks (2) | « Toggle Select », visible seulement s'il y a un hook |
 | CSS tweaks (6) | « CSS tweaks » dans le menu du livre et, à l'appui long, le sous-menu « Debug » |
-| Bibliothèques (8) | « Copy To », « Move To » sur un livre ; « Filesystem » dans le menu de la bibliothèque |
+| Bibliothèques (8) | « Copy To », « Move To » sur un livre ; « Filesystem », visible seulement pour une bibliothèque en mode « fichiers » |
 | Zoom et défilement (9) | « Zoom Mode » et « Scroll Mode » dans le menu du livre |
 
-Le zoom et le défilement sont visibles aussi dans un EPUB : les retirer allège l'usage même si les
+« Zoom Mode » et « Scroll Mode » sont dans le menu d'un EPUB aussi, où le second n'a pas d'effet : les retirer allège l'usage même si les
 autres formats restent. Un pincement en diagonale ne zoomerait plus.
 
 ### Ce qui doit rester, malgré les apparences
@@ -89,11 +90,11 @@ essayé sur liseuse.
 | haute, mais rare | Les réglages et la liste des livres sont réécrits par-dessus l'ancien fichier (`helpers.rs:78`, `:95`) | batterie vide ou disque plein au mauvais moment : fichier coupé, reader-kobo ne démarre plus et rend la main à Nickel, jusqu'à une réparation par USB ou SSH | refus du fichier coupé prouvé ; suite de l'enchaînement lue dans le code |
 | haute, mais rare | Même écriture fragile pour l'état de lecture de chaque livre | reader-kobo démarre, mais ce livre perd sans message sa position, ses surlignages, ses notes et ses marque-pages | prouvé |
 | moyenne | Un `Settings.toml` vide est accepté | réglages perdus sans message, dont ceux de reader-hub | prouvé |
-| moyenne | Disque plein : l'erreur est perdue ou seulement notée, et la bibliothèque se croit enregistrée (`library.rs:943`) | des changements disparaissent au redémarrage | prouvé pour l'erreur perdue |
+| moyenne | Disque plein : l'erreur est perdue ou seulement notée, et la bibliothèque se croit enregistrée (`library.rs:947`) | des changements disparaissent au redémarrage | prouvé pour l'erreur perdue |
 | moyenne | Une feuille CSS qui s'arrête au milieu d'un sélecteur fait planter (`style.rs:77`) | le livre fait quitter reader-kobo, sauf si `ignore-document-css` est actif : c'est le cas de la Sage | prouvé |
 | moyenne | La position, les surlignages, les notes et les marque-pages ne sont enregistrés qu'à certains moments : surtout fermeture du livre, veille, synchro demandée depuis le livre, sortie | après un plantage, tout ce qui a été lu ou annoté depuis est perdu | lu |
 | faible | Livre anormal : police de 30 000 px, ou 10 000 balises HTML les unes dans les autres | plantage | prouvé sur PC |
-| faible | Un livre disparu du disque peut faire planter quand on l'ajoute, l'ouvre ou change son état (`library.rs:505`, `:830`, `:852`, `:862`) | plantage | soupçonné |
+| faible | Un livre disparu du disque peut faire planter à l'import, à l'ajout, ou quand on enregistre sa lecture, sa vignette ou son état (`library.rs:325`, `:505`, `:830`, `:852`, `:862`) | plantage | soupçonné |
 
 Ce qui résiste : chapitre vide, texte mal encodé, image absente, tableau vide, marges énormes. À la
 lecture, aucune coupure du réseau ne semble pouvoir faire planter, et un téléchargement interrompu ne
@@ -154,8 +155,8 @@ Faits au 2026-12-30 :
 > ralentit, et il n'y a rien en attente : c'est un bon moment.
 
 En pratique : l'écrire dans une décision (`docs/decisions/`), `docs/roadmap.md` et le `README.md` (qui
-promet de rester proche de l'amont) ; retirer de `renovate.json` la règle qui garde `Cargo.toml`
-identique à celui de thataboy ; reformater tout le code en une PR, puis ajouter `cargo fmt --check` aux
+promet de rester proche de l'amont et compare à lui) ; retirer de `renovate.json` la règle qui garde `Cargo.toml`
+identique à celui de thataboy, et le commentaire de `mise.toml` qui la rappelle ; reformater tout le code en une PR, puis ajouter `cargo fmt --check` aux
 contrôles de chaque commit ; garder l'accès à `thataboy/plato` pour y lire les nouveautés de temps en temps.
 
 ## Ordre proposé
