@@ -15,7 +15,7 @@ import subprocess, sys, tempfile, threading, time, traceback, urllib.error, urll
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 E2E = ROOT / "target/e2e"
-WORKERS = 5
+WORKERS = 7
 # A worker's directory, its emulator's working directory: the parent names it in EMU_DIR.
 WORK = pathlib.Path(os.environ.get("EMU_DIR", E2E / "1"))
 LIBRARY = WORK / "library"
@@ -68,6 +68,9 @@ BOTTOM_BANNER_RIGHT = (1200, 1650)  # in the south-east corner
 LEFT_EDGE_UP = (20, 1000, 20, 600)  # raises the frontlight
 SAVE_LINK_BUTTON = (632, 1550)  # "Ajouter à Readeck", under a tapped link's QR code
 PORTRAIT, LANDSCAPE = 0, 1        # the Libra H2O's rotations: the other way round on other models
+# The emulator's waits on the way to sleep, in seconds, shorter than the e-reader's 3, 15 and 20:
+# before the sleep sync, between two suspensions, and the limit of that sync.
+PREPARE, RETRY, SYNC_LIMIT = 2, 5, 10
 
 shots_dir, shot_n = None, 0
 
@@ -915,7 +918,7 @@ def sleep_and_wake_from_home():
     assert adopted_rev(KEEPER) == rev, "the position written elsewhere was not adopted"
     shot("sleep-screen")
     s = wait_sleep("asleep", 30)
-    assert time.monotonic() - suspending > 13, "asleep sooner than 15 s after suspending"
+    assert time.monotonic() - suspending > RETRY - 2, f"asleep sooner than {RETRY} s after suspending"
     assert s["sleep_status"].startswith("Synchronisé à "), s
     assert len(sleep_images()) == images + 1, sleep_images()[images:]
     wait(lambda: suspensions() >= suspended + 2, "the suspension to be asked for again", 30)
@@ -949,8 +952,8 @@ def sleep_during_a_full_sync():
         syncing = time.monotonic()
     finally:
         os.kill(pid, signal.SIGCONT)
-    wait_sleep("suspending", 15)
-    assert time.monotonic() - syncing < 18, "the 20 s limit, not the end of the sync"
+    wait_sleep("suspending", SYNC_LIMIT + 5)
+    assert time.monotonic() - syncing < SYNC_LIMIT - 2, "the limit, not the end of the sync"
     wait_sleep_status("Synchronisé à ")
     assert last_sync() not in (None, before) and last_sync()[1] == "Ok", last_sync()
     for title, state_there in written.items():
@@ -966,7 +969,7 @@ def sleep_from_home_gives_up():
     emu("netup", "hold")
     images = len(sleep_images())
     press_power()
-    assert_gives_up_after_20_s()
+    assert_gives_up_at_the_limit()
     wait(lambda: "En pause" in (state()["status"] or ""), "the pause", 5)
     s = state()
     assert s["view"] == "home" and s["sleep_status"] == "Synchronisation interrompue", s
@@ -975,7 +978,7 @@ def sleep_from_home_gives_up():
     wake_up()
     press_power()  # paused: nothing to wait for
     wait_sleep("preparing")
-    wait_sleep("suspending", 5)
+    wait_sleep("suspending", PREPARE + 2)
     wait_sleep_status("En pause · ")
     wake_up()
     start_hub()
@@ -1020,7 +1023,7 @@ def wake_while_preparing():
     press_power()
     s = wait_sleep(None)
     assert not s["sleep_screen"], s
-    time.sleep(5)  # past the 3 s after which it would have gone on
+    time.sleep(PREPARE + 2)  # past the delay after which it would have gone on
     s = state()
     assert s["sleep"] is None and not s["sleep_screen"] and s["light"] > 0, s
     shot("still-awake")
@@ -1077,7 +1080,7 @@ def sleep_sends_the_page():
     press_power()
     wait_sleep("preparing")
     wait(lambda: state()["sleep"] != "preparing", "preparing to end")
-    s = wait_sleep("suspending", 10)
+    s = wait_sleep("suspending", SYNC_LIMIT - 2)  # the end of the sync, not the limit
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
     assert hub_rev(KEEPER) > rev, "the page was not sent"
     wait_sleep_status("Synchronisé à ")
@@ -1102,19 +1105,19 @@ def sleep_syncs_once_connected():
     shot("syncing")
     start_hub()
     emu("netup", "release")
-    wait_sleep("suspending", 15)
-    assert time.monotonic() - syncing < 18, "the 20 s limit, not the end of the sync"
+    wait_sleep("suspending", SYNC_LIMIT + 5)
+    assert time.monotonic() - syncing < SYNC_LIMIT - 2, "the limit, not the end of the sync"
     assert hub_rev(KEEPER) > rev, "the page was not sent"
     wake_up()
     close_book()
 
 
-def assert_gives_up_after_20_s():
+def assert_gives_up_at_the_limit():
     wait_sleep("syncing")
     syncing = time.monotonic()
-    wait_sleep("suspending", 30)
+    wait_sleep("suspending", SYNC_LIMIT + 10)
     waited = time.monotonic() - syncing
-    assert 18 <= waited <= 25, f"suspending {waited:.1f} s after syncing"
+    assert SYNC_LIMIT - 2 <= waited <= SYNC_LIMIT + 5, f"suspending {waited:.1f} s after syncing"
     print(f"[gave up after {waited:.1f} s]", end=" ", flush=True)
 
 
@@ -1124,7 +1127,7 @@ def sleep_gives_up():
     stop_hub()
     emu("netup", "hold")
     press_power()
-    assert_gives_up_after_20_s()
+    assert_gives_up_at_the_limit()
     wait(lambda: "En pause" in (state()["status"] or ""), "the pause", 5)
     s = state()
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
@@ -1134,7 +1137,7 @@ def sleep_gives_up():
     press_power()  # paused: nothing to wait for
     wait_sleep("preparing")
     preparing = time.monotonic()
-    wait_sleep("suspending", 5)
+    wait_sleep("suspending", PREPARE + 2)
     print(f"[then suspending {time.monotonic() - preparing:.1f} s after preparing]", end=" ", flush=True)
     wait_sleep_status("En pause · ")
     wake_up()
@@ -1152,7 +1155,7 @@ def sleep_with_a_frozen_hub():
     os.kill(pid, signal.SIGSTOP)
     try:
         press_power()
-        assert_gives_up_after_20_s()  # the request alone would time out after 30 s
+        assert_gives_up_at_the_limit()  # the request alone would time out after 30 s
         assert state()["sleep_status"] == "Synchronisation interrompue", state()
         wake_up()
     finally:
@@ -1181,7 +1184,7 @@ def wake_during_the_sleep_sync():
     wait(lambda: last_sync() not in (None, before), "the sleep sync to end")
     assert last_sync()[1] == "Ok", last_sync()
     assert hub_rev(KEEPER) > rev, "the page was not sent"
-    time.sleep(30)  # past the 20 s limit and the 15 s before the device sleeps
+    time.sleep(max(SYNC_LIMIT, RETRY) + 2)  # past the limit and the delay before the device sleeps
     s = state()
     assert s["sleep"] is None and not s["sleep_screen"] and s["light"] == light, s
     shot("still-awake")
@@ -1521,7 +1524,7 @@ def prepare(work):
     sockets = tempfile.mkdtemp(prefix="kobo-e2e-", dir="/tmp")
     (work / "socket").symlink_to(sockets)
     return {**os.environ, "EMU_DIR": str(work), "STACK_RUN": str(work / "stack"),
-            "PLATO_CONTROL_SOCKET": f"{sockets}/emu.sock"}
+            "PLATO_CONTROL_SOCKET": f"{sockets}/emu.sock", "PLATO_SLEEP_DELAYS": f"{PREPARE},{RETRY},{SYNC_LIMIT}"}
 
 
 class Interrupted(BaseException):

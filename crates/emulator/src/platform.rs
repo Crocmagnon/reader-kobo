@@ -20,7 +20,7 @@ use plato_core::input::{DeviceEvent, FingerStatus, ButtonCode, ButtonStatus, Inp
 use plato_core::lightsensor::LightSensor;
 use plato_core::pt;
 use plato_core::rtc::Rtc;
-use plato_core::sleep::Stage;
+use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::{self, Ssh};
 use plato_core::view::{View, Event, EntryId};
 use plato_core::wifi::{Action, Radio};
@@ -164,6 +164,14 @@ impl EmulatorPlatform {
 }
 
 impl Platform for EmulatorPlatform {
+    /// `PLATO_SLEEP_DELAYS`, seconds as `prepare,retry,sync_limit`, shortens them for the tests.
+    fn sleep_delays(&self) -> Delays {
+        let Ok(value) = env::var("PLATO_SLEEP_DELAYS") else { return Delays::default() };
+        let secs: Vec<_> = value.split(',').map(|s| Duration::from_secs(s.parse().expect("PLATO_SLEEP_DELAYS"))).collect();
+        let [prepare, retry, sync_limit] = secs[..] else { panic!("PLATO_SLEEP_DELAYS: three values, not {value:?}") };
+        Delays { prepare, retry, sync_limit }
+    }
+
     fn framebuffer(&mut self) -> Result<Box<dyn Framebuffer>, Error> {
         let (width, height) = CURRENT_DEVICE.dims;
         let window = self.video
