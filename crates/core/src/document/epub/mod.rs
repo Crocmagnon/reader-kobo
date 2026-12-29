@@ -12,7 +12,7 @@ use crate::framebuffer::Pixmap;
 use crate::helpers::{Normalize, decode_entities, safe_slice};
 use crate::document::{Document, FootnoteContent, Location, TextLocation, TocEntry, BoundedText, chapter_from_uri};
 use crate::unit::pt_to_px;
-use crate::geom::{Rectangle, Boundary, Edge, CycleDir, Point};
+use crate::geom::{Boundary, CycleDir, Point};
 use super::pdf::{PdfDocument, PdfOpener};
 use super::html::dom::{XmlTree, NodeRef, NodeData};
 use super::html::engine::{Page, Engine, ResourceFetcher, is_block_for_layout, image_at};
@@ -287,22 +287,6 @@ impl EpubDocument {
         self.vertebra_coordinates_with(|index, _| {
             self.spine[index].path == name
         })
-    }
-
-    fn set_margin(&mut self, margin: &Edge) {
-        self.engine.set_margin(margin);
-        self.clear_page_cache();
-    }
-
-    fn set_font_size(&mut self, font_size: f32) {
-        self.engine.set_font_size(font_size);
-        self.clear_page_cache();
-    }
-
-    #[inline]
-    fn rect(&self) -> Rectangle {
-        let (width, height) = self.engine.dims;
-        rect![0, 0, width as i32, height as i32]
     }
 
     fn walk_toc_ncx(&mut self, node: NodeRef, toc_dir: &Path, index: &mut usize) -> Vec<TocEntry> {

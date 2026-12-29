@@ -12,8 +12,6 @@ const SIZE_FACTOR: f32 = 1.26;
 const ABSOLUTE_SIZE_KEYWORDS: [&str; 7] = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
 const RELATIVE_SIZE_KEYWORDS: [&str; 2] = ["smaller", "larger"];
 // Map to: 0.25, 0.5 and 1.0 pt.
-const BORDER_WIDTH_KEYWORDS: [&str; 3] = ["thin", "medium", "thick"];
-const BORDER_STYLE_KEYWORDS: [&str; 10] = ["none", "hidden", "dotted", "dashed", "solid", "double", "groove", "ridge", "inset", "outset"];
 
 // CSS absolute lengths are converted to points before device scaling.
 // TODO: font-metric (ex/ch), viewport units and calc().
@@ -86,7 +84,7 @@ pub fn parse_inline_material(value: &str, em: f32, rem: f32, dpi: u16) -> Vec<In
 }
 
 pub fn parse_font_kind(value: &str) -> Option<FontKind> {
-    value.split(',').last().map(str::trim).and_then(|v| {
+    value.split(',').next_back().map(str::trim).and_then(|v| {
         match v {
             "serif" => Some(FontKind::Serif),
             "sans-serif" => Some(FontKind::SansSerif),

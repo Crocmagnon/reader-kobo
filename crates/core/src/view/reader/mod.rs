@@ -707,7 +707,7 @@ impl Reader {
         self.text.insert(location, words);
     }
 
-    fn chapter(&self) -> Ref<Chapter> {
+    fn chapter(&self) -> Ref<'_, Chapter> {
         #[cfg(feature = "page-profiling")]
         let _profile = crate::tap_profile::stage("reader chapter progress");
         {
@@ -2857,11 +2857,11 @@ impl Reader {
             if span_sel.is_empty() {
                 self.apply_css_tweak_aux(&div_sel, &style.name, &style.css, hub, context);
             } else {
-                let entries = vec![div_sel.to_owned(),
-                                   span_sel.to_owned(),
-                                   format!("{} {}", div_sel, span_sel),
-                                   format!("{}, {}", div_sel, span_sel),
-                                   format!("{0}, {0} {1}", div_sel, span_sel)];
+                let entries = [div_sel.to_owned(),
+                               span_sel.to_owned(),
+                               format!("{} {}", div_sel, span_sel),
+                               format!("{}, {}", div_sel, span_sel),
+                               format!("{0}, {0} {1}", div_sel, span_sel)];
                 let entries = entries.iter()
                     .map(|x| { EntryKind::Command(x.clone(),
                                                   EntryId::SetCssTweakEx(x.clone(), style.name.clone(), style.css.clone()))
@@ -5252,9 +5252,7 @@ impl View for Reader {
             fb.draw_rectangle(&background, WHITE);
             fb.draw_pixmap(pixmap, pt!(self.rect.max.x - margin - pw,
                                        self.rect.min.y + margin));
-        } else
-
-        if self.info.reader.as_ref().map_or(false, |r| r.bookmarks.contains(&self.current_page)) {
+        } else if self.info.reader.as_ref().map_or(false, |r| r.bookmarks.contains(&self.current_page)) {
             let w = self.rect.width() as i32 / 25;
             let a = pt!(self.rect.max.x - w, self.rect.min.y);
             let b = pt!(self.rect.max.x, self.rect.min.y);

@@ -263,7 +263,7 @@ impl Wiki {
             if let Some(false) = enable {
                 return;
             }
-            let cc = self.current_chapter.unwrap_or(std::usize::MAX);
+            let cc = self.current_chapter.unwrap_or(usize::MAX);
             let entries = self.results.iter().enumerate()
                                     .map(|(i, x)|
                                          EntryKind::RadioButton(format!("{}. {}", i+1, x.title),
@@ -362,7 +362,7 @@ impl Wiki {
             let mut entries = langs.iter().rev()
                                    .map(|x| EntryKind::RadioButton(x.to_string(),
                                                                    EntryId::SetWikiLang(x.to_string()),
-                                                                   self.lang == x.to_string()))
+                                                                   self.lang == *x))
                                    .collect::<Vec<EntryKind>>();
             entries.push(EntryKind::Separator);
             let lang_menu = Menu::new(rect, ViewId::WikiLangMenu, MenuKind::DropDown, entries, context);

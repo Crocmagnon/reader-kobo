@@ -1359,7 +1359,7 @@ impl Font {
             }
 
             for s in specs {
-                let tn = s[..4].as_bytes();
+                let tn = &s.as_bytes()[..4];
                 let tag = tag(tn[0], tn[1], tn[2], tn[3]);
                 let value: f32 = s[5..].parse().unwrap_or_default();
 

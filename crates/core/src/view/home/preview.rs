@@ -9,6 +9,7 @@ use crate::document::pdf::PdfOpener;
 use crate::framebuffer::Pixmap;
 
 const MAX_CACHE_MB: usize = 32;
+#[cfg(test)]
 const DEFAULT_CACHE_BYTES: usize = 12 * 1024 * 1024;
 const CACHE_ENTRIES: usize = 128;
 

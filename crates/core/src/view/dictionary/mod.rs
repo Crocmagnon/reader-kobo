@@ -77,6 +77,11 @@ fn close_void_elements(html: &str) -> Cow<'_, str> {
     })
 }
 
+lazy_static! {
+    // regex does not support back reference so this will have to do
+    static ref DETECT_HTML: Regex = Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").unwrap();
+}
+
 fn query_to_content(query: &str, language: &String, fuzzy: bool, target: Option<&String>, context: &mut Context) -> String {
     let mut content = String::new();
     let mut searched = 0;
@@ -104,9 +109,7 @@ fn query_to_content(query: &str, language: &String, fuzzy: bool, target: Option<
                 if !body.trim_start().starts_with("<h2") {
                     content.push_str(&format!("<h2 class=\"headword\">{}</h2>\n", head.replace('<', "&lt;").replace('>', "&gt;")));
                 }
-                // regex does not support back reference so this will have to do
-                let detect_html = Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").unwrap();
-                if detect_html.is_match(&body) {
+                if DETECT_HTML.is_match(&body) {
                     content.push_str(&close_void_elements(&body));
                 } else {
                     content.push_str(&format!("<pre>{}</pre>", body.replace('<', "&lt;").replace('>', "&gt;")));
@@ -393,7 +396,7 @@ impl Dictionary {
         } else {
             if self.is_stand_alone {
                 match dir {
-                    CycleDir::Previous => self.go_to_location(Location::Exact(std::usize::MAX), rq),
+                    CycleDir::Previous => self.go_to_location(Location::Exact(usize::MAX), rq),
                     CycleDir::Next => self.go_to_location(Location::Exact(0), rq),
                 }
             } else {

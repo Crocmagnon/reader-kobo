@@ -131,12 +131,12 @@ impl Translate {
             let mut entries = langs.iter().rev()
                                    .map(|x| EntryKind::RadioButton(x.to_string(),
                                                                    EntryId::SetSourceLang(x.to_string()),
-                                                                   self.source == x.to_string()))
+                                                                   self.source == *x))
                                    .collect::<Vec<EntryKind>>();
             entries.push(EntryKind::Separator);
             entries.push(EntryKind::RadioButton("auto".to_string(),
                                                 EntryId::SetSourceLang("auto".to_string()),
-                                                self.source == "auto".to_string()));
+                                                self.source == "auto"));
             let source_lang_menu = Menu::new(rect, ViewId::SourceLangMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(source_lang_menu.id(), *source_lang_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(source_lang_menu) as Box<dyn View>);
@@ -159,7 +159,7 @@ impl Translate {
             let entries = langs.iter().rev()
                                .map(|x| EntryKind::RadioButton(x.to_string(),
                                                                EntryId::SetTargetLang(x.to_string()),
-                                                               self.target == x.to_string()))
+                                                               self.target == *x))
                                .collect::<Vec<EntryKind>>();
             let target_lang_menu = Menu::new(rect, ViewId::TargetLangMenu, MenuKind::DropDown, entries, context);
             rq.add(RenderData::new(target_lang_menu.id(), *target_lang_menu.rect(), UpdateMode::Gui));
@@ -260,7 +260,7 @@ impl Translate {
         } else {
             if self.is_stand_alone {
                 match dir {
-                    CycleDir::Previous => self.go_to_location(Location::Exact(std::usize::MAX), rq),
+                    CycleDir::Previous => self.go_to_location(Location::Exact(usize::MAX), rq),
                     CycleDir::Next => self.go_to_location(Location::Exact(0), rq),
                 }
             } else {
