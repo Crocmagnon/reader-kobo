@@ -416,7 +416,7 @@ impl Library {
                 // We found a new file: add it to the db.
                 } else {
                     let kind = file_kind(&path).unwrap_or_default();
-                    if !settings.allowed_kinds.contains(&kind) {
+                    if kind != "epub" {
                         continue;
                     }
                     println!("Add new entry: {}, {}.", fp, relat.display());
@@ -1105,6 +1105,58 @@ mod tests {
         let mut names = names(&lib.list(&lib.home, None, false).0);
         names.sort();
         names
+    }
+
+    #[test]
+    fn only_epubs_are_imported_whatever_the_settings_list() {
+        let (home, mut lib) = library("epub-only", &[]);
+        let names = [
+            "a.epub",
+            "b.kepub.epub",
+            "c.EPUB",
+            "d.pdf",
+            "e.cbz",
+            "f.fb2",
+            "g.mobi",
+            "h.xps",
+            "i.oxps",
+            "j.txt",
+            "k.kepub",
+            "l.html",
+            "m.htm",
+        ];
+        for (i, name) in names.iter().enumerate() {
+            fs::write(home.join(name), "x".repeat(i + 1)).unwrap();
+        }
+        fs::write(home.join("pdf-without-extension"), "%PDF-1.7").unwrap();
+        let settings: ImportSettings = toml::from_str(
+            r#"allowed-kinds = ["epub", "pdf", "cbz", "fb2", "mobi", "xps", "oxps", "txt"]"#,
+        )
+        .unwrap();
+        lib.import(&settings);
+        assert_eq!(sorted_names(&lib), ["a.epub", "b.kepub.epub", "c.EPUB"]);
+    }
+
+    #[test]
+    fn a_pdf_already_listed_keeps_its_file_and_state() {
+        let (home, mut lib) = library("listed-pdf", &[]);
+        fs::write(home.join("a.pdf"), "%PDF-1.7").unwrap();
+        lib.add_document(info("a.pdf"));
+        lib.sync_reader_info(
+            "a.pdf",
+            &ReaderInfo {
+                current_page: 7,
+                ..Default::default()
+            },
+        );
+        lib.flush();
+        let state = lib.reading_state_path(lib.paths[Path::new("a.pdf")]);
+
+        let mut lib = Library::new(&home).unwrap();
+        lib.import(&ImportSettings::default());
+        lib.flush();
+        assert_eq!(sorted_names(&lib), ["a.pdf"]);
+        assert!(home.join("a.pdf").exists() && state.exists());
     }
 
     #[test]

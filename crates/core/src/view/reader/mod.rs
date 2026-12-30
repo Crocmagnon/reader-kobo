@@ -40,8 +40,8 @@ use crate::document::{
 use crate::font::family_names;
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
-use crate::geom::{halves, Axis, CycleDir, DiagDir, Dir, LinearDir, Region};
-use crate::geom::{BorderSpec, Boundary, CornerSpec, Point, Rectangle, Vec2};
+use crate::geom::{halves, CycleDir, DiagDir, Dir, LinearDir, Region};
+use crate::geom::{BorderSpec, Boundary, CornerSpec, Point, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::helpers::save_toml;
 use crate::helpers::{first_n_words, trim_non_alphanumeric, AsciiExtension};
@@ -78,7 +78,6 @@ use crate::view::light_gesture::{
     adjust_light, band_width, edge_swipe, has_warmth, only_notifications, stroke_ends,
 };
 use crate::view::menu::{Menu, MenuKind};
-use crate::view::menu_entry::MenuEntry;
 use crate::view::named_input::NamedInput;
 use crate::view::notification::Notification;
 use crate::view::search_bar::SearchBar;
@@ -532,24 +531,6 @@ impl Reader {
                 current_page = doc
                     .resolve_location(Location::Exact(r.current_page))
                     .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
-
-                if let Some(zoom_mode) = r.zoom_mode {
-                    view_port.zoom_mode = zoom_mode;
-                }
-
-                if let Some(scroll_mode) = r.scroll_mode {
-                    view_port.scroll_mode = scroll_mode;
-                } else {
-                    view_port.scroll_mode = if settings.reader.continuous_fit_to_width {
-                        ScrollMode::Screen
-                    } else {
-                        ScrollMode::Page
-                    };
-                }
-
-                if let Some(page_offset) = r.page_offset {
-                    view_port.page_offset = page_offset;
-                }
 
                 if !doc.is_reflowable() {
                     view_port.margin_width = mm_to_px(
@@ -3183,68 +3164,7 @@ impl Reader {
                 return;
             }
 
-            let zoom_mode = self.view_port.zoom_mode;
-            let scroll_mode = self.view_port.scroll_mode;
-            let sf = if let ZoomMode::Custom(sf) = zoom_mode {
-                sf
-            } else {
-                1.0
-            };
-
-            let mut entries = if self.reflowable {
-                vec![EntryKind::SubMenu(
-                    "Zoom Mode".to_string(),
-                    vec![
-                        EntryKind::RadioButton(
-                            "Fit to Page".to_string(),
-                            EntryId::SetZoomMode(ZoomMode::FitToPage),
-                            zoom_mode == ZoomMode::FitToPage,
-                        ),
-                        EntryKind::RadioButton(
-                            format!("Custom ({:.1}%)", 100.0 * sf),
-                            EntryId::SetZoomMode(ZoomMode::Custom(sf)),
-                            zoom_mode == ZoomMode::Custom(sf),
-                        ),
-                    ],
-                )]
-            } else {
-                vec![EntryKind::SubMenu(
-                    "Zoom Mode".to_string(),
-                    vec![
-                        EntryKind::RadioButton(
-                            "Fit to Page".to_string(),
-                            EntryId::SetZoomMode(ZoomMode::FitToPage),
-                            zoom_mode == ZoomMode::FitToPage,
-                        ),
-                        EntryKind::RadioButton(
-                            "Fit to Width".to_string(),
-                            EntryId::SetZoomMode(ZoomMode::FitToWidth),
-                            zoom_mode == ZoomMode::FitToWidth,
-                        ),
-                        EntryKind::RadioButton(
-                            format!("Custom ({:.1}%)", 100.0 * sf),
-                            EntryId::SetZoomMode(ZoomMode::Custom(sf)),
-                            zoom_mode == ZoomMode::Custom(sf),
-                        ),
-                    ],
-                )]
-            };
-
-            entries.push(EntryKind::SubMenu(
-                "Scroll Mode".to_string(),
-                vec![
-                    EntryKind::RadioButton(
-                        "Screen".to_string(),
-                        EntryId::SetScrollMode(ScrollMode::Screen),
-                        scroll_mode == ScrollMode::Screen,
-                    ),
-                    EntryKind::RadioButton(
-                        "Page".to_string(),
-                        EntryId::SetScrollMode(ScrollMode::Page),
-                        scroll_mode == ScrollMode::Page,
-                    ),
-                ],
-            ));
+            let mut entries = Vec::new();
 
             if self.ephemeral {
                 entries.push(EntryKind::Command("Save".to_string(), EntryId::Save));
@@ -3290,13 +3210,7 @@ impl Reader {
                 MenuKind::Contextual
             };
 
-            let mut title_menu = Menu::new(rect, ViewId::TitleMenu, kind, entries, context);
-            title_menu
-                .child_mut(1)
-                .downcast_mut::<MenuEntry>()
-                .unwrap()
-                .set_disabled(zoom_mode != ZoomMode::FitToWidth, rq);
-
+            let title_menu = Menu::new(rect, ViewId::TitleMenu, kind, entries, context);
             rq.add(RenderData::new(
                 title_menu.id(),
                 *title_menu.rect(),
@@ -4002,34 +3916,6 @@ impl Reader {
         self.update_tool_bar(rq);
     }
 
-    fn set_zoom_mode(
-        &mut self,
-        zoom_mode: ZoomMode,
-        reset_page_offset: bool,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if self.view_port.zoom_mode == zoom_mode {
-            return;
-        }
-
-        if let Some(index) = locate_by_id(self, ViewId::TitleMenu) {
-            self.child_mut(index)
-                .child_mut(1)
-                .downcast_mut::<MenuEntry>()
-                .unwrap()
-                .set_disabled(zoom_mode != ZoomMode::FitToWidth, rq);
-        }
-
-        self.view_port.zoom_mode = zoom_mode;
-        if reset_page_offset {
-            self.view_port.page_offset = pt!(0, 0);
-        }
-        self.cache.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-    }
-
     fn toggle_inverted(&mut self, rq: &mut RenderQueue, context: &mut Context) {
         let inverted = !context.fb.inverted();
         self.update_noninverted_regions(inverted);
@@ -4040,23 +3926,6 @@ impl Reader {
             context.fb.rect(),
             UpdateMode::Full,
         ));
-    }
-
-    fn set_scroll_mode(
-        &mut self,
-        scroll_mode: ScrollMode,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if self.view_port.scroll_mode == scroll_mode
-            || self.view_port.zoom_mode != ZoomMode::FitToWidth
-        {
-            return;
-        }
-        self.view_port.scroll_mode = scroll_mode;
-        self.view_port.page_offset = pt!(0, 0);
-        self.update(None, hub, rq, context);
     }
 
     fn crop_margins(
@@ -4406,48 +4275,6 @@ impl Reader {
         }
     }
 
-    fn scale_page(
-        &mut self,
-        center: Point,
-        factor: f32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if self.cache.is_empty() {
-            return;
-        }
-
-        let current_factor = if let ZoomMode::Custom(sf) = self.view_port.zoom_mode {
-            sf
-        } else {
-            self.cache[&self.current_page].scale
-        };
-
-        if let Some(chunk) = self.chunks.iter().find(|chunk| {
-            let chunk_rect = chunk.frame - chunk.frame.min + chunk.position;
-            chunk_rect.includes(center)
-        }) {
-            let smw = self.view_port.margin_width;
-            let frame = self.cache[&chunk.location].frame;
-            self.current_page = chunk.location;
-            self.view_port.page_offset = Point::from(
-                factor * Vec2::from(center - chunk.position + chunk.frame.min - frame.min),
-            ) - pt!(
-                self.rect.width() as i32 / 2 - smw,
-                self.rect.height() as i32 / 2 - smw
-            );
-
-            self.set_zoom_mode(
-                ZoomMode::Custom(current_factor * factor),
-                false,
-                hub,
-                rq,
-                context,
-            );
-        }
-    }
-
     fn has_progress_bar(&self) -> bool {
         self.synthetic && self.progress_bar.enabled && locate::<BottomBar>(self).is_none()
     }
@@ -4588,57 +4415,6 @@ impl Reader {
                         }
                     }
                 }
-                true
-            }
-            Event::Gesture(GestureEvent::Spread {
-                axis: Axis::Horizontal,
-                center,
-                ..
-            }) if self.rect.includes(center) => {
-                if !self.reflowable {
-                    self.set_zoom_mode(ZoomMode::FitToWidth, true, hub, rq, context);
-                }
-                true
-            }
-            Event::Gesture(GestureEvent::Pinch {
-                axis: Axis::Horizontal,
-                center,
-                ..
-            }) if self.rect.includes(center) => {
-                self.set_zoom_mode(ZoomMode::FitToPage, true, hub, rq, context);
-                true
-            }
-            Event::Gesture(GestureEvent::Spread {
-                axis: Axis::Vertical,
-                center,
-                ..
-            }) if self.rect.includes(center) => {
-                if !self.reflowable {
-                    self.set_scroll_mode(ScrollMode::Screen, hub, rq, context);
-                }
-                true
-            }
-            Event::Gesture(GestureEvent::Pinch {
-                axis: Axis::Vertical,
-                center,
-                ..
-            }) if self.rect.includes(center) => {
-                if !self.reflowable {
-                    self.set_scroll_mode(ScrollMode::Page, hub, rq, context);
-                }
-                true
-            }
-            Event::Gesture(GestureEvent::Spread {
-                axis: Axis::Diagonal,
-                center,
-                factor,
-            })
-            | Event::Gesture(GestureEvent::Pinch {
-                axis: Axis::Diagonal,
-                center,
-                factor,
-            }) if factor.is_finite() && self.rect.includes(center) => {
-                self.scale_page(center, factor, hub, rq, context);
                 true
             }
             Event::Gesture(GestureEvent::Arrow { dir, .. }) => {
@@ -6082,14 +5858,6 @@ impl Reader {
                 if let Some(rect) = self.text_rect(sel) {
                     rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                 }
-                true
-            }
-            Event::Select(EntryId::SetZoomMode(zoom_mode)) => {
-                self.set_zoom_mode(zoom_mode, true, hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::SetScrollMode(scroll_mode)) => {
-                self.set_scroll_mode(scroll_mode, hub, rq, context);
                 true
             }
             Event::Select(EntryId::Save) => {

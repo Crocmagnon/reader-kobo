@@ -135,17 +135,7 @@ the progress bar itself unchanged.
 
 Swipe west/east to go to the next/previous page.
 
-Swipe north/south to scroll the page stream when the zoom mode is fit-to-width. If the scroll mode is set to *page*, the scrolling is limited to the current page.
-
 Rotate to change the screen orientation (one finger is the center, the other describes the desired rotation with a circular motion around the center: the two fingers should land and take off simultaneously).
-
-Spread (resp. pinch) horizontally to switch the zoom mode to fit-to-width (resp. fit-to-page).
-Spread (resp. pinch) vertically to switch the scroll mode to *screen* (resp. *page*).
-Spread (resp. pinch) diagonally to zoom in (resp. out) on the current page (the zoom mode is set to *custom*).
-
-When the zoom mode is *custom*:
-- Tapping a peripheral region moves the view port in the corresponding direction.
-- Swiping moves the view port in the swipe's opposite direction.
 
 The following swipe sequences are recognized:
 
@@ -157,7 +147,7 @@ The following swipe sequences are recognized:
 - Bottom left corner: toggle the frontlight.
 - Bottom right corner: toggle the dithering mode.
 
-When **not** in *custom* zoom mode, the following diagonal swipe sequences are recognized:
+The following diagonal swipe sequences are recognized:
 
 - to northeast ↗ : toggle inverted mode
 - to southwest ↙ : go back to home screen

@@ -145,9 +145,6 @@ min-margin-width = 0
 max-margin-width = 10
 # The default line height, in ems.
 line-height = 1.2
-# Determine the scroll mode used for the fit-to-width zoom mode
-# when opening a new document.
-continuous-fit-to-width = true
 # Whether to ignore the document's style sheets.
 ignore-document-css = false
 # The file extensions of the files that will automatically be dithered
@@ -196,9 +193,6 @@ sync-metadata = true
 # The file extensions of the documents for which the metadata extraction
 # process will occur.
 metadata-kinds = ["epub", "pdf"]
-# The file extensions of the documents that will be considered during the
-# import process.
-allowed-kinds = ["xps", "fb2", "txt", "pdf", "oxps", "cbz", "epub"]
 
 [dictionary]
 # The default font size and margin width, for the Dictionary application.
