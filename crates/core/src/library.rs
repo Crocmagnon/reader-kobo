@@ -466,7 +466,7 @@ impl Library {
 
             // Other states may be those of books left out of the list, still on the disk.
             for fp in removed {
-                fs::remove_file(self.reading_state_path(fp)).ok();
+                self.erase_reading_state(fp).ok();
                 fs::remove_file(self.thumbnail_preview_path(fp)).ok();
             }
         }
@@ -1761,6 +1761,33 @@ mod tests {
     }
 
     #[test]
+    fn the_leftover_write_of_a_removed_book_does_not_come_back() {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let (home, mut lib) = library("removed-leftover", &[]);
+        write_at(&home, "a.epub", "book", time);
+        lib.import(&ImportSettings::default());
+        let page = |current_page| ReaderInfo {
+            current_page,
+            ..Default::default()
+        };
+        lib.sync_reader_info("a.epub", &page(3));
+        lib.flush();
+        let new = lib
+            .reading_state_path(lib.paths[Path::new("a.epub")])
+            .with_extension("json.new");
+        save_json(&page(9), new).unwrap();
+        fs::remove_file(home.join("a.epub")).unwrap();
+        lib.import(&ImportSettings::default());
+        lib.flush();
+
+        let mut lib = Library::new(&home).unwrap();
+        write_at(&home, "a.epub", "book", time);
+        lib.import(&ImportSettings::default());
+        let reader = &lib.db[&lib.paths[Path::new("a.epub")]].reader;
+        assert_eq!(reader.as_ref().map(|r| r.current_page), None);
+    }
+
+    #[test]
     fn rebuilding_keeps_the_states_left() {
         let (home, mut lib) = library("rebuild", &[]);
         twins(&home);
@@ -1776,7 +1803,7 @@ mod tests {
         lib.flush();
         fs::write(home.join(METADATA_FILENAME), "{").unwrap();
         let mut lib = Library::new(&home).unwrap();
-        // Only some books are back when an import removes one, and cleans up the orphan states.
+        // Only some books are back when an import removes one: the states of the others stay.
         lib.add_document(info("a.epub"));
         lib.add_document(info("gone.epub"));
         fs::remove_file(home.join("gone.epub")).unwrap();
