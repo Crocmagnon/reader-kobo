@@ -374,6 +374,7 @@ impl Library {
                 let rp1 = self.reading_state_path(fp2);
                 let rp2 = self.reading_state_path(fp);
                 fs::rename(rp1, rp2).ok();
+                self.rekey_unread(fp2, fp);
                 let tpp = self.thumbnail_preview_path(fp2);
                 if tpp.exists() {
                     fs::remove_file(tpp).ok();
@@ -400,6 +401,7 @@ impl Library {
                     let rp1 = self.reading_state_path(nfp);
                     let rp2 = self.reading_state_path(fp);
                     fs::rename(rp1, rp2).ok();
+                    self.rekey_unread(nfp, fp);
                     let tp1 = self.thumbnail_preview_path(nfp);
                     let tp2 = self.thumbnail_preview_path(fp);
                     fs::rename(tp1, tp2).ok();
@@ -553,6 +555,12 @@ impl Library {
     }
 
     /// The state saved for a book entering the list: it outlives a list set aside.
+    fn rekey_unread(&mut self, from: Fp, to: Fp) {
+        if self.unread_states.remove(&from) {
+            self.unread_states.insert(to);
+        }
+    }
+
     fn saved_reading_state(&mut self, fp: Fp) -> Option<ReaderInfo> {
         let path = self.reading_state_path(fp);
         match load_reading_state(&path) {
@@ -709,6 +717,9 @@ impl Library {
             }
         }
 
+        if self.unread_states.contains(&fp) {
+            other.unread_states.insert(fp);
+        }
         other.modified_reading_states.insert(fp);
 
         Ok(())
@@ -787,6 +798,9 @@ impl Library {
             }
         }
 
+        if self.unread_states.remove(&fp) {
+            other.unread_states.insert(fp);
+        }
         if self.modified_reading_states.remove(&fp) {
             other.modified_reading_states.insert(fp);
         }
@@ -1339,6 +1353,44 @@ mod tests {
             }
             assert!(lib.unread_states.is_empty(), "removed: {remove}");
         }
+    }
+
+    /// An unread state keeps its protection when its book changes fingerprint.
+    #[test]
+    fn an_unread_reading_state_stays_protected_under_a_new_fingerprint() {
+        let mut lost = Vec::new();
+        for case in ["import", "move", "copy"] {
+            let (home, mut lib) = denied_state("state-follows");
+            fs::write(home.join("a"), "book").unwrap();
+            let other_home = TempDir::new("state-follows-other");
+            let mut other = Library::new(&*other_home, LibraryMode::Database).unwrap();
+            let (dest, dir) = match case {
+                "import" => {
+                    lib.import(&ImportSettings::default());
+                    (&mut lib, &home)
+                },
+                "move" => {
+                    lib.move_to("a", &mut other).unwrap();
+                    (&mut other, &other_home)
+                },
+                _ => {
+                    // A denied file can't be copied: only its content is unreadable here.
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(0o600)).unwrap();
+                    lib.copy_to("a", &mut other).unwrap();
+                    (&mut other, &other_home)
+                },
+            };
+            let fp = dest.paths[Path::new("a")];
+            assert!(case != "import" || fp.to_string() != FP);
+            dest.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
+            dest.flush();
+            let bad = dir.join(READING_STATES_DIRNAME).join(format!("{fp}.json.bad"));
+            if !bad.exists() || content(bad) != "kept" {
+                lost.push(case);
+            }
+        }
+        assert!(lost.is_empty(), "overwritten: {lost:?}");
     }
 
     #[test]
