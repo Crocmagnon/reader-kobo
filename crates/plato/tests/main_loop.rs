@@ -40,6 +40,7 @@ use plato_core::view::common::locate;
 use plato_core::view::frontlight::FrontlightWindow;
 use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
+use plato_core::view::reader::layout_setting::Stepper;
 use plato_core::view::reader::Reader;
 use plato_core::view::stepper_row::TouchZone;
 use plato_core::view::{AppCmd, EntryId, Event, KeyboardEvent, View, ViewId};
@@ -869,6 +870,34 @@ fn a_position_within_the_page_opened_is_kept_after_reading_on_and_back() {
     ]);
     run(&hardware, steps);
     assert_eq!(after_a_crash_in(&library, "book.epub").current_page, second + 1, "the position within the page is lost");
+}
+
+/// The page shown after a change of size starts before the position saved at the sleep: saving
+/// that start instead would move the position back, and send it to reader-hub.
+#[test]
+fn a_change_of_size_after_a_save_does_not_move_the_position_back() {
+    // One page read, the larger page can hold the position of the opening too.
+    for turns in [1, 6] {
+        let (dir, hardware) = reader();
+        let library = dir.as_ref().unwrap().join("library");
+        let epub = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contrib/unicode_test.epub");
+        let size = fs::copy(epub, library.join("book.epub")).unwrap();
+        let file = FileInfo { path: PathBuf::from("book.epub"), kind: "epub".to_string(), size };
+        let asleep = Rc::new(Cell::new(0));
+        let found = asleep.clone();
+        let saved = library.clone();
+        let mut steps = vec![send(Event::Open(Box::new(Info { file, ..Info::default() })))];
+        steps.extend((0..turns).map(|_| send(Event::Page(CycleDir::Next))));
+        steps.extend([
+            device(DeviceEvent::CoverOn),
+            device(DeviceEvent::CoverOff),
+            then(move |_| found.set(after_a_crash_in(&saved, "book.epub").current_page)),
+        ]);
+        steps.extend((0..3).map(|_| send(Event::StepLayout(Stepper::FontSize, false))));
+        steps.push(send(Event::Select(EntryId::Quit)));
+        run(&hardware, steps);
+        assert_eq!(after_a_crash_in(&library, "book.epub").current_page, asleep.get(), "after {turns} pages");
+    }
 }
 
 #[test]

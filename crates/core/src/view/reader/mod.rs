@@ -144,7 +144,7 @@ pub struct Reader {
     info: Info,
     current_page: usize,
     /// The position found on opening, or received since, which can point within a page. Kept
-    /// apart from the library's, which reading on writes over.
+    /// apart from the last one saved, which reading on writes over.
     exact_position: usize,
     // Kept across rotations and panel changes, see `relayout_position`.
     relayout_anchor: Option<RelayoutAnchor>,
@@ -3550,7 +3550,13 @@ impl Reader {
                 r.book_turns = (self.progress_bar.book_turns != context.settings.reader.progress_bar.book_turns)
                     .then_some(self.progress_bar.book_turns);
             }
-            r.current_page = kept_position(&mut **self.doc.lock().unwrap(), self.exact_position, self.current_page);
+            let mut doc = self.doc.lock().unwrap();
+            // The last one saved first: another would move the position back. Then the exact
+            // one, for the page read on from and come back to.
+            if kept_position(&mut **doc, r.current_page, self.current_page) != r.current_page {
+                r.current_page = kept_position(&mut **doc, self.exact_position, self.current_page);
+            }
+            drop(doc);
             r.pages_count = self.pages_count;
             r.finished = self.finished;
             r.dithered = context.fb.dithered();
