@@ -25,6 +25,8 @@ use super::html::xml::XmlParser;
 use crate::document::BYTES_PER_PAGE;
 pub(crate) mod cache;
 mod idle;
+#[cfg(test)]
+mod robustness_tests;
 pub use self::idle::PageIndex;
 use self::cache::{DiskCache, LayoutKey, PendingWrite};
 
