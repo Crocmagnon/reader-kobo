@@ -427,6 +427,12 @@ pub fn trial() -> Option<Trial> {
     Some(trial)
 }
 
+/// Whether the running version is on trial: it must then leave alone the files it shares with the
+/// previous one and can't read.
+pub fn on_trial() -> bool {
+    Trial::of(&installed_dir()).is_some()
+}
+
 /// What to tell the reader at startup when the launcher or the supervisor rolled an update back
 /// just before: they set `PLATO_UPDATE_REFUSED` for this start only.
 pub fn rolled_back() -> Option<String> {

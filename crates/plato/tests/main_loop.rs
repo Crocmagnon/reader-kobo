@@ -372,6 +372,7 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
         env::set_current_dir(&path).unwrap();
         path
     });
+    fs::remove_file(".update").ok();
     let library = path.join("library");
     fs::remove_dir_all(&library).ok();
     fs::create_dir(&library).unwrap();
@@ -803,4 +804,43 @@ fn unreadable_list_of_books_is_set_aside_and_told() {
     ]);
     assert!(status == ExitStatus::Quit);
     assert!(library.join(".metadata.json.bad").exists());
+}
+
+/// As the supervisor leaves a version it just switched to.
+fn start_trial() {
+    fs::write(".update", "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n").unwrap();
+}
+
+/// A version on trial that can't read what the previous one wrote must not start on defaults,
+/// which would validate it: it fails, the files left for the version rolled back to.
+#[test]
+fn on_trial_unreadable_settings_or_list_fail_the_start() {
+    for file in ["Settings.toml", "library/.metadata.json"] {
+        let (dir, hardware) = reader();
+        start_trial();
+        let path = dir.as_ref().unwrap().join(file);
+        fs::write(&path, "").unwrap();
+        let screen = Box::new(Pixmap::new(1264, 1680, 1));
+        let mut platform = TestPlatform { screen: Some(screen), hardware, steps: [send(Event::Select(EntryId::Quit))].into(), step_started: Instant::now() };
+        let Err(error) = app::run(&mut platform) else { panic!("{file}: started") };
+        // The default settings would fail too on this machine, for another reason.
+        assert!(format!("{error:#}").contains("on trial"), "{error:#}");
+        assert_eq!(fs::read(&path).unwrap(), b"", "{file} was replaced");
+        assert!(!PathBuf::from(format!("{}.bad", path.display())).exists(), "{file} was moved");
+        assert!(fs::read_to_string(".update").unwrap().contains("state=pending"), "{file}: validated");
+        fs::remove_file(".update").unwrap();
+    }
+}
+
+#[test]
+fn on_trial_an_unreadable_reading_state_stays_in_place() {
+    let (dir, hardware) = reader();
+    start_trial();
+    let states = dir.as_ref().unwrap().join("library/.reading-states");
+    fs::create_dir(&states).unwrap();
+    let state = states.join("0000000000000001.json");
+    fs::write(&state, "{").unwrap();
+    run(&hardware, vec![send(Event::Select(EntryId::Quit))]);
+    assert_eq!(fs::read_to_string(&state).unwrap(), "{");
+    assert!(!states.join("0000000000000001.json.bad").exists());
 }

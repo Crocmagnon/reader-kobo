@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::io::ErrorKind;
 use anyhow::{format_err, Context, Error};
 use crate::helpers::load_or_set_aside;
+use crate::reader_hub::ui::on_trial;
 use std::collections::{BTreeMap, HashMap};
 use fxhash::FxHashSet;
 use serde::{Serialize, Deserialize};
@@ -825,7 +826,8 @@ mod chapter_page_count_tests {
 }
 
 /// The settings saved at `path`, the default ones without that file. An unreadable or empty file
-/// is set aside and the default ones used: the message is then for the reader.
+/// is set aside and the default ones used: the message is then for the reader. A version on trial
+/// fails instead, to be rolled back.
 pub fn load_settings(path: &Path) -> Result<(Settings, Option<String>), Error> {
     let parse = |bytes: &[u8]| -> Result<Settings, Error> {
         let text = std::str::from_utf8(bytes)?;
@@ -835,7 +837,7 @@ pub fn load_settings(path: &Path) -> Result<(Settings, Option<String>), Error> {
         }
         toml::from_str(text).map_err(Into::into)
     };
-    match load_or_set_aside(path, parse) {
+    match load_or_set_aside(path, on_trial(), parse) {
         Ok(Some(settings)) => Ok((settings, None)),
         Ok(None) => Ok((Settings::default(), Some("Réglages illisibles, gardés dans Settings.toml.bad".to_string()))),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok((Settings::default(), None)),

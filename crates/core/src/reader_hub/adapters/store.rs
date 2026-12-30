@@ -20,7 +20,7 @@ impl StateStore for JsonFileStore {
             eprintln!("reader-hub: state loaded, {} bytes", bytes.len());
             serde_json::from_slice(bytes)
         };
-        match load_or_set_aside(&self.path, parse) {
+        match load_or_set_aside(&self.path, false, parse) {
             Ok(state) => state.unwrap_or_default(),
             Err(e) => {
                 eprintln!("reader-hub: can't read the state file ({e}): starting from scratch");

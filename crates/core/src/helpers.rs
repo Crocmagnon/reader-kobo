@@ -100,11 +100,15 @@ pub fn write_atomic<P: AsRef<Path>>(path: P, bytes: &[u8]) -> io::Result<()> {
 
 /// Loads `path` with `parse`. A content that `parse` refuses is moved to `<name>.bad`, for the
 /// next save not to write over it: `None`. An error means the file is still in place and must
-/// not be replaced.
-pub fn load_or_set_aside<T, E: fmt::Display>(path: &Path, parse: impl FnOnce(&[u8]) -> Result<T, E>) -> io::Result<Option<T>> {
+/// not be replaced. With `keep`, refused content is such an error.
+pub fn load_or_set_aside<T, E: fmt::Display>(path: &Path, keep: bool, parse: impl FnOnce(&[u8]) -> Result<T, E>) -> io::Result<Option<T>> {
     let bytes = fs::read(path)?;
     match parse(&bytes) {
         Ok(value) => Ok(Some(value)),
+        Err(e) if keep => {
+            let message = format!("unreadable content, kept in place while an update is on trial: {e:#}");
+            Err(io::Error::new(io::ErrorKind::InvalidData, message))
+        },
         Err(e) => {
             let bad = sibling(path, ".bad");
             eprintln!("Unreadable file {} ({e:#}), moved to {}.", path.display(), bad.display());

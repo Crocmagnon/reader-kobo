@@ -15,6 +15,7 @@ use crate::metadata::{Info, ReaderInfo, FileInfo, BookQuery, SimpleStatus, SortM
 use crate::metadata::{sort, sorter, extract_metadata_from_document};
 use crate::settings::{LibraryMode, ImportSettings};
 use crate::document::file_kind;
+use crate::reader_hub::ui::on_trial;
 use crate::document::epub::cache::remove_book_cache;
 use crate::helpers::{Fingerprint, Fp, save_json, load_json, load_or_set_aside, IsHidden};
 
@@ -33,7 +34,7 @@ pub fn take_list_set_aside() -> bool {
 }
 
 fn load_reading_state(path: &Path) -> Result<Option<ReaderInfo>, IoError> {
-    load_or_set_aside(path, |bytes| serde_json::from_slice(bytes))
+    load_or_set_aside(path, on_trial(), |bytes| serde_json::from_slice(bytes))
 }
 
 pub struct Library {
@@ -73,7 +74,7 @@ impl Library {
         let path = home.as_ref().join(METADATA_FILENAME);
         let mut db;
         if mode == LibraryMode::Database {
-            match load_or_set_aside(&path, |bytes| serde_json::from_slice::<IndexMap<Fp, Info, FxBuildHasher>>(bytes)) {
+            match load_or_set_aside(&path, on_trial(), |bytes| serde_json::from_slice::<IndexMap<Fp, Info, FxBuildHasher>>(bytes)) {
                 Ok(Some(v)) => db = v,
                 Ok(None) => {
                     LIST_SET_ASIDE.store(true, Ordering::Relaxed);
