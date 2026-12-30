@@ -1884,6 +1884,12 @@ mod tests {
         for old in [
             format!(r#""croppingMargins":{margin}"#),
             format!(r#""croppingMargins":[{margin},{margin}]"#),
+            r#""zoomMode":"FitToPage""#.to_string(),
+            r#""zoomMode":"FitToWidth""#.to_string(),
+            r#""zoomMode":{"Custom":2.5}"#.to_string(),
+            r#""scrollMode":"Screen""#.to_string(),
+            r#""scrollMode":"Page""#.to_string(),
+            r#""pageOffset":{"x":12,"y":340}"#.to_string(),
         ] {
             let dir = TempDir::new("fixed-page-state");
             let path = dir.join("state.json");

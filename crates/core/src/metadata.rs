@@ -2,7 +2,6 @@ use crate::document::epub::EpubDocument;
 use crate::document::html::HtmlDocument;
 use crate::document::pdf::PdfOpener;
 use crate::document::{Document, SimpleTocEntry, TextLocation};
-use crate::geom::Point;
 use crate::helpers::datetime_format;
 use chrono::{Local, NaiveDateTime};
 use fxhash::FxHashMap;
@@ -127,12 +126,6 @@ pub struct ReaderInfo {
     pub finished: bool,
     pub dithered: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub zoom_mode: Option<ZoomMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scroll_mode: Option<ScrollMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub page_offset: Option<Point>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<i8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_width: Option<i32>,
@@ -164,32 +157,6 @@ pub struct ReaderInfo {
     pub annotations: Vec<Annotation>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Copy, Clone)]
-pub enum ZoomMode {
-    FitToPage,
-    FitToWidth,
-    Custom(f32),
-}
-
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, Eq, PartialEq)]
-pub enum ScrollMode {
-    Screen,
-    Page,
-}
-
-impl PartialEq for ZoomMode {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (ZoomMode::FitToPage, ZoomMode::FitToPage) => true,
-            (ZoomMode::FitToWidth, ZoomMode::FitToWidth) => true,
-            (ZoomMode::Custom(z1), ZoomMode::Custom(z2)) => (z1 - z2).abs() < f32::EPSILON,
-            _ => false,
-        }
-    }
-}
-
-impl Eq for ZoomMode {}
-
 impl Default for ReaderInfo {
     fn default() -> Self {
         ReaderInfo {
@@ -198,9 +165,6 @@ impl Default for ReaderInfo {
             pages_count: 1,
             finished: false,
             dithered: false,
-            zoom_mode: None,
-            scroll_mode: None,
-            page_offset: None,
             rotation: None,
             margin_width: None,
             screen_margin_width: None,

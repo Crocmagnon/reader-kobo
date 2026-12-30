@@ -45,7 +45,7 @@ use crate::helpers::save_toml;
 use crate::helpers::{first_n_words, trim_non_alphanumeric, AsciiExtension};
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
 use crate::metadata::make_query;
-use crate::metadata::{Annotation, FileInfo, Info, ReaderInfo, ScrollMode, TextAlign, ZoomMode};
+use crate::metadata::{Annotation, FileInfo, Info, ReaderInfo, TextAlign};
 use crate::metadata::{DEFAULT_CONTRAST_EXPONENT, DEFAULT_CONTRAST_GRAY};
 use crate::reader_hub;
 use crate::reader_hub::domain::types::Choice;
@@ -186,20 +186,12 @@ pub struct Reader {
 
 #[derive(Debug)]
 struct ViewPort {
-    zoom_mode: ZoomMode,
-    scroll_mode: ScrollMode,
-    page_offset: Point, // Offset relative to the top left corner of a resource's frame.
     margin_width: i32,
 }
 
 impl Default for ViewPort {
     fn default() -> Self {
-        ViewPort {
-            zoom_mode: ZoomMode::FitToPage,
-            scroll_mode: ScrollMode::Screen,
-            page_offset: pt!(0, 0),
-            margin_width: 0,
-        }
+        ViewPort { margin_width: 0 }
     }
 }
 
@@ -276,60 +268,11 @@ impl Default for Contrast {
     }
 }
 
-fn scaling_factor(
-    rect: &Rectangle,
-    screen_margin_width: i32,
-    dims: (f32, f32),
-    zoom_mode: ZoomMode,
-) -> f32 {
-    if let ZoomMode::Custom(sf) = zoom_mode {
-        return sf;
-    }
-
+fn scaling_factor(rect: &Rectangle, screen_margin_width: i32, dims: (f32, f32)) -> f32 {
     let (page_width, page_height) = dims;
     let surface_width = (rect.width() as i32 - 2 * screen_margin_width) as f32;
-    let width_ratio = surface_width / page_width;
-    match zoom_mode {
-        ZoomMode::FitToPage => {
-            let surface_height = (rect.height() as i32 - 2 * screen_margin_width) as f32;
-            let height_ratio = surface_height / page_height;
-            width_ratio.min(height_ratio)
-        }
-        ZoomMode::FitToWidth => width_ratio,
-        ZoomMode::Custom(_) => unreachable!(),
-    }
-}
-
-fn find_cut(
-    frame: &Rectangle,
-    y_pos: i32,
-    scale: f32,
-    dir: LinearDir,
-    lines: &[BoundedText],
-) -> Option<i32> {
-    let y_pos_u = y_pos as f32 / scale;
-    let frame_u = frame.to_boundary() / scale;
-    let mut rect_a: Option<Boundary> = None;
-    let max_line_height = frame_u.height() / 10.0;
-
-    for line in lines {
-        if frame_u.contains(&line.rect)
-            && line.rect.height() <= max_line_height
-            && y_pos_u >= line.rect.min.y
-            && y_pos_u < line.rect.max.y
-        {
-            rect_a = Some(line.rect);
-            break;
-        }
-    }
-
-    rect_a.map(|ra| {
-        if dir == LinearDir::Backward {
-            (scale * ra.min.y).floor() as i32
-        } else {
-            (scale * ra.max.y).ceil() as i32
-        }
-    })
+    let surface_height = (rect.height() as i32 - 2 * screen_margin_width) as f32;
+    (surface_width / page_width).min(surface_height / page_height)
 }
 
 impl Reader {
@@ -488,7 +431,6 @@ impl Reader {
                 if r.finished {
                     r.finished = false;
                     r.current_page = 0;
-                    r.page_offset = None;
                 }
 
                 // Without synthetic page numbers, a location is a page of the layout it was saved in.
@@ -704,12 +646,7 @@ impl Reader {
         let mut doc = self.doc.lock().unwrap();
         let dims = doc.dims(location).unwrap_or((3.0, 4.0));
         let screen_margin_width = self.view_port.margin_width;
-        let scale = scaling_factor(
-            &self.rect,
-            screen_margin_width,
-            dims,
-            self.view_port.zoom_mode,
-        );
+        let scale = scaling_factor(&self.rect, screen_margin_width, dims);
         if let Some((pixmap, _)) = doc.pixmap(
             Location::Exact(location),
             scale,
@@ -1077,7 +1014,6 @@ impl Reader {
             }
 
             self.current_page = location;
-            self.view_port.page_offset = pt!(0);
             self.current_page = location;
             let mode = self.get_update_mode(true, context);
             self.update(Some(mode), hub, rq, context);
@@ -1212,125 +1148,6 @@ impl Reader {
         }
     }
 
-    fn vertical_scroll(
-        &mut self,
-        delta_y: i32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if delta_y == 0 || self.view_port.zoom_mode == ZoomMode::FitToPage || self.cache.is_empty()
-        {
-            return;
-        }
-
-        let mut next_top_offset = self.view_port.page_offset.y + delta_y;
-        let mut location = self.current_page;
-
-        match self.view_port.scroll_mode {
-            ScrollMode::Screen => {
-                let max_top_offset = self.cache[&location].frame.height().saturating_sub(1) as i32;
-
-                if next_top_offset < 0 {
-                    let mut doc = self.doc.lock().unwrap();
-                    if let Some(previous_location) =
-                        doc.resolve_location(Location::Previous(location))
-                    {
-                        if !self.cache.contains_key(&previous_location) {
-                            return;
-                        }
-                        location = previous_location;
-                        let frame = self.cache[&location].frame;
-                        next_top_offset = (frame.height() as i32 + next_top_offset).max(0);
-                    } else {
-                        next_top_offset = 0;
-                    }
-                } else if next_top_offset > max_top_offset {
-                    let mut doc = self.doc.lock().unwrap();
-                    if let Some(next_location) = doc.resolve_location(Location::Next(location)) {
-                        if !self.cache.contains_key(&next_location) {
-                            return;
-                        }
-                        location = next_location;
-                        let frame = self.cache[&location].frame;
-                        let mto = frame.height().saturating_sub(1) as i32;
-                        next_top_offset = (next_top_offset - max_top_offset - 1).min(mto);
-                    } else {
-                        next_top_offset = max_top_offset;
-                    }
-                }
-
-                {
-                    let Resource { frame, scale, .. } = *self.cache.get(&location).unwrap();
-                    let mut doc = self.doc.lock().unwrap();
-                    if let Some((lines, _)) = doc.lines(Location::Exact(location)) {
-                        if let Some(mut y_pos) = find_cut(
-                            &frame,
-                            frame.min.y + next_top_offset,
-                            scale,
-                            LinearDir::Forward,
-                            &lines,
-                        ) {
-                            y_pos = y_pos.clamp(frame.min.y, frame.max.y - 1);
-                            next_top_offset = y_pos - frame.min.y;
-                        }
-                    }
-                }
-            }
-            ScrollMode::Page => {
-                let frame_height = self.cache[&location].frame.height() as i32;
-                let available_height = self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                if frame_height > available_height {
-                    next_top_offset = next_top_offset.max(0).min(frame_height - available_height);
-                } else {
-                    next_top_offset = self.view_port.page_offset.y;
-                }
-            }
-        }
-
-        let location_changed = location != self.current_page;
-        if !location_changed && next_top_offset == self.view_port.page_offset.y {
-            return;
-        }
-
-        self.view_port.page_offset.y = next_top_offset;
-        self.current_page = location;
-        self.update(None, hub, rq, context);
-
-        if location_changed {
-            if let Some(ref mut s) = self.search {
-                s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
-            }
-            self.update_bottom_bar(rq);
-            if self.search.is_some() {
-                self.update_results_bar(rq);
-            }
-        }
-    }
-
-    fn directional_scroll(
-        &mut self,
-        delta: Point,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if delta == pt!(0) || self.cache.is_empty() {
-            return;
-        }
-
-        let Resource { frame, .. } = self.cache[&self.current_page];
-        let next_page_offset = self.view_port.page_offset + delta;
-        let vpw = self.rect.width() as i32 - 2 * self.view_port.margin_width;
-        let vph = self.rect.height() as i32 - 2 * self.view_port.margin_width;
-        let vprect = rect![pt!(0), pt!(vpw, vph)] + next_page_offset + frame.min;
-
-        if vprect.overlaps(&frame) {
-            self.view_port.page_offset = next_page_offset;
-            self.update(None, hub, rq, context);
-        }
-    }
-
     fn go_to_neighbor(
         &mut self,
         dir: CycleDir,
@@ -1352,137 +1169,17 @@ impl Reader {
             context,
         );
         let current_page = self.current_page;
-        let page_offset = self.view_port.page_offset;
 
         let loc = {
             let neighloc = match dir {
-                CycleDir::Previous => match self.view_port.zoom_mode {
-                    ZoomMode::FitToPage => Location::Previous(current_page),
-                    ZoomMode::FitToWidth => match self.view_port.scroll_mode {
-                        ScrollMode::Screen => {
-                            let first_chunk = self.chunks.first().cloned().unwrap();
-                            let mut location = first_chunk.location;
-                            let available_height =
-                                self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                            let mut height = 0;
-
-                            loop {
-                                self.load_pixmap(location);
-                                self.load_text(location);
-                                let Resource { mut frame, .. } = self.cache[&location];
-                                if location == first_chunk.location {
-                                    frame.max.y = first_chunk.frame.min.y;
-                                }
-                                height += frame.height() as i32;
-                                if height >= available_height {
-                                    break;
-                                }
-                                let mut doc = self.doc.lock().unwrap();
-                                if let Some(previous_location) =
-                                    doc.resolve_location(Location::Previous(location))
-                                {
-                                    location = previous_location;
-                                } else {
-                                    break;
-                                }
-                            }
-
-                            let mut next_top_offset = (height - available_height).max(0);
-                            if height > available_height {
-                                let Resource { frame, scale, .. } = self.cache[&location];
-                                let mut doc = self.doc.lock().unwrap();
-                                if let Some((lines, _)) = doc.lines(Location::Exact(location)) {
-                                    if let Some(mut y_pos) = find_cut(
-                                        &frame,
-                                        frame.min.y + next_top_offset,
-                                        scale,
-                                        LinearDir::Forward,
-                                        &lines,
-                                    ) {
-                                        y_pos = y_pos.clamp(frame.min.y, frame.max.y - 1);
-                                        next_top_offset = y_pos - frame.min.y;
-                                    }
-                                }
-                            }
-
-                            self.view_port.page_offset.y = next_top_offset;
-                            Location::Exact(location)
-                        }
-                        ScrollMode::Page => {
-                            let available_height =
-                                self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                            if self.view_port.page_offset.y > 0 {
-                                self.view_port.page_offset.y =
-                                    (self.view_port.page_offset.y - available_height).max(0);
-                                Location::Exact(current_page)
-                            } else {
-                                let previous_location = self
-                                    .doc
-                                    .lock()
-                                    .unwrap()
-                                    .resolve_location(Location::Previous(current_page));
-                                if let Some(location) = previous_location {
-                                    self.load_pixmap(location);
-                                    let frame = self.cache[&location].frame;
-                                    self.view_port.page_offset.y =
-                                        (frame.height() as i32 - available_height).max(0);
-                                }
-                                Location::Previous(current_page)
-                            }
-                        }
-                    },
-                    ZoomMode::Custom(_) => {
-                        self.view_port.page_offset = pt!(0);
-                        Location::Previous(current_page)
-                    }
-                },
-                CycleDir::Next => match self.view_port.zoom_mode {
-                    ZoomMode::FitToPage => Location::Next(current_page),
-                    ZoomMode::FitToWidth => match self.view_port.scroll_mode {
-                        ScrollMode::Screen => {
-                            let &RenderChunk {
-                                location, frame, ..
-                            } = self.chunks.last().unwrap();
-                            self.load_pixmap(location);
-                            self.load_text(location);
-                            let pixmap_frame = self.cache[&location].frame;
-                            let next_top_offset = frame.max.y - pixmap_frame.min.y;
-                            if next_top_offset == pixmap_frame.height() as i32 {
-                                self.view_port.page_offset.y = 0;
-                                Location::Next(location)
-                            } else {
-                                self.view_port.page_offset.y = next_top_offset;
-                                Location::Exact(location)
-                            }
-                        }
-                        ScrollMode::Page => {
-                            let available_height =
-                                self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                            let frame_height = self.cache[&current_page].frame.height() as i32;
-                            let next_top_offset = self.view_port.page_offset.y + available_height;
-                            if frame_height < available_height || next_top_offset == frame_height {
-                                self.view_port.page_offset.y = 0;
-                                Location::Next(current_page)
-                            } else {
-                                self.view_port.page_offset.y =
-                                    next_top_offset.min(frame_height - available_height);
-                                Location::Exact(current_page)
-                            }
-                        }
-                    },
-                    ZoomMode::Custom(_) => {
-                        self.view_port.page_offset = pt!(0);
-                        Location::Next(current_page)
-                    }
-                },
+                CycleDir::Previous => Location::Previous(current_page),
+                CycleDir::Next => Location::Next(current_page),
             };
             let mut doc = self.doc.lock().unwrap();
             doc.resolve_location(neighloc)
         };
         match loc {
-            Some(location)
-                if location != current_page || self.view_port.page_offset != page_offset =>
-            {
+            Some(location) if location != current_page => {
                 if let Some(ref mut s) = self.search {
                     s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
                 }
@@ -1544,7 +1241,6 @@ impl Reader {
         }
         if let Some(location) = loc {
             self.current_page = location;
-            self.view_port.page_offset = pt!(0, 0);
             self.selection = None;
             self.state = State::Idle;
             self.update_results_bar(rq);
@@ -1576,7 +1272,6 @@ impl Reader {
             if let Some(ref mut s) = self.search {
                 s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
             }
-            self.view_port.page_offset = pt!(0, 0);
             self.current_page = location;
             self.update_results_bar(rq);
             self.update_bottom_bar(rq);
@@ -1801,118 +1496,20 @@ impl Reader {
         }
 
         self.chunks.clear();
-        let mut location = self.current_page;
+        let location = self.current_page;
         let smw = self.view_port.margin_width;
 
-        match self.view_port.zoom_mode {
-            ZoomMode::FitToPage => {
-                self.load_pixmap(location);
-                self.load_text(location);
-                let Resource { frame, scale, .. } = self.cache[&location];
-                let dx = smw + ((self.rect.width() - frame.width()) as i32 - 2 * smw) / 2;
-                let dy = smw + ((self.rect.height() - frame.height()) as i32 - 2 * smw) / 2;
-                self.chunks.push(RenderChunk {
-                    frame,
-                    location,
-                    position: pt!(dx, dy),
-                    scale,
-                });
-            }
-            ZoomMode::FitToWidth => match self.view_port.scroll_mode {
-                ScrollMode::Screen => {
-                    let available_height = self.rect.height() as i32 - 2 * smw;
-                    let mut height = 0;
-                    while height < available_height {
-                        self.load_pixmap(location);
-                        self.load_text(location);
-                        let Resource {
-                            mut frame, scale, ..
-                        } = self.cache[&location];
-                        if location == self.current_page {
-                            frame.min.y += self.view_port.page_offset.y;
-                        }
-                        let position = pt!(smw, smw + height);
-                        self.chunks.push(RenderChunk {
-                            frame,
-                            location,
-                            position,
-                            scale,
-                        });
-                        height += frame.height() as i32;
-                        if let Ok(mut doc) = self.doc.lock() {
-                            if let Some(next_location) =
-                                doc.resolve_location(Location::Next(location))
-                            {
-                                location = next_location;
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                    if height > available_height {
-                        if let Some(last_chunk) = self.chunks.last_mut() {
-                            last_chunk.frame.max.y -= height - available_height;
-                            let mut doc = self.doc.lock().unwrap();
-                            if let Some((lines, _)) =
-                                doc.lines(Location::Exact(last_chunk.location))
-                            {
-                                let pixmap_frame = self.cache[&last_chunk.location].frame;
-                                if let Some(mut y_pos) = find_cut(
-                                    &pixmap_frame,
-                                    last_chunk.frame.max.y,
-                                    last_chunk.scale,
-                                    LinearDir::Backward,
-                                    &lines,
-                                ) {
-                                    y_pos = y_pos.clamp(pixmap_frame.min.y, pixmap_frame.max.y - 1);
-                                    last_chunk.frame.max.y = y_pos;
-                                }
-                            }
-                        }
-                        let actual_height: i32 =
-                            self.chunks.iter().map(|c| c.frame.height() as i32).sum();
-                        let dy = (available_height - actual_height) / 2;
-                        for chunk in &mut self.chunks {
-                            chunk.position.y += dy;
-                        }
-                    }
-                }
-                ScrollMode::Page => {
-                    self.load_pixmap(location);
-                    self.load_text(location);
-                    let available_height = self.rect.height() as i32 - 2 * smw;
-                    let Resource {
-                        mut frame, scale, ..
-                    } = self.cache[&location];
-                    frame.min.y += self.view_port.page_offset.y;
-                    frame.max.y = (frame.min.y + available_height).min(frame.max.y);
-                    let position = pt!(smw, smw + (available_height - frame.height() as i32) / 2);
-                    self.chunks.push(RenderChunk {
-                        frame,
-                        location,
-                        position,
-                        scale,
-                    });
-                }
-            },
-            ZoomMode::Custom(_) => {
-                self.load_pixmap(location);
-                self.load_text(location);
-                let Resource { frame, scale, .. } = self.cache[&location];
-                let vpw = self.rect.width() as i32 - 2 * smw;
-                let vph = self.rect.height() as i32 - 2 * smw;
-                let vpr = rect![pt!(0), pt!(vpw, vph)] + self.view_port.page_offset + frame.min;
-                if let Some(rect) = frame.intersection(&vpr) {
-                    let position = pt!(smw) + rect.min - vpr.min;
-                    self.chunks.push(RenderChunk {
-                        frame: rect,
-                        location,
-                        position,
-                        scale,
-                    });
-                }
-            }
-        }
+        self.load_pixmap(location);
+        self.load_text(location);
+        let Resource { frame, scale, .. } = self.cache[&location];
+        let dx = smw + ((self.rect.width() - frame.width()) as i32 - 2 * smw) / 2;
+        let dy = smw + ((self.rect.height() - frame.height()) as i32 - 2 * smw) / 2;
+        self.chunks.push(RenderChunk {
+            frame,
+            location,
+            position: pt!(dx, dy),
+            scale,
+        });
 
         rq.add(RenderData::new(self.id, self.rect, update_mode));
         hub.send(Event::PersistLayout(self.id, self.prefetch_generation))
@@ -1935,19 +1532,15 @@ impl Reader {
         self.update_annotations();
         self.update_noninverted_regions(context.fb.inverted());
 
-        if self.view_port.zoom_mode == ZoomMode::FitToPage
-            || self.view_port.zoom_mode == ZoomMode::FitToWidth
-        {
-            // The event loop drains this only after submitting the visible
-            // page's render queue. Speculative work cannot win its mutex first.
-            hub.send(Event::Prefetch(
-                self.id,
-                self.prefetch_generation,
-                first_location,
-                last_location,
-            ))
-            .ok();
-        }
+        // The event loop drains this only after submitting the visible
+        // page's render queue. Speculative work cannot win its mutex first.
+        hub.send(Event::Prefetch(
+            self.id,
+            self.prefetch_generation,
+            first_location,
+            last_location,
+        ))
+        .ok();
     }
 
     fn search(
@@ -3699,15 +3292,6 @@ impl Reader {
         }
 
         let next_margin_width = mm_to_px(width as f32, CURRENT_DEVICE.dpi) as i32;
-        if self.view_port.zoom_mode == ZoomMode::FitToWidth {
-            // Apply the scale change.
-            let ratio = (self.rect.width() as i32 - 2 * next_margin_width) as f32
-                / (self.rect.width() as i32 - 2 * self.view_port.margin_width) as f32;
-            self.view_port.page_offset.y = (self.view_port.page_offset.y as f32 * ratio) as i32;
-        } else {
-            // Keep the center still.
-            self.view_port.page_offset += pt!(next_margin_width - self.view_port.margin_width);
-        }
         self.view_port.margin_width = next_margin_width;
 
         self.text.clear();
@@ -4040,20 +3624,6 @@ impl Reader {
             r.finished = self.finished;
             r.dithered = context.fb.dithered();
 
-            if self.view_port.zoom_mode == ZoomMode::FitToPage {
-                r.zoom_mode = None;
-                r.page_offset = None;
-            } else {
-                r.zoom_mode = Some(self.view_port.zoom_mode);
-                r.page_offset = Some(self.view_port.page_offset);
-            }
-
-            if self.view_port.zoom_mode == ZoomMode::FitToWidth {
-                r.scroll_mode = Some(self.view_port.scroll_mode);
-            } else {
-                r.scroll_mode = None;
-            }
-
             r.rotation = Some(CURRENT_DEVICE.to_canonical(context.display.rotation));
 
             if (self.contrast.exponent - DEFAULT_CONTRAST_EXPONENT).abs() > f32::EPSILON {
@@ -4167,49 +3737,27 @@ impl Reader {
                 hub.send(Event::Select(EntryId::Rotate(n))).ok();
                 true
             }
-            Event::Gesture(GestureEvent::Swipe { dir, start, end })
-                if self.rect.includes(start) =>
-            {
-                match self.view_port.zoom_mode {
-                    ZoomMode::FitToPage | ZoomMode::FitToWidth => {
-                        match dir {
-                            Dir::West => self.go_to_neighbor(CycleDir::Next, hub, rq, context),
-                            Dir::East => self.go_to_neighbor(CycleDir::Previous, hub, rq, context),
-                            Dir::South | Dir::North => {
-                                self.vertical_scroll(start.y - end.y, hub, rq, context)
-                            }
-                        };
-                    }
-                    ZoomMode::Custom(_) => {
-                        match dir {
-                            Dir::West | Dir::East => {
-                                self.directional_scroll(pt!(start.x - end.x, 0), hub, rq, context)
-                            }
-                            Dir::South | Dir::North => {
-                                self.directional_scroll(pt!(0, start.y - end.y), hub, rq, context)
-                            }
-                        };
-                    }
+            Event::Gesture(GestureEvent::Swipe { dir, start, .. }) if self.rect.includes(start) => {
+                match dir {
+                    Dir::West => self.go_to_neighbor(CycleDir::Next, hub, rq, context),
+                    Dir::East => self.go_to_neighbor(CycleDir::Previous, hub, rq, context),
+                    Dir::South | Dir::North => (),
                 }
                 true
             }
-            Event::Gesture(GestureEvent::SlantedSwipe { start, end, dir })
+            Event::Gesture(GestureEvent::SlantedSwipe { start, dir, .. })
                 if self.rect.includes(start) =>
             {
-                if let ZoomMode::Custom(_) = self.view_port.zoom_mode {
-                    self.directional_scroll(start - end, hub, rq, context);
-                } else {
-                    match dir {
-                        DiagDir::NorthEast => self.toggle_inverted(rq, context),
-                        DiagDir::SouthWest => {
-                            self.quit(context);
-                            hub.send(Event::Back).ok();
-                        }
-                        DiagDir::NorthWest | DiagDir::SouthEast => {
-                            let delta = if dir == DiagDir::NorthWest { -1 } else { 1 };
-                            let n = (4 + (context.display.rotation + delta)) % 4;
-                            hub.send(Event::Select(EntryId::Rotate(n))).ok();
-                        }
+                match dir {
+                    DiagDir::NorthEast => self.toggle_inverted(rq, context),
+                    DiagDir::SouthWest => {
+                        self.quit(context);
+                        hub.send(Event::Back).ok();
+                    }
+                    DiagDir::NorthWest | DiagDir::SouthEast => {
+                        let delta = if dir == DiagDir::NorthWest { -1 } else { 1 };
+                        let n = (4 + (context.display.rotation + delta)) % 4;
+                        hub.send(Event::Select(EntryId::Rotate(n))).ok();
                     }
                 }
                 true
@@ -4654,41 +4202,6 @@ impl Reader {
                             }
                         }
                     }
-                    return true;
-                }
-
-                if let ZoomMode::Custom(_) = self.view_port.zoom_mode {
-                    let dx = self.rect.width() as i32 - 2 * self.view_port.margin_width;
-                    let dy = self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                    match Region::from_point(
-                        center,
-                        self.rect,
-                        context.settings.reader.strip_width,
-                        context.settings.reader.corner_width,
-                    ) {
-                        Region::Corner(diag_dir) => match diag_dir {
-                            DiagDir::NorthEast => {
-                                self.directional_scroll(pt!(dx, -dy), hub, rq, context)
-                            }
-                            DiagDir::SouthEast => {
-                                self.directional_scroll(pt!(dx, dy), hub, rq, context)
-                            }
-                            DiagDir::SouthWest => {
-                                self.directional_scroll(pt!(-dx, dy), hub, rq, context)
-                            }
-                            DiagDir::NorthWest => {
-                                self.directional_scroll(pt!(-dx, -dy), hub, rq, context)
-                            }
-                        },
-                        Region::Strip(dir) => match dir {
-                            Dir::North => self.directional_scroll(pt!(0, -dy), hub, rq, context),
-                            Dir::East => self.directional_scroll(pt!(dx, 0), hub, rq, context),
-                            Dir::South => self.directional_scroll(pt!(0, dy), hub, rq, context),
-                            Dir::West => self.directional_scroll(pt!(-dx, 0), hub, rq, context),
-                        },
-                        Region::Center => self.toggle_bars(None, hub, rq, context),
-                    }
-
                     return true;
                 }
 
@@ -6099,23 +5612,6 @@ impl View for Reader {
     fn resize(&mut self, rect: Rectangle, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         self.toggle_bars(Some(false), hub, rq, context);
         self.toggle_layout_panel(false, hub, rq, context);
-
-        match self.view_port.zoom_mode {
-            ZoomMode::FitToWidth => {
-                // Apply the scale change.
-                let ratio = (rect.width() as i32 - 2 * self.view_port.margin_width) as f32
-                    / (self.rect.width() as i32 - 2 * self.view_port.margin_width) as f32;
-                self.view_port.page_offset.y = (self.view_port.page_offset.y as f32 * ratio) as i32;
-            }
-            ZoomMode::Custom(_) => {
-                // Keep the center still.
-                self.view_port.page_offset += pt!(
-                    self.rect.width() as i32 - rect.width() as i32,
-                    self.rect.height() as i32 - rect.height() as i32
-                ) / 2;
-            }
-            _ => (),
-        }
 
         let old_rect = self.rect;
         self.rect = rect;
