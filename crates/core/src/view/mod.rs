@@ -457,6 +457,8 @@ pub enum Event {
     Update(UpdateMode),
     RefreshBookPreview(PathBuf, Option<PathBuf>),
     Invalid(PathBuf),
+    /// Sent by the reader to itself, for the write to come after the screen update.
+    SaveReading,
     Notify(String),
     /// A banner may have expired.
     NoticeTimer,

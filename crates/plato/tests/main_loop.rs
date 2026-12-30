@@ -1,6 +1,6 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
 //! charger, a view that opens under the sleep screen, a request that waits for the network, a low
-//! battery, a reboot from a book and the frontlight window. The reader behaves as a Libra Colour,
+//! battery, a reboot from a book, what is saved while reading and the frontlight window. The reader behaves as a Libra Colour,
 //! which does not suspend while charging. The device and the working directory are those of the
 //! process: one test at a time.
 
@@ -10,7 +10,7 @@ use std::env;
 use std::fs;
 use std::net::TcpListener;
 use std::os::unix::fs::symlink;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -24,7 +24,7 @@ use plato_core::anyhow::Error;
 use plato_core::battery::{Battery, Status};
 use plato_core::context::Context;
 use plato_core::library::Library;
-use plato_core::settings::LibraryMode;
+use plato_core::settings::{ImportSettings, LibraryMode};
 use plato_core::color::{Color, BLACK};
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
@@ -33,6 +33,7 @@ use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
 use plato_core::metadata::{FileInfo, Info, ReaderInfo};
 use plato_core::rtc::Rtc;
+use plato_core::document::TextLocation;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::locate;
@@ -41,7 +42,7 @@ use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
 use plato_core::view::reader::Reader;
 use plato_core::view::stepper_row::TouchZone;
-use plato_core::view::{AppCmd, EntryId, Event, View, ViewId};
+use plato_core::view::{AppCmd, EntryId, Event, KeyboardEvent, View, ViewId};
 use plato_core::wifi::{Action, Radio};
 use plato_core::{pt, rect};
 
@@ -792,6 +793,102 @@ fn the_frontlight_window_of_a_book_follows_the_rotation() {
         centered(),
         send(Event::Select(EntryId::Quit)),
     ]);
+}
+
+/// The reading state that a start after a crash would find: nothing was closed.
+fn after_a_crash(library: &Path) -> ReaderInfo {
+    let mut library = Library::new(library, LibraryMode::Database).unwrap();
+    library.import(&ImportSettings::default());
+    let info = library.db.values().find(|info| info.file.path == Path::new("book.txt"));
+    info.expect("the book is not in the library").reader.clone().unwrap_or_default()
+}
+
+#[test]
+fn the_position_reached_is_saved_every_few_pages() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let next = || send(Event::Page(CycleDir::Next));
+    let saved = Rc::new(Cell::new(0));
+    let saved_on_disk = |saved: Rc<Cell<usize>>, library: PathBuf| then(move |seen| {
+        assert_eq!(Some(after_a_crash(&library).current_page), seen.page(), "the page shown is not on disk");
+        saved.set(seen.page().unwrap());
+    });
+    let [kept, checked] = [(); 2].map(|_| saved.clone());
+    let (four, one) = (library.clone(), library.clone());
+    let mut steps = vec![send(Event::Open(Box::new(text_book(&dir)))), next(), next(), next(), next()];
+    steps.push(then(move |_| assert_eq!(after_a_crash(&four).current_page, 0, "saved at every page")));
+    steps.extend([next(), saved_on_disk(saved.clone(), library.clone()), next(), next(), next(), next()]);
+    steps.push(then(move |_| assert_eq!(after_a_crash(&one).current_page, kept.get(), "saved at every page")));
+    // A jump counts as a page turned.
+    steps.extend([
+        send(Event::GoTo(0)),
+        saved_on_disk(checked, library),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    run(&hardware, steps);
+}
+
+#[test]
+fn highlights_notes_and_bookmarks_are_saved_at_once() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let check = |what: &'static str, holds: fn(&ReaderInfo) -> bool| {
+        let library = library.clone();
+        then(move |_| assert!(holds(&after_a_crash(&library)), "not on disk: {what}"))
+    };
+    let with_highlight = |event: fn([TextLocation; 2]) -> EntryId| {
+        let library = library.clone();
+        Step::SendSeen(Box::new(move |_| Event::Select(event(after_a_crash(&library).annotations[0].selection))))
+    };
+    let hold = || send(Event::Gesture(GestureEvent::HoldFingerShort(pt!(150, 150), 0)));
+    let corner = || send(Event::Gesture(GestureEvent::Tap(pt!(1250, 10))));
+    // Typed on the keyboard: the input field then submits the note as it does for a finger.
+    let note = |text: char| [send(Event::Keyboard(KeyboardEvent::Append(text))),
+                             send(Event::Keyboard(KeyboardEvent::Submit))];
+    let states = library.join(".reading-states");
+    let (broken, mended) = (states.clone(), states);
+    let mut steps = vec![
+        send(Event::Open(Box::new(text_book(&dir)))),
+        hold(),
+        send(Event::Select(EntryId::HighlightSelection)),
+        check("the highlight", |r| r.annotations.len() == 1),
+        with_highlight(EntryId::EditAnnotationNote),
+    ];
+    steps.extend(note('a'));
+    steps.extend([
+        check("the note added", |r| r.annotations[0].note == "a"),
+        with_highlight(EntryId::RemoveAnnotationNote),
+        check("the note removed", |r| r.annotations[0].note.is_empty()),
+        with_highlight(EntryId::RemoveAnnotation),
+        check("the highlight removed", |r| r.annotations.is_empty()),
+        hold(),
+        send(Event::Select(EntryId::AnnotateSelection)),
+    ]);
+    steps.extend(note('b'));
+    steps.extend([
+        check("the highlight with its note", |r| r.annotations.len() == 1 && r.annotations[0].note == "b"),
+        corner(),
+        check("the bookmark", |r| r.bookmarks.len() == 1),
+        corner(),
+        check("the bookmark removed", |r| r.bookmarks.is_empty()),
+        // A write that fails is made again with the next one.
+        then(move |_| {
+            fs::remove_dir_all(&broken).unwrap();
+            fs::write(&broken, "").unwrap();
+        }),
+        corner(),
+        then(move |_| {
+            fs::remove_file(&mended).unwrap();
+            fs::create_dir(&mended).unwrap();
+        }),
+    ]);
+    // The next save, here the one of the pages turned, writes what the failed one could not.
+    steps.extend((0..5).map(|_| send(Event::Page(CycleDir::Next))));
+    steps.extend([
+        check("the bookmark whose write failed", |r| r.bookmarks.len() == 1),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    run(&hardware, steps);
 }
 
 #[test]

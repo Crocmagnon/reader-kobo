@@ -94,6 +94,7 @@ const ANNOTATION_DRIFT: u8 =  0x44;
 const HIGHLIGHT_DRIFT: u8 =  0x22;
 const MEM_SCHEME: &str = "mem:";
 const MAX_SEARCH_RESULTS: usize = 200;
+const PAGES_PER_SAVE: usize = 5;
 
 struct Chapter {
     pub title: String,
@@ -149,6 +150,8 @@ pub struct Reader {
     contrast: Contrast,
     synthetic: bool,
     page_turns: usize,
+    pages_since_save: usize,
+    marks_changed: bool,
     reflowable: bool,
     ephemeral: bool,
     finished: bool,
@@ -553,6 +556,8 @@ impl Reader {
                 view_port,
                 synthetic,
                 page_turns: 0,
+                pages_since_save: 0,
+                marks_changed: false,
                 contrast,
                 ephemeral: false,
                 reflowable,
@@ -649,6 +654,8 @@ impl Reader {
             view_port: ViewPort::default(),
             synthetic: true,
             page_turns: 0,
+            pages_since_save: 0,
+            marks_changed: false,
             contrast: Contrast::default(),
             ephemeral: true,
             reflowable: true,
@@ -3212,6 +3219,7 @@ impl Reader {
             if !r.bookmarks.insert(self.current_page) {
                 r.bookmarks.remove(&self.current_page);
             }
+            self.marks_changed = true;
         }
         let w = self.rect.width() as i32 / 25;
         let min = pt!(self.rect.max.x - w, self.rect.min.y);
@@ -3658,10 +3666,7 @@ impl Reader {
         clock_width
     }
 
-}
-
-impl View for Reader {
-    fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
+    fn process_event(&mut self, evt: &Event, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> bool {
         self.loading_indicator_shown.set(false);
 
         if let Event::Gesture(ref ge) = *evt {
@@ -4554,6 +4559,7 @@ impl View for Reader {
                     }
                 }
 
+                self.marks_changed = true;
                 self.update_annotations();
                 self.toggle_keyboard(false, None, hub, rq, context);
                 true
@@ -4939,9 +4945,15 @@ impl View for Reader {
                     if let Some(rect) = self.text_rect([sel.start, sel.end]) {
                         rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                     }
+                    self.marks_changed = true;
                     self.update_annotations();
                 }
 
+                true
+            },
+            Event::SaveReading => {
+                self.save_reading(context);
+                context.library.flush_reading_states();
                 true
             },
             Event::Select(EntryId::ReaderHubSync) => {
@@ -5184,6 +5196,7 @@ impl View for Reader {
                 if let Some(annot) = self.find_annotation_mut(sel) {
                     annot.note.clear();
                     annot.modified = Local::now().naive_local();
+                    self.marks_changed = true;
                     self.update_annotations();
                 }
                 if let Some(rect) = self.text_rect(sel) {
@@ -5194,6 +5207,7 @@ impl View for Reader {
             Event::Select(EntryId::RemoveAnnotation(sel)) => {
                 if let Some(annotations) = self.info.reader.as_mut().map(|r| &mut r.annotations) {
                     annotations.retain(|annot| annot.selection[0] != sel[0] || annot.selection[1] != sel[1]);
+                    self.marks_changed = true;
                     self.update_annotations();
                 }
                 if let Some(rect) = self.text_rect(sel) {
@@ -5377,6 +5391,22 @@ impl View for Reader {
             },
             _ => false,
         }
+    }
+}
+
+impl View for Reader {
+    fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
+        let page = self.current_page;
+        let captured = self.process_event(evt, hub, rq, context);
+        // Whatever moved the page counts, a jump as much as a turn.
+        if self.current_page != page {
+            self.pages_since_save += 1;
+        }
+        if std::mem::take(&mut self.marks_changed) || self.pages_since_save >= PAGES_PER_SAVE {
+            self.pages_since_save = 0;
+            hub.send(Event::SaveReading).ok();
+        }
+        captured
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, rect: Rectangle, fonts: &mut Fonts) {
