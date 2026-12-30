@@ -49,7 +49,7 @@ pub fn local_docs(lib: &Library, manifest: &Reply) -> Vec<NativeDoc> {
             if let Some(info) = entry(lib, &file_name(&d.id, &d.file)) {
                 return Some(native_doc(d, info.reader.as_ref()));
             }
-            let info = lib.db.values().find(|info| is_ours(info) && info.identifier == d.id)?;
+            let info = lib.db.values().find(|info| hub_id(info) == Some(d.id.as_str()))?;
             let name = info.file.path.to_str()?;
             let version = name.strip_prefix(&format!("{}-", d.id))?.strip_suffix(".epub")?;
             Some(NativeDoc { version: version.to_string(), ..native_doc(d, info.reader.as_ref()) })
@@ -62,8 +62,8 @@ pub fn document_id(lib: &Library, path: &Path) -> Option<String> {
     lib.paths
         .get(path)
         .and_then(|fp| lib.db.get(fp))
-        .filter(|info| is_ours(info))
-        .map(|info| info.identifier.clone())
+        .and_then(hub_id)
+        .map(str::to_string)
 }
 
 /// Brings the library in line with the manifest: adds (or updates) the documents whose file is on disk,
@@ -80,8 +80,7 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
     let ours: Vec<(String, PathBuf, Option<ReaderInfo>)> = lib
         .db
         .values()
-        .filter(|info| is_ours(info))
-        .map(|info| (info.identifier.clone(), info.file.path.clone(), info.reader.clone()))
+        .filter_map(|info| Some((hub_id(info)?.to_string(), info.file.path.clone(), info.reader.clone())))
         .collect();
     let current: BTreeMap<&str, String> = manifest
         .documents
@@ -183,7 +182,7 @@ fn claim_old_versions(lib: &mut Library, manifest: &Reply) {
 fn is_version_of(name: &str, id: &str) -> bool {
     name.strip_prefix(id)
         .and_then(|rest| rest.strip_prefix('-')?.strip_suffix(".epub"))
-        .is_some_and(|v| v.len() == 12 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        .is_some_and(|v| is_hex(v, 12))
 }
 
 /// A reader-hub document leaving Finished restarts from the beginning, as its new reading
@@ -270,13 +269,29 @@ fn entry<'a>(lib: &'a Library, path: &str) -> Option<&'a Info> {
     lib.paths.get(Path::new(path)).and_then(|fp| lib.db.get(fp))
 }
 
-/// Named `<identifier>-<version prefix>.epub`, as the worker stores its downloads.
+/// The reader-hub document `info` is a file of, going by its name, `<id>-<version prefix>.epub`
+/// as the worker stores its downloads. A book an import listed again after its list was lost
+/// has no identifier of ours: its name alone then tells, held to reader-hub's 32-digit ids, as
+/// what this takes for ours may get removed.
+fn hub_id(info: &Info) -> Option<&str> {
+    if info.file.path.parent() != Some(Path::new("")) {
+        return None;
+    }
+    let name = info.file.path.to_str()?.strip_suffix(".epub")?;
+    let listed = name.strip_prefix(info.identifier.as_str()).is_some_and(|rest| rest.starts_with('-'));
+    if listed && !info.identifier.is_empty() {
+        return Some(&info.identifier);
+    }
+    let (id, version) = name.rsplit_once('-')?;
+    (is_hex(id, 32) && is_hex(version, 12)).then_some(id)
+}
+
+fn is_hex(s: &str, len: usize) -> bool {
+    s.len() == len && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 pub fn is_ours(info: &Info) -> bool {
-    let name = info.file.path.to_string_lossy();
-    !info.identifier.is_empty()
-        && info.file.path.parent() == Some(Path::new(""))
-        && name.starts_with(&format!("{}-", info.identifier))
-        && name.ends_with(".epub")
+    hub_id(info).is_some()
 }
 
 #[cfg(test)]
@@ -637,5 +652,42 @@ mod tests {
             assert!(lib.home.join(name).exists(), "{name} removed");
             assert!(entry(&lib, name).is_none(), "{name} claimed");
         }
+    }
+
+    const HUB_ID: &str = "0123456789abcdef0123456789abcdef";
+
+    /// A manifest whose first document is named as reader-hub names its own, at `version`.
+    fn hub_manifest(version: &str) -> Reply {
+        let mut m = manifest();
+        (m.documents[0].id, m.documents[0].file) = (HUB_ID.into(), version.into());
+        m
+    }
+
+    /// A list set aside and rebuilt by an import, then the book opened before any sync.
+    #[test]
+    fn a_reimported_book_being_read_stays_until_closed() {
+        let old = format!("{HUB_ID}-000000000001.epub");
+        let new = format!("{HUB_ID}-000000000002.epub");
+        let (home, mut lib) = library("reimported-open");
+        copy(&lib, &old, 0);
+        lib.import(&ImportSettings::default());
+        lib.sync_reader_info(&old, &ReaderInfo { current_page: 900, ..Default::default() });
+        lib.flush();
+        fs::write(home.join(METADATA_FILENAME), "{").unwrap();
+        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        lib.import(&ImportSettings::default());
+        assert!(is_ours(entry(&lib, &old).unwrap()), "its menu would offer to remove it");
+        let open = document_id(&lib, Path::new(&old));
+        assert_eq!(open.as_deref(), Some(HUB_ID));
+
+        let m = hub_manifest("000000000002");
+        copy(&lib, &new, 1);
+        apply(&mut lib, &NativePlan::default(), &m, open.as_deref());
+        assert!(lib.home.join(&old).exists(), "removed while open");
+        lib.sync_reader_info(&old, &ReaderInfo { current_page: 950, ..Default::default() });
+        assert_eq!(local_docs(&lib, &m)[0].offset, Some(950));
+        apply(&mut lib, &NativePlan::default(), &m, None);
+        assert_eq!(entry(&lib, &new).unwrap().reader.as_ref().unwrap().current_page, 950);
+        assert!(!lib.home.join(&old).exists());
     }
 }
