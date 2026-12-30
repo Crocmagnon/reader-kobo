@@ -3619,6 +3619,10 @@ impl Reader {
         if !self.has_progress_bar() || self.info.file.kind != "epub" || self.focus.is_some() {
             return false;
         }
+        // A banner hides the label: the tap goes through it, to the page.
+        if self.children.iter().any(|child| child.is::<Notification>() && child.rect().includes(point)) {
+            return false;
+        }
         let dpi = CURRENT_DEVICE.dpi;
         let margin = scale_by_dpi(self.progress_bar.vert_margin as f32, dpi) as i32;
         if point.y < self.rect.max.y - margin - mm_to_px(4.0, dpi).round() as i32 {
