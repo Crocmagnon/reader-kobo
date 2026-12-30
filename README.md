@@ -17,7 +17,7 @@ What reader-kobo adds to thataboy's Plato:
 - A fix for a layout panic on zero-width blocks.
 - Development tools: tasks and tool versions in `mise.toml` ([build guide](doc/BUILD.md#host-development)), an emulator driven through a control socket (`tools/emu`), end-to-end scenarios against a real local stack (`tools/e2e/run.py`, stack in reader-hub's `dev/stack`), and the Kobo build (`mise run build`).
 
-All reader-hub code lives in `crates/core/src/reader_hub/` (domain and adapters).
+Most reader-hub code lives in `crates/core/src/reader_hub/` (domain and adapters); the views and the main loop call it.
 
 ## Devices
 
