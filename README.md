@@ -1,6 +1,6 @@
 # reader-kobo
 
-Kobo client for [reader-hub](https://github.com/Crocmagnon/reader-hub), a self-hosted sync server for e-readers. reader-hub gathers what you read from several sources — articles from [Readeck](https://codeberg.org/readeck/readeck), feed entries from [Miniflux](https://miniflux.app), books from [BookOrbit](https://github.com/bookorbit/bookorbit) — and serves them to your devices as collections defined on the server. reader-kobo downloads them, shows each collection (or group of collections) as a folder, and sends your reading back: progress, finished, unread. It is a fork of [Plato](https://github.com/baskerville/plato) by Bastien Dejean, through [thataboy's fork](https://github.com/thataboy/plato), and stays close to it so upstream changes can be merged in. License: AGPL-3.0.
+Kobo client for [reader-hub](https://github.com/Crocmagnon/reader-hub), a self-hosted sync server for e-readers. reader-hub gathers what you read from several sources — articles from [Readeck](https://codeberg.org/readeck/readeck), feed entries from [Miniflux](https://miniflux.app), books from [BookOrbit](https://github.com/bookorbit/bookorbit) — and serves them to your devices as collections defined on the server. reader-kobo downloads them, shows each collection (or group of collections) as a folder, and sends your reading back: progress, finished, unread. It is a fork of [Plato](https://github.com/baskerville/plato) by Bastien Dejean, through [thataboy's fork](https://github.com/thataboy/plato). It has been a hard fork since December 2026: thataboy's changes are no longer merged, only copied one by one when useful ([decision](docs/decisions/2026-12-30-hard-fork.md)). License: AGPL-3.0.
 
 What reader-kobo adds to thataboy's Plato:
 
@@ -14,10 +14,10 @@ What reader-kobo adds to thataboy's Plato:
 - Sleep, USB share and power-off screens in French (« En veille », « Partage USB », « Éteint »), with the reader-hub logo under the text (`logo:`, and the fallback of `cover:` and image folders), instead of Plato's dodecahedron: in colour on colour screens, grey otherwise, the same size under every text (`icons/reader-hub.svg`, `icons/reader-hub-dark.svg` on black).
 - Images of the sleep, USB share and power-off screens (book covers included) shown in their own orientation, whatever the text's: portrait when taller than wide or square, landscape when wider. `cover-fill:` in `[intermissions]` shows the cover of `cover:` stretched over the whole screen, without white bars; a cover that would be distorted by more than 25 % stays whole.
 - A banner along the bottom of the sleep screen reads « Synchronisation… » while the sleep sync runs, then how it ended (« Synchronisé à 17 h 05 », « Serveur injoignable », « Synchronisation interrompue » after 20 s…), which stays on the sleeping e-reader.
-- A fix for a layout panic on zero-width blocks (proposed upstream).
+- A fix for a layout panic on zero-width blocks.
 - Development tools: tasks and tool versions in `mise.toml` ([build guide](doc/BUILD.md#host-development)), an emulator driven through a control socket (`tools/emu`), end-to-end scenarios against a real local stack (`tools/e2e/run.py`, stack in reader-hub's `dev/stack`), and the Kobo build (`mise run build`).
 
-All reader-hub code lives in `crates/core/src/reader_hub/` (domain and adapters); the rest of Plato is touched only through small hooks, listed by `git diff upstream/master -- crates/ ':!crates/core/src/reader_hub'`.
+All reader-hub code lives in `crates/core/src/reader_hub/` (domain and adapters).
 
 ## Devices
 
