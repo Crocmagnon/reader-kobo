@@ -1,8 +1,8 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
 //! charger, a view that opens under the sleep screen, a request that waits for the network, a low
-//! battery, a reboot from a book, what is saved while reading and the frontlight window. The reader behaves as a Libra Colour,
-//! which does not suspend while charging. The device and the working directory are those of the
-//! process: one test at a time.
+//! battery, a reboot from a book, what is saved while reading and the frontlight window. The reader
+//! behaves as a Libra Colour, which does not suspend while charging. The device and the working
+//! directory are those of the process: one test at a time.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
