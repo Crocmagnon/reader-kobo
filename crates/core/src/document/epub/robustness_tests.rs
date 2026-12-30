@@ -64,3 +64,17 @@ fn thousands_of_nested_tags_keep_their_text_readable() {
         }
     }).unwrap().join().unwrap();
 }
+
+#[test]
+fn a_broken_svg_image_is_left_out() {
+    let chapter = r#"<html><body><p>before <img src="i.svg"/> after</p></body></html>"#;
+    for svg in ["", "<svg", "<html/>"] {
+        let book = epub(&[("META-INF/container.xml", CONTAINER.as_bytes()),
+                          ("c.opf", PACKAGE.as_bytes()),
+                          ("a.xhtml", chapter.as_bytes()),
+                          ("i.svg", svg.as_bytes())]);
+        let dir = TempDir::new("svg");
+        let words = read(&mut open(&dir, &book).unwrap(), 2);
+        assert!(words.contains("before") && words.contains("after"), "{svg:?}: {words}");
+    }
+}

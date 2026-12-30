@@ -518,7 +518,7 @@ impl<'a> PdfPage<'a> {
 
     pub fn dims(&self) -> (f32, f32) {
         unsafe {
-            let bounds = fz_bound_page(self.ctx.0, self.page);
+            let bounds = mp_bound_page(self.ctx.0, self.page);
             ((bounds.x1 - bounds.x0) as f32, (bounds.y1 - bounds.y0) as f32)
         }
     }
