@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "kobo"))
@@ -243,6 +244,15 @@ class DeviceScript(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("kill -CONT 10", done.stdout)
         self.assertEqual(self.settings(), SETTINGS)
+
+
+class Nickel(unittest.TestCase):
+    def test_refused_steps_stop_the_watcher(self):
+        with mock.patch.object(drive, "ssh") as ssh, mock.patch.object(drive, "play", return_value=3):
+            with self.assertRaises(SystemExit) as exit:
+                drive.nickel_round_trip("ip", drive.MODELS["384"], Path("unused"), None)
+        self.assertEqual(exit.exception.code, 3)
+        self.assertEqual([c.args[1] for c in ssh.call_args_list], ["sh -s nickel", "sh -s unwatch"])
 
 
 class Screen(unittest.TestCase):

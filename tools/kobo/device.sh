@@ -1,5 +1,5 @@
 #! /bin/sh
-# The e-reader's side of drive.py, which sends it over ssh: sh -s open|clean|nickel (doc/SSH.md).
+# The e-reader's side of drive.py, which sends it over ssh: sh -s open|clean|nickel|unwatch (doc/SSH.md).
 
 APP=/mnt/onboard/.adds/reader-kobo
 LIB=/mnt/onboard/.reader-hub
@@ -129,9 +129,11 @@ clean() {
 nickel() {
 	rm -f /tmp/pilot-nickel.log /tmp/pilot-nickel.gz
 	cat > /tmp/pilot-watch.sh <<'WATCH'
+trap 'rm -f /tmp/pilot.lock' EXIT
 i=0
-while [ $i -lt 60 ] && ! pidof nickel >/dev/null; do sleep 1; i=$((i + 1)); done
-pidof nickel >/dev/null || { echo "no Nickel after 60 s: nothing done"; exit 1; }
+# The steps that quit to Nickel may be long.
+while [ $i -lt 600 ] && ! pidof nickel >/dev/null; do sleep 1; i=$((i + 1)); done
+pidof nickel >/dev/null || { echo "no Nickel after 10 minutes: nothing done"; exit 1; }
 sleep 35
 F=/sys/class/graphics/fb0
 echo "fb stride=$(cat $F/stride) bpp=$(cat $F/bits_per_pixel) rotate=$(cat $F/rotate)"
@@ -140,10 +142,24 @@ tr '\0' '\n' < "/proc/$(pidof -s nickel)/environ" > /tmp/pilot-nickel.env
 while IFS= read -r l; do case $l in *=*) export "${l?}" ;; esac; done < /tmp/pilot-nickel.env
 rm /tmp/pilot-nickel.env
 cd /
+# The launcher keeps this process: the lock would stay as long as reader-kobo runs.
+rm -f /tmp/pilot.lock
+trap - EXIT
 echo "launch $(date)"
 exec /bin/sh /mnt/onboard/.adds/reader-kobo-launch.sh
 WATCH
 	setsid sh /tmp/pilot-watch.sh > /tmp/pilot-nickel.log 2>&1 < /dev/null &
+	# The watcher holds the lock until it hands over to the launcher.
+	ln -sfn $! /tmp/pilot.lock
+	LOCKED=
+}
+
+# The steps did not reach Nickel: stops the watcher.
+unwatch() {
+	HOLDER=$(readlink /tmp/pilot.lock) || return 0
+	grep -q pilot-watch "/proc/$HOLDER/cmdline" 2>/dev/null || return 0
+	kill "$HOLDER"
+	rm -f /tmp/pilot.lock
 }
 
 cd "$APP" || fail "no reader-kobo"
@@ -152,5 +168,6 @@ open | clean | nickel)
 	lock
 	"$1"
 	;;
-*) fail "usage: sh -s open|clean|nickel" ;;
+unwatch) unwatch ;;
+*) fail "usage: sh -s open|clean|nickel|unwatch" ;;
 esac

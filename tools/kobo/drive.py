@@ -363,12 +363,15 @@ def play(ip, script, check=True):
     sys.stderr.write(done.stderr.decode(errors="replace")[-2000:])
     if check and done.returncode:
         sys.exit(done.returncode)
+    return done.returncode
 
 
 def nickel_round_trip(ip, model, folder, script):
     ssh(ip, "sh -s nickel", DEVICE_SH.read_bytes())
     # Nickel turns the Wi-Fi off, which may cut the steps' own connection.
-    play(ip, script, check=False)
+    if play(ip, script, check=False) == 3:  # refused: Nickel will not come
+        ssh(ip, "sh -s unwatch", DEVICE_SH.read_bytes())
+        sys.exit(3)
     print("waiting for reader-kobo to start again (about 3 minutes)", flush=True)
     end = time.monotonic() + 360
     while ssh(ip, "grep -q ^launch /tmp/pilot-nickel.log && pidof plato", check=False).returncode:
@@ -383,6 +386,7 @@ def nickel_round_trip(ip, model, folder, script):
         data = gzip.decompress(ssh(ip, "cat /tmp/pilot-nickel.gz").stdout)
         (folder / "nickel.png").write_bytes(framebuffer_png(model, data, rotate, stride, bpp))
         print(folder / "nickel.png")
+    fetch_shots(ip, model, folder)
 
 
 def main(argv):
