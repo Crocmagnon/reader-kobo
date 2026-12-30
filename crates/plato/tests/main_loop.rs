@@ -30,7 +30,7 @@ use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
 use plato_core::library::Library;
 use plato_core::metadata::{FileInfo, Info, ReaderInfo};
 use plato_core::rtc::Rtc;
-use plato_core::settings::{ImportSettings, LibraryMode};
+use plato_core::settings::ImportSettings;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::locate;
@@ -446,7 +446,6 @@ power-off = 3.0
 [[libraries]]
 name = "Test"
 path = "{}"
-mode = "database"
 "#,
             library.display()
         ),
@@ -990,7 +989,7 @@ fn after_a_crash(library: &Path) -> ReaderInfo {
 }
 
 fn after_a_crash_in(library: &Path, book: &str) -> ReaderInfo {
-    let mut library = Library::new(library, LibraryMode::Database).unwrap();
+    let mut library = Library::new(library).unwrap();
     library.import(&ImportSettings::default());
     let info = library
         .db
@@ -1085,7 +1084,7 @@ fn a_position_within_the_page_opened_is_kept_after_reading_on_and_back() {
     );
 
     let second = second.get();
-    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    let mut lib = Library::new(&library).unwrap();
     lib.import(&ImportSettings::default());
     lib.sync_reader_info(
         "book.epub",
@@ -1376,7 +1375,7 @@ fn a_reading_held_back_by_a_trial_is_saved_once_validated() {
     let fp = "0000000000000001";
     let states = library.join(".reading-states");
     let state = states.join(format!("{fp}.json"));
-    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    let mut lib = Library::new(&library).unwrap();
     lib.db.insert(
         fp.parse().unwrap(),
         Info {
@@ -1392,7 +1391,7 @@ fn a_reading_held_back_by_a_trial_is_saved_once_validated() {
     lib.flush();
     fs::write(&state, "{").unwrap();
     start_trial();
-    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    let mut lib = Library::new(&library).unwrap();
     lib.sync_reader_info(
         "a",
         &ReaderInfo {

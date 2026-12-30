@@ -1502,7 +1502,7 @@ def write_settings(other_library=None, hub_url=None):
     env = stack.read_env()
     (WORK / "Settings.toml").write_text(
         "selected-library = 0\n"
-        + (f'[[libraries]]\nname = "Autre"\npath = {json.dumps(str(other_library))}\nmode = "database"\n\n'
+        + (f'[[libraries]]\nname = "Autre"\npath = {json.dumps(str(other_library))}\n\n'
            if other_library else "libraries = []\n\n") +
         '[reader]\nsouth-east-corner = "next-page"\n\n'
         '[intermissions]\nsuspend = "cover-fill:"\npower-off = "logo:"\nshare = "logo:"\n\n[reader-hub]\n'

@@ -654,11 +654,6 @@ impl BookQuery {
                 .map(|(eq, added)| info.added.gt(added) == *eq)
                 != Some(false)
     }
-
-    #[inline]
-    pub fn is_simple_match(&self, text: &str) -> bool {
-        self.free.as_ref().map_or(true, |q| q.is_match(text))
-    }
 }
 
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, Eq, PartialEq)]

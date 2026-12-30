@@ -161,19 +161,11 @@ impl Default for ReaderHubSettings {
     }
 }
 
-#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum LibraryMode {
-    Database,
-    Filesystem,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct LibrarySettings {
     pub name: String,
     pub path: PathBuf,
-    pub mode: LibraryMode,
     pub sort_method: SortMethod,
     pub first_column: FirstColumn,
     pub library_view: LibraryView,
@@ -196,7 +188,6 @@ impl Default for LibrarySettings {
             path: env::current_dir()
                 .ok()
                 .unwrap_or_else(|| PathBuf::from("/")),
-            mode: LibraryMode::Database,
             sort_method: SortMethod::Status,
             first_column: FirstColumn::TitleAndAuthor,
             library_view: LibraryView::Thumbnail,
@@ -252,7 +243,6 @@ pub enum LibraryView {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct HomeSettings {
-    pub address_bar: bool,
     pub navigation_bar: bool,
     pub max_levels: usize,
     pub max_trash_size: u64,
@@ -408,7 +398,6 @@ impl Default for ProgressBarSettings {
 impl Default for HomeSettings {
     fn default() -> Self {
         HomeSettings {
-            address_bar: false,
             navigation_bar: true,
             max_levels: 3,
             max_trash_size: 32 * (1 << 20),
@@ -639,6 +628,40 @@ mod tests {
         let saved = toml::to_string(&settings).unwrap();
         assert!(
             !saved.contains("hooks") && !saved.contains("external-urls-queue"),
+            "{saved}"
+        );
+    }
+
+    #[test]
+    fn a_filesystem_library_and_the_address_bar_of_an_earlier_version_load_and_are_forgotten() {
+        let dir = crate::reader_hub::test_support::TempDir::new("settings-filesystem");
+        let path = dir.join("Settings.toml");
+        std::fs::write(
+            &path,
+            "auto-suspend = 12.0\n\n\
+             [[libraries]]\nname = \"Tests\"\npath = \"/mnt/onboard/tests\"\nmode = \"filesystem\"\n\
+             sort-method = \"opened\"\n\n\
+             [home]\naddress-bar = true\nnavigation-bar = false\n",
+        )
+        .unwrap();
+        let (settings, message) = load_settings(&path).unwrap();
+        assert_eq!(message, None);
+        assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
+        assert_eq!(
+            (settings.auto_suspend, settings.home.navigation_bar),
+            (12.0, false)
+        );
+        assert_eq!(settings.libraries.len(), 1);
+        assert_eq!(
+            (
+                settings.libraries[0].name.as_str(),
+                settings.libraries[0].sort_method
+            ),
+            ("Tests", SortMethod::Opened)
+        );
+        let saved = toml::to_string(&settings).unwrap();
+        assert!(
+            !saved.contains("filesystem") && !saved.contains("address-bar"),
             "{saved}"
         );
     }

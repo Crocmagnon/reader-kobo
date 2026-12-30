@@ -1,4 +1,3 @@
-mod address_bar;
 mod book;
 mod bottom_bar;
 mod directories_bar;
@@ -8,7 +7,6 @@ mod navigation_bar;
 mod preview;
 mod shelf;
 
-use self::address_bar::AddressBar;
 use self::bottom_bar::BottomBar;
 use self::navigation_bar::NavigationBar;
 use self::shelf::Shelf;
@@ -24,8 +22,8 @@ use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
 use crate::library::Library;
 use crate::metadata::{sort, BookQuery, Info, Metadata, SimpleStatus, SortMethod};
 use crate::reader_hub::ui as reader_hub;
+use crate::settings::FirstColumn;
 use crate::settings::LibraryView;
-use crate::settings::{FirstColumn, LibraryMode, Settings};
 use crate::unit::scale_by_dpi;
 use crate::view::common::{locate, locate_by_id, rlocate};
 use crate::view::common::{
@@ -131,29 +129,6 @@ impl Home {
         children.push(Box::new(separator) as Box<dyn View>);
 
         let mut y_start = rect.min.y + small_height + big_thickness;
-
-        if context.settings.home.address_bar {
-            let addr_bar = AddressBar::new(
-                rect![
-                    rect.min.x,
-                    y_start,
-                    rect.max.x,
-                    y_start + small_height - thickness
-                ],
-                current_directory.to_string_lossy(),
-                context,
-            );
-            children.push(Box::new(addr_bar) as Box<dyn View>);
-            y_start += small_height - thickness;
-
-            let separator = Filler::new(
-                rect![rect.min.x, y_start, rect.max.x, y_start + thickness],
-                BLACK,
-            );
-            children.push(Box::new(separator) as Box<dyn View>);
-            y_start += thickness;
-            shelf_index += 2;
-        }
 
         if context.settings.home.navigation_bar {
             let mut nav_bar = NavigationBar::new(
@@ -274,16 +249,7 @@ impl Home {
         self.visible_books = files;
         self.current_page = 0;
 
-        let mut index = 2;
-
-        if context.settings.home.address_bar {
-            let addr_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<AddressBar>()
-                .unwrap();
-            addr_bar.set_text(self.current_directory.to_string_lossy(), rq, context);
-            index += 2;
-        }
+        let index = 2;
 
         if context.settings.home.navigation_bar {
             let nav_bar = self.children[index]
@@ -667,119 +633,6 @@ impl Home {
         }
     }
 
-    fn toggle_address_bar(
-        &mut self,
-        enable: Option<bool>,
-        update: bool,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        let dpi = CURRENT_DEVICE.dpi;
-        let (small_height, big_height) = (
-            scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32,
-            scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32,
-        );
-        let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
-
-        if let Some(index) = locate::<AddressBar>(self) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            if let Some(ViewId::AddressBarInput) = self.focus {
-                self.toggle_keyboard(
-                    false,
-                    false,
-                    Some(ViewId::AddressBarInput),
-                    hub,
-                    rq,
-                    context,
-                );
-            }
-
-            // Remove the address bar and its separator.
-            self.children.drain(index..=index + 1);
-            self.shelf_index -= 2;
-            context.settings.home.address_bar = false;
-
-            // Move the navigation bar up.
-            if context.settings.home.navigation_bar {
-                let nav_bar = self.children[self.shelf_index - 2]
-                    .downcast_mut::<NavigationBar>()
-                    .unwrap();
-                nav_bar.shift(pt!(0, -small_height));
-            }
-
-            // Move the separator above the shelf up.
-            *self.children[self.shelf_index - 1].rect_mut() += pt!(0, -small_height);
-
-            // Move the shelf's top edge up.
-            self.children[self.shelf_index].rect_mut().min.y -= small_height;
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let sp_rect = *self.child(1).rect() + pt!(0, small_height);
-
-            let separator = Filler::new(sp_rect, BLACK);
-            self.children
-                .insert(2, Box::new(separator) as Box<dyn View>);
-
-            let addr_bar = AddressBar::new(
-                rect![
-                    self.rect.min.x,
-                    sp_rect.min.y - small_height + thickness,
-                    self.rect.max.x,
-                    sp_rect.min.y
-                ],
-                self.current_directory.to_string_lossy(),
-                context,
-            );
-            self.children.insert(2, Box::new(addr_bar) as Box<dyn View>);
-
-            self.shelf_index += 2;
-            context.settings.home.address_bar = true;
-
-            // Move the separator above the shelf down.
-            *self.children[self.shelf_index - 1].rect_mut() += pt!(0, small_height);
-
-            // Move the shelf's top edge down.
-            self.children[self.shelf_index].rect_mut().min.y += small_height;
-
-            if context.settings.home.navigation_bar {
-                let rect = *self.children[self.shelf_index].rect();
-                let y_shift = rect.height() as i32 - (big_height - thickness);
-                let nav_bar = self.children[self.shelf_index - 2]
-                    .downcast_mut::<NavigationBar>()
-                    .unwrap();
-                // Move the navigation bar down.
-                nav_bar.shift(pt!(0, small_height));
-
-                // Shrink the nav bar.
-                if y_shift < 0 {
-                    let y_shift = nav_bar.shrink(y_shift, &mut context.fonts);
-                    self.children[self.shelf_index].rect_mut().min.y += y_shift;
-                    *self.children[self.shelf_index - 1].rect_mut() += pt!(0, y_shift);
-                }
-            }
-        }
-
-        if update {
-            for i in 2..self.shelf_index {
-                rq.add(RenderData::new(
-                    self.child(i).id(),
-                    *self.child(i).rect(),
-                    UpdateMode::Gui,
-                ));
-            }
-
-            self.update_shelf(true, hub, rq, context);
-            self.update_bottom_bar(rq, context);
-        }
-    }
-
     fn toggle_navigation_bar(
         &mut self,
         enable: Option<bool>,
@@ -817,16 +670,11 @@ impl Home {
                 return;
             }
 
-            let sep_index = if context.settings.home.address_bar {
-                3
-            } else {
-                1
-            };
-            let sp_rect = *self.child(sep_index).rect() + pt!(0, small_height);
+            let sp_rect = *self.child(1).rect() + pt!(0, small_height);
 
             let separator = Filler::new(sp_rect, BLACK);
             self.children
-                .insert(sep_index + 1, Box::new(separator) as Box<dyn View>);
+                .insert(2, Box::new(separator) as Box<dyn View>);
 
             let mut nav_bar = NavigationBar::new(
                 rect![
@@ -840,8 +688,7 @@ impl Home {
             );
             let (_, dirs) = context.library.list(&self.current_directory, None, true);
             nav_bar.set_path(&self.current_directory, &dirs, rq, context);
-            self.children
-                .insert(sep_index + 1, Box::new(nav_bar) as Box<dyn View>);
+            self.children.insert(2, Box::new(nav_bar) as Box<dyn View>);
 
             self.shelf_index += 2;
             context.settings.home.navigation_bar = true;
@@ -1297,11 +1144,7 @@ impl Home {
                 .collect();
             entries.push(EntryKind::SubMenu("Mark As".to_string(), submenu));
 
-            let file_entries = file_entries(
-                path,
-                reader_hub::is_synced(context, info),
-                &context.settings,
-            );
+            let file_entries = file_entries(path, reader_hub::is_synced(context, info));
             if !file_entries.is_empty() {
                 entries.push(EntryKind::Separator);
                 entries.extend(file_entries);
@@ -1363,30 +1206,13 @@ impl Home {
                 .collect();
 
             // Reader hub's library is kept by the sync: importing or flushing it by hand is useless.
-            let database = if library_settings.mode == LibraryMode::Database
-                && !reader_hub::is_active(context)
-            {
+            let database = if reader_hub::is_active(context) {
+                Vec::new()
+            } else {
                 vec![
                     EntryKind::Command("Import".to_string(), EntryId::Import),
                     EntryKind::Command("Flush".to_string(), EntryId::Flush),
                 ]
-            } else {
-                Vec::new()
-            };
-
-            let filesystem = if library_settings.mode == LibraryMode::Filesystem {
-                vec![
-                    EntryKind::CheckBox(
-                        "Show Hidden".to_string(),
-                        EntryId::ToggleShowHidden,
-                        context.library.show_hidden,
-                    ),
-                    EntryKind::Separator,
-                    EntryKind::Command("Clean Up".to_string(), EntryId::CleanUp),
-                    EntryKind::Command("Flush".to_string(), EntryId::Flush),
-                ]
-            } else {
-                Vec::new()
             };
 
             let mut entries = vec![EntryKind::SubMenu("Library".to_string(), libraries)];
@@ -1407,10 +1233,6 @@ impl Home {
 
             if !database.is_empty() {
                 entries.push(EntryKind::SubMenu("Database".to_string(), database));
-            }
-
-            if !filesystem.is_empty() {
-                entries.push(EntryKind::SubMenu("Filesystem".to_string(), filesystem));
             }
 
             entries.push(EntryKind::Separator);
@@ -1447,10 +1269,10 @@ impl Home {
             entries.push(EntryKind::Separator);
 
             let trash_path = context.library.home.join(TRASH_DIRNAME);
-            if let Ok(trash) = Library::new(trash_path, LibraryMode::Database)
-                .map_err(|e| eprintln!("Can't inspect trash: {:#?}.", e))
+            if let Ok(trash) =
+                Library::new(trash_path).map_err(|e| eprintln!("Can't inspect trash: {:#?}.", e))
             {
-                if trash.is_empty() == Some(false) {
+                if !trash.is_empty() {
                     entries.push(EntryKind::Separator);
                     entries.push(EntryKind::Command(
                         "Empty Trash".to_string(),
@@ -1496,8 +1318,7 @@ impl Home {
     fn empty_trash(&mut self, context: &mut Context) {
         let trash_path = context.library.home.join(TRASH_DIRNAME);
 
-        let trash = Library::new(trash_path, LibraryMode::Database)
-            .map_err(|e| eprintln!("Can't load trash: {:#}.", e));
+        let trash = Library::new(trash_path).map_err(|e| eprintln!("Can't load trash: {:#}.", e));
         if trash.is_err() {
             return;
         }
@@ -1551,7 +1372,7 @@ impl Home {
             if !trash_path.is_dir() {
                 fs::create_dir(&trash_path)?;
             }
-            let mut trash = Library::new(trash_path, LibraryMode::Database)?;
+            let mut trash = Library::new(trash_path)?;
             context.library.move_to(path, &mut trash)?;
             let (mut files, _) = trash.list(&trash.home, None, false);
             let mut size = files.iter().map(|info| info.file.size).sum::<u64>();
@@ -1570,30 +1391,6 @@ impl Home {
         } else {
             context.library.remove(path)?;
         }
-        self.refresh_visibles(true, false, hub, rq, context);
-        Ok(())
-    }
-
-    fn copy_to(&mut self, path: &Path, index: usize, context: &mut Context) -> Result<(), Error> {
-        let library_settings = &context.settings.libraries[index];
-        let mut library = Library::new(&library_settings.path, library_settings.mode)?;
-        context.library.copy_to(path, &mut library)?;
-        library.flush();
-        Ok(())
-    }
-
-    fn move_to(
-        &mut self,
-        path: &Path,
-        index: usize,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) -> Result<(), Error> {
-        let library_settings = &context.settings.libraries[index];
-        let mut library = Library::new(&library_settings.path, library_settings.mode)?;
-        context.library.move_to(path, &mut library)?;
-        library.flush();
         self.refresh_visibles(true, false, hub, rq, context);
         Ok(())
     }
@@ -1662,7 +1459,7 @@ impl Home {
         }
 
         let library_settings = context.settings.libraries[index].clone();
-        let library = Library::new(&library_settings.path, library_settings.mode)
+        let library = Library::new(&library_settings.path)
             .map_err(|e| eprintln!("Can't load library: {:#}.", e));
 
         if library.is_err() {
@@ -1714,11 +1511,6 @@ impl Home {
     fn import(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         context.library.import(&context.settings.import);
         context.library.sort(self.sort_method, self.reverse_order);
-        self.refresh_visibles(true, false, hub, rq, context);
-    }
-
-    fn clean_up(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        context.library.clean_up();
         self.refresh_visibles(true, false, hub, rq, context);
     }
 
@@ -1791,17 +1583,13 @@ impl View for Home {
                     {
                         if !context.settings.home.navigation_bar {
                             self.toggle_navigation_bar(Some(true), true, hub, rq, context);
-                        } else if !context.settings.home.address_bar {
-                            self.toggle_address_bar(Some(true), true, hub, rq, context);
                         }
                     }
                     Dir::North
                         if self.children[self.shelf_index].rect().includes(start)
                             && self.children[0].rect().includes(end) =>
                     {
-                        if context.settings.home.address_bar {
-                            self.toggle_address_bar(Some(false), true, hub, rq, context);
-                        } else if context.settings.home.navigation_bar {
+                        if context.settings.home.navigation_bar {
                             self.toggle_navigation_bar(Some(false), true, hub, rq, context);
                         }
                     }
@@ -1886,10 +1674,6 @@ impl View for Home {
                 self.toggle_library_menu(rect, None, rq, context);
                 true
             }
-            Event::Close(ViewId::AddressBar) => {
-                self.toggle_address_bar(Some(false), true, hub, rq, context);
-                true
-            }
             Event::Close(ViewId::SearchBar) => {
                 self.toggle_search_bar(Some(false), true, hub, rq, context);
                 true
@@ -1931,10 +1715,6 @@ impl View for Home {
             }
             Event::Select(EntryId::Import) => {
                 self.import(hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::CleanUp) => {
-                self.clean_up(hub, rq, context);
                 true
             }
             Event::Select(EntryId::Flush) => {
@@ -1988,11 +1768,6 @@ impl View for Home {
                 let selected_library = context.settings.selected_library;
                 context.settings.libraries[selected_library].library_view = library_view;
                 self.update_library_view(hub, rq, context);
-                true
-            }
-            Event::Submit(ViewId::AddressBarInput, ref addr) => {
-                self.toggle_keyboard(false, true, None, hub, rq, context);
-                self.select_directory(Path::new(addr), hub, rq, context);
                 true
             }
             Event::Submit(ViewId::HomeSearchInput, ref text) => {
@@ -2060,23 +1835,6 @@ impl View for Home {
                 self.remove(path, hub, rq, context)
                     .map_err(|e| eprintln!("Can't remove document: {:#}.", e))
                     .ok();
-                true
-            }
-            Event::Select(EntryId::CopyTo(ref path, index)) => {
-                self.copy_to(path, index, context)
-                    .map_err(|e| eprintln!("Can't copy document: {:#}.", e))
-                    .ok();
-                true
-            }
-            Event::Select(EntryId::MoveTo(ref path, index)) => {
-                self.move_to(path, index, hub, rq, context)
-                    .map_err(|e| eprintln!("Can't move document: {:#}.", e))
-                    .ok();
-                true
-            }
-            Event::Select(EntryId::ToggleShowHidden) => {
-                context.library.show_hidden = !context.library.show_hidden;
-                self.refresh_visibles(true, false, hub, rq, context);
                 true
             }
             Event::SelectDirectory(ref path)
@@ -2190,32 +1948,6 @@ impl View for Home {
 
         let mut shelf_min_y = rect.min.y + small_height + big_thickness;
         let mut index = 2;
-
-        // Address bar.
-        if context.settings.home.address_bar {
-            self.children[index].resize(
-                rect![
-                    rect.min.x,
-                    shelf_min_y,
-                    rect.max.x,
-                    shelf_min_y + small_height - thickness
-                ],
-                hub,
-                rq,
-                context,
-            );
-            shelf_min_y += small_height - thickness;
-            index += 1;
-
-            self.children[index].resize(
-                rect![rect.min.x, shelf_min_y, rect.max.x, shelf_min_y + thickness],
-                hub,
-                rq,
-                context,
-            );
-            shelf_min_y += thickness;
-            index += 1;
-        }
 
         // Navigation bar.
         if context.settings.home.navigation_bar {
@@ -2359,70 +2091,28 @@ impl View for Home {
     }
 }
 
-/// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Moved,
-/// removed or renamed (the sync knows it by its file name), such a book comes back at the next
-/// sync without its reading state, and is then reported unread, which resets it on the other
-/// e-readers too.
-fn file_entries(path: &Path, synced: bool, settings: &Settings) -> Vec<EntryKind> {
-    let mut entries = Vec::new();
-    let others = settings
-        .libraries
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| *index != settings.selected_library)
-        .collect::<Vec<_>>();
-    if !others.is_empty() {
-        let copy_to = others
-            .iter()
-            .map(|(index, library)| {
-                EntryKind::Command(
-                    library.name.clone(),
-                    EntryId::CopyTo(path.to_path_buf(), *index),
-                )
-            })
-            .collect();
-        entries.push(EntryKind::SubMenu("Copy To".to_string(), copy_to));
-        if !synced {
-            let move_to = others
-                .iter()
-                .map(|(index, library)| {
-                    EntryKind::Command(
-                        library.name.clone(),
-                        EntryId::MoveTo(path.to_path_buf(), *index),
-                    )
-                })
-                .collect();
-            entries.push(EntryKind::SubMenu("Move To".to_string(), move_to));
-        }
+/// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Removed or
+/// renamed (the sync knows it by its file name), such a book comes back at the next sync without its
+/// reading state, and is then reported unread, which resets it on the other e-readers too.
+fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
+    if synced {
+        return Vec::new();
     }
-    if !synced {
-        entries.push(EntryKind::Command(
-            "Rename".to_string(),
-            EntryId::Rename(path.to_path_buf()),
-        ));
-        entries.push(EntryKind::Command(
-            "Remove".to_string(),
-            EntryId::Remove(path.to_path_buf()),
-        ));
-    }
-    entries
+    vec![
+        EntryKind::Command("Rename".to_string(), EntryId::Rename(path.to_path_buf())),
+        EntryKind::Command("Remove".to_string(), EntryId::Remove(path.to_path_buf())),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::LibrarySettings;
 
-    fn labels(synced: bool, libraries: usize) -> Vec<String> {
-        let settings = Settings {
-            libraries: vec![LibrarySettings::default(); libraries],
-            selected_library: 0,
-            ..Default::default()
-        };
-        file_entries(Path::new("book.epub"), synced, &settings)
+    fn labels(synced: bool) -> Vec<String> {
+        file_entries(Path::new("book.epub"), synced)
             .into_iter()
             .map(|entry| match entry {
-                EntryKind::Command(label, _) | EntryKind::SubMenu(label, _) => label,
+                EntryKind::Command(label, _) => label,
                 other => panic!("unexpected entry {other:?}"),
             })
             .collect()
@@ -2430,13 +2120,11 @@ mod tests {
 
     #[test]
     fn a_synced_book_cannot_leave_the_library_from_its_menu() {
-        assert!(labels(true, 1).is_empty());
-        assert_eq!(labels(true, 2), ["Copy To"]);
+        assert!(labels(true).is_empty());
     }
 
     #[test]
-    fn another_book_can_be_moved_renamed_and_removed() {
-        assert_eq!(labels(false, 1), ["Rename", "Remove"]);
-        assert_eq!(labels(false, 2), ["Copy To", "Move To", "Rename", "Remove"]);
+    fn another_book_can_be_renamed_and_removed() {
+        assert_eq!(labels(false), ["Rename", "Remove"]);
     }
 }

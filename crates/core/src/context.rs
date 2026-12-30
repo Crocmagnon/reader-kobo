@@ -100,8 +100,8 @@ impl Context {
             if index == selected_library {
                 continue;
             }
-            if let Ok(mut library) = Library::new(&library_settings.path, library_settings.mode)
-                .map_err(|e| eprintln!("{:#?}", e))
+            if let Ok(mut library) =
+                Library::new(&library_settings.path).map_err(|e| eprintln!("{:#?}", e))
             {
                 library.import(&self.settings.import);
                 library.flush();
@@ -115,8 +115,8 @@ impl Context {
             self.library.import(&self.settings.import);
         } else {
             let library_settings = &self.settings.libraries[index];
-            if let Ok(mut library) = Library::new(&library_settings.path, library_settings.mode)
-                .map_err(|e| eprintln!("{:#?}", e))
+            if let Ok(mut library) =
+                Library::new(&library_settings.path).map_err(|e| eprintln!("{:#?}", e))
             {
                 library.import(&self.settings.import);
             }

@@ -395,7 +395,7 @@ pub(crate) mod tests {
     use crate::gesture::GestureEvent;
     use crate::library::Library;
     use crate::reader_hub::worker::{Notice, StatusLine};
-    use crate::settings::{LibraryMode, Settings};
+    use crate::settings::Settings;
     use crate::view::filler::Filler;
     use crate::view::{process_render_queue, render};
     use crate::wifi::{Radio, WifiManager, WifiMode};
@@ -759,7 +759,7 @@ pub(crate) mod tests {
         Context::new(
             Box::new(Pixmap::new(WIDTH as u32, HEIGHT as u32, 1)),
             None,
-            Library::new(library, LibraryMode::Database).unwrap(),
+            Library::new(library).unwrap(),
             Settings::default(),
             fonts(),
             Box::new(FakeBattery::new()),

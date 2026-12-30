@@ -431,7 +431,7 @@ mod tests {
     use crate::reader_hub::domain::queue::record_local;
     use crate::reader_hub::domain::types::{ClientState, GroupDef, Kind, LibraryDef, LocalDoc};
     use crate::reader_hub::test_support::{manifest, TempDir, ARTICLE};
-    use crate::settings::{ImportSettings, LibraryMode};
+    use crate::settings::ImportSettings;
     use chrono::{DateTime, Local};
     use std::fs;
 
@@ -676,7 +676,7 @@ mod tests {
 
     fn library(name: &str) -> (TempDir, Library) {
         let home = TempDir::new(&format!("plato-{name}"));
-        let lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let lib = Library::new(&home).unwrap();
         (home, lib)
     }
 
@@ -801,7 +801,7 @@ mod tests {
             state.docs.get_mut("d1").unwrap().local.status = LocalStatus::Reading;
 
             fs::write(lib.home.join(METADATA_FILENAME), "{").unwrap();
-            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let mut lib = Library::new(&home).unwrap();
             if by_import {
                 lib.import(&ImportSettings::default());
             }
@@ -818,7 +818,7 @@ mod tests {
             let queued: Vec<&Kind> = state.queue.iter().map(|u| &u.kind).collect();
             assert!(queued.is_empty(), "by import: {by_import}: {queued:?}");
             lib.flush();
-            let lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let lib = Library::new(&home).unwrap();
             let r = entry(&lib, "d1-v1.epub").unwrap().reader.clone().unwrap();
             assert_eq!((r.current_page, r.bookmarks.len()), (900, 1));
             assert_eq!(
@@ -857,7 +857,7 @@ mod tests {
             state.docs.get_mut("d1").unwrap().local.status = LocalStatus::Reading;
 
             fs::write(lib.home.join(METADATA_FILENAME), "{").unwrap();
-            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let mut lib = Library::new(&home).unwrap();
             if by_import {
                 lib.import(&ImportSettings::default());
             }
@@ -937,7 +937,7 @@ mod tests {
         );
         lib.flush();
         fs::write(home.join(METADATA_FILENAME), "{").unwrap();
-        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let mut lib = Library::new(&home).unwrap();
         lib.import(&ImportSettings::default());
         assert!(
             is_ours(entry(&lib, &old).unwrap()),
@@ -1088,7 +1088,7 @@ mod tests {
                 "{",
             )
             .unwrap();
-            let lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let lib = Library::new(&home).unwrap();
             assert!(local_docs(&lib, &hub_manifest(v2))[0].lost, "case {n}");
         }
     }
@@ -1134,7 +1134,7 @@ mod tests {
                     None,
                 );
                 mode(0o700);
-                let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+                let mut lib = Library::new(&home).unwrap();
                 lib.import(&ImportSettings::default());
                 let kept = if disk_full { &old } else { &new };
                 let reader = entry(&lib, kept).and_then(|info| info.reader.as_ref());

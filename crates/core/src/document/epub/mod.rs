@@ -1936,7 +1936,6 @@ mod persistent_cache_tests {
     use super::*;
     use crate::helpers::Fingerprint;
     use crate::library::Library;
-    use crate::settings::LibraryMode;
     use std::io::Write;
     use std::time::{Duration, UNIX_EPOCH};
 
@@ -2066,7 +2065,7 @@ mod persistent_cache_tests {
         assert!(resized.pending_layout_bytes(Location::Exact(0), &[], 0) > 0);
         drop(resized);
 
-        let mut library = Library::new(&root, LibraryMode::Filesystem).unwrap();
+        let mut library = Library::new(&root).unwrap();
         library.remove("book.epub").unwrap();
         assert!(!book.exists());
         assert!(!directory.exists());

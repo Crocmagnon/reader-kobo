@@ -103,7 +103,7 @@ fn build_context(
     }
 
     let library_settings = &settings.libraries[settings.selected_library];
-    let library = Library::new(&library_settings.path, library_settings.mode)?;
+    let library = Library::new(&library_settings.path)?;
 
     let library = if let Some((index, last)) = settings
         .last_book
@@ -121,7 +121,7 @@ fn build_context(
         // A removable library may be unavailable. Keep the selected library
         // unless the previous book is still present and can be resumed.
         if target.path.is_dir() {
-            match Library::new(&target.path, target.mode) {
+            match Library::new(&target.path) {
                 Ok(previous) if previous.resume_book(&last.path).is_some() => {
                     settings.selected_library = index;
                     previous

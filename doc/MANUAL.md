@@ -2,7 +2,6 @@ Table of Contents
 =================
 
 * [Home](#home)
-   * [Address bar](#address-bar)
    * [Navigation bar](#navigation-bar)
    * [Shelf](#shelf)
    * [Search bar](#search-bar)
@@ -35,10 +34,6 @@ The following swipe sequences are recognized:
 - Arrow west/east: go to the first/last page.
 - Arrow north: set the current directory to the library's path.
 - Arrow south: toggle the search bar.
-
-## Address bar
-
-When the navigation bar is present, this optional bar can be shown by swiping from the top bar to the shelf, and hidden by swiping from the shelf to the top bar.
 
 ## Navigation bar
 

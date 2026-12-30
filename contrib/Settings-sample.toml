@@ -51,8 +51,6 @@ max-warmth = 100.0
 [[libraries]]
 name = "On Board"
 path = "/mnt/onboard"
-# Possible values: "database", "filesystem".
-mode = "database"
 sort-method = "opened"
 first-column = "title-and-author"
 # Possible values: "thumbnail", "cover", "text-only"
@@ -63,7 +61,6 @@ library-view = "thumbnail"
 [[libraries]]
 name = "Removable"
 path = "/mnt/sd"
-mode = "database"
 sort-method = "opened"
 first-column = "title-and-author"
 library-view = "thumbnail"
@@ -88,8 +85,6 @@ power-off = "logo:"
 share = "logo:"
 
 [home]
-# Show the address bar that display the path of the current directory.
-address-bar = false
 # Show the navigation bar that displays the directory hierarchy.
 navigation-bar = true
 # The maximum number of levels shown above the current directory.

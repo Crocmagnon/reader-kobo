@@ -7,7 +7,7 @@ use plato_core::frontlight::LightLevels;
 use plato_core::geom::{CycleDir, Point};
 use plato_core::gesture::GestureEvent;
 use plato_core::library::Library;
-use plato_core::settings::{IntermKind, LibraryMode, Settings};
+use plato_core::settings::{IntermKind, Settings};
 use plato_core::sleep::suspend_views;
 use plato_core::view::filler::Filler;
 use plato_core::view::intermission::Intermission;
@@ -35,7 +35,8 @@ fn fixture(name: &str) -> (std::path::PathBuf, Context) {
     let dir = std::env::temp_dir().join(format!("plato-{name}-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     fs::copy("contrib/unicode_test.epub", dir.join("book.epub")).unwrap();
-    let library = Library::new(&dir, LibraryMode::Filesystem).unwrap();
+    let mut library = Library::new(&dir).unwrap();
+    library.import(&Settings::default().import);
     let ctx = Context::new(
         Box::new(Pixmap::new(1072, 1448, 1)),
         None,
