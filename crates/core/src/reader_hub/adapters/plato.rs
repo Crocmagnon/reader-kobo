@@ -6,6 +6,7 @@ use crate::metadata::{Info, ReaderInfo, SimpleStatus};
 use crate::reader_hub::domain::file_name;
 use crate::reader_hub::domain::types::{LocalStatus, NativeDoc, NativePlan, Reply, ServerDoc};
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn info_from_manifest_document(doc: &ServerDoc) -> Info {
@@ -75,6 +76,7 @@ pub fn document_id(lib: &Library, path: &Path) -> Option<String> {
 // mark_unread if the server had gone to read, or a set_position overwriting a foreign
 // position. Carry the open document's plan over to its close if that bites.
 pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Option<&str>) {
+    claim_old_versions(lib, manifest);
     let ours: Vec<(String, PathBuf, Option<ReaderInfo>)> = lib
         .db
         .values()
@@ -107,7 +109,11 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         }
         // ponytail: a new version keeps the old one's offset as is; convert it through the
         // protocol position if re-extracted articles shift text much.
-        info.reader = ours.iter().find(|(id, ..)| id == &d.id).and_then(|(.., r)| r.clone());
+        info.reader = ours
+            .iter()
+            .filter(|(id, ..)| id == &d.id)
+            .filter_map(|(.., r)| r.clone())
+            .max_by_key(|r| r.opened);
         lib.add_document(info);
     }
 
@@ -146,6 +152,38 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
     }
 
     lib.set_virtual_dirs(Some(virtual_dirs(manifest)));
+}
+
+/// Makes ours the files of older versions that a rebuilt list lost, or holds under the EPUB's
+/// own identifier: the new version takes over their reading state, and they are removed.
+fn claim_old_versions(lib: &mut Library, manifest: &Reply) {
+    let Ok(entries) = fs::read_dir(&lib.home) else { return };
+    let names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+    for d in &manifest.documents {
+        let current = file_name(&d.id, &d.file);
+        for name in names.iter().filter(|n| **n != current && is_version_of(n, &d.id)) {
+            match lib.paths.get(Path::new(name)).and_then(|fp| lib.db.get_mut(fp)) {
+                Some(info) if info.identifier != d.id => {
+                    info.identifier = d.id.clone();
+                    lib.has_db_changed = true;
+                }
+                Some(_) => {}
+                None => {
+                    let mut info = info_from_manifest_document(d);
+                    info.file.path = PathBuf::from(name);
+                    lib.add_document(info);
+                }
+            }
+        }
+    }
+}
+
+/// Whether `name` is what `file_name` gives a version of the document `id`: versions are
+/// SHA-256 digests, of which it keeps 12 digits. Strict, as such a file gets removed.
+fn is_version_of(name: &str, id: &str) -> bool {
+    name.strip_prefix(id)
+        .and_then(|rest| rest.strip_prefix('-')?.strip_suffix(".epub"))
+        .is_some_and(|v| v.len() == 12 && v.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
 /// A reader-hub document leaving Finished restarts from the beginning, as its new reading
@@ -538,6 +576,66 @@ mod tests {
             let r = entry(&lib, "d1-v1.epub").unwrap().reader.clone().unwrap();
             assert_eq!((r.current_page, r.bookmarks.len()), (900, 1));
             assert_eq!((&*r.annotations[0].note, &*r.annotations[0].text), ("n", "t"));
+        }
+    }
+
+    /// A list set aside, then a new version of a book being read: the old file, which the list
+    /// lost or holds under the EPUB's identifier, hands its state over.
+    #[test]
+    fn a_new_version_after_a_lost_list_takes_over_the_old_state() {
+        const OLD: &str = "d1-000000000001.epub";
+        const NEW: &str = "d1-000000000002.epub";
+        for by_import in [false, true] {
+            let (home, mut lib) = library("lost-list-new-version");
+            let mut m = manifest();
+            m.documents[0].file = "000000000001".into();
+            copy(&lib, OLD, 0);
+            let mut info = super::info_from_manifest_document(&m.documents[0]);
+            let note = Annotation { note: "n".into(), ..Default::default() };
+            info.reader = Some(ReaderInfo { current_page: 900, annotations: vec![note], ..Default::default() });
+            lib.add_document(info);
+            lib.flush();
+            let held = |v: &str| BTreeMap::from([("d1".to_string(), v.to_string())]);
+            let mut state = ClientState::default();
+            adopt(&mut state, &[], m.clone(), &held("000000000001"), &[]);
+            state.docs.get_mut("d1").unwrap().local.status = LocalStatus::Reading;
+
+            fs::write(lib.home.join(METADATA_FILENAME), "{").unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            if by_import {
+                lib.import(&ImportSettings::default());
+            }
+            m.documents[0].file = "000000000002".into();
+            copy(&lib, NEW, 1);
+            adopt(&mut state, &[], m.clone(), &held("000000000002"), &[]);
+            apply(&mut lib, &NativePlan::default(), &m, None);
+            let docs: Vec<LocalDoc> = local_docs(&lib, &m)
+                .into_iter()
+                .map(|d| LocalDoc { id: d.id, status: d.status, position: None })
+                .collect();
+            record_local(&mut state, &docs);
+            let queued: Vec<&Kind> = state.queue.iter().map(|u| &u.kind).collect();
+            assert!(queued.is_empty(), "by import: {by_import}: {queued:?}");
+            let r = entry(&lib, NEW).unwrap().reader.clone().expect("no reading state");
+            assert_eq!((r.current_page, &*r.annotations[0].note), (900, "n"));
+            assert!(entry(&lib, OLD).is_none() && !lib.home.join(OLD).exists(), "by import: {by_import}");
+        }
+    }
+
+    /// Neither a test book nor a longer identifier's file is taken for an old version.
+    #[test]
+    fn only_a_version_of_the_document_is_taken_for_an_old_one() {
+        let (_home, mut lib) = library("claim-others");
+        let m = manifest();
+        let others = ["d1-test.epub", "d1-x-000000000001.epub", "d1-0000000000012.epub", "d10-000000000001.epub"];
+        for (n, name) in others.iter().enumerate() {
+            copy(&lib, name, n as u64);
+        }
+        copy(&lib, "d1-v1.epub", 10);
+        apply(&mut lib, &NativePlan::default(), &m, None);
+        for name in others {
+            assert!(lib.home.join(name).exists(), "{name} removed");
+            assert!(entry(&lib, name).is_none(), "{name} claimed");
         }
     }
 }
