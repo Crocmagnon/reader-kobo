@@ -136,11 +136,14 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         lib.add_document(info);
     }
 
+    // What a new version took over is written before the old one goes: a power cut loses neither.
+    lib.flush();
     for (id, path, _) in &ours {
         let keep = match current.get(id.as_str()) {
             None => false,
-            // An old version goes once the current one is in.
-            Some(now) => now == path || entry(lib, now).is_none(),
+            // An old version goes once the current one is in, its state written (a full disk or
+            // an update on trial may hold it back).
+            Some(now) => now == path || entry(lib, now).is_none() || lib.has_unsaved_state(now),
         };
         if !keep && open != Some(id.as_str()) {
             if let Some(now) = current.get(id.as_str()) {
@@ -804,5 +807,39 @@ mod tests {
         let mut info = super::info_from_manifest_document(&hub_manifest(version).documents[0]);
         info.reader = page.map(|current_page| ReaderInfo { current_page, ..Default::default() });
         lib.add_document(info);
+    }
+
+    /// The old version goes only once the state the new one took over is written.
+    #[test]
+    fn the_old_version_stays_until_its_state_is_written_for_the_new_one() {
+        use std::os::unix::fs::PermissionsExt;
+        let old = format!("{HUB_ID}-000000000001.epub");
+        let new = format!("{HUB_ID}-000000000002.epub");
+        for by_hand in [false, true] {
+            for disk_full in [false, true] {
+                let case = format!("imported: {by_hand}, write fails: {disk_full}");
+                let (home, mut lib) = library("written-before-removal");
+                add_version(&mut lib, "000000000001", Some(900));
+                lib.flush();
+                copy(&lib, &new, 2);
+                if by_hand {
+                    lib.import(&ImportSettings::default());
+                }
+                let states = home.join(READING_STATES_DIRNAME);
+                let mode = |m| fs::set_permissions(&states, fs::Permissions::from_mode(m)).unwrap();
+                if disk_full {
+                    mode(0o500);
+                }
+                // Nothing flushes after: the power is cut.
+                apply(&mut lib, &NativePlan::default(), &hub_manifest("000000000002"), None);
+                mode(0o700);
+                let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+                lib.import(&ImportSettings::default());
+                let kept = if disk_full { &old } else { &new };
+                let reader = entry(&lib, kept).and_then(|info| info.reader.as_ref());
+                assert_eq!(reader.map(|r| r.current_page), Some(900), "{case}");
+                assert_eq!(lib.home.join(&old).exists(), disk_full, "{case}");
+            }
+        }
     }
 }

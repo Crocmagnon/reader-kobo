@@ -592,6 +592,11 @@ impl Library {
         Ok(())
     }
 
+    /// Whether the reading state of the book at `path` still has to be written.
+    pub fn has_unsaved_state<P: AsRef<Path>>(&self, path: P) -> bool {
+        self.paths.get(path.as_ref()).is_some_and(|fp| self.modified_reading_states.contains(fp))
+    }
+
     /// Whether the book at `path` looks new only because its reading state can't be read.
     pub fn state_lost<P: AsRef<Path>>(&self, path: P) -> bool {
         self.paths.get(path.as_ref()).is_some_and(|fp| {
