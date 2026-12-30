@@ -4,7 +4,7 @@
 `0d83dca` (2026-12-30), celui de la version 2026.12.8. Rien n'est encore supprimé ni corrigé.
 
 > [!TIP]
-> Recommandation, acceptée : corriger d'abord les défauts de fiabilité (quatre petites PR, utiles dans tous les
+> Recommandation, acceptée : corriger d'abord les défauts de fiabilité (cinq petites PR, utiles dans tous les
 > cas), puis faire le hard fork, puis supprimer. La fiabilité ne justifie pas le hard fork à elle
 > seule ; ce qui le justifie, c'est de pouvoir alléger et découper le code sans payer chaque fusion.
 
@@ -26,7 +26,7 @@ Lignes mesurées ou estimées (≈), sur environ 66 000 lignes de Rust. Déjà p
 | 2 | Téléchargeur d'articles, importeur en ligne de commande, « hooks » (programmes lancés en ouvrant un dossier) | ≈ 1 000 | faible | une dizaine de dépendances et 2,1 Mo installés en moins |
 | 3 | Kindle (code, outils, notes) | ≈ 4 800 | moyenne | le plus gros gain ; touche la boucle principale |
 | 4 | DjVu | ≈ 675 | faible | une bibliothèque native et 1,1 Mo en moins |
-| 5 | Mesures de vitesse intégrées, code mort | ≈ 1 100 | faible | à garder si des mesures sont prévues |
+| 5 | Mesures de vitesse intégrées, code mort | ≈ 1 100 | faible | la mesure prévue pour MuPDF (12) ne s'en sert pas : décodage d'images, pas mise en page |
 | 6 | Restes des thèmes, CSS tweaks | ≈ 750 | moyenne | aucun livre retouché sur les trois liseuses |
 | 7 | Écrans « Touch Events » et « Rotation Values » | ≈ 330 | faible | gardés, utiles pour un diagnostic |
 | 8 | Mode « fichiers » des bibliothèques, menus « Copy To » et « Move To », barre d'adresse | ≈ 400 | moyenne | garder le choix de bibliothèque, pour les EPUB de test |
@@ -36,9 +36,8 @@ Lignes mesurées ou estimées (≈), sur environ 66 000 lignes de Rust. Déjà p
 | 12 | MuPDF, à remplacer | non compté | non estimée | après 9, si la mesure sur la H₂O est bonne ; voir « Remplacer MuPDF » |
 
 Total des lignes 1 à 10 : ≈ 12 600 lignes si tout part, dont ≈ 9 000 de Rust (14 %) ; ≈ 12 300 en gardant les deux
-écrans de diagnostic (7), ≈ 10 600 en gardant aussi les CSS tweaks et les autres formats (6 et 9). Les
-étapes 1 à 5 en donnent ≈ 9 700. Paquet installé : ≈ 3,3 Mo de moins sur ≈ 48, sans compter MuPDF.
-Avec les décisions de Gabriel : ≈ 12 300 lignes, plus la corbeille et MuPDF.
+écrans de diagnostic (7), comme décidé, plus la corbeille et MuPDF. Les
+lignes 1 à 5 en donnent ≈ 9 700. Paquet installé : ≈ 3,3 Mo de moins sur ≈ 48, sans compter MuPDF.
 
 ### Menus allégés
 
@@ -51,14 +50,21 @@ Avec les décisions de Gabriel : ≈ 12 300 lignes, plus la corbeille et MuPDF.
 | Zoom et défilement (9) | « Zoom Mode » et « Scroll Mode » dans le menu du livre |
 | Corbeille (11) | « Empty Trash » ; « Remove » sur les livres de reader-hub |
 
-« Zoom Mode » et « Scroll Mode » sont dans le menu d'un EPUB aussi, où le second n'a pas d'effet : les retirer allège l'usage même si les
-autres formats restent. Un pincement en diagonale ne zoomerait plus.
+« Zoom Mode » et « Scroll Mode » sont dans le menu d'un EPUB aussi, où le second n'a pas d'effet : les retirer allège
+aussi la lecture d'un EPUB. Un pincement en diagonale ne zoomerait plus.
 
 ### Corbeille
 
 « Remove » met le livre à la corbeille, et le menu ne propose que de la vider : rien ne permet de
 restaurer. Un livre de reader-hub ainsi supprimé est retéléchargé à la synchro suivante, sans sa
-position ni ses surlignages. Donc : plus de corbeille, « Remove » masqué sur les livres de reader-hub,
+position, ses surlignages, ses notes ni ses marque-pages.
+
+La perte ne s'arrête pas à cette liseuse : revenu sans état de lecture, le livre est annoncé « non lu »
+à reader-hub, qui remet sa position au début ; les autres liseuses l'appliquent et perdent à leur tour
+position, surlignages, notes et marque-pages. L'annonce « non lu » est prouvée par un test ; la suite est
+lue dans le code, pas essayée. « Remove » est donc à masquer dès les étapes de fiabilité.
+
+Donc : plus de corbeille, « Remove » masqué sur les livres de reader-hub,
 et suppression directe pour les EPUB de test.
 
 ### Remplacer MuPDF
@@ -71,7 +77,7 @@ de secours livrées à côté, sans police chinoise, japonaise ni coréenne pour
 - Essai jetable sur PC : elles décodent les 80 icônes et images du dépôt, pour 1,9 Mo.
 - Gain estimé : ≈ 17 Mo sur ≈ 48, avec les bibliothèques natives qui ne servent qu'à MuPDF.
 - Un texte chinois, japonais ou coréen ne s'afficherait plus, sauf si le livre apporte sa police.
-- Non vérifié : vitesse et mémoire sur liseuse, grosses images d'un EPUB. À mesurer d'abord sur la H₂O ;
+- Non vérifié : taille une fois compilé pour la Kobo, vitesse et mémoire sur liseuse, grosses images d'un EPUB. À mesurer d'abord sur la H₂O ;
   si c'est mauvais, on garde MuPDF.
 
 ### Ce qui doit rester, malgré les apparences
@@ -185,14 +191,14 @@ contrôles de chaque commit ; garder l'accès à `thataboy/plato` pour y lire le
 
 ## Ordre proposé
 
-1. Écriture sûre des fichiers, erreurs remontées, et fichier illisible mis de côté au lieu de quitter.
+1. « Remove » masqué sur les livres de reader-hub, puis écriture sûre des fichiers, erreurs remontées, et fichier illisible mis de côté au lieu de quitter.
 2. Attentes de veille des scénarios.
 3. Enregistrement de la position pendant la lecture, et des surlignages, notes et marque-pages dès leur
    création (après 1, pour ne pas multiplier des écritures fragiles).
 4. Livres anormaux : CSS coupée, tailles et imbrications bornées, test avec des EPUB abîmés. En dernier,
    car les trois liseuses ignorent la CSS des livres.
 5. Hard fork, une fois #193 fusionnée : documents et outils mis à jour, puis `rustfmt`.
-6. Suppressions, dans l'ordre du premier tableau ; la corbeille peut partir plus tôt, MuPDF en dernier.
+6. Suppressions, dans l'ordre du premier tableau ; MuPDF en dernier.
 7. Découpage de l'écran de lecture et de la boucle principale.
 
 La première attend #193, qui touche les mêmes zones du code. Les étapes 1 à 4 ne dépendent pas du hard fork. Translate, Wikipedia et le téléchargeur d'articles
@@ -211,4 +217,5 @@ La première attend #193, qui touche les mêmes zones du code. Les étapes 1 à 
 > 6. « Touch Events » et « Rotation Values » : gardés.
 > 7. MuPDF : remplacé après la suppression des autres formats, si la mesure sur la H₂O est bonne ; pas de
 >    police chinoise, japonaise ni coréenne pour le moment.
-> 8. Corbeille : retirée, « Remove » masqué sur les livres de reader-hub.
+> 8. Corbeille : retirée, « Remove » masqué sur les livres de reader-hub, suppression directe pour les
+>    EPUB de test.
