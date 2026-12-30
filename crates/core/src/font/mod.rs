@@ -360,10 +360,11 @@ static SYMBOLS: &[u8] = include_bytes!("../../fallback-fonts/NotoSansSymbols-Reg
 static SYMBOLS_2: &[u8] = include_bytes!("../../fallback-fonts/NotoSansSymbols2-Regular.otf");
 static EMOJI: &[u8] = include_bytes!("../../fallback-fonts/NotoEmoji-Regular.ttf");
 static SERIF: &[u8] = include_bytes!("../../../../fonts/NotoSerif-Regular.ttf");
+static BOXES: &[u8] = include_bytes!("../../../../fonts/SourceCodeVariable-Roman.otf");
 
-pub(crate) static FALLBACK_FONTS: [&[u8]; 12] = [
+pub(crate) static FALLBACK_FONTS: [&[u8]; 13] = [
     ARABIC, ARMENIAN, DEVANAGARI, GEORGIAN, HEBREW, THAI, MATHS, MUSIC, SYMBOLS, SYMBOLS_2, EMOJI,
-    SERIF,
+    SERIF, BOXES,
 ];
 
 #[inline]
@@ -380,6 +381,7 @@ fn font_data_from_script(script: HbScript) -> &'static [u8] {
         HB_SYMBOL_MISC_ONE => SYMBOLS,
         HB_SCRIPT_BRAILLE | HB_SYMBOL_MISC_TWO => SYMBOLS_2,
         HB_SYMBOL_EMOJI => EMOJI,
+        HB_SYMBOL_BOXES => BOXES,
         _ => SERIF,
     }
 }
@@ -389,6 +391,8 @@ fn script_from_code(code: u32) -> HbScript {
     // Can be updated when the font changes by comparing the expanded output of
     // `ttfdump -t cmap` for each font.
     match code {
+        0x2500..=0x259F => HB_SYMBOL_BOXES,
+
         0x2032..=0x2037
         | 0x2057
         | 0x20D0..=0x20DC
@@ -1027,7 +1031,11 @@ impl Font {
             );
             hb_buffer_guess_segment_properties(buf);
             let mut script = hb_buffer_get_script(buf);
-            if script == HB_SCRIPT_INVALID || script == HB_SCRIPT_UNKNOWN {
+            // Roman numerals are Latin to HarfBuzz, but not in the Latin fonts.
+            if matches!(
+                script,
+                HB_SCRIPT_INVALID | HB_SCRIPT_UNKNOWN | HB_SCRIPT_LATIN
+            ) {
                 if let Some(c) = chunk.chars().next() {
                     script = script_from_code(u32::from(c));
                 }
@@ -1646,6 +1654,27 @@ mod glyph_cache_tests {
             assert!(stats.cached > 0);
             assert_eq!(first.data, second.data);
         }
+    }
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn box_drawing_blocks_and_roman_numerals_have_a_glyph() {
+        let opener = FontOpener::new().unwrap();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts/NotoSerif-Regular.ttf");
+        let mut font = opener.open(path).unwrap();
+        font.set_size(900, 300);
+        let ranges = ('\u{2160}'..='\u{217f}').chain('\u{2500}'..='\u{259f}');
+        let missing: String = ranges
+            .filter(|c| {
+                let plan = font.plan(format!("a {c} b"), None, None);
+                plan.glyphs.iter().any(|glyph| glyph.codepoint == 0)
+            })
+            .collect();
+        assert_eq!(missing, "");
     }
 }
 
