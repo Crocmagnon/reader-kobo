@@ -5,7 +5,8 @@ use std::borrow::Cow;
 use std::time::SystemTime;
 use std::num::ParseIntError;
 use std::fs::{self, File, Metadata};
-use std::io::{self, BufReader, BufWriter};
+use std::ffi::OsString;
+use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf, Component};
 use fxhash::FxHashMap;
 use std::ops::{Deref, DerefMut};
@@ -75,13 +76,49 @@ pub fn load_json<T, P: AsRef<Path>>(path: P) -> Result<T, Error> where for<'a> T
                .map_err(Into::into)
 }
 
+/// `path` with `suffix` appended to its name.
+fn sibling(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(path);
+    name.push(suffix);
+    name.into()
+}
+
+/// Writes to a synced temporary file then renames it over `path`: a power cut or a full disk
+/// leaves the old content whole.
+pub fn write_atomic<P: AsRef<Path>>(path: P, bytes: &[u8]) -> io::Result<()> {
+    let tmp = sibling(path.as_ref(), ".tmp");
+    let write = || -> io::Result<()> {
+        let mut file = File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&tmp, path.as_ref())
+    };
+    write().inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
+}
+
+/// Loads `path` with `parse`. A content that `parse` refuses is moved to `<name>.bad`, for the
+/// next save not to write over it: `None`. An error means the file is still in place and must
+/// not be replaced.
+pub fn load_or_set_aside<T, E: fmt::Display>(path: &Path, parse: impl FnOnce(&[u8]) -> Result<T, E>) -> io::Result<Option<T>> {
+    let bytes = fs::read(path)?;
+    match parse(&bytes) {
+        Ok(value) => Ok(Some(value)),
+        Err(e) => {
+            let bad = sibling(path, ".bad");
+            eprintln!("Unreadable file {} ({e:#}), moved to {}.", path.display(), bad.display());
+            fs::rename(path, &bad)?;
+            Ok(None)
+        },
+    }
+}
+
 pub fn save_json<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> where T: Serialize {
-    let file = File::create(path.as_ref())
-                    .with_context(|| format!("can't create file {}", path.as_ref().display()))?;
-    let writer = BufWriter::new(file);
-    serde_json::to_writer_pretty(writer, data)
-               .with_context(|| format!("can't serialize to JSON file {}", path.as_ref().display()))
-               .map_err(Into::into)
+    let bytes = serde_json::to_vec_pretty(data)
+                           .with_context(|| format!("can't serialize to JSON file {}", path.as_ref().display()))?;
+    write_atomic(path.as_ref(), &bytes)
+       .with_context(|| format!("can't write to file {}", path.as_ref().display()))
 }
 
 pub fn load_toml<T, P: AsRef<Path>>(path: P) -> Result<T, Error> where for<'a> T: Deserialize<'a> {
@@ -95,9 +132,8 @@ pub fn load_toml<T, P: AsRef<Path>>(path: P) -> Result<T, Error> where for<'a> T
 pub fn save_toml<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> where T: Serialize {
     let s = toml::to_string(data)
                  .context("can't convert to TOML format")?;
-    fs::write(path.as_ref(), &s)
+    write_atomic(path.as_ref(), s.as_bytes())
        .with_context(|| format!("can't write to file {}", path.as_ref().display()))
-       .map_err(Into::into)
 }
 
 pub fn trim_non_alphanumeric(text: &str) -> String {
@@ -275,6 +311,7 @@ impl IsHidden for DirEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reader_hub::test_support::TempDir;
 
     #[test]
     fn test_entities() {
@@ -284,5 +321,48 @@ mod tests {
         assert_eq!(decode_entities("a &#x003E; b"), "a > b");
         assert_eq!(decode_entities("a &#38; b"), "a & b");
         assert_eq!(decode_entities("a &lt; b &gt; c"), "a < b > c");
+    }
+
+    /// Fails once its first element is written.
+    struct Halfway;
+
+    impl Serialize for Halfway {
+        fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+            use serde::ser::{Error, SerializeSeq};
+            let mut seq = serializer.serialize_seq(None)?;
+            seq.serialize_element(&"x".repeat(10_000))?;
+            Err(S::Error::custom("cut"))
+        }
+    }
+
+    #[test]
+    fn failed_serialization_keeps_the_old_file() {
+        let dir = TempDir::new("save-halfway");
+        let path = dir.join("state.json");
+        fs::write(&path, "old").unwrap();
+        assert!(save_json(&Halfway, &path).is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+    }
+
+    #[test]
+    fn full_disk_keeps_the_old_file() {
+        let dir = TempDir::new("save-full");
+        for name in ["state.json", "Settings.toml"] {
+            let path = dir.join(name);
+            let tmp = dir.join(format!("{name}.tmp"));
+            fs::write(&path, "old").unwrap();
+            std::os::unix::fs::symlink("/dev/full", &tmp).unwrap();
+            let data = std::collections::BTreeMap::from([("key", "value")]);
+            let saved = if name == "state.json" { save_json(&data, &path) } else { save_toml(&data, &path) };
+            assert!(saved.is_err(), "{name}: the full disk went unnoticed");
+            assert_eq!(fs::read_to_string(&path).unwrap(), "old");
+            assert!(fs::symlink_metadata(&tmp).is_err(), "{name}: the temporary file stayed");
+        }
+    }
+
+    /// The error of the last buffered write must reach the caller.
+    #[test]
+    fn last_write_error_is_reported() {
+        assert!(save_json(&"small", "/dev/full").is_err());
     }
 }

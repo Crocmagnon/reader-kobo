@@ -1,7 +1,10 @@
 use std::env;
 use std::ops::Index;
 use std::fmt::{self, Debug};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::io::ErrorKind;
+use anyhow::{format_err, Context, Error};
+use crate::helpers::load_or_set_aside;
 use std::collections::{BTreeMap, HashMap};
 use fxhash::FxHashSet;
 use serde::{Serialize, Deserialize};
@@ -818,5 +821,63 @@ mod chapter_page_count_tests {
             assert_eq!(old.chapter_endpoint_lookahead_files, limit);
             assert!(saved.contains("chapter-endpoint-lookahead-files"));
         }
+    }
+}
+
+/// The settings saved at `path`, the default ones without that file. An unreadable or empty file
+/// is set aside and the default ones used: the message is then for the reader.
+pub fn load_settings(path: &Path) -> Result<(Settings, Option<String>), Error> {
+    let parse = |bytes: &[u8]| -> Result<Settings, Error> {
+        let text = std::str::from_utf8(bytes)?;
+        // TOML reads it as all defaults.
+        if text.trim().is_empty() {
+            return Err(format_err!("empty file"));
+        }
+        toml::from_str(text).map_err(Into::into)
+    };
+    match load_or_set_aside(path, parse) {
+        Ok(Some(settings)) => Ok((settings, None)),
+        Ok(None) => Ok((Settings::default(), Some("Réglages illisibles, gardés dans Settings.toml.bad".to_string()))),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok((Settings::default(), None)),
+        Err(e) => Err(e).context("can't load settings"),
+    }
+}
+
+#[cfg(test)]
+mod load_tests {
+    use super::*;
+    use crate::reader_hub::test_support::TempDir;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn unreadable_settings_are_set_aside() {
+        let dir = TempDir::new("settings-bad");
+        let path = dir.join("Settings.toml");
+        for content in [&b""[..], b" \n", b"selected-library = ", b"\0\0\0\0", b"\xff\xfe"] {
+            fs::write(&path, content).unwrap();
+            let (settings, message) = load_settings(&path).unwrap();
+            assert_eq!(settings.libraries.len(), Settings::default().libraries.len());
+            assert!(message.is_some(), "nothing to tell for {content:?}");
+            assert!(!path.exists());
+            assert_eq!(fs::read(dir.join("Settings.toml.bad")).unwrap(), content);
+        }
+    }
+
+    #[test]
+    fn settings_that_cannot_be_read_stay_in_place() {
+        let dir = TempDir::new("settings-denied");
+        let path = dir.join("Settings.toml");
+        fs::write(&path, "selected-library = 0").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(load_settings(&path).is_err());
+        assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
+    }
+
+    #[test]
+    fn missing_settings_are_the_default_ones() {
+        let dir = TempDir::new("settings-missing");
+        let (_, message) = load_settings(&dir.join("Settings.toml")).unwrap();
+        assert!(message.is_none());
     }
 }

@@ -15,7 +15,7 @@ use crate::metadata::{sort, sorter, extract_metadata_from_document};
 use crate::settings::{LibraryMode, ImportSettings};
 use crate::document::file_kind;
 use crate::document::epub::cache::remove_book_cache;
-use crate::helpers::{Fingerprint, Fp, save_json, load_json, IsHidden};
+use crate::helpers::{Fingerprint, Fp, save_json, load_json, load_or_set_aside, IsHidden};
 
 pub const METADATA_FILENAME: &str = ".metadata.json";
 pub const FAT32_EPOCH_FILENAME: &str = ".fat32-epoch";
@@ -30,6 +30,8 @@ pub struct Library {
     pub paths: FxHashMap<PathBuf, Fp>,
     pub reading_states: FxHashMap<Fp, ReaderInfo>,
     pub modified_reading_states: FxHashSet<Fp>,
+    /// Reading states that are on disk but could not be read: never written over.
+    unread_states: FxHashSet<Fp>,
     pub has_db_changed: bool,
     pub fat32_epoch: SystemTime,
     pub sort_method: SortMethod,
@@ -73,6 +75,7 @@ impl Library {
         }
 
         let mut reading_states = FxHashMap::default();
+        let mut unread_states = FxHashSet::default();
 
         let path = home.as_ref().join(READING_STATES_DIRNAME);
         if let Err(e) = fs::create_dir(&path) {
@@ -86,8 +89,8 @@ impl Library {
             let path = entry.path();
             if let Some(fp) = path.file_stem().and_then(|v| v.to_str())
                                   .and_then(|v| Fp::from_str(v).ok()) {
-                if let Ok(reader_info) = load_json(path).map_err(|e| eprintln!("Can't load reading state: {:#}.", e)) {
-                    if mode == LibraryMode::Database {
+                match load_or_set_aside(&path, |bytes| serde_json::from_slice(bytes)) {
+                    Ok(Some(reader_info)) => if mode == LibraryMode::Database {
                         if let Some(info) = db.get_mut(&fp) {
                             info.reader = Some(reader_info);
                         } else {
@@ -95,7 +98,12 @@ impl Library {
                         }
                     } else {
                         reading_states.insert(fp, reader_info);
-                    }
+                    },
+                    Ok(None) => (),
+                    Err(e) => {
+                        eprintln!("Can't read reading state {}: {e}.", path.display());
+                        unread_states.insert(fp);
+                    },
                 }
             }
         }
@@ -128,6 +136,7 @@ impl Library {
             paths,
             reading_states,
             modified_reading_states: FxHashSet::default(),
+            unread_states,
             has_db_changed: false,
             fat32_epoch,
             sort_method,
@@ -945,25 +954,31 @@ impl Library {
         }
     }
 
+    /// What fails to be written stays pending, for the next call.
     pub fn flush(&mut self) {
-        for fp in &self.modified_reading_states {
+        let mut pending = std::mem::take(&mut self.modified_reading_states);
+        pending.retain(|fp| {
             let reader_info = if self.mode == LibraryMode::Database {
                 self.db.get(fp).and_then(|info| info.reader.as_ref())
             } else {
                 self.reading_states.get(fp)
             };
-            if let Some(reader_info) = reader_info {
-                save_json(reader_info, self.reading_state_path(*fp))
-                         .map_err(|e| eprintln!("Can't save reading state: {:#}.", e)).ok();
+            let Some(reader_info) = reader_info else { return false };
+            if self.unread_states.contains(fp) {
+                eprintln!("Reading state {fp} not saved over the unread one.");
+                return false;
             }
-        }
-
-        self.modified_reading_states.clear();
+            save_json(reader_info, self.reading_state_path(*fp))
+                     .map_err(|e| eprintln!("Can't save reading state: {:#}.", e))
+                     .is_err()
+        });
+        self.modified_reading_states = pending;
 
         if self.has_db_changed {
-            save_json(&self.db, self.home.join(METADATA_FILENAME))
-                     .map_err(|e| eprintln!("Can't save database: {:#}.", e)).ok();
-            self.has_db_changed = false;
+            match save_json(&self.db, self.home.join(METADATA_FILENAME)) {
+                Ok(()) => self.has_db_changed = false,
+                Err(e) => eprintln!("Can't save database: {:#}.", e),
+            }
         }
     }
 
@@ -1211,5 +1226,81 @@ mod tests {
         lib.import(&ImportSettings::default());
         let pages: Vec<_> = lib.db.values().map(|i| i.reader.as_ref().map(|r| r.current_page)).collect();
         assert_eq!(pages, [Some(7)]);
+    }
+
+    const FP: &str = "0000000000000001";
+
+    fn state_file(home: &TempDir, suffix: &str) -> PathBuf {
+        home.join(READING_STATES_DIRNAME).join(format!("{FP}.json{suffix}"))
+    }
+
+    fn page_of(lib: &Library) -> Option<usize> {
+        lib.db[&Fp::from_str(FP).unwrap()].reader.as_ref().map(|r| r.current_page)
+    }
+
+    #[test]
+    fn unreadable_reading_state_is_set_aside() {
+        for content in ["", "{\"currentPage\": 1"] {
+            let (home, mut lib) = library("state-bad", &["a"]);
+            lib.has_db_changed = true;
+            lib.flush();
+            fs::write(state_file(&home, ""), content).unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            lib.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
+            lib.flush();
+            assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), content);
+        }
+    }
+
+    #[test]
+    fn reading_state_that_cannot_be_read_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let (home, mut lib) = library("state-denied", &["a"]);
+        lib.has_db_changed = true;
+        lib.flush();
+        fs::write(state_file(&home, ""), "kept").unwrap();
+        let mode = |m| fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(m)).unwrap();
+        mode(0o000);
+        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        lib.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(0o600)).ok();
+        assert_eq!(fs::read_to_string(state_file(&home, "")).unwrap(), "kept");
+        assert!(!state_file(&home, ".bad").exists());
+    }
+
+    #[test]
+    fn failed_save_is_tried_again() {
+        let (home, mut lib) = library("retry", &["a"]);
+        // A directory in the way makes both writes fail.
+        fs::create_dir(state_file(&home, "")).unwrap();
+        fs::create_dir(home.join(METADATA_FILENAME)).unwrap();
+        lib.has_db_changed = true;
+        lib.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        assert!(lib.has_db_changed, "the library believes itself saved");
+        fs::remove_dir(state_file(&home, "")).unwrap();
+        fs::remove_dir(home.join(METADATA_FILENAME)).unwrap();
+        lib.flush();
+        assert!(!lib.has_db_changed);
+        assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), Some(7));
+    }
+
+    #[test]
+    fn leftover_temporary_files_are_ignored() {
+        let (home, mut lib) = library("leftovers", &[]);
+        fs::write(home.join("a.epub"), "book").unwrap();
+        lib.import(&ImportSettings::default());
+        lib.sync_reader_info("a.epub", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        let fp = lib.paths[Path::new("a.epub")];
+        let tmp = home.join(READING_STATES_DIRNAME).join(format!("{fp}.json.tmp"));
+        fs::write(&tmp, "{").unwrap();
+        fs::write(home.join(format!("{METADATA_FILENAME}.tmp")), "{").unwrap();
+        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        lib.import(&ImportSettings::default());
+        assert!(!lib.has_db_changed);
+        assert_eq!(sorted_names(&lib), ["a.epub"]);
+        assert_eq!(lib.db[&fp].reader.as_ref().map(|r| r.current_page), Some(7));
     }
 }
