@@ -14,7 +14,7 @@ use super::top_bar::TopBar;
 use crate::color::BLACK;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
-use crate::font::Fonts;
+use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::{halves, CycleDir, DiagDir, Dir, Rectangle};
 use crate::gesture::GestureEvent;
@@ -29,6 +29,7 @@ use crate::view::common::{locate, locate_by_id, rlocate};
 use crate::view::common::{
     toggle_battery_menu, toggle_clock_menu, toggle_main_menu, toggle_wifi_menu,
 };
+use crate::view::dialog::Dialog;
 use crate::view::filler::Filler;
 use crate::view::keyboard::Keyboard;
 use crate::view::light_gesture::{
@@ -44,11 +45,9 @@ use crate::view::{EntryId, EntryKind, Id, ViewId, ID_FEEDER};
 use crate::view::{BIG_BAR_HEIGHT, SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
 use anyhow::Error;
 use rand_core::RngCore;
-use std::fs;
 use std::mem;
 use std::path::{Path, PathBuf};
-
-pub const TRASH_DIRNAME: &str = ".trash";
+use unicode_normalization::char::is_combining_mark;
 
 #[derive(Debug)]
 pub struct Home {
@@ -1266,20 +1265,6 @@ impl Home {
                 EntryId::FirstColumn(FirstColumn::FileName),
                 first_column == FirstColumn::FileName,
             ));
-            entries.push(EntryKind::Separator);
-
-            let trash_path = context.library.home.join(TRASH_DIRNAME);
-            if let Ok(trash) =
-                Library::new(trash_path).map_err(|e| eprintln!("Can't inspect trash: {:#?}.", e))
-            {
-                if !trash.is_empty() {
-                    entries.push(EntryKind::Separator);
-                    entries.push(EntryKind::Command(
-                        "Empty Trash".to_string(),
-                        EntryId::EmptyTrash,
-                    ));
-                }
-            }
 
             let library_menu = Menu::new(
                 rect,
@@ -1315,37 +1300,6 @@ impl Home {
         self.refresh_visibles(true, false, hub, rq, context);
     }
 
-    fn empty_trash(&mut self, context: &mut Context) {
-        let trash_path = context.library.home.join(TRASH_DIRNAME);
-
-        let trash = Library::new(trash_path).map_err(|e| eprintln!("Can't load trash: {:#}.", e));
-        if trash.is_err() {
-            return;
-        }
-
-        let mut trash = trash.unwrap();
-
-        let (files, _) = trash.list(&trash.home, None, false);
-        if files.is_empty() {
-            return;
-        }
-
-        let mut count = 0;
-        for info in files {
-            match trash.remove(&info.file.path) {
-                Err(e) => eprintln!("Can't erase {}: {:#}.", info.file.path.display(), e),
-                Ok(()) => count += 1,
-            }
-        }
-        trash.flush();
-        let message = format!(
-            "Removed {} book{}.",
-            count,
-            if count != 1 { "s" } else { "" }
-        );
-        context.notices.push(message);
-    }
-
     fn rename(
         &mut self,
         path: &Path,
@@ -1359,40 +1313,32 @@ impl Home {
         Ok(())
     }
 
-    fn remove(
-        &mut self,
-        path: &Path,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) -> Result<(), Error> {
-        let full_path = context.library.home.join(path);
-        if full_path.exists() {
-            let trash_path = context.library.home.join(TRASH_DIRNAME);
-            if !trash_path.is_dir() {
-                fs::create_dir(&trash_path)?;
-            }
-            let mut trash = Library::new(trash_path)?;
-            context.library.move_to(path, &mut trash)?;
-            let (mut files, _) = trash.list(&trash.home, None, false);
-            let mut size = files.iter().map(|info| info.file.size).sum::<u64>();
-            if size > context.settings.home.max_trash_size {
-                sort(&mut files, SortMethod::Added, true);
-                while size > context.settings.home.max_trash_size {
-                    let info = files.pop().unwrap();
-                    if let Err(e) = trash.remove(&info.file.path) {
-                        eprintln!("Can't erase {}: {:#}", info.file.path.display(), e);
-                        break;
-                    }
-                    size -= info.file.size;
-                }
-            }
-            trash.flush();
-        } else {
-            context.library.remove(path)?;
+    fn ask_removal(&mut self, path: &Path, rq: &mut RenderQueue, context: &mut Context) {
+        let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
+        // The widest line of a dialog.
+        let max_width = context.display.dims.0 as i32 - 3 * font.em() as i32;
+        let name = cut_middle(&file_name(path), |name| {
+            font.plan(name, None, None).width <= max_width
+        });
+        let lines = vec!["Permanently remove this book?".to_string(), name];
+        let event = Event::Select(EntryId::ConfirmedRemove(path.to_path_buf()));
+        let dialog = Dialog::question(ViewId::RemoveDialog, lines, event, context);
+        rq.add(RenderData::new(
+            dialog.id(),
+            *dialog.rect(),
+            UpdateMode::Gui,
+        ));
+        self.children.push(Box::new(dialog));
+    }
+
+    fn remove(&mut self, path: &Path, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+        if let Err(e) = context.library.remove(path) {
+            eprintln!("Can't remove {}: {:#}.", path.display(), e);
+            context
+                .notices
+                .push(format!("Can't remove {}.", file_name(path)));
         }
         self.refresh_visibles(true, false, hub, rq, context);
-        Ok(())
     }
 
     fn set_reverse_order(
@@ -1822,19 +1768,17 @@ impl View for Home {
                 }
                 true
             }
-            Event::Select(EntryId::EmptyTrash) => {
-                self.empty_trash(context);
-                true
-            }
             Event::Select(EntryId::Rename(ref path)) => {
                 self.target_document = Some(path.clone());
                 self.toggle_rename_document(Some(true), hub, rq, context);
                 true
             }
             Event::Select(EntryId::Remove(ref path)) => {
-                self.remove(path, hub, rq, context)
-                    .map_err(|e| eprintln!("Can't remove document: {:#}.", e))
-                    .ok();
+                self.ask_removal(path, rq, context);
+                true
+            }
+            Event::Select(EntryId::ConfirmedRemove(ref path)) => {
+                self.remove(path, hub, rq, context);
                 true
             }
             Event::SelectDirectory(ref path)
@@ -2091,6 +2035,30 @@ impl View for Home {
     }
 }
 
+fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
+    path.file_name().unwrap_or_default().to_string_lossy()
+}
+
+/// `name`, its middle replaced by "…" until it `fits`: the end tells the volumes of a series apart.
+fn cut_middle(name: &str, mut fits: impl FnMut(&str) -> bool) -> String {
+    if fits(name) {
+        return name.to_string();
+    }
+    let chars: Vec<char> = name.chars().collect();
+    (1..chars.len())
+        .rev()
+        .map(|kept| {
+            let head: String = chars[..kept / 2].iter().collect();
+            let tail: String = chars[chars.len() - (kept - kept / 2)..]
+                .iter()
+                .skip_while(|c| is_combining_mark(**c))
+                .collect();
+            format!("{head}…{tail}")
+        })
+        .find(|cut| fits(cut))
+        .unwrap_or_else(|| "…".to_string())
+}
+
 /// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Removed or
 /// renamed (the sync knows it by its file name), such a book comes back at the next sync without its
 /// reading state, and is then reported unread, which resets it on the other e-readers too.
@@ -2107,6 +2075,25 @@ fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_name_is_cut_in_its_middle() {
+        let fits = |name: &str| name.chars().count() <= 20;
+        assert_eq!(cut_middle("Court.epub", fits), "Court.epub");
+        assert_eq!(
+            cut_middle("Une très longue série - Tome 01.epub", fits),
+            "Une très …me 01.epub"
+        );
+        // Accents written apart from their letter, then signs of several bytes.
+        let decomposed = "e\u{301}".repeat(30);
+        let cut = cut_middle(&decomposed, fits);
+        assert!(
+            cut.chars().count() <= 20 && !cut.contains("…\u{301}"),
+            "{cut}"
+        );
+        assert_eq!(cut_middle(&"漫".repeat(30), fits).chars().count(), 20);
+        assert_eq!(cut_middle("abc", |_| false), "…");
+    }
 
     fn labels(synced: bool) -> Vec<String> {
         file_entries(Path::new("book.epub"), synced)

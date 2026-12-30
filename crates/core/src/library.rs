@@ -6,7 +6,6 @@ use crate::metadata::{BookQuery, FileInfo, Info, ReaderInfo, SimpleStatus, SortM
 use crate::reader_hub::ui::on_trial;
 use crate::settings::ImportSettings;
 use anyhow::{bail, format_err, Error};
-use chrono::Local;
 use fxhash::{FxBuildHasher, FxHashMap, FxHashSet};
 use indexmap::IndexMap;
 use std::collections::BTreeSet;
@@ -682,8 +681,9 @@ impl Library {
             })
             .ok_or_else(|| format_err!("can't get fingerprint of {}", path.as_ref().display()))?;
 
-        if full_path.exists() {
-            fs::remove_file(&full_path)?;
+        match fs::remove_file(&full_path) {
+            Err(e) if !is_gone(&e) => return Err(e.into()),
+            _ => (),
         }
         self.remove_layout_cache(&full_path);
 
@@ -706,75 +706,6 @@ impl Library {
         }
 
         self.modified_reading_states.remove(&fp);
-
-        Ok(())
-    }
-
-    pub fn move_to<P: AsRef<Path>>(&mut self, path: P, other: &mut Library) -> Result<(), Error> {
-        let src = self.home.join(path.as_ref());
-
-        if !src.exists() {
-            return Err(format_err!(
-                "can't move non-existing file {}",
-                path.as_ref().display()
-            ));
-        }
-
-        let md = src.metadata()?;
-        let fp = self
-            .paths
-            .get(path.as_ref())
-            .cloned()
-            .or_else(|| md.fingerprint(self.fat32_epoch).ok())
-            .ok_or_else(|| format_err!("can't get fingerprint of {}", path.as_ref().display()))?;
-
-        let src = self.home.join(path.as_ref());
-        let mut dest = other.home.join(path.as_ref());
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-
-        if dest.exists() {
-            let prefix = Local::now().format("%Y%m%d_%H%M%S ");
-            let name = dest
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(|name| prefix.to_string() + name)
-                .ok_or_else(|| format_err!("can't compute new name for {}", dest.display()))?;
-            dest.set_file_name(name);
-        }
-
-        fs::rename(&src, &dest)?;
-        self.remove_layout_cache(&src);
-
-        let rsp_src = self.reading_state_path(fp);
-        if rsp_src.exists() {
-            let rsp_dest = other.reading_state_path(fp);
-            fs::rename(&rsp_src, &rsp_dest)?;
-        }
-
-        let tpp_src = self.thumbnail_preview_path(fp);
-        if tpp_src.exists() {
-            let tpp_dest = other.thumbnail_preview_path(fp);
-            fs::rename(&tpp_src, &tpp_dest)?;
-        }
-
-        if let Some(mut info) = self.db.shift_remove(&fp) {
-            let dest_path = dest.strip_prefix(&other.home)?;
-            info.file.path = dest_path.to_path_buf();
-            other.db.insert(fp, info);
-            self.paths.remove(path.as_ref());
-            other.paths.insert(dest_path.to_path_buf(), fp);
-            self.has_db_changed = true;
-            other.has_db_changed = true;
-        }
-
-        if self.unread_states.remove(&fp) {
-            other.unread_states.insert(fp);
-        }
-        if self.modified_reading_states.remove(&fp) {
-            other.modified_reading_states.insert(fp);
-        }
 
         Ok(())
     }
@@ -898,10 +829,6 @@ impl Library {
                 .is_err()
         });
         self.modified_reading_states = pending;
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.db.is_empty()
     }
 
     fn reading_state_path(&self, fp: Fp) -> PathBuf {
@@ -1539,40 +1466,23 @@ mod tests {
     /// An unread state keeps its protection when its book changes fingerprint.
     #[test]
     fn an_unread_reading_state_stays_protected_under_a_new_fingerprint() {
-        let mut lost = Vec::new();
-        for case in ["import", "move"] {
-            let (home, mut lib) = denied_state("state-follows");
-            fs::write(home.join("a"), "book").unwrap();
-            let other_home = TempDir::new("state-follows-other");
-            let mut other = Library::new(&*other_home).unwrap();
-            let (dest, dir) = match case {
-                "import" => {
-                    lib.import(&ImportSettings::default());
-                    (&mut lib, &home)
-                }
-                _ => {
-                    lib.move_to("a", &mut other).unwrap();
-                    (&mut other, &other_home)
-                }
-            };
-            let fp = dest.paths[Path::new("a")];
-            assert!(case != "import" || fp.to_string() != FP);
-            dest.sync_reader_info(
-                "a",
-                &ReaderInfo {
-                    current_page: 7,
-                    ..Default::default()
-                },
-            );
-            dest.flush();
-            let bad = dir
-                .join(READING_STATES_DIRNAME)
-                .join(format!("{fp}.json.bad"));
-            if !bad.exists() || content(bad) != "kept" {
-                lost.push(case);
-            }
-        }
-        assert!(lost.is_empty(), "overwritten: {lost:?}");
+        let (home, mut lib) = denied_state("state-follows");
+        fs::write(home.join("a"), "book").unwrap();
+        lib.import(&ImportSettings::default());
+        let fp = lib.paths[Path::new("a")];
+        assert!(fp.to_string() != FP);
+        lib.sync_reader_info(
+            "a",
+            &ReaderInfo {
+                current_page: 7,
+                ..Default::default()
+            },
+        );
+        lib.flush();
+        let bad = home
+            .join(READING_STATES_DIRNAME)
+            .join(format!("{fp}.json.bad"));
+        assert_eq!(content(bad), "kept");
     }
 
     #[test]
