@@ -244,7 +244,6 @@ pub enum LibraryView {
 pub struct HomeSettings {
     pub navigation_bar: bool,
     pub max_levels: usize,
-    pub max_trash_size: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -398,7 +397,6 @@ impl Default for HomeSettings {
         HomeSettings {
             navigation_bar: true,
             max_levels: 3,
-            max_trash_size: 32 * (1 << 20),
         }
     }
 }
@@ -634,7 +632,7 @@ mod tests {
             "auto-suspend = 12.0\n\n\
              [[libraries]]\nname = \"Tests\"\npath = \"/mnt/onboard/tests\"\nmode = \"filesystem\"\n\
              sort-method = \"opened\"\n\n\
-             [home]\naddress-bar = true\nnavigation-bar = false\n",
+             [home]\naddress-bar = true\nmax-trash-size = 1\nnavigation-bar = false\n",
         )
         .unwrap();
         let (settings, message) = load_settings(&path).unwrap();
@@ -654,7 +652,9 @@ mod tests {
         );
         let saved = toml::to_string(&settings).unwrap();
         assert!(
-            !saved.contains("filesystem") && !saved.contains("address-bar"),
+            !saved.contains("filesystem")
+                && !saved.contains("address-bar")
+                && !saved.contains("max-trash-size"),
             "{saved}"
         );
     }

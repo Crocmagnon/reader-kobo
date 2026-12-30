@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::env;
 use std::fs::{self, File};
 use std::io::Write;
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -34,7 +34,7 @@ use plato_core::rtc::Rtc;
 use plato_core::settings::ImportSettings;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
-use plato_core::view::common::locate;
+use plato_core::view::common::{locate, locate_by_id};
 use plato_core::view::frontlight::FrontlightWindow;
 use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
@@ -1372,6 +1372,151 @@ path = "book.pdf"
         .as_ref()
         .expect("its state");
     assert_eq!((kept.current_page, kept.pages_count), (3, 9));
+}
+
+/// The books `names` in the test library, each listed with its reading state and a thumbnail.
+/// Returns the two files of each.
+fn read_books(library: &Path, names: &[&str]) -> Vec<[PathBuf; 2]> {
+    let mut listed = Library::new(library).unwrap();
+    for (size, name) in names.iter().enumerate() {
+        let path = library.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "x".repeat(size + 1)).unwrap();
+        listed.add_document(Info {
+            file: FileInfo {
+                path: PathBuf::from(name),
+                kind: "epub".to_string(),
+                size: size as u64 + 1,
+            },
+            ..Info::default()
+        });
+        listed.sync_reader_info(name, &ReaderInfo::default());
+    }
+    listed.flush();
+    let list: serde_json::Value =
+        serde_json::from_slice(&fs::read(library.join(".metadata.json")).unwrap()).unwrap();
+    names
+        .iter()
+        .map(|name| {
+            let (fp, _) = list
+                .as_object()
+                .unwrap()
+                .iter()
+                .find(|(_, info)| info["file"]["path"] == *name)
+                .unwrap();
+            let state = library.join(".reading-states").join(format!("{fp}.json"));
+            let thumbnail = library.join(".thumbnail-cache").join(format!("{fp}.png"));
+            fs::write(&thumbnail, "").unwrap();
+            [state, thumbnail]
+        })
+        .collect()
+}
+
+fn asked_to_remove() -> Step {
+    until("the question before removing", |seen| {
+        locate_by_id(seen.view, ViewId::RemoveDialog).is_some()
+    })
+}
+
+fn question_gone() -> Step {
+    until("the question to close", |seen| {
+        locate_by_id(seen.view, ViewId::RemoveDialog).is_none()
+    })
+}
+
+fn remove(name: &str) -> Step {
+    send(Event::Select(EntryId::Remove(PathBuf::from(name))))
+}
+
+/// What an earlier version put in the trash stays there, out of the list.
+#[test]
+fn removing_a_book_asks_first_then_erases_it_and_nothing_else() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let Ok([removed, kept]) = <[_; 2]>::try_from(read_books(&library, &["a.epub", "b.epub"]))
+    else {
+        unreachable!()
+    };
+    fs::create_dir(library.join(".trash")).unwrap();
+    fs::write(library.join(".trash/old.epub"), "trashed").unwrap();
+    let file = library.join("a.epub");
+    let (still_there, gone) = (file.clone(), file.clone());
+    let status = run(
+        &hardware,
+        vec![
+            remove("a.epub"),
+            asked_to_remove(),
+            send(Event::Cancel),
+            question_gone(),
+            then(move |_| assert!(still_there.exists(), "removed despite Cancel")),
+            remove("a.epub"),
+            asked_to_remove(),
+            send(Event::Validate),
+            question_gone(),
+            then(move |seen| {
+                assert!(!gone.exists());
+                assert!(seen.context.library.book(Path::new("a.epub")).is_none());
+            }),
+            send(Event::Select(EntryId::Import)),
+            then(|seen| {
+                let (files, _) = seen
+                    .context
+                    .library
+                    .list(&seen.context.library.home, None, false);
+                let names: Vec<_> = files.iter().map(|info| info.file.path.clone()).collect();
+                assert_eq!(names, [PathBuf::from("b.epub")]);
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    assert!(status == ExitStatus::Quit);
+    assert!(removed.iter().all(|path| !path.exists()), "{removed:?}");
+    assert!(kept.iter().all(|path| path.exists()), "{kept:?}");
+    assert_eq!(
+        fs::read_to_string(library.join(".trash/old.epub")).unwrap(),
+        "trashed"
+    );
+    assert_eq!(fs::read_dir(library.join(".trash")).unwrap().count(), 1);
+}
+
+/// Gives back the write permission of a folder, a failed test included: the next one empties it.
+struct ReadOnly(PathBuf);
+
+impl ReadOnly {
+    fn new(folder: PathBuf) -> ReadOnly {
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o500)).unwrap();
+        ReadOnly(folder)
+    }
+}
+
+impl Drop for ReadOnly {
+    fn drop(&mut self) {
+        fs::set_permissions(&self.0, fs::Permissions::from_mode(0o700)).ok();
+    }
+}
+
+#[test]
+fn a_book_that_cannot_be_removed_stays_listed_and_it_is_said() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let files = read_books(&library, &["sub/a.epub"]).remove(0);
+    let _read_only = ReadOnly::new(library.join("sub"));
+    let status = run(
+        &hardware,
+        vec![
+            remove("sub/a.epub"),
+            asked_to_remove(),
+            send(Event::Validate),
+            until("the message", |seen| {
+                seen.context.notices.message() == Some("Can't remove a.epub.")
+            }),
+            then(|seen| assert!(seen.context.library.book(Path::new("sub/a.epub")).is_some())),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    assert!(status == ExitStatus::Quit);
+    assert!(library.join("sub/a.epub").exists());
+    assert!(files.iter().all(|path| path.exists()), "{files:?}");
 }
 
 /// As the supervisor leaves a version it just switched to.

@@ -10,7 +10,6 @@
 /.reading-states
 /.fat32-epoch
 /.thumbnail-previews
-/.trash
 /css/*-user.css
 !/css/epub-user.css
 /hyphenation-patterns

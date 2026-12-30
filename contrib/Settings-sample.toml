@@ -89,9 +89,6 @@ share = "logo:"
 navigation-bar = true
 # The maximum number of levels shown above the current directory.
 max-levels = 3
-# The size limit, in bytes, of the trash. Once the limit is reached,
-# documents will be automatically removed until the invariant is restored.
-max-trash-size = 33_554_432
 
 [reader]
 # After displaying the first page, paginate the current chapter first,
