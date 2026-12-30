@@ -1,9 +1,9 @@
 //! The client state, persisted as a JSON file.
 
+use crate::helpers::{load_or_set_aside, write_atomic};
 use crate::reader_hub::domain::ports::StateStore;
 use crate::reader_hub::domain::types::ClientState;
-use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::PathBuf;
 
 pub const STATE_FILE: &str = ".reader-hub-state.json";
@@ -14,51 +14,29 @@ pub struct JsonFileStore {
 
 impl StateStore for JsonFileStore {
     /// The default state when the file is missing or unreadable; an unreadable file is kept
-    /// aside as `<name>.bad`, not overwritten by the next save.
+    /// aside as `<name>.bad` (or the next free name), not overwritten by the next save.
     fn load(&self) -> ClientState {
-        let bytes = match fs::read(&self.path) {
-            Ok(bytes) => bytes,
+        let parse = |bytes: &[u8]| {
+            eprintln!("reader-hub: state loaded, {} bytes", bytes.len());
+            serde_json::from_slice(bytes)
+        };
+        match load_or_set_aside(&self.path, false, parse) {
+            Ok(state) => state.unwrap_or_default(),
             Err(e) => {
                 eprintln!("reader-hub: can't read the state file ({e}): starting from scratch");
-                return ClientState::default();
+                ClientState::default()
             }
-        };
-        eprintln!("reader-hub: state loaded, {} bytes", bytes.len());
-        serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-            let mut bad = self.path.as_os_str().to_owned();
-            bad.push(".bad");
-            eprintln!(
-                "reader-hub: unreadable state file {} ({}), moved to {}",
-                self.path.display(),
-                e,
-                bad.to_string_lossy()
-            );
-            if let Err(e) = fs::rename(&self.path, &bad) {
-                eprintln!("reader-hub: can't move it: {}", e);
-            }
-            ClientState::default()
-        })
+        }
     }
 
-    /// Writes to a synced temporary file then renames it over the state file.
     fn save(&self, state: &ClientState) -> io::Result<()> {
-        let mut tmp = self.path.as_os_str().to_owned();
-        tmp.push(".tmp");
-        let write = || -> io::Result<usize> {
-            let bytes = serde_json::to_vec(state)?;
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(&bytes)?;
-            f.sync_all()?;
-            fs::rename(&tmp, &self.path)?;
-            Ok(bytes.len())
-        };
-        let len = write().inspect_err(|_| {
-            let _ = fs::remove_file(&tmp);
-        })?;
+        let bytes = serde_json::to_vec(state)?;
+        write_atomic(&self.path, &bytes)?;
         // The last line before a crash tells whether the file on disk should be whole.
         eprintln!(
-            "reader-hub: {} state saved, {len} bytes",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S")
+            "reader-hub: {} state saved, {} bytes",
+            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            bytes.len()
         );
         Ok(())
     }
@@ -69,6 +47,7 @@ mod tests {
     use super::*;
     use crate::reader_hub::domain::types::{SyncOutcome, SyncResult};
     use crate::reader_hub::test_support::TempDir;
+    use std::fs;
 
     #[test]
     fn state_save_is_atomic() {

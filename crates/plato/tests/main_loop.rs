@@ -23,6 +23,8 @@ use plato_app::platform::Platform;
 use plato_core::anyhow::Error;
 use plato_core::battery::{Battery, Status};
 use plato_core::context::Context;
+use plato_core::library::Library;
+use plato_core::settings::LibraryMode;
 use plato_core::color::{Color, BLACK};
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
@@ -372,6 +374,7 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
         env::set_current_dir(&path).unwrap();
         path
     });
+    fs::remove_file(".update").ok();
     let library = path.join("library");
     fs::remove_dir_all(&library).ok();
     fs::create_dir(&library).unwrap();
@@ -789,4 +792,84 @@ fn the_frontlight_window_of_a_book_follows_the_rotation() {
         centered(),
         send(Event::Select(EntryId::Quit)),
     ]);
+}
+
+#[test]
+fn unreadable_list_of_books_is_set_aside_and_told() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    fs::write(library.join(".metadata.json"), "").unwrap();
+    fs::write(library.join(".metadata.json.bad"), "older").unwrap();
+    let status = run(&hardware, vec![
+        until("the message", |seen| seen.context.notices.message()
+            == Some("Liste des livres illisible, gardée dans .metadata.json.bad.1")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    assert!(status == ExitStatus::Quit);
+    assert_eq!(fs::read_to_string(library.join(".metadata.json.bad")).unwrap(), "older");
+    assert!(library.join(".metadata.json.bad.1").exists());
+}
+
+/// As the supervisor leaves a version it just switched to.
+fn start_trial() {
+    fs::write(".update", "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n").unwrap();
+}
+
+/// A version on trial that can't read what the previous one wrote must not start on defaults,
+/// which would validate it: it fails, the files left for the version rolled back to.
+#[test]
+fn on_trial_unreadable_settings_or_list_fail_the_start() {
+    for file in ["Settings.toml", "library/.metadata.json"] {
+        let (dir, hardware) = reader();
+        start_trial();
+        let path = dir.as_ref().unwrap().join(file);
+        fs::write(&path, "").unwrap();
+        let screen = Box::new(Pixmap::new(1264, 1680, 1));
+        let mut platform = TestPlatform { screen: Some(screen), hardware, steps: [send(Event::Select(EntryId::Quit))].into(), step_started: Instant::now() };
+        let Err(error) = app::run(&mut platform) else { panic!("{file}: started") };
+        // The default settings would fail too on this machine, for another reason.
+        assert!(format!("{error:#}").contains("on trial"), "{error:#}");
+        assert_eq!(fs::read(&path).unwrap(), b"", "{file} was replaced");
+        assert!(!PathBuf::from(format!("{}.bad", path.display())).exists(), "{file} was moved");
+        assert!(fs::read_to_string(".update").unwrap().contains("state=pending"), "{file}: validated");
+        fs::remove_file(".update").unwrap();
+    }
+}
+
+#[test]
+fn on_trial_an_unreadable_reading_state_stays_in_place() {
+    let (dir, hardware) = reader();
+    start_trial();
+    let states = dir.as_ref().unwrap().join("library/.reading-states");
+    fs::create_dir(&states).unwrap();
+    let state = states.join("0000000000000001.json");
+    fs::write(&state, "{").unwrap();
+    run(&hardware, vec![send(Event::Select(EntryId::Quit))]);
+    assert_eq!(fs::read_to_string(&state).unwrap(), "{");
+    assert!(!states.join("0000000000000001.json.bad").exists());
+}
+
+/// The state stays as it is during the trial, then the reading held back is saved beside it.
+#[test]
+fn a_reading_held_back_by_a_trial_is_saved_once_validated() {
+    let (dir, _) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let fp = "0000000000000001";
+    let states = library.join(".reading-states");
+    let state = states.join(format!("{fp}.json"));
+    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    lib.db.insert(fp.parse().unwrap(), Info { file: FileInfo { path: "a".into(), ..Default::default() }, ..Default::default() });
+    lib.paths.insert("a".into(), fp.parse().unwrap());
+    lib.has_db_changed = true;
+    lib.flush();
+    fs::write(&state, "{").unwrap();
+    start_trial();
+    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    lib.sync_reader_info("a", &ReaderInfo { current_page: 7, ..Default::default() });
+    lib.flush();
+    assert_eq!(fs::read_to_string(&state).unwrap(), "{");
+    fs::remove_file(".update").unwrap();
+    lib.flush();
+    assert_eq!(fs::read_to_string(states.join(format!("{fp}.json.bad"))).unwrap(), "{");
+    assert!(fs::read_to_string(&state).unwrap().contains("\"currentPage\": 7"));
 }

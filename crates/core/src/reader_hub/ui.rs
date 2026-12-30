@@ -427,6 +427,12 @@ pub fn trial() -> Option<Trial> {
     Some(trial)
 }
 
+/// Whether the running version is on trial: it must then leave alone the files it shares with the
+/// previous one and can't read.
+pub fn on_trial() -> bool {
+    Trial::of(&installed_dir()).is_some()
+}
+
 /// What to tell the reader at startup when the launcher or the supervisor rolled an update back
 /// just before: they set `PLATO_UPDATE_REFUSED` for this start only.
 pub fn rolled_back() -> Option<String> {
@@ -744,7 +750,8 @@ mod tests {
         assert_eq!((&docs[0].id, docs[0].status, docs[0].offset), (&doc.id, LocalStatus::Reading, Some(900)));
         assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 1, may_ask_wifi: true }));
         // A library that doesn't load: the sync starts all the same.
-        fs::write(dir.join(METADATA_FILENAME), "{").unwrap();
+        fs::remove_file(dir.join(METADATA_FILENAME)).unwrap();
+        fs::create_dir(dir.join(METADATA_FILENAME)).unwrap();
         s.light_sync(&other, true);
         assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 2, may_ask_wifi: true }));
     }

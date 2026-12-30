@@ -30,8 +30,8 @@ use plato_core::input::{display_rotate_event, button_scheme_event};
 use plato_core::gesture::GestureEvent;
 #[cfg(all(target_arch = "arm", target_env = "musl"))]
 use plato_core::gesture::gesture_events;
-use plato_core::helpers::{load_toml, save_toml};
-use plato_core::settings::{LastBook, ButtonScheme, Settings, SETTINGS_PATH, RotationLock, IntermKind};
+use plato_core::helpers::save_toml;
+use plato_core::settings::{load_settings, LastBook, ButtonScheme, SETTINGS_PATH, RotationLock, IntermKind};
 #[cfg(all(target_arch = "arm", target_env = "musl"))]
 use plato_core::frontlight::Frontlight;
 #[cfg(all(target_arch = "arm", target_env = "musl"))]
@@ -82,12 +82,7 @@ struct HistoryItem {
 /// Also the action to carry out for the Wi-Fi manager's start.
 fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), Error> {
     let rtc = if VOYAGE { None } else { platform.rtc() };
-    let path = Path::new(SETTINGS_PATH);
-    let mut settings = if path.exists() {
-        load_toml::<Settings, _>(path).context("can't load settings")?
-    } else {
-        Default::default()
-    };
+    let (mut settings, settings_notice) = load_settings(Path::new(SETTINGS_PATH))?;
 
     #[cfg(all(target_arch = "arm", target_env = "musl"))]
     crate::kindle::prepare_settings(&mut settings);
@@ -167,6 +162,9 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
     let mut context = Context::new(fb, rtc, library, settings,
                                    fonts, battery, frontlight, wifi);
     context.ssh = platform.ssh();
+    if let Some(text) = settings_notice {
+        context.notices.push(text);
+    }
     Ok((context, action))
 }
 

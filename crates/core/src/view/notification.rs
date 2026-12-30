@@ -1,5 +1,6 @@
 use std::thread;
 use std::time::Instant;
+use crate::library::take_list_set_aside;
 use crate::device::CURRENT_DEVICE;
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::Rectangle;
@@ -135,6 +136,9 @@ pub fn update(view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mu
     if locate::<Intermission>(view).is_some() {
         context.notices.clear();
         return;
+    }
+    if let Some(name) = take_list_set_aside() {
+        context.notices.push(format!("Liste des livres illisible, gardée dans {name}"));
     }
     if context.notices.advance(Instant::now()) {
         let hub = hub.clone();
