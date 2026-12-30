@@ -19,6 +19,8 @@ leave() {
 }
 trap leave EXIT
 trap 'exit 1' HUP INT TERM
+# With the connection lost, a message must not end the script before `leave`.
+trap '' PIPE
 
 # One open, clean or nickel at a time: losing the connection does not stop a script here. The
 # link names the process that holds it; the lock of a dead one is taken over.
