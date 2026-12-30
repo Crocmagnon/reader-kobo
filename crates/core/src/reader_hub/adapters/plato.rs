@@ -233,7 +233,7 @@ fn entry<'a>(lib: &'a Library, path: &str) -> Option<&'a Info> {
 }
 
 /// Named `<identifier>-<version prefix>.epub`, as the worker stores its downloads.
-fn is_ours(info: &Info) -> bool {
+pub fn is_ours(info: &Info) -> bool {
     let name = info.file.path.to_string_lossy();
     !info.identifier.is_empty()
         && info.file.path.parent() == Some(Path::new(""))

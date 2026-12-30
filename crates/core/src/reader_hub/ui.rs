@@ -12,7 +12,7 @@ use crate::context::Context;
 use crate::framebuffer::UpdateMode;
 use crate::document::BYTES_PER_PAGE;
 use crate::library::Library;
-use crate::metadata::{SimpleStatus, SortMethod};
+use crate::metadata::{Info, SimpleStatus, SortMethod};
 use crate::settings::{LibraryMode, LibrarySettings, Settings};
 use crate::view::dialog::Dialog;
 use crate::view::intermission::Intermission;
@@ -117,6 +117,11 @@ fn active(context: &Context) -> Option<&Session> {
 
 pub fn is_active(context: &Context) -> bool {
     active(context).is_some()
+}
+
+/// `info`, a book of the selected library, is one that the sync manages.
+pub fn is_synced(context: &Context, info: &Info) -> bool {
+    is_active(context) && plato::is_ours(info)
 }
 
 /// The selected library just changed: if it is the reader-hub one, show its libraries and sync.
@@ -633,7 +638,7 @@ const TITLE_CHARS: usize = 17;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::metadata::{Info, ReaderInfo};
+    use crate::metadata::ReaderInfo;
     use crate::reader_hub::domain::types::LocalStatus;
     use crate::library::METADATA_FILENAME;
     use crate::wifi::WifiMode;
