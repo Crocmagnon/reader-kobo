@@ -40,6 +40,16 @@ fn load_reading_state(path: &Path) -> Result<ReaderInfo, IoError> {
     serde_json::from_slice(&fs::read(path)?).map_err(|e| IoError::new(ErrorKind::InvalidData, e))
 }
 
+/// A power cut between the two renames of `flush` leaves the new state as `<fp>.json.new` only.
+fn recover_reading_state(new: &Path) {
+    let current = new.with_extension("");
+    if new.extension() == Some("new".as_ref()) && !current.exists() && load_reading_state(new).is_ok() {
+        if let Err(e) = fs::rename(new, &current) {
+            eprintln!("Can't take back reading state {}: {e}.", new.display());
+        }
+    }
+}
+
 pub struct Library {
     pub home: PathBuf,
     pub mode: LibraryMode,
@@ -101,6 +111,10 @@ impl Library {
             if e.kind() != ErrorKind::AlreadyExists {
                 bail!(e);
             }
+        }
+
+        for entry in fs::read_dir(&path)? {
+            recover_reading_state(&entry?.path());
         }
 
         for entry in fs::read_dir(&path)? {
@@ -588,6 +602,8 @@ impl Library {
                 fs::remove_file(path)?;
             }
         }
+        // Left by a failed write: it would be taken back at the next load.
+        fs::remove_file(self.reading_state_path(fp).with_extension("json.new")).ok();
         self.unread_states.remove(&fp);
         Ok(())
     }
@@ -1467,6 +1483,31 @@ mod tests {
         lib.flush();
         assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), "{");
         assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), Some(7));
+    }
+
+    #[test]
+    fn a_state_written_but_not_yet_renamed_is_taken_back_at_load() {
+        let state = serde_json::to_string(&ReaderInfo { current_page: 7, .. Default::default() }).unwrap();
+        let old = serde_json::to_string(&ReaderInfo { current_page: 3, .. Default::default() }).unwrap();
+        // (`<fp>.json`, `<fp>.json.new`, the page loaded)
+        for (current, new, page) in [
+            (None, state.as_str(), Some(7)),
+            (None, "{", None),
+            (Some(old.as_str()), state.as_str(), Some(3)),
+        ] {
+            let (home, mut lib) = library("state-renaming", &["a"]);
+            lib.has_db_changed = true;
+            lib.flush();
+            if let Some(current) = current {
+                fs::write(state_file(&home, ""), current).unwrap();
+            }
+            fs::write(state_file(&home, ".new"), new).unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            assert_eq!(page_of(&lib), page, "{current:?} {new}");
+            // Nor does it come back once the book is marked new.
+            lib.set_status("a", SimpleStatus::New);
+            assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), None, "{current:?} {new}");
+        }
     }
 
     #[test]
