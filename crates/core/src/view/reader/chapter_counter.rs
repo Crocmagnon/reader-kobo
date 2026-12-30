@@ -27,7 +27,6 @@ pub(super) struct Layout {
     pub hyphen_penalty: i32,
     pub stretch_tolerance: f32,
     pub ignore_document_css: bool,
-    pub extra_css: String,
 }
 
 impl Layout {
@@ -53,7 +52,6 @@ impl Layout {
         doc.set_hyphen_penalty(self.hyphen_penalty);
         doc.set_stretch_tolerance(self.stretch_tolerance);
         doc.set_ignore_document_css(self.ignore_document_css);
-        doc.set_extra_css(&self.extra_css);
         Ok(doc)
     }
 }
@@ -213,7 +211,6 @@ mod tests {
                 hyphen_penalty: 50,
                 stretch_tolerance: 2.0,
                 ignore_document_css: false,
-                extra_css: String::new(),
             },
             toc: Vec::new(),
             extra_files: 2,

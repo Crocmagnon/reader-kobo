@@ -184,12 +184,6 @@ impl TextAlign {
     }
 }
 
-impl fmt::Display for TextAlign {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        fmt::Debug::fmt(self, f)
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ReaderInfo {
@@ -199,8 +193,6 @@ pub struct ReaderInfo {
     pub pages_count: usize,
     pub finished: bool,
     pub dithered: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub extra_css: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub zoom_mode: Option<ZoomMode>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -275,7 +267,6 @@ impl Default for ReaderInfo {
             pages_count: 1,
             finished: false,
             dithered: false,
-            extra_css: None,
             zoom_mode: None,
             scroll_mode: None,
             page_offset: None,

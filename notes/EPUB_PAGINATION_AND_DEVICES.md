@@ -47,7 +47,7 @@ whole books by oldest foreground open when over the smaller of 512 MiB
 and 33% of free space. Background reads do not change recency.
 
 Reflow can require another full pass. Returning to a retained layout reuses
-it. The key includes parsed CSS tweaks and external stylesheet sizes and
+it. The key includes external stylesheet sizes and
 timestamps, and the reader-kobo version: every update lays books out again
 (upstream Plato leaves the version out). Replacing installed fonts does not by
 itself invalidate layouts. Clear caches after changing font files, with

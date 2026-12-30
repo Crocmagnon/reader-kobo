@@ -9,9 +9,8 @@ visible frame has been submitted.
 
 Each entry is checked against the book's byte size and modified timestamp,
 the spine identity, page dimensions, DPI, font size and family, margins, line
-height, alignment, line-breaking settings, document CSS preferences and
-the parsed CSS tweaks after placeholder substitution. The key includes the
-size and modification time of `css/epub.css` and `css/epub-user.css`.
+height, alignment, line-breaking settings and document CSS preferences. The key
+includes the size and modification time of `css/epub.css` and `css/epub-user.css`.
 The key includes the selected font family and search path. Choosing the
 built-in Libertinus Serif restores the same default font loader and implicit
 family key used on first open, in search and in the pagination worker.

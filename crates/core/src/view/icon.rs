@@ -55,7 +55,6 @@ lazy_static! {
             "page-number",
             "stop",
             "close2",
-            "vertical-dots",
             "margin",
             "minus",
             "plus",
