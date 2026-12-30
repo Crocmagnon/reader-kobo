@@ -87,15 +87,6 @@ static ARMv7 build, KUAL ZIP, and upgrade steps.
 
 See [Host development](#host-development) for what `cargo test` and the emulator need.
 
-### Importer
-
-You can install the importer with:
-```sh
-mise run host-libs
-./install-importer.sh
-```
-
-
 ## Reproducible Kobo build (reader-kobo)
 
 ```sh

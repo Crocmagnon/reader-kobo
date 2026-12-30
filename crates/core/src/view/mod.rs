@@ -70,7 +70,7 @@ use self::menu::MenuKind;
 use self::notification::Band;
 use self::reader::layout_setting::Stepper;
 use crate::context::Context;
-use crate::wifi::{Use, WifiMode};
+use crate::wifi::WifiMode;
 use self::intermission::Intermission;
 
 // Border thicknesses in pixels, at 300 DPI.
@@ -500,18 +500,7 @@ pub enum Event {
     StopListSearch,
     CloseListSearch,
     OpenSearchHit(usize),
-    FetcherAddDocument(u32, Box<Info>),
-    /// A fetcher's `setWifi`.
-    FetcherSetWifi(u32, bool),
     ReaderHub(crate::reader_hub::worker::Notice),
-    FetcherRemoveDocument(u32, PathBuf),
-    FetcherSearch {
-        id: u32,
-        path: Option<PathBuf>,
-        query: Option<String>,
-        sort_by: Option<(SortMethod, bool)>,
-    },
-    CheckFetcher(u32),
     EndOfSearch,
     Finished,
     ClockTick,
@@ -519,8 +508,6 @@ pub enum Event {
     ToggleFrontlight,
     Load(PathBuf),
     CheckBattery,
-    /// A one-off use of the network: switches the radio on if the use allows it.
-    RequestNetwork(Use),
     /// Time to read the radio's state and apply the idle rule.
     WifiPoll,
     /// The radio's state changed.
@@ -713,7 +700,6 @@ pub enum EntryId {
     MoveTo(PathBuf, usize),
     AddDirectory(PathBuf),
     SelectDirectory(PathBuf),
-    ToggleSelectDirectory(PathBuf),
     SetStatus(PathBuf, SimpleStatus),
     SearchAuthor(String),
     FirstColumn(FirstColumn),

@@ -39,9 +39,6 @@ cover-image-gamma = 1.2
 cover-image-cache-size = 12
 time-format = "%H:%M"
 date-format = "%A, %B %-d, %Y"
-# Appends the tapped external URLs to this file.
-external-urls-queue = "bin/article_fetcher/urls.txt"
-
 # Library to save html docs (e.g., the list of annotations) into
 # If ommited, html docs will be saved in first library
 # If set to "", html docs will be saved in app's install directory
@@ -59,15 +56,6 @@ mode = "database"
 sort-method = "opened"
 first-column = "title-and-author"
 # Possible values: "thumbnail", "cover", "text-only"
-library-view = "thumbnail"
-
-# This example fetcher retrieves articles through the *Wallabag* protocol.
-# See `doc/ARTICLE_FETCHER.md` on how to configure it.
-[[libraries.hooks]]
-path = "Articles"
-program = "bin/article_fetcher/article_fetcher"
-sort-method = "added"
-first-column = "title-and-author"
 library-view = "thumbnail"
 
 # Remove this entry if you don't have an external card slot

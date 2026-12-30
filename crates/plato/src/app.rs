@@ -738,12 +738,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         }
                         let essid = if VOYAGE { String::new() } else { platform.essid() };
                         context.notices.push(wifi_connected(&essid));
-                        if view.is::<Home>() {
-                            view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
-                        } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>()) {
-                            let (tx, _rx) = mpsc::channel();
-                            entry.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
-                        }
                     },
                     DeviceEvent::Plug(power_source) => {
                         if context.plugged {
@@ -1243,7 +1237,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     }
                 }
             },
-            Event::RequestNetwork(..) | Event::WifiPoll | Event::Select(EntryId::SetWifiMode(..)) |
+            Event::WifiPoll | Event::Select(EntryId::SetWifiMode(..)) |
             Event::ReaderHub(Notice::WantWifi { .. }) => {
                 // The Voyage reports its radio by itself.
                 let read = || if VOYAGE { None } else { platform.read_radio() };
@@ -1263,12 +1257,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 };
                 context.notices.push(msg);
             },
-            Event::ReaderHub(..) |
-            Event::CheckFetcher(..) |
-            Event::FetcherAddDocument(..) |
-            Event::FetcherRemoveDocument(..) |
-            Event::FetcherSetWifi(..) |
-            Event::FetcherSearch { .. } if !view.is::<Home>() => {
+            Event::ReaderHub(..) if !view.is::<Home>() => {
                 if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>()) {
                     let (tx, _rx) = mpsc::channel();
                     entry.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);

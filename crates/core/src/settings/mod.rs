@@ -129,8 +129,6 @@ pub struct Settings {
     pub auto_power_off: f32,
     pub time_format: String,
     pub date_format: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub external_urls_queue: Option<PathBuf>,
     pub max_warmth: f32,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub save_to_library: Option<String>,
@@ -186,8 +184,6 @@ pub struct LibrarySettings {
     pub sort_method: SortMethod,
     pub first_column: FirstColumn,
     pub library_view: LibraryView,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub hooks: Vec<Hook>,
     /// Declared at startup (the reader-hub library), never saved.
     #[serde(skip)]
     pub transient: bool,
@@ -207,7 +203,6 @@ impl Default for LibrarySettings {
             sort_method: SortMethod::Status,
             first_column: FirstColumn::TitleAndAuthor,
             library_view: LibraryView::Thumbnail,
-            hooks: Vec::new(),
             transient: false,
         }
     }
@@ -327,28 +322,6 @@ pub enum LibraryView {
     Thumbnail,
     Cover,
     TextOnly,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct Hook {
-    pub path: PathBuf,
-    pub program: PathBuf,
-    pub sort_method: Option<SortMethod>,
-    pub first_column: Option<FirstColumn>,
-    pub library_view: Option<LibraryView>,
-}
-
-impl Default for Hook {
-    fn default() -> Self {
-        Hook {
-            path: PathBuf::default(),
-            program: PathBuf::default(),
-            sort_method: None,
-            first_column: None,
-            library_view: None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -602,15 +575,6 @@ impl Default for Settings {
                 LibrarySettings {
                     name: "On Board".to_string(),
                     path: PathBuf::from(INTERNAL_CARD_ROOT),
-                    hooks: vec![
-                        Hook {
-                            path: PathBuf::from("Articles"),
-                            program: PathBuf::from("bin/article_fetcher/article_fetcher"),
-                            sort_method: Some(SortMethod::Added),
-                            first_column: Some(FirstColumn::TitleAndAuthor),
-                            library_view: Some(LibraryView::Thumbnail),
-                        }
-                    ],
                     .. Default::default()
                 },
                 LibrarySettings {
@@ -629,7 +593,6 @@ impl Default for Settings {
                     .. Default::default()
                 },
             ],
-            external_urls_queue: Some(PathBuf::from("bin/article_fetcher/urls.txt")),
             keyboard_layout: "English".to_string(),
             frontlight: true,
             wifi: WifiMode::default(),
@@ -745,6 +708,27 @@ mod tests {
         for key in ["google-translate-server", "wikipedia-languages", "\nlanguages = "] {
             assert!(!saved.contains(key), "{saved}");
         }
+    }
+
+    #[test]
+    fn hooks_and_url_queue_of_an_earlier_version_load_and_are_forgotten() {
+        let dir = crate::reader_hub::test_support::TempDir::new("settings-hooks");
+        let path = dir.join("Settings.toml");
+        std::fs::write(&path,
+            "external-urls-queue = \"bin/article_fetcher/urls.txt\"\nauto-suspend = 12.0\n\n\
+             [[libraries]]\nname = \"On Board\"\npath = \"/mnt/onboard\"\nsort-method = \"opened\"\n\n\
+             [[libraries.hooks]]\npath = \"Articles\"\nprogram = \"bin/article_fetcher/article_fetcher\"\n\
+             sort-method = \"added\"\nfirst-column = \"title-and-author\"\nlibrary-view = \"thumbnail\"\n\n\
+             [reader]\nfont-size = 14.0\n").unwrap();
+        let (settings, message) = load_settings(&path).unwrap();
+        assert_eq!(message, None);
+        assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
+        assert_eq!((settings.auto_suspend, settings.reader.font_size), (12.0, 14.0));
+        assert_eq!(settings.libraries.len(), 1);
+        assert_eq!((settings.libraries[0].name.as_str(), settings.libraries[0].sort_method),
+                   ("On Board", SortMethod::Opened));
+        let saved = toml::to_string(&settings).unwrap();
+        assert!(!saved.contains("hooks") && !saved.contains("external-urls-queue"), "{saved}");
     }
 
     /// The reader has no themes any more: the list is kept for who goes back to Plato.
