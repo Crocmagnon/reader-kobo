@@ -19,8 +19,17 @@ mod tests {
     #[test]
     fn sleeps_until_just_after_the_next_minute() {
         let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap();
-        assert_eq!(until_next_minute_from(at("2026-12-02T01:05:00+01:00")), Duration::from_millis(60_100));
-        assert_eq!(until_next_minute_from(at("2026-12-02T01:05:45.5+01:00")), Duration::from_millis(14_600));
-        assert_eq!(until_next_minute_from(at("2026-12-02T01:05:59.9+01:00")), Duration::from_millis(200));
+        assert_eq!(
+            until_next_minute_from(at("2026-12-02T01:05:00+01:00")),
+            Duration::from_millis(60_100)
+        );
+        assert_eq!(
+            until_next_minute_from(at("2026-12-02T01:05:45.5+01:00")),
+            Duration::from_millis(14_600)
+        );
+        assert_eq!(
+            until_next_minute_from(at("2026-12-02T01:05:59.9+01:00")),
+            Duration::from_millis(200)
+        );
     }
 }

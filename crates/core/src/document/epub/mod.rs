@@ -1,34 +1,39 @@
-use std::io::Read;
-use std::fs::{self, File};
-use std::path::{Path, PathBuf};
-use std::collections::BTreeSet;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use fxhash::FxHashMap;
-use zip::ZipArchive;
-use percent_encoding::percent_decode_str;
-use anyhow::{Error, format_err};
-use regex::Regex;
-use crate::framebuffer::Pixmap;
-use crate::helpers::{Normalize, decode_entities, safe_slice};
-use crate::document::{Document, FootnoteContent, Location, TextLocation, TocEntry, BoundedText, chapter_from_uri};
-use crate::unit::pt_to_px;
-use crate::geom::{Boundary, CycleDir, Point};
-use super::pdf::{PdfDocument, PdfOpener};
-use super::html::dom::{XmlTree, NodeRef, NodeData};
-use super::html::engine::{Page, Engine, ResourceFetcher, is_block_for_layout, image_at};
-use super::html::layout::{StyleData, LoopContext};
-use super::html::layout::{RootData, DrawState, DrawCommand, TextCommand, ImageCommand};
-use super::html::layout::TextAlign;
-use super::html::style::StyleSheet;
 use super::html::css::CssParser;
+use super::html::dom::{NodeData, NodeRef, XmlTree};
+use super::html::engine::{image_at, is_block_for_layout, Engine, Page, ResourceFetcher};
+use super::html::layout::TextAlign;
+use super::html::layout::{DrawCommand, DrawState, ImageCommand, RootData, TextCommand};
+use super::html::layout::{LoopContext, StyleData};
+use super::html::style::StyleSheet;
 use super::html::xml::XmlParser;
+use super::pdf::{PdfDocument, PdfOpener};
 use crate::document::BYTES_PER_PAGE;
+use crate::document::{
+    chapter_from_uri, BoundedText, Document, FootnoteContent, Location, TextLocation, TocEntry,
+};
+use crate::framebuffer::Pixmap;
+use crate::geom::{Boundary, CycleDir, Point};
+use crate::helpers::{decode_entities, safe_slice, Normalize};
+use crate::unit::pt_to_px;
+use anyhow::{format_err, Error};
+use fxhash::FxHashMap;
+use percent_encoding::percent_decode_str;
+use regex::Regex;
+use std::collections::BTreeSet;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+};
+use zip::ZipArchive;
 pub(crate) mod cache;
 mod idle;
 #[cfg(test)]
 mod robustness_tests;
-pub use self::idle::PageIndex;
 use self::cache::{DiskCache, LayoutKey, PendingWrite};
+pub use self::idle::PageIndex;
 
 const VIEWER_STYLESHEET: &str = "css/epub.css";
 const USER_STYLESHEET: &str = "css/epub-user.css";
@@ -75,7 +80,9 @@ unsafe impl Sync for EpubDocument {}
 
 // Read only: callers cannot accidentally trigger layout through page_index().
 fn cached_page_index(pages: &[Page], offset: usize) -> Option<usize> {
-    pages.iter().rposition(|page| page.first().map_or(false, |dc| dc.offset() <= offset))
+    pages
+        .iter()
+        .rposition(|page| page.first().map_or(false, |dc| dc.offset() <= offset))
         .or_else(|| if pages.is_empty() { None } else { Some(0) })
 }
 
@@ -90,13 +97,16 @@ impl EpubDocument {
             let mut text = String::new();
             zf.read_to_string(&mut text)?;
             let root = XmlParser::new(&text).parse();
-            root.root().find("rootfile")
+            root.root()
+                .find("rootfile")
                 .and_then(|e| e.attribute("full-path"))
                 .map(String::from)
-        }.ok_or_else(|| format_err!("can't get the OPF path"))?;
+        }
+        .ok_or_else(|| format_err!("can't get the OPF path"))?;
 
-        let parent = Path::new(&opf_path).parent()
-                          .unwrap_or_else(|| Path::new(""));
+        let parent = Path::new(&opf_path)
+            .parent()
+            .unwrap_or_else(|| Path::new(""));
 
         let text = {
             let mut zf = archive.by_name(&opf_path)?;
@@ -109,28 +119,39 @@ impl EpubDocument {
         let mut spine = Vec::new();
 
         {
-            let manifest = info.root().find("manifest")
-                               .ok_or_else(|| format_err!("the manifest is missing"))?;
+            let manifest = info
+                .root()
+                .find("manifest")
+                .ok_or_else(|| format_err!("the manifest is missing"))?;
 
-            let spn = info.root().find("spine")
-                         .ok_or_else(|| format_err!("the spine is missing"))?;
+            let spn = info
+                .root()
+                .find("spine")
+                .ok_or_else(|| format_err!("the spine is missing"))?;
 
             for child in spn.children() {
-                let vertebra_opt = child.attribute("idref").and_then(|idref| {
-                    manifest.find_by_id(idref)
-                }).and_then(|entry| {
-                    entry.attribute("href")
-                }).and_then(|href| {
-                    let href = decode_entities(href);
-                    let href = percent_decode_str(&href).decode_utf8_lossy();
-                    let href_path = parent.join::<&str>(href.as_ref());
-                    href_path.to_str().and_then(|path| {
-                        archive.by_name(path).map_err(|e| {
-                            eprintln!("Can't retrieve '{}' from the archive: {:#}.", path, e)
-                        // We're assuming that the size of the spine is less than 4 GiB.
-                        }).map(|zf| (zf.size() as usize, path.to_string())).ok()
-                    })
-                });
+                let vertebra_opt = child
+                    .attribute("idref")
+                    .and_then(|idref| manifest.find_by_id(idref))
+                    .and_then(|entry| entry.attribute("href"))
+                    .and_then(|href| {
+                        let href = decode_entities(href);
+                        let href = percent_decode_str(&href).decode_utf8_lossy();
+                        let href_path = parent.join::<&str>(href.as_ref());
+                        href_path.to_str().and_then(|path| {
+                            archive
+                                .by_name(path)
+                                .map_err(|e| {
+                                    eprintln!(
+                                        "Can't retrieve '{}' from the archive: {:#}.",
+                                        path, e
+                                    )
+                                    // We're assuming that the size of the spine is less than 4 GiB.
+                                })
+                                .map(|zf| (zf.size() as usize, path.to_string()))
+                                .ok()
+                        })
+                    });
 
                 if let Some((size, path)) = vertebra_opt {
                     spine.push(Chunk { path, size });
@@ -173,7 +194,10 @@ impl EpubDocument {
         self.extra_css.as_ref().map(|text| {
             text.replace("%fontsize%", &format!("{:.1}pt", self.engine.font_size))
                 .replace("%lineheight%", &format!("{:.3}em", self.engine.line_height))
-                .replace("%textalign%", &self.engine.text_align.to_string().to_lowercase())
+                .replace(
+                    "%textalign%",
+                    &self.engine.text_align.to_string().to_lowercase(),
+                )
         })
     }
 
@@ -181,27 +205,43 @@ impl EpubDocument {
         let disk = self.disk_cache.as_ref()?;
         if self.layout_key.is_none() {
             let margin = &self.engine.margin;
-            let key = LayoutKey::new(&self.book_path, disk.book_stamp.clone(),
-                self.engine.dims, self.engine.dpi, self.engine.font_size,
+            let key = LayoutKey::new(
+                &self.book_path,
+                disk.book_stamp.clone(),
+                self.engine.dims,
+                self.engine.dpi,
+                self.engine.font_size,
                 [margin.top, margin.right, margin.bottom, margin.left],
-                self.engine.text_align, self.engine.line_height,
-                self.engine.hyphen_penalty, self.engine.stretch_tolerance,
-                self.ignore_document_css, self.resolved_css(), self.font_family.clone());
+                self.engine.text_align,
+                self.engine.line_height,
+                self.engine.hyphen_penalty,
+                self.engine.stretch_tolerance,
+                self.ignore_document_css,
+                self.resolved_css(),
+                self.font_family.clone(),
+            );
             match key {
                 Ok(key) => self.layout_key = Some(key),
                 Err(error) => {
-                    eprintln!("Layout cache disabled for {}: {error}", self.book_path.display());
+                    eprintln!(
+                        "Layout cache disabled for {}: {error}",
+                        self.book_path.display()
+                    );
                     self.disk_cache = None;
                     return None;
-                },
+                }
             }
         }
         self.layout_key.clone()
     }
 
     fn load_cached_spine(&mut self, index: usize) -> bool {
-        let Some(key) = self.disk_key() else { return false; };
-        let Some(disk) = &self.disk_cache else { return false; };
+        let Some(key) = self.disk_key() else {
+            return false;
+        };
+        let Some(disk) = &self.disk_cache else {
+            return false;
+        };
         let spine = &self.spine[index];
         let Some(loaded) = disk.read(&key, index, &spine.path, spine.size) else {
             return false;
@@ -210,7 +250,8 @@ impl EpubDocument {
         // the font set needed later by render_page.
         self.engine.load_fonts();
         self.chapter_anchors.insert(index, loaded.anchors);
-        self.content_start_anchors.insert(index, loaded.content_starts);
+        self.content_start_anchors
+            .insert(index, loaded.content_starts);
         self.cache.insert(index, Arc::new(loaded.pages));
         true
     }
@@ -220,8 +261,12 @@ impl EpubDocument {
     }
 
     fn ensure_pages(&mut self, index: usize, start_offset: usize) {
-        if self.layout_cancelled() { return; }
-        if self.cache.contains_key(&index) { return; }
+        if self.layout_cancelled() {
+            return;
+        }
+        if self.cache.contains_key(&index) {
+            return;
+        }
         // A search visits spines sequentially. Keep just the current one,
         // and leave cache publication on misses to the pagination workers.
         if self.search_mode {
@@ -235,15 +280,27 @@ impl EpubDocument {
                 let path = self.disk_cache.as_ref()?.entry_path(&key, index);
                 cache::Reservation::acquire(path, self.cancel_token.as_deref())
             })
-        } else { None };
+        } else {
+            None
+        };
         self.ensure_reserved_pages(index, start_offset, reservation);
     }
 
-    fn ensure_reserved_pages(&mut self, index: usize, start_offset: usize,
-                             reservation: Option<cache::Reservation>) {
-        if self.layout_cancelled() { return; }
-        if self.load_cached_spine(index) { return; }
-        if self.layout_cancelled() { return; }
+    fn ensure_reserved_pages(
+        &mut self,
+        index: usize,
+        start_offset: usize,
+        reservation: Option<cache::Reservation>,
+    ) {
+        if self.layout_cancelled() {
+            return;
+        }
+        if self.load_cached_spine(index) {
+            return;
+        }
+        if self.layout_cancelled() {
+            return;
+        }
         let pages = Arc::new(self.build_display_list(index, start_offset));
         if self.layout_cancelled() {
             self.chapter_anchors.remove(&index);
@@ -251,13 +308,21 @@ impl EpubDocument {
             return;
         }
         if let Some(key) = self.disk_key().filter(|_| !self.search_mode) {
-            if let (Some(disk), Some(anchors), Some(starts)) =
-                (&self.disk_cache, self.chapter_anchors.get(&index), self.content_start_anchors.get(&index)) {
+            if let (Some(disk), Some(anchors), Some(starts)) = (
+                &self.disk_cache,
+                self.chapter_anchors.get(&index),
+                self.content_start_anchors.get(&index),
+            ) {
                 let spine = &self.spine[index];
                 self.pending_writes.push(PendingWrite {
                     reservation,
-                    disk: disk.clone(), key, index, spine_path: spine.path.clone(),
-                    spine_size: spine.size, pages: pages.clone(), anchors: anchors.clone(),
+                    disk: disk.clone(),
+                    key,
+                    index,
+                    spine_path: spine.path.clone(),
+                    spine_size: spine.size,
+                    pages: pages.clone(),
+                    anchors: anchors.clone(),
                     content_starts: starts.clone(),
                 });
             }
@@ -267,7 +332,9 @@ impl EpubDocument {
 
     #[inline]
     fn layout_cancelled(&self) -> bool {
-        self.cancel_token.as_ref().map_or(false, |token| token.load(Ordering::Relaxed))
+        self.cancel_token
+            .as_ref()
+            .map_or(false, |token| token.load(Ordering::Relaxed))
     }
 
     fn offset(&self, index: usize) -> usize {
@@ -279,7 +346,9 @@ impl EpubDocument {
     }
 
     fn vertebra_coordinates_with<F>(&self, test: F) -> Option<(usize, usize)>
-                           where F: Fn(usize, usize) -> bool {
+    where
+        F: Fn(usize, usize) -> bool,
+    {
         let mut start_offset = 0;
         let mut end_offset = start_offset;
         let mut index = 0;
@@ -287,7 +356,7 @@ impl EpubDocument {
         while index < self.spine.len() {
             end_offset += self.spine[index].size;
             if test(index, end_offset) {
-                return Some((index, start_offset))
+                return Some((index, start_offset));
             }
             start_offset = end_offset;
             index += 1;
@@ -297,23 +366,23 @@ impl EpubDocument {
     }
 
     pub(crate) fn vertebra_coordinates(&self, offset: usize) -> Option<(usize, usize)> {
-        self.vertebra_coordinates_with(|_, end_offset| {
-            offset < end_offset
-        })
+        self.vertebra_coordinates_with(|_, end_offset| offset < end_offset)
     }
 
     /// The start offset and XHTML source of spine document `index`.
     pub(crate) fn spine_source(&mut self, index: usize) -> Option<(usize, String)> {
         let path = &self.spine.get(index)?.path;
         let mut text = String::new();
-        self.archive.by_name(path).ok()?.read_to_string(&mut text).ok()?;
+        self.archive
+            .by_name(path)
+            .ok()?
+            .read_to_string(&mut text)
+            .ok()?;
         Some((self.offset(index), text))
     }
 
     fn vertebra_coordinates_from_name(&self, name: &str) -> Option<(usize, usize)> {
-        self.vertebra_coordinates_with(|index, _| {
-            self.spine[index].path == name
-        })
+        self.vertebra_coordinates_with(|index, _| self.spine[index].path == name)
     }
 
     fn walk_toc_ncx(&mut self, node: NodeRef, toc_dir: &Path, index: &mut usize) -> Vec<TocEntry> {
@@ -322,21 +391,29 @@ impl EpubDocument {
 
         for child in node.children() {
             if child.tag_name() == Some("navPoint") {
-                let title = child.find("navLabel").and_then(|label| {
-                    label.find("text")
-                }).map(|text| {
-                    decode_entities(&text.text()).into_owned()
-                }).unwrap_or_default();
+                let title = child
+                    .find("navLabel")
+                    .and_then(|label| label.find("text"))
+                    .map(|text| decode_entities(&text.text()).into_owned())
+                    .unwrap_or_default();
 
                 // Example URI: pr03.html#codecomma_and_what_to_do_with_it
-                let rel_uri = child.find("content").and_then(|content| {
-                    content.attribute("src")
-                           .map(|src| percent_decode_str(&decode_entities(src)).decode_utf8_lossy()
-                                                                               .into_owned())
-                }).unwrap_or_default();
+                let rel_uri = child
+                    .find("content")
+                    .and_then(|content| {
+                        content.attribute("src").map(|src| {
+                            percent_decode_str(&decode_entities(src))
+                                .decode_utf8_lossy()
+                                .into_owned()
+                        })
+                    })
+                    .unwrap_or_default();
 
-                let loc = toc_dir.join(&rel_uri).normalize().to_str()
-                                 .map(|uri| Location::Uri(uri.to_string()));
+                let loc = toc_dir
+                    .join(&rel_uri)
+                    .normalize()
+                    .to_str()
+                    .map(|uri| Location::Uri(uri.to_string()));
 
                 let current_index = *index;
                 *index += 1;
@@ -366,20 +443,25 @@ impl EpubDocument {
 
         for child in node.children() {
             if child.tag_name() == Some("li") {
-                let link = child.children()
-                                .find(|child| child.tag_name() == Some("a"));
-                let title = link.map(|link| {
-                    decode_entities(&link.text()).into_owned()
-                }).unwrap_or_default();
-                let rel_uri = link.and_then(|link| {
-                    link.attribute("href")
-                        .map(|href| percent_decode_str(&decode_entities(href))
-                                                      .decode_utf8_lossy()
-                                                      .into_owned())
-                }).unwrap_or_default();
+                let link = child.children().find(|child| child.tag_name() == Some("a"));
+                let title = link
+                    .map(|link| decode_entities(&link.text()).into_owned())
+                    .unwrap_or_default();
+                let rel_uri = link
+                    .and_then(|link| {
+                        link.attribute("href").map(|href| {
+                            percent_decode_str(&decode_entities(href))
+                                .decode_utf8_lossy()
+                                .into_owned()
+                        })
+                    })
+                    .unwrap_or_default();
 
-                let loc = toc_dir.join(&rel_uri).normalize().to_str()
-                                 .map(|uri| Location::Uri(uri.to_string()));
+                let loc = toc_dir
+                    .join(&rel_uri)
+                    .normalize()
+                    .to_str()
+                    .map(|uri| Location::Uri(uri.to_string()));
 
                 let current_index = *index;
                 *index += 1;
@@ -408,14 +490,21 @@ impl EpubDocument {
     fn page_index(&mut self, offset: usize, index: usize, start_offset: usize) -> Option<usize> {
         self.ensure_pages(index, start_offset);
         self.cache.get(&index).map(|display_list| {
-            if display_list.len() < 2 || display_list[1].first().map(|dc| offset < dc.offset()) == Some(true) {
+            if display_list.len() < 2
+                || display_list[1].first().map(|dc| offset < dc.offset()) == Some(true)
+            {
                 return 0;
-            } else if display_list[display_list.len() - 1].first().map(|dc| offset >= dc.offset()) == Some(true) {
+            } else if display_list[display_list.len() - 1]
+                .first()
+                .map(|dc| offset >= dc.offset())
+                == Some(true)
+            {
                 return display_list.len() - 1;
             } else {
-                for i in 1..display_list.len()-1 {
-                    if display_list[i].first().map(|dc| offset >= dc.offset()) == Some(true) &&
-                       display_list[i+1].first().map(|dc| offset < dc.offset()) == Some(true) {
+                for i in 1..display_list.len() - 1 {
+                    if display_list[i].first().map(|dc| offset >= dc.offset()) == Some(true)
+                        && display_list[i + 1].first().map(|dc| offset < dc.offset()) == Some(true)
+                    {
                         return i;
                     }
                 }
@@ -425,26 +514,42 @@ impl EpubDocument {
     }
 
     fn note_target(&mut self, offset: usize, uri: &str) -> Result<FootnoteContent, &'static str> {
-        let (index, _) = self.vertebra_coordinates(offset).ok_or("offset hors du livre")?;
+        let (index, _) = self
+            .vertebra_coordinates(offset)
+            .ok_or("offset hors du livre")?;
         let (name, fragment) = uri.split_once('#').ok_or("pas de fragment")?;
         let decode = |s: &str| percent_decode_str(s).decode_utf8_lossy().into_owned();
         let path = if name.is_empty() {
             self.spine[index].path.clone()
         } else {
-            let dir = Path::new(&self.spine[index].path).parent().unwrap_or_else(|| Path::new(""));
+            let dir = Path::new(&self.spine[index].path)
+                .parent()
+                .unwrap_or_else(|| Path::new(""));
             decode(&dir.join(name).normalize().to_string_lossy())
         };
         let mut text = String::new();
-        self.archive.by_name(&path).ok()
+        self.archive
+            .by_name(&path)
+            .ok()
             .and_then(|mut file| file.read_to_string(&mut text).ok())
             .ok_or("fichier introuvable")?;
         let tree = XmlParser::new(&text).parse();
-        let target = tree.root().find_by_id(&decode(fragment)).ok_or("identifiant introuvable")?;
+        let target = tree
+            .root()
+            .find_by_id(&decode(fragment))
+            .ok_or("identifiant introuvable")?;
         let note = note_element(target).ok_or("la cible n'est pas une note")?;
         let html = note.to_xml(&is_backlink, &strip_backlink_separator);
-        let image = note.descendants()
+        let image = note
+            .descendants()
             .find(|n| matches!(n.tag_name(), Some("img" | "image")))
-            .and_then(|n| n.attribute(if n.tag_name() == Some("img") { "src" } else { "xlink:href" }))
+            .and_then(|n| {
+                n.attribute(if n.tag_name() == Some("img") {
+                    "src"
+                } else {
+                    "xlink:href"
+                })
+            })
             .and_then(|src| {
                 let src = decode_entities(src);
                 if is_data_uri(&src) {
@@ -460,7 +565,10 @@ impl EpubDocument {
                     None
                 }
             });
-        Ok(FootnoteContent { html: format!("<html><body>{html}</body></html>"), image })
+        Ok(FootnoteContent {
+            html: format!("<html><body>{html}</body></html>"),
+            image,
+        })
     }
 
     fn resolve_link(&mut self, uri: &str) -> Option<usize> {
@@ -473,9 +581,14 @@ impl EpubDocument {
         if let Some(fragment) = fragment {
             if !self.chapter_anchors.contains_key(&index) {
                 let mut text = String::new();
-                self.archive.by_name(name).ok()?.read_to_string(&mut text).ok()?;
+                self.archive
+                    .by_name(name)
+                    .ok()?
+                    .read_to_string(&mut text)
+                    .ok()?;
                 let root = XmlParser::new(&text).parse();
-                self.content_start_anchors.insert(index, Self::content_start_ids(&root));
+                self.content_start_anchors
+                    .insert(index, Self::content_start_ids(&root));
                 let mut anchors = AnchorOffsets::default();
                 Self::collect_anchors(root.root(), start_offset, &mut anchors);
                 // These are source offsets and remain valid when the book reflows.
@@ -484,7 +597,11 @@ impl EpubDocument {
             self.chapter_anchors.get(&index)?.get(fragment).copied()
         } else {
             let page_index = self.page_index(start_offset, index, start_offset)?;
-            self.cache.get(&index)?.get(page_index)?.first().map(DrawCommand::offset)
+            self.cache
+                .get(&index)?
+                .get(page_index)?
+                .first()
+                .map(DrawCommand::offset)
         }
     }
 
@@ -492,13 +609,23 @@ impl EpubDocument {
     fn source_location(&mut self, location: &Location) -> Option<usize> {
         match location {
             Location::Exact(offset) => Some(*offset),
-            Location::Uri(uri) if uri.split_once('#').map_or(true, |(_, fragment)| fragment.is_empty()) => {
+            Location::Uri(uri)
+                if uri
+                    .split_once('#')
+                    .map_or(true, |(_, fragment)| fragment.is_empty()) =>
+            {
                 let (index, start) = self.vertebra_coordinates_from_name(uri.split('#').next()?)?;
                 // Preserve page-zero chapter ownership when pagination exists,
                 // without forcing layout for a future TOC target.
-                Some(self.cache.get(&index).and_then(|pages| pages.first())
-                    .and_then(|page| page.first()).map(DrawCommand::offset).unwrap_or(start))
-            },
+                Some(
+                    self.cache
+                        .get(&index)
+                        .and_then(|pages| pages.first())
+                        .and_then(|page| page.first())
+                        .map(DrawCommand::offset)
+                        .unwrap_or(start),
+                )
+            }
             Location::Uri(uri) => self.resolve_link(uri),
             _ => None,
         }
@@ -507,8 +634,13 @@ impl EpubDocument {
     fn page_end_offset(&mut self, offset: usize) -> Option<usize> {
         let (index, start) = self.vertebra_coordinates(offset)?;
         let page = self.page_index(offset, index, start)?;
-        Some(self.cache[&index].get(page + 1).and_then(|p| p.first())
-            .map(DrawCommand::offset).unwrap_or(start + self.spine[index].size))
+        Some(
+            self.cache[&index]
+                .get(page + 1)
+                .and_then(|p| p.first())
+                .map(DrawCommand::offset)
+                .unwrap_or(start + self.spine[index].size),
+        )
     }
 
     fn collect_anchors(node: NodeRef, start_offset: usize, anchors: &mut AnchorOffsets) {
@@ -527,11 +659,38 @@ impl EpubDocument {
         let mut ids = BTreeSet::new();
         let mut node = root.root().find("body");
         while let Some(current) = node {
-            if !matches!(current.tag_name(), Some("body" | "div" | "section" | "article" |
-                "main" | "header" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" |
-                "p" | "span" | "a" | "strong" | "em" | "b" | "i")) { break; }
-            if let Some(id) = current.attribute("id") { ids.insert(id.to_string()); }
-            node = current.children().find(|child| !matches!(child.data(), NodeData::Whitespace(_)));
+            if !matches!(
+                current.tag_name(),
+                Some(
+                    "body"
+                        | "div"
+                        | "section"
+                        | "article"
+                        | "main"
+                        | "header"
+                        | "h1"
+                        | "h2"
+                        | "h3"
+                        | "h4"
+                        | "h5"
+                        | "h6"
+                        | "p"
+                        | "span"
+                        | "a"
+                        | "strong"
+                        | "em"
+                        | "b"
+                        | "i"
+                )
+            ) {
+                break;
+            }
+            if let Some(id) = current.attribute("id") {
+                ids.insert(id.to_string());
+            }
+            node = current
+                .children()
+                .find(|child| !matches!(child.data(), NodeData::Whitespace(_)));
         }
         ids
     }
@@ -545,8 +704,12 @@ impl EpubDocument {
                 const MAX_SOURCE_BYTES: u64 = 256 * 1024;
                 if file.size() <= MAX_SOURCE_BYTES {
                     let mut text = String::new();
-                    if (&mut file).take(MAX_SOURCE_BYTES + 1).read_to_string(&mut text).is_ok()
-                        && text.len() as u64 <= MAX_SOURCE_BYTES {
+                    if (&mut file)
+                        .take(MAX_SOURCE_BYTES + 1)
+                        .read_to_string(&mut text)
+                        .is_ok()
+                        && text.len() as u64 <= MAX_SOURCE_BYTES
+                    {
                         ids = Self::content_start_ids(&XmlParser::new(&text).parse());
                     }
                 }
@@ -572,7 +735,8 @@ impl EpubDocument {
         }
 
         let mut root = XmlParser::new(&text).parse();
-        self.content_start_anchors.insert(index, Self::content_start_ids(&root));
+        self.content_start_anchors
+            .insert(index, Self::content_start_ids(&root));
         // Reuse the parse already needed for layout for source anchor metadata.
         let mut anchors = AnchorOffsets::default();
         Self::collect_anchors(root.root(), start_offset, &mut anchors);
@@ -594,7 +758,9 @@ impl EpubDocument {
             let mut inner_css = StyleSheet::new();
             if let Some(head) = root.root().find("head") {
                 for child in head.children() {
-                    if child.tag_name() == Some("link") && child.attribute("rel") == Some("stylesheet") {
+                    if child.tag_name() == Some("link")
+                        && child.attribute("rel") == Some("stylesheet")
+                    {
                         if let Some(href) = child.attribute("href") {
                             if let Some(name) = spine_dir.join(href).normalize().to_str() {
                                 let mut text = String::new();
@@ -605,7 +771,9 @@ impl EpubDocument {
                                 }
                             }
                         }
-                    } else if child.tag_name() == Some("style") && child.attribute("type") == Some("text/css") {
+                    } else if child.tag_name() == Some("style")
+                        && child.attribute("type") == Some("text/css")
+                    {
                         let mut css = CssParser::new(&child.text()).parse();
                         inner_css.append(&mut css, false);
                     }
@@ -628,7 +796,8 @@ impl EpubDocument {
             rect.shrink(&self.engine.margin);
 
             let language = self.language().or_else(|| {
-                root.root().find("html")
+                root.root()
+                    .find("html")
                     .and_then(|html| html.attribute("xml:lang"))
                     .map(String::from)
             });
@@ -636,20 +805,24 @@ impl EpubDocument {
             let style = StyleData {
                 language,
                 font_size: self.engine.font_size,
-                line_height: pt_to_px(self.engine.line_height * self.engine.font_size, self.engine.dpi).round() as i32,
+                line_height: pt_to_px(
+                    self.engine.line_height * self.engine.font_size,
+                    self.engine.dpi,
+                )
+                .round() as i32,
                 line_height_ratio: Some(self.engine.line_height),
                 definite_height: Some(rect.height() as i32),
                 text_align: self.engine.text_align,
                 start_x: rect.min.x,
                 end_x: rect.max.x,
                 width: rect.max.x - rect.min.x,
-                .. Default::default()
+                ..Default::default()
             };
 
             let loop_context = LoopContext::default();
             let mut draw_state = DrawState {
                 position: rect.min,
-                .. Default::default()
+                ..Default::default()
             };
 
             let root_data = RootData {
@@ -661,7 +834,16 @@ impl EpubDocument {
             display_list.push(Vec::new());
 
             {
-                self.engine.build_display_list(body, &style, &loop_context, &stylesheet, &root_data, &mut self.archive, &mut draw_state, &mut display_list);
+                self.engine.build_display_list(
+                    body,
+                    &style,
+                    &loop_context,
+                    &stylesheet,
+                    &root_data,
+                    &mut self.archive,
+                    &mut draw_state,
+                    &mut display_list,
+                );
             }
 
             display_list.retain(|page| !page.is_empty());
@@ -676,8 +858,16 @@ impl EpubDocument {
         display_list
     }
 
-    fn chapter_turns_impl(&mut self, offset: usize, toc: &[TocEntry], max_extra_files: usize, perform_layout: bool) -> Option<usize> {
-        if self.layout_cancelled() { return None; }
+    fn chapter_turns_impl(
+        &mut self,
+        offset: usize,
+        toc: &[TocEntry],
+        max_extra_files: usize,
+        perform_layout: bool,
+    ) -> Option<usize> {
+        if self.layout_cancelled() {
+            return None;
+        }
         let (current_chunk, _) = self.vertebra_coordinates(offset)?;
         let pages = self.cache.get(&current_chunk)?;
         let current = cached_page_index(pages, offset)?;
@@ -691,7 +881,9 @@ impl EpubDocument {
             pending.extend(entry.children.iter());
             // Targets outside the spine (including external links and empty TOC
             // container entries) cannot delimit the reading sequence.
-            let Location::Uri(uri) = &entry.location else { continue };
+            let Location::Uri(uri) = &entry.location else {
+                continue;
+            };
             let name = uri.split('#').next()?;
             if let Some((chunk, _)) = self.vertebra_coordinates_from_name(name) {
                 entries.push((chunk, entry));
@@ -701,23 +893,42 @@ impl EpubDocument {
         let mut boundary_needs_layout = false;
         let mut invalid = Vec::new();
         for (_, entry) in entries {
-            let Location::Uri(uri) = &entry.location else { continue };
-            let (name, fragment) = uri.split_once('#')
-                .map_or((uri.as_str(), None), |(name, fragment)| (name, Some(fragment)));
+            let Location::Uri(uri) = &entry.location else {
+                continue;
+            };
+            let (name, fragment) = uri
+                .split_once('#')
+                .map_or((uri.as_str(), None), |(name, fragment)| {
+                    (name, Some(fragment))
+                });
             let (chunk, _) = self.vertebra_coordinates_from_name(name)?;
             if chunk < current_chunk {
                 has_chapter = true;
                 continue;
             }
-            if chunk > boundary.0 || (chunk == boundary.0 && boundary.1 == 0) { continue; }
-            if invalid.iter().any(|&bad| bad < chunk &&
-                (bad < boundary.0 || (bad == boundary.0 && boundary.1 != 0))) { return None; }
+            if chunk > boundary.0 || (chunk == boundary.0 && boundary.1 == 0) {
+                continue;
+            }
+            if invalid.iter().any(|&bad| {
+                bad < chunk && (bad < boundary.0 || (bad == boundary.0 && boundary.1 != 0))
+            }) {
+                return None;
+            }
             let page = if let Some(fragment) = fragment.filter(|f| !f.is_empty()) {
-                let cached = self.chapter_anchors.get(&chunk).and_then(|anchors| anchors.get(fragment))
-                    .and_then(|anchor| self.cache.get(&chunk).and_then(|pages| cached_page_index(pages, *anchor)));
-                if let Some(page) = cached { page }
-                else if chunk > current_chunk && self.is_content_start_anchor(chunk, fragment) { 0 }
-                else if chunk > current_chunk && self.resolve_link(uri).is_some() {
+                let cached = self
+                    .chapter_anchors
+                    .get(&chunk)
+                    .and_then(|anchors| anchors.get(fragment))
+                    .and_then(|anchor| {
+                        self.cache
+                            .get(&chunk)
+                            .and_then(|pages| cached_page_index(pages, *anchor))
+                    });
+                if let Some(page) = cached {
+                    page
+                } else if chunk > current_chunk && self.is_content_start_anchor(chunk, fragment) {
+                    0
+                } else if chunk > current_chunk && self.resolve_link(uri).is_some() {
                     // The anchor exists, but only pagination can locate its screen.
                     // Plan that file together with the entire continuation gap.
                     usize::MAX
@@ -725,7 +936,9 @@ impl EpubDocument {
                     invalid.push(chunk);
                     continue;
                 }
-            } else { 0 };
+            } else {
+                0
+            };
             if (chunk, page) <= (current_chunk, current) {
                 has_chapter = true;
             } else if (chunk, page) < boundary {
@@ -733,24 +946,35 @@ impl EpubDocument {
                 boundary_needs_layout = page == usize::MAX;
             }
         }
-        if !has_chapter || invalid.iter().any(|&chunk| {
-            chunk < boundary.0 || (chunk == boundary.0 && boundary.1 != 0)
-        }) { return None; }
+        if !has_chapter
+            || invalid
+                .iter()
+                .any(|&chunk| chunk < boundary.0 || (chunk == boundary.0 && boundary.1 != 0))
+        {
+            return None;
+        }
         // Preflight every missing continuation AND boundary file. Repeated
         // redraws cannot gradually exceed the configured allowance.
         let end = boundary.0 + usize::from(boundary.1 > 0);
         let missing: Vec<usize> = (current_chunk + 1..end)
-            .filter(|index| !self.cache.contains_key(index)).collect();
-        if missing.len() > max_extra_files { return None; }
+            .filter(|index| !self.cache.contains_key(index))
+            .collect();
+        if missing.len() > max_extra_files {
+            return None;
+        }
         if !perform_layout {
             return Some(missing.iter().map(|&index| self.spine[index].size).sum());
         }
         if !missing.is_empty() {
             self.engine.load_fonts();
             for index in missing {
-                if self.layout_cancelled() { return None; }
+                if self.layout_cancelled() {
+                    return None;
+                }
                 self.ensure_pages(index, self.offset(index));
-                if self.layout_cancelled() { return None; }
+                if self.layout_cancelled() {
+                    return None;
+                }
             }
         }
         if boundary_needs_layout {
@@ -760,9 +984,16 @@ impl EpubDocument {
         }
         let mut remaining = 0;
         for chunk in current_chunk..=boundary.0.min(self.spine.len() - 1) {
-            let start = if chunk == current_chunk { current + 1 } else { 0 };
-            let end = if chunk == boundary.0 { boundary.1 }
-                      else { self.cache.get(&chunk)?.len() };
+            let start = if chunk == current_chunk {
+                current + 1
+            } else {
+                0
+            };
+            let end = if chunk == boundary.0 {
+                boundary.1
+            } else {
+                self.cache.get(&chunk)?.len()
+            };
             remaining += end.saturating_sub(start);
         }
         Some(remaining)
@@ -779,7 +1010,11 @@ impl EpubDocument {
                     // Pipe separated list of BISAC categories
                     if subject.contains(" / ") {
                         for categ in subject.split('|') {
-                            let start_index = if let Some(index) = categ.find(" - ") { index+3 } else { 0 };
+                            let start_index = if let Some(index) = categ.find(" - ") {
+                                index + 3
+                            } else {
+                                0
+                            };
                             result.insert(categ[start_index..].trim().replace(" / ", "."));
                         }
                     } else {
@@ -792,17 +1027,32 @@ impl EpubDocument {
         result
     }
 
-    fn chapter_aux<'a>(&mut self, toc: &'a [TocEntry], offset: usize, next_offset: usize, path: &str, end_offset: &mut usize,
-                       chap_before: &mut Option<&'a TocEntry>, offset_before: &mut usize, chap_after: &mut Option<&'a TocEntry>, offset_after: &mut usize) {
+    fn chapter_aux<'a>(
+        &mut self,
+        toc: &'a [TocEntry],
+        offset: usize,
+        next_offset: usize,
+        path: &str,
+        end_offset: &mut usize,
+        chap_before: &mut Option<&'a TocEntry>,
+        offset_before: &mut usize,
+        chap_after: &mut Option<&'a TocEntry>,
+        offset_after: &mut usize,
+    ) {
         for entry in toc {
             if let Location::Uri(ref uri) = entry.location {
                 if uri.starts_with(path) {
                     if let Some(entry_offset) = self.source_location(&entry.location) {
-                        if entry_offset < offset && (chap_before.is_none() || entry_offset > *offset_before) {
+                        if entry_offset < offset
+                            && (chap_before.is_none() || entry_offset > *offset_before)
+                        {
                             *chap_before = Some(entry);
                             *offset_before = entry_offset;
                         }
-                        if entry_offset >= offset && entry_offset < next_offset && (chap_after.is_none() || entry_offset < *offset_after) {
+                        if entry_offset >= offset
+                            && entry_offset < next_offset
+                            && (chap_after.is_none() || entry_offset < *offset_after)
+                        {
                             *chap_after = Some(entry);
                             *offset_after = entry_offset;
                         }
@@ -812,12 +1062,27 @@ impl EpubDocument {
                     }
                 }
             }
-            self.chapter_aux(&entry.children, offset, next_offset, path, end_offset,
-                             chap_before, offset_before, chap_after, offset_after);
+            self.chapter_aux(
+                &entry.children,
+                offset,
+                next_offset,
+                path,
+                end_offset,
+                chap_before,
+                offset_before,
+                chap_after,
+                offset_after,
+            );
         }
     }
 
-    fn previous_chapter<'a>(&mut self, chap: Option<&TocEntry>, start_offset: usize, end_offset: usize, toc: &'a [TocEntry]) -> Option<&'a TocEntry> {
+    fn previous_chapter<'a>(
+        &mut self,
+        chap: Option<&TocEntry>,
+        start_offset: usize,
+        end_offset: usize,
+        toc: &'a [TocEntry],
+    ) -> Option<&'a TocEntry> {
         for entry in toc.iter().rev() {
             let result = self.previous_chapter(chap, start_offset, end_offset, &entry.children);
             if result.is_some() {
@@ -828,7 +1093,7 @@ impl EpubDocument {
                 if entry.index < chap.index {
                     let entry_offset = self.source_location(&entry.location)?;
                     if entry_offset < start_offset || entry_offset >= end_offset {
-                        return Some(entry)
+                        return Some(entry);
                     }
                 }
             } else {
@@ -841,13 +1106,19 @@ impl EpubDocument {
         None
     }
 
-    fn next_chapter<'a>(&mut self, chap: Option<&TocEntry>, start_offset: usize, end_offset: usize, toc: &'a [TocEntry]) -> Option<&'a TocEntry> {
+    fn next_chapter<'a>(
+        &mut self,
+        chap: Option<&TocEntry>,
+        start_offset: usize,
+        end_offset: usize,
+        toc: &'a [TocEntry],
+    ) -> Option<&'a TocEntry> {
         for entry in toc {
             if let Some(chap) = chap {
                 if entry.index > chap.index {
                     let entry_offset = self.source_location(&entry.location)?;
                     if entry_offset < start_offset || entry_offset >= end_offset {
-                        return Some(entry)
+                        return Some(entry);
                     }
                 }
             } else {
@@ -866,59 +1137,79 @@ impl EpubDocument {
     }
 
     pub fn series(&self) -> Option<(String, String)> {
-        self.info.root().find("metadata")
-            .and_then(|md| {
-                let mut title = None;
-                let mut index = None;
+        self.info.root().find("metadata").and_then(|md| {
+            let mut title = None;
+            let mut index = None;
 
-                for child in md.children() {
-                    if child.tag_name() == Some("meta") {
-                        if child.attribute("name") == Some("calibre:series") {
-                            title = child.attribute("content").map(|s| decode_entities(s).into_owned());
-                        } else if child.attribute("name") == Some("calibre:series_index") {
-                            index = child.attribute("content").map(|s| decode_entities(s).into_owned());
-                        } else if child.attribute("property") == Some("belongs-to-collection") {
-                            title = Some(decode_entities(&child.text()).into_owned());
-                        } else if child.attribute("property") == Some("group-position") {
-                            index = Some(decode_entities(&child.text()).into_owned());
-                        }
-                    }
-
-                    if title.is_some() && index.is_some() {
-                        break;
+            for child in md.children() {
+                if child.tag_name() == Some("meta") {
+                    if child.attribute("name") == Some("calibre:series") {
+                        title = child
+                            .attribute("content")
+                            .map(|s| decode_entities(s).into_owned());
+                    } else if child.attribute("name") == Some("calibre:series_index") {
+                        index = child
+                            .attribute("content")
+                            .map(|s| decode_entities(s).into_owned());
+                    } else if child.attribute("property") == Some("belongs-to-collection") {
+                        title = Some(decode_entities(&child.text()).into_owned());
+                    } else if child.attribute("property") == Some("group-position") {
+                        index = Some(decode_entities(&child.text()).into_owned());
                     }
                 }
 
-                title.into_iter().zip(index).next()
-            })
+                if title.is_some() && index.is_some() {
+                    break;
+                }
+            }
+
+            title.into_iter().zip(index).next()
+        })
     }
 
     pub fn cover_image(&self) -> Option<&str> {
-        self.info.root().find("metadata")
-            .and_then(|md| md.children().find(|child| {
-                child.tag_name() == Some("meta") &&
-                child.attribute("name") == Some("cover")
-            }))
+        self.info
+            .root()
+            .find("metadata")
+            .and_then(|md| {
+                md.children().find(|child| {
+                    child.tag_name() == Some("meta") && child.attribute("name") == Some("cover")
+                })
+            })
             .and_then(|entry| entry.attribute("content"))
             .and_then(|cover_id| {
-                self.info.root().find("manifest")
+                self.info
+                    .root()
+                    .find("manifest")
                     .and_then(|entry| entry.find_by_id(cover_id))
                     .and_then(|entry| entry.attribute("href"))
             })
             .or_else(|| {
-                self.info.root().find("manifest")
-                    .and_then(|mf| mf.children().find(|child| {
-                        (child.attribute("href").map_or(false, |hr| hr.contains("cover") || hr.contains("Cover")) ||
-                         child.id().map_or(false, |id| id.contains("cover"))) &&
-                        child.attribute("media-type").map_or(false, |mt| mt.starts_with("image/"))
-                    }))
+                self.info
+                    .root()
+                    .find("manifest")
+                    .and_then(|mf| {
+                        mf.children().find(|child| {
+                            (child
+                                .attribute("href")
+                                .map_or(false, |hr| hr.contains("cover") || hr.contains("Cover"))
+                                || child.id().map_or(false, |id| id.contains("cover")))
+                                && child
+                                    .attribute("media-type")
+                                    .map_or(false, |mt| mt.starts_with("image/"))
+                        })
+                    })
                     .and_then(|entry| entry.attribute("href"))
             })
     }
 
     /// The cover image and the bytes it reads from, which must live as long as it does.
     fn open_cover(&mut self) -> Option<(Vec<u8>, PdfDocument)> {
-        let path = self.parent.join(self.cover_image()?).to_string_lossy().into_owned();
+        let path = self
+            .parent
+            .join(self.cover_image()?)
+            .to_string_lossy()
+            .into_owned();
         let buf = self.archive.fetch(&path).ok()?;
         let doc = PdfOpener::new()?.open_memory(&path, &buf)?;
         Some((buf, doc))
@@ -933,24 +1224,33 @@ impl EpubDocument {
     }
 
     pub fn year(&self) -> Option<String> {
-        self.metadata("dc:date").map(|s| s.chars().take(4).collect())
+        self.metadata("dc:date")
+            .map(|s| s.chars().take(4).collect())
     }
 }
 
 fn has_word(node: NodeRef, attribute: &str, words: &[&str]) -> bool {
-    node.attribute(attribute)
-        .map_or(false, |value| value.split_whitespace().any(|w| words.contains(&w)))
+    node.attribute(attribute).map_or(false, |value| {
+        value.split_whitespace().any(|w| words.contains(&w))
+    })
 }
 
 fn has_scheme(uri: &str) -> bool {
-    uri.split(|c| matches!(c, '/' | '#')).next()
+    uri.split(|c| matches!(c, '/' | '#'))
+        .next()
         .and_then(|head| head.split_once(':'))
-        .map_or(false, |(scheme, _)| !scheme.is_empty() && scheme.chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')))
+        .map_or(false, |(scheme, _)| {
+            !scheme.is_empty()
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        })
 }
 
 fn is_data_uri(src: &str) -> bool {
-    src.trim_start().get(..5).is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
+    src.trim_start()
+        .get(..5)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
 }
 
 /// The log line for a note image given as a `data:` URI, which is never resolved in the archive.
@@ -961,8 +1261,13 @@ fn unsupported_image_log(uri: &str) -> String {
 
 fn note_element(node: NodeRef) -> Option<NodeRef> {
     std::iter::once(node).chain(node.ancestors()).find(|n| {
-        has_word(*n, "epub:type", &["footnote", "endnote", "rearnote", "note"]) ||
-        n.attribute("role").map_or(false, |r| matches!(r, "doc-footnote" | "doc-endnote" | "doc-note"))
+        has_word(
+            *n,
+            "epub:type",
+            &["footnote", "endnote", "rearnote", "note"],
+        ) || n.attribute("role").map_or(false, |r| {
+            matches!(r, "doc-footnote" | "doc-endnote" | "doc-note")
+        })
     })
 }
 
@@ -971,11 +1276,13 @@ fn is_backlink(node: NodeRef) -> bool {
 }
 
 fn strip_backlink_separator(node: NodeRef, text: &str) -> String {
-    let follows_backlink = node.previous_siblings()
+    let follows_backlink = node
+        .previous_siblings()
         .find(|n| !matches!(n.data(), NodeData::Whitespace(..)))
         .is_some_and(is_backlink);
     if follows_backlink {
-        text.trim_start_matches(|c: char| c.is_whitespace() || ".):]–—-".contains(c)).to_string()
+        text.trim_start_matches(|c: char| c.is_whitespace() || ".):]–—-".contains(c))
+            .to_string()
     } else {
         text.to_string()
     }
@@ -1025,7 +1332,8 @@ impl Document for EpubDocument {
                 if fragment.is_empty() {
                     // Always use the start of the file, even if the first
                     // rendered page is available and starts further in.
-                    self.vertebra_coordinates_from_name(name).map(|(_, start)| start)
+                    self.vertebra_coordinates_from_name(name)
+                        .map(|(_, start)| start)
                 } else {
                     // Fragment lookups use source anchors, without page layout.
                     self.resolve_link(uri)
@@ -1037,26 +1345,41 @@ impl Document for EpubDocument {
     }
 
     fn toc(&mut self) -> Option<Vec<TocEntry>> {
-        let name = self.info.root().find("spine").and_then(|spine| {
-            spine.attribute("toc")
-        }).and_then(|toc_id| {
-            self.info.root().find("manifest")
-                .and_then(|manifest| manifest.find_by_id(toc_id))
-                .and_then(|entry| entry.attribute("href"))
-        }).or_else(|| {
-            self.info.root().find("manifest")
-                .and_then(|manifest| manifest.children().find(|child| {
-                    child.attribute("properties").iter()
-                         .any(|props| props.split_whitespace().any(|prop| prop == "nav"))
-                }))
-                .and_then(|entry| entry.attribute("href"))
-        }).map(|href| {
-            self.parent.join(href).normalize()
-                .to_string_lossy().into_owned()
-        })?;
+        let name = self
+            .info
+            .root()
+            .find("spine")
+            .and_then(|spine| spine.attribute("toc"))
+            .and_then(|toc_id| {
+                self.info
+                    .root()
+                    .find("manifest")
+                    .and_then(|manifest| manifest.find_by_id(toc_id))
+                    .and_then(|entry| entry.attribute("href"))
+            })
+            .or_else(|| {
+                self.info
+                    .root()
+                    .find("manifest")
+                    .and_then(|manifest| {
+                        manifest.children().find(|child| {
+                            child
+                                .attribute("properties")
+                                .iter()
+                                .any(|props| props.split_whitespace().any(|prop| prop == "nav"))
+                        })
+                    })
+                    .and_then(|entry| entry.attribute("href"))
+            })
+            .map(|href| {
+                self.parent
+                    .join(href)
+                    .normalize()
+                    .to_string_lossy()
+                    .into_owned()
+            })?;
 
-        let toc_dir = Path::new(&name).parent()
-                           .unwrap_or_else(|| Path::new(""));
+        let toc_dir = Path::new(&name).parent().unwrap_or_else(|| Path::new(""));
 
         let mut text = String::new();
         if let Ok(mut zf) = self.archive.by_name(&name) {
@@ -1068,20 +1391,25 @@ impl Document for EpubDocument {
         let root = XmlParser::new(&text).parse();
 
         if name.ends_with(".ncx") {
-            root.root().find("navMap").map(|map| {
-                self.walk_toc_ncx(map, toc_dir, &mut 0)
-            })
+            root.root()
+                .find("navMap")
+                .map(|map| self.walk_toc_ncx(map, toc_dir, &mut 0))
         } else {
-            root.root().descendants()
-                .find(|desc| desc.tag_name() == Some("nav") &&
-                             desc.attribute("epub:type") == Some("toc"))
-                .and_then(|map| map.find("ol")).map(|map| {
-                self.walk_toc_nav(map, toc_dir, &mut 0)
-            })
+            root.root()
+                .descendants()
+                .find(|desc| {
+                    desc.tag_name() == Some("nav") && desc.attribute("epub:type") == Some("toc")
+                })
+                .and_then(|map| map.find("ol"))
+                .map(|map| self.walk_toc_nav(map, toc_dir, &mut 0))
         }
     }
 
-    fn chapter<'a>(&mut self, offset: usize, toc: &'a [TocEntry]) -> Option<(&'a TocEntry, f32, f32)> {
+    fn chapter<'a>(
+        &mut self,
+        offset: usize,
+        toc: &'a [TocEntry],
+    ) -> Option<(&'a TocEntry, f32, f32)> {
         let next_offset = self.page_end_offset(offset).unwrap_or(usize::MAX);
         let (index, start_offset) = self.vertebra_coordinates(offset)?;
         let path = self.spine[index].path.clone();
@@ -1091,23 +1419,34 @@ impl Document for EpubDocument {
         let mut offset_before = 0;
         let mut offset_after = usize::MAX;
 
-        self.chapter_aux(toc, offset, next_offset, &path, &mut end_offset,
-                         &mut chap_before, &mut offset_before,
-                         &mut chap_after, &mut offset_after);
+        self.chapter_aux(
+            toc,
+            offset,
+            next_offset,
+            &path,
+            &mut end_offset,
+            &mut chap_before,
+            &mut offset_before,
+            &mut chap_after,
+            &mut offset_after,
+        );
 
         if chap_after.is_none() && chap_before.is_none() {
             for i in (0..index).rev() {
                 let chap = chapter_from_uri(&self.spine[i].path, toc);
                 if chap.is_some() {
-                    end_offset = if let Some(j) = (index+1..self.spine.len()).find(|&j| chapter_from_uri(&self.spine[j].path, toc).is_some()) {
+                    end_offset = if let Some(j) = (index + 1..self.spine.len())
+                        .find(|&j| chapter_from_uri(&self.spine[j].path, toc).is_some())
+                    {
                         self.offset(j)
                     } else {
                         self.size()
                     };
                     let chap_offset = self.offset(i);
-                    let progress = (offset - chap_offset) as f32 / (end_offset - chap_offset) as f32;
+                    let progress =
+                        (offset - chap_offset) as f32 / (end_offset - chap_offset) as f32;
                     let remain = (end_offset - offset) as f32 / BYTES_PER_PAGE as f32;
-                    return chap.and_then(|c| Some((c, progress, remain)))
+                    return chap.and_then(|c| Some((c, progress, remain)));
                 }
             }
             None
@@ -1116,12 +1455,13 @@ impl Document for EpubDocument {
                 (Some(..), _) => {
                     let remain = (end_offset - offset_after) as f32 / BYTES_PER_PAGE as f32;
                     chap_after.and_then(|c| Some((c, 0.0, remain)))
-                },
+                }
                 (None, Some(..)) => {
-                    let progress = (offset - offset_before) as f32 / (end_offset - offset_before) as f32;
+                    let progress =
+                        (offset - offset_before) as f32 / (end_offset - offset_before) as f32;
                     let remain = (end_offset - offset) as f32 / BYTES_PER_PAGE as f32;
                     chap_before.and_then(|c| Some((c, progress, remain)))
-                },
+                }
                 _ => None,
             }
         }
@@ -1134,10 +1474,17 @@ impl Document for EpubDocument {
 
     fn cached_page_index(&mut self, toc: &[TocEntry]) -> Option<PageIndex> {
         let key = self.disk_key()?;
-        self.disk_cache.as_ref()?.read_counts(&key, self.spine.len(), toc)
+        self.disk_cache
+            .as_ref()?
+            .read_counts(&key, self.spine.len(), toc)
     }
 
-    fn chapter_turns(&mut self, offset: usize, toc: &[TocEntry], max_extra_files: usize) -> Option<usize> {
+    fn chapter_turns(
+        &mut self,
+        offset: usize,
+        toc: &[TocEntry],
+        max_extra_files: usize,
+    ) -> Option<usize> {
         self.chapter_turns_impl(offset, toc, max_extra_files, true)
     }
 
@@ -1146,49 +1493,90 @@ impl Document for EpubDocument {
         file(a) == file(b)
     }
 
-    fn pending_layout_bytes(&mut self, loc: Location, toc: &[TocEntry], max_extra_files: usize) -> usize {
+    fn pending_layout_bytes(
+        &mut self,
+        loc: Location,
+        toc: &[TocEntry],
+        max_extra_files: usize,
+    ) -> usize {
         if let Location::LocalUri(offset, uri) = &loc {
-            let Some((index, _)) = self.vertebra_coordinates(*offset) else { return 0 };
+            let Some((index, _)) = self.vertebra_coordinates(*offset) else {
+                return 0;
+            };
             let path = &self.spine[index].path;
-            let uri = if uri.starts_with('#') { format!("{path}{uri}") }
-                else { Path::new(path).parent().unwrap_or_else(|| Path::new(""))
-                    .join(uri).normalize().to_string_lossy().into_owned() };
+            let uri = if uri.starts_with('#') {
+                format!("{path}{uri}")
+            } else {
+                Path::new(path)
+                    .parent()
+                    .unwrap_or_else(|| Path::new(""))
+                    .join(uri)
+                    .normalize()
+                    .to_string_lossy()
+                    .into_owned()
+            };
             return self.pending_layout_bytes(Location::Uri(uri), toc, max_extra_files);
         }
         let coordinates = match loc {
             Location::Exact(offset) | Location::Next(offset) | Location::Previous(offset) => {
                 self.vertebra_coordinates(offset)
-            },
-            Location::Uri(ref uri) => self.vertebra_coordinates_from_name(uri.split('#').next().unwrap_or("")),
+            }
+            Location::Uri(ref uri) => {
+                self.vertebra_coordinates_from_name(uri.split('#').next().unwrap_or(""))
+            }
             Location::LocalUri(offset, _) => self.vertebra_coordinates(offset),
         };
-        let Some((mut index, start)) = coordinates else { return 0 };
-        if !self.cache.contains_key(&index) && !self.load_cached_spine(index) { return self.spine[index].size; }
+        let Some((mut index, start)) = coordinates else {
+            return 0;
+        };
+        if !self.cache.contains_key(&index) && !self.load_cached_spine(index) {
+            return self.spine[index].size;
+        }
         let offset = match loc {
             Location::Exact(offset) => offset,
             Location::Next(offset) | Location::Previous(offset) => {
                 let pages = &self.cache[&index];
                 let page = cached_page_index(pages, offset).unwrap_or(0);
                 let next = matches!(loc, Location::Next(_));
-                if next && page + 1 < pages.len() { pages[page + 1][0].offset() }
-                else if !next && page > 0 { pages[page - 1][0].offset() }
-                else {
-                    if next { index += 1; }
-                    else if index > 0 { index -= 1; }
-                    else { return 0; }
-                    if index >= self.spine.len() { return 0; }
-                    if !self.cache.contains_key(&index) && !self.load_cached_spine(index) { return self.spine[index].size; }
+                if next && page + 1 < pages.len() {
+                    pages[page + 1][0].offset()
+                } else if !next && page > 0 {
+                    pages[page - 1][0].offset()
+                } else {
+                    if next {
+                        index += 1;
+                    } else if index > 0 {
+                        index -= 1;
+                    } else {
+                        return 0;
+                    }
+                    if index >= self.spine.len() {
+                        return 0;
+                    }
+                    if !self.cache.contains_key(&index) && !self.load_cached_spine(index) {
+                        return self.spine[index].size;
+                    }
                     let pages = &self.cache[&index];
-                    if next { pages[0][0].offset() } else { pages.last().unwrap()[0].offset() }
+                    if next {
+                        pages[0][0].offset()
+                    } else {
+                        pages.last().unwrap()[0].offset()
+                    }
                 }
-            },
+            }
             Location::Uri(ref uri) => self.resolve_link(uri).unwrap_or(start),
             Location::LocalUri(_, _) => start,
         };
-        self.chapter_turns_impl(offset, toc, max_extra_files, false).unwrap_or(0)
+        self.chapter_turns_impl(offset, toc, max_extra_files, false)
+            .unwrap_or(0)
     }
 
-    fn chapter_relative<'a>(&mut self, offset: usize, dir: CycleDir, toc: &'a [TocEntry]) -> Option<&'a TocEntry> {
+    fn chapter_relative<'a>(
+        &mut self,
+        offset: usize,
+        dir: CycleDir,
+        toc: &'a [TocEntry],
+    ) -> Option<&'a TocEntry> {
         let next_offset = self.page_end_offset(offset).unwrap_or(usize::MAX);
         let chap = self.chapter(offset, toc).map(|(c, _, _)| c);
 
@@ -1205,41 +1593,58 @@ impl Document for EpubDocument {
             Location::Exact(offset) => {
                 let (index, start_offset) = self.vertebra_coordinates(offset)?;
                 let page_index = self.page_index(offset, index, start_offset)?;
-                self.cache.get(&index)
+                self.cache
+                    .get(&index)
                     .and_then(|display_list| display_list[page_index].first())
                     .map(DrawCommand::offset)
-            },
+            }
             Location::Previous(offset) => {
                 let (index, start_offset) = self.vertebra_coordinates(offset)?;
                 let page_index = self.page_index(offset, index, start_offset)?;
                 if page_index > 0 {
-                    self.cache.get(&index)
-                        .and_then(|display_list| display_list[page_index-1].first().map(DrawCommand::offset))
+                    self.cache.get(&index).and_then(|display_list| {
+                        display_list[page_index - 1]
+                            .first()
+                            .map(DrawCommand::offset)
+                    })
                 } else {
                     if index == 0 {
                         return None;
                     }
-                    let (index, start_offset) = (index - 1, start_offset - self.spine[index-1].size);
+                    let (index, start_offset) =
+                        (index - 1, start_offset - self.spine[index - 1].size);
                     self.ensure_pages(index, start_offset);
-                    self.cache.get(&index)
-                        .and_then(|display_list| display_list.last().and_then(|page| page.first()).map(DrawCommand::offset))
+                    self.cache.get(&index).and_then(|display_list| {
+                        display_list
+                            .last()
+                            .and_then(|page| page.first())
+                            .map(DrawCommand::offset)
+                    })
                 }
-            },
+            }
             Location::Next(offset) => {
                 let (index, start_offset) = self.vertebra_coordinates(offset)?;
                 let page_index = self.page_index(offset, index, start_offset)?;
                 if page_index < self.cache.get(&index).map(|pages| pages.len())? - 1 {
-                    self.cache.get(&index).and_then(|display_list| display_list[page_index+1].first().map(DrawCommand::offset))
+                    self.cache.get(&index).and_then(|display_list| {
+                        display_list[page_index + 1]
+                            .first()
+                            .map(DrawCommand::offset)
+                    })
                 } else {
                     if index == self.spine.len() - 1 {
                         return None;
                     }
                     let (index, start_offset) = (index + 1, start_offset + self.spine[index].size);
                     self.ensure_pages(index, start_offset);
-                    self.cache.get(&index)
-                        .and_then(|display_list| display_list.first().and_then(|page| page.first()).map(|dc| dc.offset()))
+                    self.cache.get(&index).and_then(|display_list| {
+                        display_list
+                            .first()
+                            .and_then(|page| page.first())
+                            .map(|dc| dc.offset())
+                    })
                 }
-            },
+            }
             Location::LocalUri(offset, ref uri) => {
                 let normalized_uri: String = {
                     let (index, _) = self.vertebra_coordinates(offset)?;
@@ -1247,14 +1652,12 @@ impl Document for EpubDocument {
                     if uri.starts_with('#') {
                         format!("{}{}", path, uri)
                     } else {
-                        let parent = Path::new(path).parent()
-                                          .unwrap_or_else(|| Path::new(""));
-                        parent.join(uri).normalize()
-                              .to_string_lossy().into_owned()
+                        let parent = Path::new(path).parent().unwrap_or_else(|| Path::new(""));
+                        parent.join(uri).normalize().to_string_lossy().into_owned()
                     }
                 };
                 self.resolve_link(&normalized_uri)
-            },
+            }
             Location::Uri(ref uri) => self.resolve_link(uri),
         }
     }
@@ -1287,11 +1690,20 @@ impl Document for EpubDocument {
             Location::Previous(offset) => (offset, false),
             _ => return self.resolve_location(loc).is_some(),
         };
-        let Some((index, _)) = self.vertebra_coordinates(offset) else { return false };
-        let Some(pages) = self.cache.get(&index) else { return false };
-        let Some(page) = cached_page_index(pages, offset) else { return false };
-        if next { page + 1 < pages.len() || index + 1 < self.spine.len() }
-        else { page > 0 || index > 0 }
+        let Some((index, _)) = self.vertebra_coordinates(offset) else {
+            return false;
+        };
+        let Some(pages) = self.cache.get(&index) else {
+            return false;
+        };
+        let Some(page) = cached_page_index(pages, offset) else {
+            return false;
+        };
+        if next {
+            page + 1 < pages.len() || index + 1 < self.spine.len()
+        } else {
+            page > 0 || index > 0
+        }
     }
 
     fn words(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)> {
@@ -1304,18 +1716,22 @@ impl Document for EpubDocument {
         let page_index = self.page_index(offset, index, start_offset)?;
 
         self.cache.get(&index).map(|display_list| {
-            (display_list[page_index].iter().filter_map(|dc| {
-                match dc {
-                    DrawCommand::Text(TextCommand { text, rect, offset, .. }) => {
-                        Some(BoundedText {
+            (
+                display_list[page_index]
+                    .iter()
+                    .filter_map(|dc| match dc {
+                        DrawCommand::Text(TextCommand {
+                            text, rect, offset, ..
+                        }) => Some(BoundedText {
                             text: text.clone(),
                             rect: (*rect).into(),
                             location: TextLocation::Dynamic(*offset),
-                        })
-                    },
-                    _ => None,
-                }
-            }).collect(), offset)
+                        }),
+                        _ => None,
+                    })
+                    .collect(),
+                offset,
+            )
         })
     }
 
@@ -1324,7 +1740,10 @@ impl Document for EpubDocument {
     }
 
     fn fetch_image(&mut self, path: &str) -> Option<Vec<u8>> {
-        self.archive.fetch(path).map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e)).ok()
+        self.archive
+            .fetch(path)
+            .map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e))
+            .ok()
     }
 
     fn note_html(&mut self, offset: usize, uri: &str) -> Option<FootnoteContent> {
@@ -1336,7 +1755,7 @@ impl Document for EpubDocument {
             Err(reason) => {
                 eprintln!("Note {uri} : {reason}");
                 None
-            },
+            }
         }
     }
 
@@ -1350,19 +1769,25 @@ impl Document for EpubDocument {
         let page_index = self.page_index(offset, index, start_offset)?;
 
         self.cache.get(&index).map(|display_list| {
-            (display_list[page_index].iter().filter_map(|dc| {
-                match dc {
-                    DrawCommand::Text(TextCommand { uri, rect, offset, .. }) |
-                    DrawCommand::Image(ImageCommand { uri, rect, offset, .. }) if uri.is_some() => {
-                        Some(BoundedText {
+            (
+                display_list[page_index]
+                    .iter()
+                    .filter_map(|dc| match dc {
+                        DrawCommand::Text(TextCommand {
+                            uri, rect, offset, ..
+                        })
+                        | DrawCommand::Image(ImageCommand {
+                            uri, rect, offset, ..
+                        }) if uri.is_some() => Some(BoundedText {
                             text: uri.clone().unwrap(),
                             rect: (*rect).into(),
                             location: TextLocation::Dynamic(*offset),
-                        })
-                    },
-                    _ => None,
-                }
-            }).collect(), offset)
+                        }),
+                        _ => None,
+                    })
+                    .collect(),
+                offset,
+            )
         })
     }
 
@@ -1376,12 +1801,16 @@ impl Document for EpubDocument {
         let page_index = self.page_index(offset, index, start_offset)?;
 
         self.cache.get(&index).map(|display_list| {
-            (display_list[page_index].iter().filter_map(|dc| {
-                match dc {
-                    DrawCommand::Image(ImageCommand { rect, .. }) => Some((*rect).into()),
-                    _ => None,
-                }
-            }).collect(), offset)
+            (
+                display_list[page_index]
+                    .iter()
+                    .filter_map(|dc| match dc {
+                        DrawCommand::Image(ImageCommand { rect, .. }) => Some((*rect).into()),
+                        _ => None,
+                    })
+                    .collect(),
+                offset,
+            )
         })
     }
 
@@ -1393,8 +1822,14 @@ impl Document for EpubDocument {
         let offset = self.resolve_location(loc)?;
         let (index, start_offset) = self.vertebra_coordinates(offset)?;
         let page_index = self.page_index(offset, index, start_offset)?;
-        let path = image_at(&self.cache.get(&index)?[page_index], point)?.path.clone();
-        let data = self.archive.fetch(&path).map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e)).ok()?;
+        let path = image_at(&self.cache.get(&index)?[page_index], point)?
+            .path
+            .clone();
+        let data = self
+            .archive
+            .fetch(&path)
+            .map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e))
+            .ok()?;
         Some((path, data))
     }
 
@@ -1409,7 +1844,9 @@ impl Document for EpubDocument {
         let page_index = self.page_index(offset, index, start_offset)?;
         let page = self.cache.get(&index)?.get(page_index)?.clone();
 
-        let pixmap = self.engine.render_page(&page, scale, samples, &mut self.archive)?;
+        let pixmap = self
+            .engine
+            .render_page(&page, scale, samples, &mut self.archive)?;
 
         Some((pixmap, offset))
     }
@@ -1504,7 +1941,11 @@ impl Document for EpubDocument {
            and offset points at "world"
            return ("p.indent", "span.bold", "hello, world",  "llo, <span class=\"bold\">world</span></p>")
     */
-    fn get_node_data_at(&mut self, offset: usize, chunk_size: usize) -> Option<(String, String, String, String)> {
+    fn get_node_data_at(
+        &mut self,
+        offset: usize,
+        chunk_size: usize,
+    ) -> Option<(String, String, String, String)> {
         let (index, start_offset) = self.vertebra_coordinates(offset)?;
         let mut text = String::new();
         {
@@ -1520,14 +1961,17 @@ impl Document for EpubDocument {
         let target = offset - start_offset;
 
         // find text node containing target
-        let node = root.root().descendants()
-                       .find(|n| !n.has_children() && n.offset() + n.text().len() > target)?;
+        let node = root
+            .root()
+            .descendants()
+            .find(|n| !n.has_children() && n.offset() + n.text().len() > target)?;
         // find parent div or block-level element
         let div = node.ancestors().find(|n| n.is_block())?;
         // find parent wrapper with class attribute, if any
-        let span = node.ancestors()
-                       .take_while(|n| n.offset() > div.offset())
-                       .find(|n| n.attribute("class").is_some());
+        let span = node
+            .ancestors()
+            .take_while(|n| n.offset() > div.offset())
+            .find(|n| n.attribute("class").is_some());
 
         let div_tag = div.tag_name()?;
         let re = Regex::new(r" +").unwrap();
@@ -1550,7 +1994,11 @@ impl Document for EpubDocument {
 
         if chunk_size > 0 {
             let offset = div.offset();
-            let a = if offset > chunk_size / 2 { offset - chunk_size / 2 } else { 0 };
+            let a = if offset > chunk_size / 2 {
+                offset - chunk_size / 2
+            } else {
+                0
+            };
             let b = (offset + chunk_size).min(text.len());
             let html = safe_slice(&text, a, b).trim();
             Some((div_selector, span_selector, div.text(), html.to_string()))
@@ -1569,8 +2017,13 @@ impl Document for EpubDocument {
     }
 
     fn metadata(&self, key: &str) -> Option<String> {
-        self.info.root().find("metadata")
-            .and_then(|md| md.children().find(|child| child.tag_qualified_name() == Some(key)))
+        self.info
+            .root()
+            .find("metadata")
+            .and_then(|md| {
+                md.children()
+                    .find(|child| child.tag_qualified_name() == Some(key))
+            })
             .map(|child| decode_entities(&child.text()).into_owned())
     }
 
@@ -1600,31 +2053,56 @@ mod persistent_cache_tests {
 
     #[test]
     fn cached_spine_survives_reopen_and_invalidates_on_changes_and_delete() {
-        let root = std::env::temp_dir().join(format!("plato-layout-cache-{}-{}",
-            std::process::id(), std::time::SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!(
+            "plato-layout-cache-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
         fs::create_dir_all(&root).unwrap();
         let book = root.join("book.epub");
-        fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../contrib/unicode_test.epub"), &book).unwrap();
+        fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../contrib/unicode_test.epub"
+            ),
+            &book,
+        )
+        .unwrap();
 
         let mut first = EpubDocument::new(&book).unwrap();
         first.engine.load_test_fonts();
         first.set_layout_cache_root(&root);
         first.layout(600, 800, 11.0, 300);
         let location = first.resolve_location(Location::Exact(0)).unwrap();
-        let original = first.pixmap(Location::Exact(location), 1.0, 1).unwrap().0.data;
+        let original = first
+            .pixmap(Location::Exact(location), 1.0, 1)
+            .unwrap()
+            .0
+            .data;
         // A foreground write is dropped when other tests have filled the writer's queue.
         first.set_layout_cancel_token(Some(Arc::new(AtomicBool::new(false))));
         first.flush_layout_cache();
         let directory = first.disk_cache.as_ref().unwrap().directory.clone();
         let epoch = UNIX_EPOCH + Duration::from_secs(315_532_800);
         let fingerprint = book.metadata().unwrap().fingerprint(epoch).unwrap();
-        assert_eq!(directory.file_name().unwrap().to_str().unwrap(), fingerprint.to_string());
+        assert_eq!(
+            directory.file_name().unwrap().to_str().unwrap(),
+            fingerprint.to_string()
+        );
         let mut cached_file = None;
         for _ in 0..200 {
-            cached_file = fs::read_dir(&directory).ok().and_then(|entries| entries
-                .filter_map(Result::ok).map(|entry| entry.path())
-                .find(|path| path.extension().and_then(|e| e.to_str()) == Some("zst")));
-            if cached_file.is_some() { break; }
+            cached_file = fs::read_dir(&directory).ok().and_then(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .find(|path| path.extension().and_then(|e| e.to_str()) == Some("zst"))
+            });
+            if cached_file.is_some() {
+                break;
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
         let cached_file = cached_file.unwrap();
@@ -1647,7 +2125,14 @@ mod persistent_cache_tests {
         reopened.layout(600, 800, 11.0, 300);
         assert_eq!(reopened.pending_layout_bytes(Location::Exact(0), &[], 0), 0);
         assert!(reopened.cache.contains_key(&0));
-        assert_eq!(reopened.pixmap(Location::Exact(location), 1.0, 1).unwrap().0.data, original);
+        assert_eq!(
+            reopened
+                .pixmap(Location::Exact(location), 1.0, 1)
+                .unwrap()
+                .0
+                .data,
+            original
+        );
 
         fs::write(&cached_file, b"broken").unwrap();
         reopened.layout(600, 800, 11.0, 300);
@@ -1663,7 +2148,8 @@ mod persistent_cache_tests {
         drop(reopened);
 
         let file = File::open(&book).unwrap();
-        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000))
+            .unwrap();
         let mut modified = EpubDocument::new(&book).unwrap();
         modified.engine.load_test_fonts();
         modified.set_layout_cache_root(&root);
@@ -1675,7 +2161,8 @@ mod persistent_cache_tests {
 
         let mut file = fs::OpenOptions::new().append(true).open(&book).unwrap();
         file.write_all(b"x").unwrap();
-        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
+        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000))
+            .unwrap();
         drop(file);
         let mut resized = EpubDocument::new(&book).unwrap();
         resized.engine.load_test_fonts();
@@ -1715,21 +2202,41 @@ mod chapter_turn_tests {
     }
 
     fn document() -> EpubDocument {
-        let mut doc = EpubDocument::new(concat!(env!("CARGO_MANIFEST_DIR"),
-            "/../../contrib/unicode_test.epub")).unwrap();
-        doc.spine = (0..3).map(|i| Chunk { path: format!("{i}.xhtml"), size: 100 }).collect();
+        let mut doc = EpubDocument::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contrib/unicode_test.epub"
+        ))
+        .unwrap();
+        doc.spine = (0..3)
+            .map(|i| Chunk {
+                path: format!("{i}.xhtml"),
+                size: 100,
+            })
+            .collect();
         doc.cache.clear();
         doc.chapter_anchors.clear();
-        doc.cache.insert(0, vec![vec![DrawCommand::Marker(10)],
-            vec![DrawCommand::Marker(30)], vec![DrawCommand::Marker(60)]].into());
+        doc.cache.insert(
+            0,
+            vec![
+                vec![DrawCommand::Marker(10)],
+                vec![DrawCommand::Marker(30)],
+                vec![DrawCommand::Marker(60)],
+            ]
+            .into(),
+        );
         doc
     }
 
     fn toc(uris: &[&str]) -> Vec<TocEntry> {
-        uris.iter().enumerate().map(|(index, uri)| TocEntry {
-            title: uri.to_string(), location: Location::Uri(uri.to_string()),
-            index, children: Vec::new(),
-        }).collect()
+        uris.iter()
+            .enumerate()
+            .map(|(index, uri)| TocEntry {
+                title: uri.to_string(),
+                location: Location::Uri(uri.to_string()),
+                index,
+                children: Vec::new(),
+            })
+            .collect()
     }
 
     #[test]
@@ -1741,16 +2248,24 @@ mod chapter_turn_tests {
             let mut encoder = crate::png::Encoder::new(&mut png, 30, 20);
             encoder.set_color(crate::png::ColorType::Grayscale);
             encoder.set_depth(crate::png::BitDepth::Eight);
-            encoder.write_header().unwrap().write_image_data(&[128; 600]).unwrap();
+            encoder
+                .write_header()
+                .unwrap()
+                .write_image_data(&[128; 600])
+                .unwrap();
         }
         let book = |name: &str, meta: &str| {
-            let path = std::env::temp_dir().join(format!("plato-preview-dims-{}-{name}.epub",
-                std::process::id()));
+            let path = std::env::temp_dir().join(format!(
+                "plato-preview-dims-{}-{name}.epub",
+                std::process::id()
+            ));
             let mut archive = zip::ZipWriter::new(File::create(&path).unwrap());
-            let opf = format!(r#"<package><metadata>{meta}</metadata><manifest>
+            let opf = format!(
+                r#"<package><metadata>{meta}</metadata><manifest>
                 <item id="image" href="art.png" media-type="image/png"/>
                 <item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>
-                </manifest><spine><itemref idref="text"/></spine></package>"#);
+                </manifest><spine><itemref idref="text"/></spine></package>"#
+            );
             let files: [(&str, &[u8]); 4] = [
                 ("META-INF/container.xml", br#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#),
                 ("book.opf", opf.as_bytes()),
@@ -1758,7 +2273,9 @@ mod chapter_turn_tests {
                 ("text.xhtml", b"<html><body><p>Text.</p></body></html>"),
             ];
             for (name, content) in files {
-                archive.start_file(name, SimpleFileOptions::default()).unwrap();
+                archive
+                    .start_file(name, SimpleFileOptions::default())
+                    .unwrap();
                 archive.write_all(content).unwrap();
             }
             archive.finish().unwrap();
@@ -1768,7 +2285,8 @@ mod chapter_turn_tests {
         };
 
         let (width, height) = book("cover", r#"<meta name="cover" content="image"/>"#)
-            .preview_dims().unwrap();
+            .preview_dims()
+            .unwrap();
         // MuPDF gives points at the image's dpi, so only the ratio is the picture's.
         assert_eq!(width / height, 1.5);
 
@@ -1795,7 +2313,8 @@ mod chapter_turn_tests {
         assert_eq!(doc.prefetch_neighbor(Location::Next(60)), None);
         assert_eq!(doc.cache.len(), 1);
 
-        doc.cache.insert(1, vec![vec![DrawCommand::Marker(110)]].into());
+        doc.cache
+            .insert(1, vec![vec![DrawCommand::Marker(110)]].into());
         assert_eq!(doc.prefetch_neighbor(Location::Next(60)), Some(110));
         assert_eq!(doc.prefetch_neighbor(Location::Previous(110)), Some(60));
         assert_eq!(doc.cache.len(), 2);
@@ -1804,7 +2323,8 @@ mod chapter_turn_tests {
     #[test]
     fn anchor_on_visible_page_starts_that_chapter() {
         let mut doc = document();
-        doc.chapter_anchors.insert(0, [("heading".into(), 45)].into_iter().collect());
+        doc.chapter_anchors
+            .insert(0, [("heading".into(), 45)].into_iter().collect());
         let toc = toc(&["0.xhtml", "0.xhtml#heading", "1.xhtml"]);
         assert_eq!(doc.chapter_turns(10, &toc, 0), Some(0));
         assert_eq!(doc.chapter_turns(30, &toc, 0), Some(1));
@@ -1813,30 +2333,64 @@ mod chapter_turn_tests {
     #[test]
     fn missing_layout_or_anchor_stays_blank() {
         let mut doc = document();
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#heading"]), 0), None);
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "2.xhtml"]), 0), None);
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#heading"]), 0),
+            None
+        );
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "2.xhtml"]), 0),
+            None
+        );
         assert_eq!(doc.chapter_turns(10, &[], 0), None);
         doc.cache.clear();
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml"]), 0), None);
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml"]), 0),
+            None
+        );
     }
 
     #[test]
     fn cached_continuation_files_and_final_chapter() {
         let mut doc = document();
-        doc.cache.insert(1, vec![vec![DrawCommand::Marker(110)], vec![DrawCommand::Marker(150)]].into());
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "2.xhtml"]), 0), Some(4));
-        doc.cache.insert(2, vec![vec![DrawCommand::Marker(210)]].into());
+        doc.cache.insert(
+            1,
+            vec![
+                vec![DrawCommand::Marker(110)],
+                vec![DrawCommand::Marker(150)],
+            ]
+            .into(),
+        );
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "2.xhtml"]), 0),
+            Some(4)
+        );
+        doc.cache
+            .insert(2, vec![vec![DrawCommand::Marker(210)]].into());
         assert_eq!(doc.chapter_turns(150, &toc(&["0.xhtml"]), 0), Some(1));
         assert_eq!(doc.chapter_turns(210, &toc(&["0.xhtml"]), 0), Some(0));
-        doc.chapter_anchors.insert(1, [("heading".into(), 160)].into_iter().collect());
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#heading"]), 0), Some(3));
+        doc.chapter_anchors
+            .insert(1, [("heading".into(), 160)].into_iter().collect());
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#heading"]), 0),
+            Some(3)
+        );
     }
     #[test]
     fn content_start_proof_does_not_skip_preceding_elements_or_text() {
-        let ids = |body: &str| EpubDocument::content_start_ids(
-            &XmlParser::new(&format!("<html><body>{body}</body></html>")).parse());
+        let ids = |body: &str| {
+            EpubDocument::content_start_ids(
+                &XmlParser::new(&format!("<html><body>{body}</body></html>")).parse(),
+            )
+        };
         assert!(ids("  <!-- comment --> <div><h1 id='start'>Title</h1></div>").contains("start"));
-        for prefix in ["Preface", "<img src='cover.jpg'/>", "<hr/>", "<div/>", "<p>Earlier</p>", "<br/>"] {
+        for prefix in [
+            "Preface",
+            "<img src='cover.jpg'/>",
+            "<hr/>",
+            "<div/>",
+            "<p>Earlier</p>",
+            "<br/>",
+        ] {
             assert!(!ids(&format!("{prefix}<h1 id='later'>Title</h1>")).contains("later"));
         }
         assert!(!ids("<h1>Title <span id='later'>continued</span></h1>").contains("later"));
@@ -1844,9 +2398,16 @@ mod chapter_turn_tests {
 
     #[test]
     fn source_probe_reads_real_epub_without_pagination_and_survives_reflow() {
-        let mut doc = EpubDocument::new(concat!(env!("CARGO_MANIFEST_DIR"),
-            "/../../contrib/unicode_test.epub")).unwrap();
-        let index = doc.spine.iter().position(|chunk| chunk.path == "OEBPS/text/ch001.xhtml").unwrap();
+        let mut doc = EpubDocument::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contrib/unicode_test.epub"
+        ))
+        .unwrap();
+        let index = doc
+            .spine
+            .iter()
+            .position(|chunk| chunk.path == "OEBPS/text/ch001.xhtml")
+            .unwrap();
         assert!(doc.is_content_start_anchor(index, "unicode-test"));
         assert!(!doc.is_content_start_anchor(index, "missing"));
         assert!(doc.cache.is_empty());
@@ -1857,30 +2418,61 @@ mod chapter_turn_tests {
     #[test]
     fn start_anchor_counts_without_loading_next_layout() {
         let mut doc = document();
-        doc.content_start_anchors.insert(1, ["start".to_string()].into_iter().collect());
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#start"]), 0), Some(2));
+        doc.content_start_anchors
+            .insert(1, ["start".to_string()].into_iter().collect());
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#start"]), 0),
+            Some(2)
+        );
         assert_eq!(doc.cache.len(), 1);
         // Actual pagination, if available, takes precedence over the shortcut.
-        doc.cache.insert(1, vec![vec![DrawCommand::Marker(110)], vec![DrawCommand::Marker(150)]].into());
-        doc.chapter_anchors.insert(1, [("start".into(), 160)].into_iter().collect());
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#start"]), 0), Some(3));
+        doc.cache.insert(
+            1,
+            vec![
+                vec![DrawCommand::Marker(110)],
+                vec![DrawCommand::Marker(150)],
+            ]
+            .into(),
+        );
+        doc.chapter_anchors
+            .insert(1, [("start".into(), 160)].into_iter().collect());
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#start"]), 0),
+            Some(3)
+        );
     }
 
     #[test]
     fn unrelated_bad_targets_do_not_hide_a_known_boundary() {
         let mut doc = document();
-        assert_eq!(doc.chapter_turns(10, &toc(&["outside.xhtml#bad", "0.xhtml", "1.xhtml", "2.xhtml#bad"]), 0), Some(2));
+        assert_eq!(
+            doc.chapter_turns(
+                10,
+                &toc(&["outside.xhtml#bad", "0.xhtml", "1.xhtml", "2.xhtml#bad"]),
+                0
+            ),
+            Some(2)
+        );
         // Same-file unknown targets do not invalidate a known page-zero boundary.
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#bad", "1.xhtml"]), 0), Some(2));
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#bad", "1.xhtml"]), 0),
+            Some(2)
+        );
         // An ambiguous target inside the relevant file must still stay blank.
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "0.xhtml#bad", "1.xhtml"]), 0), None);
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "0.xhtml#bad", "1.xhtml"]), 0),
+            None
+        );
         assert_eq!(doc.cache.len(), 1);
     }
 
     #[test]
     fn ambiguous_boundary_does_not_probe_unrelated_later_files() {
         let mut doc = document();
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#bad", "2.xhtml#bad"]), 0), None);
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "1.xhtml#bad", "2.xhtml#bad"]), 0),
+            None
+        );
         assert!(doc.content_start_anchors.contains_key(&1));
         assert!(!doc.content_start_anchors.contains_key(&2));
         assert_eq!(doc.cache.len(), 1);
@@ -1894,12 +2486,22 @@ mod chapter_turn_tests {
         use std::io::Write;
         use zip::write::SimpleFileOptions;
         static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!("plato-chapter-budget-{}-{}.zip",
-            std::process::id(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        let file = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "plato-chapter-budget-{}-{}.zip",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
         let mut archive = zip::ZipWriter::new(file);
         for index in 0..3 {
-            archive.start_file(format!("{index}.xhtml"), SimpleFileOptions::default()).unwrap();
+            archive
+                .start_file(format!("{index}.xhtml"), SimpleFileOptions::default())
+                .unwrap();
             archive.write_all(markup.as_bytes()).unwrap();
         }
         let file = archive.finish().unwrap();
@@ -1914,25 +2516,40 @@ mod chapter_turn_tests {
         use std::io::Write;
         use zip::write::SimpleFileOptions;
         static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-        let path = std::env::temp_dir().join(format!("plato-notes-{}-{}.zip",
-            std::process::id(), NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-        let file = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
+        let path = std::env::temp_dir().join(format!(
+            "plato-notes-{}-{}.zip",
+            std::process::id(),
+            NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
         let mut archive = zip::ZipWriter::new(file);
         for (name, markup) in files {
-            archive.start_file(*name, SimpleFileOptions::default()).unwrap();
+            archive
+                .start_file(*name, SimpleFileOptions::default())
+                .unwrap();
             archive.write_all(markup.as_bytes()).unwrap();
         }
         let file = archive.finish().unwrap();
         let mut doc = document();
         doc.archive = ZipArchive::new(file).unwrap();
         fs::remove_file(path).unwrap();
-        doc.spine = files.iter().map(|(name, markup)| Chunk {
-            path: name.to_string(), size: markup.len(),
-        }).collect();
+        doc.spine = files
+            .iter()
+            .map(|(name, markup)| Chunk {
+                path: name.to_string(),
+                size: markup.len(),
+            })
+            .collect();
         doc
     }
 
-    const CALLER: &str = r#"<html><body><p>Call<a epub:type="noteref" href="b.xhtml#n1">1</a>.</p></body></html>"#;
+    const CALLER: &str =
+        r#"<html><body><p>Call<a epub:type="noteref" href="b.xhtml#n1">1</a>.</p></body></html>"#;
 
     fn note_html_of(files: &[(&str, &str)], uri: &str) -> Option<String> {
         note_of(files, uri).map(|note| note.html)
@@ -1947,11 +2564,15 @@ mod chapter_turn_tests {
 
     #[test]
     fn note_with_text_and_image_gives_the_image_path_from_the_notes_directory() {
-        let note = note_of(&[
-            ("text/a.xhtml", CALLER),
-            ("notes/b.xhtml", NOTE_IN_B),
-            ("notes/pics/a b.png", "png"),
-        ], "../notes/b.xhtml#n1").unwrap();
+        let note = note_of(
+            &[
+                ("text/a.xhtml", CALLER),
+                ("notes/b.xhtml", NOTE_IN_B),
+                ("notes/pics/a b.png", "png"),
+            ],
+            "../notes/b.xhtml#n1",
+        )
+        .unwrap();
         assert_eq!(note.image.as_deref(), Some("notes/pics/a b.png"));
         assert!(note.html.contains("Texte"));
     }
@@ -1967,19 +2588,29 @@ mod chapter_turn_tests {
 
     #[test]
     fn note_image_missing_from_the_archive_is_dropped() {
-        let note = note_of(&[("text/a.xhtml", CALLER), ("notes/b.xhtml", NOTE_IN_B)], "../notes/b.xhtml#n1").unwrap();
+        let note = note_of(
+            &[("text/a.xhtml", CALLER), ("notes/b.xhtml", NOTE_IN_B)],
+            "../notes/b.xhtml#n1",
+        )
+        .unwrap();
         assert_eq!(note.image, None);
         assert!(note.html.contains("Texte"));
     }
 
     #[test]
     fn note_image_given_as_a_data_uri_is_dropped_and_not_logged() {
-        let files = [("text/a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1"><p>x</p><img src="data:image/png;base64,AAAA"/></aside></body></html>"#)];
+        let files = [(
+            "text/a.xhtml",
+            r#"<html><body><aside epub:type="footnote" id="n1"><p>x</p><img src="data:image/png;base64,AAAA"/></aside></body></html>"#,
+        )];
         assert_eq!(note_of(&files, "a.xhtml#n1").unwrap().image, None);
         assert!(is_data_uri("data:image/png;base64,AAAA") && is_data_uri(" DATA:image/png,x"));
         assert!(!is_data_uri("data/a.png"));
         let log = unsupported_image_log("a.xhtml#n1");
-        assert!(log.contains("data:") && log.contains("a.xhtml#n1") && !log.contains("base64"), "{log}");
+        assert!(
+            log.contains("data:") && log.contains("a.xhtml#n1") && !log.contains("base64"),
+            "{log}"
+        );
     }
 
     #[test]
@@ -1999,7 +2630,10 @@ mod chapter_turn_tests {
     fn note_in_another_spine_file_is_extracted_without_backlink() {
         let mut doc = notes_document(&[
             ("text/a.xhtml", CALLER),
-            ("text/b.xhtml", r#"<html><body><p>More.</p><aside epub:type="footnote" id="n1"><p><a role="doc-backlink" href="a.xhtml">1</a>. Lire <i>Chaos</i> &amp; <b>roman</b>.</p></aside></body></html>"#),
+            (
+                "text/b.xhtml",
+                r#"<html><body><p>More.</p><aside epub:type="footnote" id="n1"><p><a role="doc-backlink" href="a.xhtml">1</a>. Lire <i>Chaos</i> &amp; <b>roman</b>.</p></aside></body></html>"#,
+            ),
         ]);
         let offset = doc.offset(0);
         let html = doc.note_html(offset, "b.xhtml#n1").unwrap().html;
@@ -2007,7 +2641,11 @@ mod chapter_turn_tests {
         assert!(html.contains("Lire <i>Chaos</i> &amp; <b>roman</b>."));
         assert!(!html.contains("doc-backlink"));
         assert!(!html.contains("More."));
-        XmlParser::new(&html).parse().root().find_by_id("n1").unwrap();
+        XmlParser::new(&html)
+            .parse()
+            .root()
+            .find_by_id("n1")
+            .unwrap();
     }
 
     #[test]
@@ -2071,24 +2709,40 @@ mod chapter_turn_tests {
 
     #[test]
     fn endnote_and_role_targets_are_notes() {
-        for attr in [r#"epub:type="rearnote""#, r#"epub:type="endnote""#, r#"epub:type="note""#,
-                     r#"role="doc-endnote""#, r#"role="doc-footnote""#, r#"role="doc-note""#,
-                     r#"epub:type="x footnote""#] {
-            let markup = format!(r#"<html><body><div {attr} id="n1"><p>Fin.</p></div></body></html>"#);
-            assert!(note_html_of(&[("a.xhtml", &markup)], "#n1").is_some(), "{attr}");
+        for attr in [
+            r#"epub:type="rearnote""#,
+            r#"epub:type="endnote""#,
+            r#"epub:type="note""#,
+            r#"role="doc-endnote""#,
+            r#"role="doc-footnote""#,
+            r#"role="doc-note""#,
+            r#"epub:type="x footnote""#,
+        ] {
+            let markup =
+                format!(r#"<html><body><div {attr} id="n1"><p>Fin.</p></div></body></html>"#);
+            assert!(
+                note_html_of(&[("a.xhtml", &markup)], "#n1").is_some(),
+                "{attr}"
+            );
         }
     }
 
     #[test]
     fn ordinary_internal_link_is_not_a_note() {
-        let files = [("a.xhtml", r#"<html><body><h2 id="c2">Chapitre</h2><div epub:type="footnotes-like" id="d">x</div></body></html>"#)];
+        let files = [(
+            "a.xhtml",
+            r#"<html><body><h2 id="c2">Chapitre</h2><div epub:type="footnotes-like" id="d">x</div></body></html>"#,
+        )];
         assert_eq!(note_html_of(&files, "#c2"), None);
         assert_eq!(note_html_of(&files, "#d"), None);
     }
 
     #[test]
     fn missing_target_is_none() {
-        let files = [("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1">x</aside></body></html>"#)];
+        let files = [(
+            "a.xhtml",
+            r#"<html><body><aside epub:type="footnote" id="n1">x</aside></body></html>"#,
+        )];
         assert_eq!(note_html_of(&files, "#absent"), None);
         assert_eq!(note_html_of(&files, "gone.xhtml#n1"), None);
         assert_eq!(note_html_of(&files, "a.xhtml"), None);
@@ -2096,7 +2750,10 @@ mod chapter_turn_tests {
 
     #[test]
     fn external_links_are_none() {
-        let files = [("a.xhtml", r#"<html><body><aside epub:type="footnote" id="n1">x</aside></body></html>"#)];
+        let files = [(
+            "a.xhtml",
+            r#"<html><body><aside epub:type="footnote" id="n1">x</aside></body></html>"#,
+        )];
         assert_eq!(note_html_of(&files, "https://example.org/a.xhtml#n1"), None);
         assert_eq!(note_html_of(&files, "mailto:x@example.org"), None);
     }
@@ -2110,7 +2767,10 @@ mod chapter_turn_tests {
         assert_eq!(doc.toc_offset(&loc("1.xhtml#")), Some(100));
         assert_eq!(doc.toc_offset(&loc("2.xhtml")), Some(200));
         assert!(doc.chapter_anchors.is_empty());
-        assert_eq!(doc.toc_offset(&loc("1.xhtml#part")), Some(100 + markup.find("<h2").unwrap()));
+        assert_eq!(
+            doc.toc_offset(&loc("1.xhtml#part")),
+            Some(100 + markup.find("<h2").unwrap())
+        );
         assert_eq!(doc.toc_offset(&loc("1.xhtml#unknown")), None);
         assert_eq!(doc.toc_offset(&loc("absent.xhtml")), None);
         assert_eq!(doc.chapter_anchors.len(), 1);
@@ -2157,7 +2817,10 @@ mod chapter_turn_tests {
     #[test]
     fn ambiguous_end_anchor_does_not_spend_continuation_budget() {
         let mut doc = continuation_document();
-        assert_eq!(doc.chapter_turns(10, &toc(&["0.xhtml", "2.xhtml#unknown"]), 5), None);
+        assert_eq!(
+            doc.chapter_turns(10, &toc(&["0.xhtml", "2.xhtml#unknown"]), 5),
+            None
+        );
         assert_eq!(doc.cache.len(), 1);
     }
 
@@ -2167,7 +2830,10 @@ mod chapter_turn_tests {
         let toc = toc(&["0.xhtml", "1.xhtml#middle"]);
         let bytes = doc.spine[1].size;
         assert_eq!(doc.pending_layout_bytes(Location::Exact(10), &toc, 0), 0);
-        assert_eq!(doc.pending_layout_bytes(Location::Exact(10), &toc, 1), bytes);
+        assert_eq!(
+            doc.pending_layout_bytes(Location::Exact(10), &toc, 1),
+            bytes
+        );
         assert_eq!(doc.cache.len(), 1);
         assert_eq!(doc.chapter_turns(10, &toc, 0), None);
         assert_eq!(doc.chapter_turns(10, &toc, 1), Some(3));
@@ -2195,11 +2861,21 @@ mod chapter_turn_tests {
         let mut doc = document();
         assert_eq!(doc.pending_layout_bytes(Location::Next(10), &[], 0), 0);
         assert_eq!(doc.pending_layout_bytes(Location::Next(60), &[], 0), 100);
-        assert_eq!(doc.pending_layout_bytes(Location::Uri("1.xhtml#heading".into()), &[], 0), 100);
-        assert_eq!(doc.pending_layout_bytes(Location::LocalUri(10, "1.xhtml#heading".into()), &[], 0), 100);
-        doc.cache.insert(1, vec![vec![DrawCommand::Marker(110)]].into());
+        assert_eq!(
+            doc.pending_layout_bytes(Location::Uri("1.xhtml#heading".into()), &[], 0),
+            100
+        );
+        assert_eq!(
+            doc.pending_layout_bytes(Location::LocalUri(10, "1.xhtml#heading".into()), &[], 0),
+            100
+        );
+        doc.cache
+            .insert(1, vec![vec![DrawCommand::Marker(110)]].into());
         doc.cache.remove(&0);
-        assert_eq!(doc.pending_layout_bytes(Location::Previous(110), &[], 0), 100);
+        assert_eq!(
+            doc.pending_layout_bytes(Location::Previous(110), &[], 0),
+            100
+        );
         assert_eq!(doc.cache.len(), 1);
     }
 
@@ -2209,11 +2885,12 @@ mod chapter_turn_tests {
         let toc = toc(&["0.xhtml", "1.xhtml"]);
         assert_eq!(doc.chapter(10, &toc).unwrap().1, 0.0);
         assert!(doc.chapter(60, &toc).is_some());
-        assert!(matches!(&doc.chapter_relative(60, CycleDir::Next, &toc).unwrap().location,
-            Location::Uri(uri) if uri == "1.xhtml"));
+        assert!(
+            matches!(&doc.chapter_relative(60, CycleDir::Next, &toc).unwrap().location,
+            Location::Uri(uri) if uri == "1.xhtml")
+        );
         assert_eq!(doc.cache.len(), 1);
     }
-
 }
 
 #[cfg(test)]
@@ -2223,7 +2900,10 @@ mod relayout_position_tests {
 
     #[test]
     fn alternating_orientation_returns_to_the_same_offset() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contrib/unicode_test.epub");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contrib/unicode_test.epub"
+        );
         let mut doc = EpubDocument::new(path).unwrap();
         doc.engine.load_test_fonts();
         doc.layout(600, 800, 11.0, 300);
@@ -2248,7 +2928,10 @@ mod relayout_position_tests {
 
     #[test]
     fn five_larger_sizes_then_five_smaller_ones_return_to_the_same_offset() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contrib/unicode_test.epub");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contrib/unicode_test.epub"
+        );
         let mut doc = EpubDocument::new(path).unwrap();
         doc.engine.load_test_fonts();
         doc.layout(600, 800, 11.0, 300);
@@ -2283,7 +2966,10 @@ mod kept_position_tests {
 
     /// The test book, and the start of its third page.
     fn book() -> (EpubDocument, usize) {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../contrib/unicode_test.epub");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../contrib/unicode_test.epub"
+        );
         let mut doc = EpubDocument::new(path).unwrap();
         doc.engine.load_test_fonts();
         doc.layout(600, 800, 11.0, 300);
@@ -2299,12 +2985,21 @@ mod kept_position_tests {
     #[test]
     fn a_position_before_the_first_page_of_its_document_is_kept() {
         let mut doc = super::chapter_turn_tests::notes_document(&[
-            ("cover.xhtml", r#"<html><body><img src="cover.png"/></body></html>"#),
+            (
+                "cover.xhtml",
+                r#"<html><body><img src="cover.png"/></body></html>"#,
+            ),
             ("text.xhtml", "<html><body><p>Text.</p></body></html>"),
         ]);
         doc.engine.load_test_fonts();
         doc.layout(600, 800, 11.0, 300);
-        let received = Position { format: 1, file: "v1".into(), spine: 0, fraction: 0.4, approximate: true };
+        let received = Position {
+            format: 1,
+            file: "v1".into(),
+            spine: 0,
+            fraction: 0.4,
+            approximate: true,
+        };
         let saved = to_native(&mut doc, &received).unwrap();
         let current = doc.resolve_location(Location::Exact(saved)).unwrap();
         assert!(saved < current, "saved {saved}, current {current}");
@@ -2337,7 +3032,9 @@ mod kept_position_tests {
         ]);
         doc.engine.load_test_fonts();
         doc.layout(600, 800, 11.0, 300);
-        let current = doc.resolve_location(Location::Exact(doc.spine[0].size)).unwrap();
+        let current = doc
+            .resolve_location(Location::Exact(doc.spine[0].size))
+            .unwrap();
         doc.cache.clear();
         assert_eq!(kept_position(&mut doc, 0, current), current);
         assert!(!doc.cache.contains_key(&0), "laid out to be compared");

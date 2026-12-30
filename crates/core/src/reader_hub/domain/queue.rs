@@ -1,8 +1,7 @@
 //! Turning local reading-state changes into queued updates.
 
 use super::types::{
-    ClientState, DocState, Kind, LocalDoc, LocalSnapshot, LocalStatus, Position, SaveResult,
-    Update,
+    ClientState, DocState, Kind, LocalDoc, LocalSnapshot, LocalStatus, Position, SaveResult, Update,
 };
 
 /// Queues `url` to be saved to Readeck by the next sync.
@@ -101,9 +100,9 @@ pub(super) fn update(d: &DocState, id: &str, kind: Kind, position: Option<Positi
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use super::super::fixtures::*;
     use super::*;
+    use std::collections::BTreeMap;
 
     #[test]
     fn finishing_queues_mark_read() {
@@ -140,7 +139,10 @@ mod tests {
         let mut s = reading();
         record_local(&mut s, &local(LocalStatus::Finished, None));
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.0)));
-        assert_eq!(kinds(&s), vec![Kind::MarkRead, Kind::MarkUnread, Kind::SetPosition]);
+        assert_eq!(
+            kinds(&s),
+            vec![Kind::MarkRead, Kind::MarkUnread, Kind::SetPosition]
+        );
         assert_eq!(s.queue[2].position, Some(pos(0.0)));
         assert_eq!(s.queue[2].cycle_token, s.queue[1].new_cycle_token);
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.0)));
@@ -150,7 +152,10 @@ mod tests {
         let mut s = reading();
         record_local(&mut s, &local(LocalStatus::Finished, None));
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.3)));
-        assert_eq!(kinds(&s), vec![Kind::MarkRead, Kind::MarkUnread, Kind::SetPosition]);
+        assert_eq!(
+            kinds(&s),
+            vec![Kind::MarkRead, Kind::MarkUnread, Kind::SetPosition]
+        );
         assert_eq!(s.queue[2].position, Some(pos(0.3)));
     }
 

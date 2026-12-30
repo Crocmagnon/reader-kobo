@@ -1,16 +1,16 @@
-use std::mem;
-use std::fs::File;
-use sdl2::render::WindowCanvas;
+use plato_core::anyhow::{Context as ResultExt, Error};
+use plato_core::chrono::Local;
+use plato_core::color::Color;
+use plato_core::device::{Orientation, CURRENT_DEVICE};
+use plato_core::framebuffer::{Framebuffer, UpdateMode};
+use plato_core::geom::Rectangle;
+use plato_core::png;
 use sdl2::pixels::{Color as SdlColor, PixelFormatEnum};
 use sdl2::rect::Point as SdlPoint;
 use sdl2::rect::Rect as SdlRect;
-use plato_core::anyhow::{Error, Context as ResultExt};
-use plato_core::chrono::Local;
-use plato_core::framebuffer::{Framebuffer, UpdateMode};
-use plato_core::geom::Rectangle;
-use plato_core::color::Color;
-use plato_core::device::{CURRENT_DEVICE, Orientation};
-use plato_core::png;
+use sdl2::render::WindowCanvas;
+use std::fs::File;
+use std::mem;
 
 pub struct FBCanvas(pub WindowCanvas);
 
@@ -18,19 +18,23 @@ impl Framebuffer for FBCanvas {
     fn set_pixel(&mut self, x: u32, y: u32, color: Color) {
         let [red, green, blue] = color.rgb();
         self.0.set_draw_color(SdlColor::RGB(red, green, blue));
-        self.0.draw_point(SdlPoint::new(x as i32, y as i32)).unwrap();
+        self.0
+            .draw_point(SdlPoint::new(x as i32, y as i32))
+            .unwrap();
     }
 
     fn set_blended_pixel(&mut self, x: u32, y: u32, color: Color, alpha: f32) {
         let [red, green, blue] = color.rgb();
-        self.0.set_draw_color(SdlColor::RGBA(red, green, blue, (alpha * 255.0) as u8));
-        self.0.draw_point(SdlPoint::new(x as i32, y as i32)).unwrap();
+        self.0
+            .set_draw_color(SdlColor::RGBA(red, green, blue, (alpha * 255.0) as u8));
+        self.0
+            .draw_point(SdlPoint::new(x as i32, y as i32))
+            .unwrap();
     }
 
     fn invert_region(&mut self, rect: &Rectangle) {
         let width = rect.width();
-        let s_rect = Some(SdlRect::new(rect.min.x, rect.min.y,
-                                       width, rect.height()));
+        let s_rect = Some(SdlRect::new(rect.min.x, rect.min.y, width, rect.height()));
         if let Ok(data) = self.0.read_pixels(s_rect, PixelFormatEnum::RGB24) {
             for y in rect.min.y..rect.max.y {
                 let v = (y - rect.min.y) as u32;
@@ -38,8 +42,8 @@ impl Framebuffer for FBCanvas {
                     let u = (x - rect.min.x) as u32;
                     let addr = 3 * (v * width + u);
                     let red = data[addr as usize];
-                    let green = data[(addr+1) as usize];
-                    let blue = data[(addr+2) as usize];
+                    let green = data[(addr + 1) as usize];
+                    let blue = data[(addr + 2) as usize];
                     let mut color = Color::Rgb(red, green, blue);
                     color.invert();
                     self.set_pixel(x as u32, y as u32, color);
@@ -50,8 +54,7 @@ impl Framebuffer for FBCanvas {
 
     fn shift_region(&mut self, rect: &Rectangle, drift: u8) {
         let width = rect.width();
-        let s_rect = Some(SdlRect::new(rect.min.x, rect.min.y,
-                                       width, rect.height()));
+        let s_rect = Some(SdlRect::new(rect.min.x, rect.min.y, width, rect.height()));
         if let Ok(data) = self.0.read_pixels(s_rect, PixelFormatEnum::RGB24) {
             for y in rect.min.y..rect.max.y {
                 let v = (y - rect.min.y) as u32;
@@ -59,8 +62,8 @@ impl Framebuffer for FBCanvas {
                     let u = (x - rect.min.x) as u32;
                     let addr = 3 * (v * width + u);
                     let red = data[addr as usize];
-                    let green = data[(addr+1) as usize];
-                    let blue = data[(addr+2) as usize];
+                    let green = data[(addr + 1) as usize];
+                    let blue = data[(addr + 2) as usize];
                     let mut color = Color::Rgb(red, green, blue);
                     color.shift(drift);
                     self.set_pixel(x as u32, y as u32, color);
@@ -80,13 +83,21 @@ impl Framebuffer for FBCanvas {
 
     fn save(&self, path: &str) -> Result<(), Error> {
         let (width, height) = self.dims();
-        let file = File::create(path).with_context(|| format!("can't create output file {}", path))?;
+        let file =
+            File::create(path).with_context(|| format!("can't create output file {}", path))?;
         let mut encoder = png::Encoder::new(file, width, height);
         encoder.set_depth(png::BitDepth::Eight);
         encoder.set_color(png::ColorType::Rgb);
-        let mut writer = encoder.write_header().with_context(|| format!("can't write PNG header for {}", path))?;
-        let data = self.0.read_pixels(self.0.viewport(), PixelFormatEnum::RGB24).unwrap_or_default();
-        writer.write_image_data(&data).with_context(|| format!("can't write PNG data to {}", path))?;
+        let mut writer = encoder
+            .write_header()
+            .with_context(|| format!("can't write PNG header for {}", path))?;
+        let data = self
+            .0
+            .read_pixels(self.0.viewport(), PixelFormatEnum::RGB24)
+            .unwrap_or_default();
+        writer
+            .write_image_data(&data)
+            .with_context(|| format!("can't write PNG data to {}", path))?;
         Ok(())
     }
 
@@ -104,11 +115,9 @@ impl Framebuffer for FBCanvas {
         Ok((width, height))
     }
 
-    fn set_dithered(&mut self, _enable: bool) {
-    }
+    fn set_dithered(&mut self, _enable: bool) {}
 
-    fn set_inverted(&mut self, _enable: bool) {
-    }
+    fn set_inverted(&mut self, _enable: bool) {}
 
     fn dithered(&self) -> bool {
         false

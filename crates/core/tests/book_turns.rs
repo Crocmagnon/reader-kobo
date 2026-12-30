@@ -12,9 +12,13 @@ use plato_core::sleep::suspend_views;
 use plato_core::view::filler::Filler;
 use plato_core::view::intermission::Intermission;
 use plato_core::view::reader::layout_setting::Stepper;
-use plato_core::wifi::{Radio, WifiManager, WifiMode};
 use plato_core::view::{reader::Reader, Bus, Event, Hub, RenderQueue, View};
-use std::{fs, sync::mpsc, time::{Duration, Instant}};
+use plato_core::wifi::{Radio, WifiManager, WifiMode};
+use std::{
+    fs,
+    sync::mpsc,
+    time::{Duration, Instant},
+};
 
 fn send(reader: &mut Reader, context: &mut Context, hub: &Hub, event: Event) {
     reader.handle_event(
@@ -40,7 +44,13 @@ fn fixture(name: &str) -> (std::path::PathBuf, Context) {
         Fonts::load().unwrap(),
         Box::new(FakeBattery::new()),
         Box::new(LightLevels::default()),
-        WifiManager::new(WifiMode::Off, Duration::from_secs(60), Radio::Off, Instant::now()).0,
+        WifiManager::new(
+            WifiMode::Off,
+            Duration::from_secs(60),
+            Radio::Off,
+            Instant::now(),
+        )
+        .0,
     );
     (dir, ctx)
 }
@@ -58,7 +68,12 @@ fn turn_label_toggles_before_pagination_and_remembers_scope() {
     // Change the size from the layout panel before the first count is ready.
     send(&mut reader, &mut ctx, &hub, events.recv().unwrap());
     let size = ctx.settings.reader.font_size;
-    send(&mut reader, &mut ctx, &hub, Event::StepLayout(Stepper::FontSize, true));
+    send(
+        &mut reader,
+        &mut ctx,
+        &hub,
+        Event::StepLayout(Stepper::FontSize, true),
+    );
     assert!(ctx.settings.reader.font_size > size);
     // Stop before delivering the count, even on a fast machine.
     let mut finished = None;
@@ -328,7 +343,10 @@ fn no_pass_starts_under_the_sleep_screen_and_waking_starts_it() {
     for event in events.try_iter() {
         send(&mut reader, &mut ctx, &hub, event);
     }
-    assert!(events.recv_timeout(Duration::from_secs(2)).is_err(), "a pass ran while asleep");
+    assert!(
+        events.recv_timeout(Duration::from_secs(2)).is_err(),
+        "a pass ran while asleep"
+    );
 
     reader.children_mut().pop();
     send(&mut reader, &mut ctx, &hub, Event::WakeUp);
@@ -347,7 +365,14 @@ fn a_book_under_another_view_stops_on_sleep_and_resumes_when_shown() {
     }
     let mut under: Vec<Box<dyn View>> = vec![Box::new(reader)];
     let mut above = Filler::new(ctx.fb.rect(), WHITE);
-    suspend_views(&mut above, under.iter_mut(), &hub, &mut Bus::new(), &mut RenderQueue::new(), &mut ctx);
+    suspend_views(
+        &mut above,
+        under.iter_mut(),
+        &hub,
+        &mut Bus::new(),
+        &mut RenderQueue::new(),
+        &mut ctx,
+    );
     assert!(ctx.library.list(&dir, None, false).0[0].reader.is_some());
     while events.try_recv().is_ok() {}
 
@@ -357,9 +382,16 @@ fn a_book_under_another_view_stops_on_sleep_and_resumes_when_shown() {
     fs::remove_dir_all(dir).unwrap();
 }
 
-fn wait_for_pass(reader: &mut Reader, context: &mut Context, hub: &Hub, events: &mpsc::Receiver<Event>) {
+fn wait_for_pass(
+    reader: &mut Reader,
+    context: &mut Context,
+    hub: &Hub,
+    events: &mpsc::Receiver<Event>,
+) {
     loop {
-        let event = events.recv_timeout(Duration::from_secs(10)).expect("no pass");
+        let event = events
+            .recv_timeout(Duration::from_secs(10))
+            .expect("no pass");
         let done = matches!(event, Event::PaginationFinished(..));
         send(reader, context, hub, event);
         if done {

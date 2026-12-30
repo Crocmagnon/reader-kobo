@@ -1,6 +1,6 @@
+use super::dom::{element, text, whitespace};
+use super::dom::{Attributes, NodeId, XmlTree};
 use fxhash::FxHashMap;
-use super::dom::{XmlTree, NodeId, Attributes};
-use super::dom::{text, element, whitespace};
 
 /// Layout recurses once per level of the tree, on threads with a small stack. Books nest a few
 /// tens of elements at most.
@@ -14,10 +14,7 @@ pub struct XmlParser<'a> {
 
 impl<'a> XmlParser<'a> {
     pub fn new(input: &str) -> XmlParser<'_> {
-        XmlParser {
-            input,
-            offset: 0,
-        }
+        XmlParser { input, offset: 0 }
     }
 
     fn eof(&self) -> bool {
@@ -38,7 +35,10 @@ impl<'a> XmlParser<'a> {
         }
     }
 
-    fn advance_while<F>(&mut self, test: F) where F: FnMut(&char) -> bool {
+    fn advance_while<F>(&mut self, test: F)
+    where
+        F: FnMut(&char) -> bool,
+    {
         for c in self.input[self.offset..].chars().take_while(test) {
             self.offset += c.len_utf8();
         }
@@ -78,7 +78,12 @@ impl<'a> XmlParser<'a> {
     /// Appends the element to `parent_id`. When its content follows, returns where it goes: in
     /// the element, or still in `parent_id` if `nest` is false, the element then being left out
     /// unless it shows something by itself.
-    fn parse_element(&mut self, tree: &mut XmlTree, parent_id: NodeId, nest: bool) -> Option<NodeId> {
+    fn parse_element(
+        &mut self,
+        tree: &mut XmlTree,
+        parent_id: NodeId,
+        nest: bool,
+    ) -> Option<NodeId> {
         let offset = self.offset;
         self.advance_while(|&c| c != '>' && c != '/' && !c.is_xml_whitespace());
         let name = &self.input[offset..self.offset];
@@ -90,7 +95,7 @@ impl<'a> XmlParser<'a> {
                 tree.get_mut(parent_id)
                     .append(element(name, offset - 1, attributes));
                 None
-            },
+            }
             Some('>') => {
                 self.advance(1);
                 Some(if nest {
@@ -104,12 +109,11 @@ impl<'a> XmlParser<'a> {
                     }
                     // Without a place to break the line, images in a row would not be laid out.
                     if local_name == "img" {
-                        tree.get_mut(parent_id)
-                            .append(whitespace(" ", offset - 1));
+                        tree.get_mut(parent_id).append(whitespace(" ", offset - 1));
                     }
                     parent_id
                 })
-            },
+            }
             _ => None,
         }
     }
@@ -144,35 +148,35 @@ impl<'a> XmlParser<'a> {
                         Some('?') => {
                             self.advance(1);
                             self.advance_until("?>");
-                        },
+                        }
                         Some('!') => {
                             self.advance(1);
                             match self.next() {
                                 Some('-') => {
                                     self.advance(2);
                                     self.advance_until("-->");
-                                },
+                                }
                                 Some('[') => {
                                     self.advance(1);
                                     self.advance_until("]]>");
-                                },
+                                }
                                 _ => {
                                     self.advance_while(|&c| c != '>');
                                     self.advance(1);
                                 }
                             }
-                        },
+                        }
                         _ => {
                             let nest = open.len() <= MAX_DEPTH;
                             open.extend(self.parse_element(tree, parent_id, nest));
-                        },
+                        }
                     }
-                },
+                }
                 Some(..) => {
                     self.advance_while(|&c| c != '<');
                     tree.get_mut(parent_id)
                         .append(text(&self.input[offset..self.offset], offset));
-                },
+                }
                 None => break,
             }
         }
@@ -230,8 +234,7 @@ mod tests {
     fn test_inbetween_space() {
         let text = "<a><b>x</b> <c>y</c></a>";
         let xml = XmlParser::new(text).parse();
-        let child = xml.root().first_child().unwrap()
-                       .children().nth(1);
+        let child = xml.root().first_child().unwrap().children().nth(1);
         assert_eq!(child.map(|c| c.text()), Some(" ".to_string()));
     }
 

@@ -43,5 +43,10 @@ pub trait Firmware {
     /// The latest release for this device; None if there is none.
     fn latest(&self) -> Result<Option<Offer>, UpdateError>;
     /// Downloads the package of `offer` to `dest`; `progress` gets the bytes written so far.
-    fn download(&self, offer: &Offer, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<Downloaded, UpdateError>;
+    fn download(
+        &self,
+        offer: &Offer,
+        dest: &Path,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<Downloaded, UpdateError>;
 }

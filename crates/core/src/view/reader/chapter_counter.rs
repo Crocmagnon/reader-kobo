@@ -1,11 +1,11 @@
 //! Shared EPUB layout settings and bounded chapter lookahead for readers
 //! with whole-book pagination disabled.
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, mpsc};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
-use crate::document::{Document, Location, TocEntry, epub::EpubDocument};
+use crate::document::{epub::EpubDocument, Document, Location, TocEntry};
 use crate::metadata::TextAlign;
 use crate::settings::DEFAULT_FONT_FAMILY;
 use crate::view::{Event, Hub, Id};
@@ -32,7 +32,9 @@ pub(super) struct Layout {
 
 impl Layout {
     pub(super) fn open(&self) -> Option<EpubDocument> {
-        self.try_open().map_err(|error| eprintln!("{}: {error:#}", self.path.display())).ok()
+        self.try_open()
+            .map_err(|error| eprintln!("{}: {error:#}", self.path.display()))
+            .ok()
     }
 
     pub(super) fn try_open(&self) -> anyhow::Result<EpubDocument> {
@@ -87,20 +89,28 @@ impl Worker {
             }
             let result = document.as_mut().and_then(|doc| {
                 doc.set_layout_cancel_token(Some(cancel.clone()));
-                if !current() { return None; }
+                if !current() {
+                    return None;
+                }
                 doc.resolve_location(Location::Exact(request.page))?;
-                if !current() { return None; }
+                if !current() {
+                    return None;
+                }
                 doc.chapter_turns(request.page, &request.toc, request.extra_files)
             });
             // Even a cancelled count can have completed spines. Publish those
             // and release their reservations before waiting for another request.
-            if let Some(doc) = &mut document { doc.flush_layout_cache(); }
+            if let Some(doc) = &mut document {
+                doc.flush_layout_cache();
+            }
             result
         })
     }
 
     fn spawn<F>(reader: Id, hub: Hub, mut count: F) -> Self
-    where F: FnMut(&Request, &dyn Fn() -> bool, &Arc<AtomicBool>) -> Option<usize> + Send + 'static {
+    where
+        F: FnMut(&Request, &dyn Fn() -> bool, &Arc<AtomicBool>) -> Option<usize> + Send + 'static,
+    {
         let (sender, receiver) = mpsc::channel::<Job>();
         let latest = Arc::new(AtomicU64::new(0));
         let running = Arc::new(AtomicBool::new(true));
@@ -110,23 +120,44 @@ impl Worker {
             // On Kobo, keep foreground navigation responsive even during an
             // uninterruptible parser or paragraph-breaker call.
             #[cfg(target_os = "linux")]
-            unsafe { libc::nice(10); }
+            unsafe {
+                libc::nice(10);
+            }
             while let Ok(mut job) = receiver.recv() {
                 // Rapid page turns/reflows only need the newest queued request.
-                for newer in receiver.try_iter() { job = newer; }
+                for newer in receiver.try_iter() {
+                    job = newer;
+                }
                 let request = &job.request;
-                let current = || worker_running.load(Ordering::Relaxed)
-                    && worker_latest.load(Ordering::Relaxed) == request.generation
-                    && !job.cancel.load(Ordering::Relaxed);
-                if !worker_running.load(Ordering::Relaxed) { break; }
-                if !current() { continue; }
+                let current = || {
+                    worker_running.load(Ordering::Relaxed)
+                        && worker_latest.load(Ordering::Relaxed) == request.generation
+                        && !job.cancel.load(Ordering::Relaxed)
+                };
+                if !worker_running.load(Ordering::Relaxed) {
+                    break;
+                }
+                if !current() {
+                    continue;
+                }
                 let turns = count(request, &current, &job.cancel);
                 if current() {
-                    hub.send(Event::ChapterTurnsReady(reader, request.generation, request.page, turns)).ok();
+                    hub.send(Event::ChapterTurnsReady(
+                        reader,
+                        request.generation,
+                        request.page,
+                        turns,
+                    ))
+                    .ok();
                 }
             }
         });
-        Self { sender, latest, running, active_cancel: Mutex::new(None) }
+        Self {
+            sender,
+            latest,
+            running,
+            active_cancel: Mutex::new(None),
+        }
     }
 
     pub fn request(&self, request: Request) {
@@ -167,14 +198,25 @@ mod tests {
             generation,
             page: generation as usize,
             layout: Layout {
-                path: PathBuf::new(), cache_root: PathBuf::new(), dims: (600, 800), dpi: 150,
-                font_size: 12.0, font_family: DEFAULT_FONT_FAMILY.to_string(),
-                font_path: "fonts".to_string(), margin_width: 4, margin_applied: true,
-                progress_bar: true, line_height: 1.2, text_align: TextAlign::Justify,
-                hyphen_penalty: 50, stretch_tolerance: 2.0,
-                ignore_document_css: false, extra_css: String::new(),
+                path: PathBuf::new(),
+                cache_root: PathBuf::new(),
+                dims: (600, 800),
+                dpi: 150,
+                font_size: 12.0,
+                font_family: DEFAULT_FONT_FAMILY.to_string(),
+                font_path: "fonts".to_string(),
+                margin_width: 4,
+                margin_applied: true,
+                progress_bar: true,
+                line_height: 1.2,
+                text_align: TextAlign::Justify,
+                hyphen_penalty: 50,
+                stretch_tolerance: 2.0,
+                ignore_document_css: false,
+                extra_css: String::new(),
             },
-            toc: Vec::new(), extra_files: 2,
+            toc: Vec::new(),
+            extra_files: 2,
         }
     }
 
@@ -201,8 +243,10 @@ mod tests {
         assert!(first_cancel.load(Ordering::Relaxed));
         release.send(()).unwrap();
         assert_eq!(entered.recv_timeout(Duration::from_secs(2)).unwrap(), 3);
-        assert!(matches!(results.recv_timeout(Duration::from_secs(2)).unwrap(),
-            Event::ChapterTurnsReady(42, 3, 3, Some(13))));
+        assert!(matches!(
+            results.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Event::ChapterTurnsReady(42, 3, 3, Some(13))
+        ));
         assert!(results.try_recv().is_err());
     }
 
@@ -222,7 +266,10 @@ mod tests {
         worker.invalidate();
         release.send(()).unwrap();
         drop(worker);
-        assert!(matches!(results.recv_timeout(Duration::from_secs(2)), Err(mpsc::RecvTimeoutError::Disconnected)));
+        assert!(matches!(
+            results.recv_timeout(Duration::from_secs(2)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
     }
 
     #[test]
@@ -240,6 +287,9 @@ mod tests {
         entered.recv_timeout(Duration::from_secs(2)).unwrap();
         drop(worker);
         release.send(()).unwrap();
-        assert!(matches!(results.recv_timeout(Duration::from_secs(2)), Err(mpsc::RecvTimeoutError::Disconnected)));
+        assert!(matches!(
+            results.recv_timeout(Duration::from_secs(2)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        ));
     }
 }

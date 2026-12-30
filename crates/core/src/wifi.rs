@@ -1,6 +1,6 @@
-use std::time::{Duration, Instant};
-use serde::{Serialize, Deserialize};
 use crate::settings::Settings;
+use serde::{Deserialize, Serialize};
+use std::time::{Duration, Instant};
 
 /// Where the user wants the Wi-Fi radio: always on, switched on when something needs it, or never.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -11,7 +11,6 @@ pub enum WifiMode {
     OnDemand,
     Off,
 }
-
 
 /// The radio's actual state, as read on the machine.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,16 +59,35 @@ pub struct WifiManager {
 
 impl WifiManager {
     /// A radio already on is adopted as switched on on demand.
-    pub fn new(mode: WifiMode, idle_off: Duration, radio: Radio, now: Instant) -> (Self, Option<Action>) {
-        let mut manager = WifiManager { mode, idle_off, radio, uses: 0, last_use: now, epoch: 0, suspended: false, off_when_free: false };
+    pub fn new(
+        mode: WifiMode,
+        idle_off: Duration,
+        radio: Radio,
+        now: Instant,
+    ) -> (Self, Option<Action>) {
+        let mut manager = WifiManager {
+            mode,
+            idle_off,
+            radio,
+            uses: 0,
+            last_use: now,
+            epoch: 0,
+            suspended: false,
+            off_when_free: false,
+        };
         let action = manager.switch_on_if_always();
         (manager, action)
     }
 
     /// `new` with the mode and idle delay read from the settings.
-    pub fn from_settings(settings: &Settings, radio: Radio, now: Instant) -> (Self, Option<Action>) {
+    pub fn from_settings(
+        settings: &Settings,
+        radio: Radio,
+        now: Instant,
+    ) -> (Self, Option<Action>) {
         // An infinite or huge delay never switches off; a negative or NaN one at once.
-        let idle_off = Duration::try_from_secs_f32(settings.wifi_idle_off.max(0.0) * 60.0).unwrap_or(Duration::MAX);
+        let idle_off = Duration::try_from_secs_f32(settings.wifi_idle_off.max(0.0) * 60.0)
+            .unwrap_or(Duration::MAX);
         Self::new(settings.wifi, idle_off, radio, now)
     }
 
@@ -97,7 +115,7 @@ impl WifiManager {
             Radio::Off if self.may_switch_on(use_) => {
                 self.radio = Radio::On;
                 Some(Action::SwitchOn)
-            },
+            }
             Radio::Off => return Err(Denied),
         };
         self.uses += 1;
@@ -124,7 +142,8 @@ impl WifiManager {
     }
 
     pub fn tick(&mut self, now: Instant) -> Option<Action> {
-        let idle = self.mode != WifiMode::Always && now.duration_since(self.last_use) >= self.idle_off;
+        let idle =
+            self.mode != WifiMode::Always && now.duration_since(self.last_use) >= self.idle_off;
         if self.uses > 0 || !(idle || self.off_when_free) {
             return None;
         }
@@ -177,7 +196,12 @@ pub struct Lease(Option<u32>);
 
 impl Lease {
     /// Starts a use, unless this lease already holds one.
-    pub fn take(&mut self, wifi: &mut WifiManager, use_: Use, now: Instant) -> Result<Option<Action>, Denied> {
+    pub fn take(
+        &mut self,
+        wifi: &mut WifiManager,
+        use_: Use,
+        now: Instant,
+    ) -> Result<Option<Action>, Denied> {
         if self.0 == Some(wifi.epoch) {
             return Ok(None);
         }
@@ -199,8 +223,13 @@ impl Lease {
 /// usual wireless-extensions scale (dBm + 110, capped at 70). `None` when the interface or the
 /// value is missing.
 pub fn signal_level(proc_net_wireless: &str, interface: &str) -> Option<u8> {
-    let rest = proc_net_wireless.lines().find_map(|l| l.trim_start().strip_prefix(interface)?.strip_prefix(':'))?;
-    let mut columns = rest.split_whitespace().skip(1).map(|c| c.trim_end_matches('.').parse::<f32>());
+    let rest = proc_net_wireless
+        .lines()
+        .find_map(|l| l.trim_start().strip_prefix(interface)?.strip_prefix(':'))?;
+    let mut columns = rest
+        .split_whitespace()
+        .skip(1)
+        .map(|c| c.trim_end_matches('.').parse::<f32>());
     let mut quality = columns.next()?.ok()?;
     if quality == 0.0 {
         if let Some(dbm) = columns.next().and_then(Result::ok).and_then(level_dbm) {
@@ -231,7 +260,6 @@ pub fn has_default_route(proc_net_route: &str, interface: &str) -> bool {
         f.next() == Some(interface) && f.next() == Some("00000000")
     })
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -422,7 +450,8 @@ mod tests {
         assert_eq!(m.request(Use::Explicit, t0), Ok(Some(Action::Scan)));
     }
 
-    const WIRELESS: &str = "Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
+    const WIRELESS: &str =
+        "Inter-| sta-|   Quality        |   Discarded packets               | Missed | WE
  face | tus | link level noise |  nwid  crypt   frag  retry   misc | beacon | 22
  wlan0: 0000   54.  -56.  -256        0      0      0      0      0        0
 ";
@@ -450,8 +479,20 @@ mod tests {
     #[test]
     fn signal_from_level_when_quality_is_zero() {
         // Lines from the Libra Colour's info.log, both formats it printed.
-        assert_eq!(signal_level(" wlan0: 0000    0.  209.    0.       0      0      0      0      0        0\n", "wlan0"), Some(3));
-        assert_eq!(signal_level(" wlan0: 0000    0   210     0        0      0      0      0      0        0\n", "wlan0"), Some(3));
+        assert_eq!(
+            signal_level(
+                " wlan0: 0000    0.  209.    0.       0      0      0      0      0        0\n",
+                "wlan0"
+            ),
+            Some(3)
+        );
+        assert_eq!(
+            signal_level(
+                " wlan0: 0000    0   210     0        0      0      0      0      0        0\n",
+                "wlan0"
+            ),
+            Some(3)
+        );
         let gen4m = |level: &str| WIRELESS.replace("54.  -56.", &format!("0.  {level}"));
         assert_eq!(signal_level(&gen4m("190."), "wlan0"), Some(2));
         assert_eq!(signal_level(&gen4m("165."), "wlan0"), Some(1));
@@ -468,7 +509,8 @@ mod tests {
         assert_eq!(signal_level(" wlan0: 0000", "wlan0"), None);
     }
 
-    const ROUTE: &str = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT
+    const ROUTE: &str =
+        "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT
 wlan0\t00000000\t0100A8C0\t0003\t0\t0\t0\t00000000\t0\t0\t0
 wlan0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
 ";
@@ -476,7 +518,11 @@ wlan0\t0000A8C0\t00000000\t0001\t0\t0\t0\t00FFFFFF\t0\t0\t0
     #[test]
     fn default_route() {
         assert!(has_default_route(ROUTE, "wlan0"));
-        let link_only: String = ROUTE.lines().filter(|l| !l.contains("\t00000000\t0100")).collect::<Vec<_>>().join("\n");
+        let link_only: String = ROUTE
+            .lines()
+            .filter(|l| !l.contains("\t00000000\t0100"))
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(!has_default_route(&link_only, "wlan0"));
         assert!(!has_default_route(ROUTE, "eth0"));
         assert!(!has_default_route("", "wlan0"));

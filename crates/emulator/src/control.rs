@@ -23,24 +23,24 @@
 //!
 //! Coordinates are framebuffer pixels.
 
+use plato_core::context::Context;
+use plato_core::geom::{Point, Rectangle};
+use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
+use plato_core::pt;
+use plato_core::view::common::{locate, locate_by_id};
+use plato_core::view::dialog::Dialog;
+use plato_core::view::home::Home;
+use plato_core::view::intermission::Intermission;
+use plato_core::view::notification::{Band, Notification};
+use plato_core::view::reader::Reader;
+use plato_core::view::{View, ViewId};
+use plato_core::wifi::Radio;
+use serde_json::json;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
-use plato_core::input::{DeviceEvent, FingerStatus, ButtonCode, ButtonStatus};
-use plato_core::geom::{Point, Rectangle};
-use plato_core::pt;
-use plato_core::context::Context;
-use plato_core::view::{View, ViewId};
-use plato_core::view::common::{locate, locate_by_id};
-use plato_core::view::intermission::Intermission;
-use plato_core::view::notification::{Band, Notification};
-use plato_core::wifi::Radio;
-use plato_core::view::dialog::Dialog;
-use plato_core::view::home::Home;
-use plato_core::view::reader::Reader;
-use serde_json::json;
 
 /// What only the main loop can answer.
 pub enum Query {
@@ -53,15 +53,31 @@ pub enum Query {
 pub type Request = (Query, Sender<Result<String, String>>);
 
 /// Answers a query about the screen on the main loop; `sleep` as in `state`.
-pub fn answer(query: Query, view: &dyn View, sleep: Option<&str>, context: &mut Context) -> Result<String, String> {
+pub fn answer(
+    query: Query,
+    view: &dyn View,
+    sleep: Option<&str>,
+    context: &mut Context,
+) -> Result<String, String> {
     match query {
-        Query::Shot(path) => context.fb.save(&path).map(|_| path).map_err(|e| e.to_string()),
+        Query::Shot(path) => context
+            .fb
+            .save(&path)
+            .map(|_| path)
+            .map_err(|e| e.to_string()),
         Query::State => {
             let mut state = state(view, context);
             let banner = |edge| {
-                let (index, banner) = view.children().iter().enumerate()
-                    .find_map(|(i, child)| child.downcast_ref::<Notification>().filter(|n| n.edge() == edge).map(|n| (i, n)))?;
-                let hidden = view.children()[index + 1..].iter().any(|child| child.rect().contains(banner.rect()));
+                let (index, banner) =
+                    view.children().iter().enumerate().find_map(|(i, child)| {
+                        child
+                            .downcast_ref::<Notification>()
+                            .filter(|n| n.edge() == edge)
+                            .map(|n| (i, n))
+                    })?;
+                let hidden = view.children()[index + 1..]
+                    .iter()
+                    .any(|child| child.rect().contains(banner.rect()));
                 (!hidden).then(|| banner.text())
             };
             state["notification"] = json!(banner(Band::Bottom));
@@ -78,7 +94,7 @@ pub fn answer(query: Query, view: &dyn View, sleep: Option<&str>, context: &mut 
                 Radio::Connected(_) => "connected",
             });
             Ok(state.to_string())
-        },
+        }
         Query::NetUp { .. } => Err("netup is handled by the platform".to_string()),
     }
 }
@@ -88,7 +104,11 @@ fn state(view: &dyn View, context: &Context) -> serde_json::Value {
     if let Some(home) = view.downcast_ref::<Home>() {
         let titles: Vec<_> = home.visible_books().iter().map(|i| &i.title).collect();
         let (_, dirs) = context.library.list(&context.library.home, None, true);
-        let dirs: Vec<_> = dirs.iter().filter_map(|d| d.file_name()).map(|d| d.to_string_lossy()).collect();
+        let dirs: Vec<_> = dirs
+            .iter()
+            .filter_map(|d| d.file_name())
+            .map(|d| d.to_string_lossy())
+            .collect();
         json!({"view": "home", "status": status, "titles": titles, "dirs": dirs})
     } else if let Some(reader) = view.downcast_ref::<Reader>() {
         let (path, page, pages) = reader.location();
@@ -145,18 +165,34 @@ fn serve(stream: UnixStream, ty: Sender<DeviceEvent>, queries: Sender<Request>, 
     }
 }
 
-fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: Instant) -> Result<String, String> {
+fn run(
+    line: &str,
+    ty: &Sender<DeviceEvent>,
+    queries: &Sender<Request>,
+    start: Instant,
+) -> Result<String, String> {
     let words: Vec<&str> = line.split_whitespace().collect();
     let num = |i: usize| -> Result<i32, String> {
-        words.get(i).ok_or(format!("missing argument {}", i))?
-             .parse::<i32>().map_err(|e| e.to_string())
+        words
+            .get(i)
+            .ok_or(format!("missing argument {}", i))?
+            .parse::<i32>()
+            .map_err(|e| e.to_string())
     };
     let opt_ms = |i: usize, default: u64| -> Result<u64, String> {
-        words.get(i).map_or(Ok(default), |w| w.parse::<u64>().map_err(|e| e.to_string()))
+        words
+            .get(i)
+            .map_or(Ok(default), |w| w.parse::<u64>().map_err(|e| e.to_string()))
     };
     let now = || start.elapsed().as_secs_f64();
     let finger = |status, position: Point| {
-        ty.send(DeviceEvent::Finger { id: 0, status, position, time: now() }).ok();
+        ty.send(DeviceEvent::Finger {
+            id: 0,
+            status,
+            position,
+            time: now(),
+        })
+        .ok();
     };
     match words.first().copied() {
         Some("tap") => {
@@ -165,14 +201,14 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
             thread::sleep(Duration::from_millis(60));
             finger(FingerStatus::Up, p);
             Ok(String::new())
-        },
+        }
         Some("hold") => {
             let p = pt!(num(1)?, num(2)?);
             finger(FingerStatus::Down, p);
             thread::sleep(Duration::from_millis(opt_ms(3, 1500)?));
             finger(FingerStatus::Up, p);
             Ok(String::new())
-        },
+        }
         Some("swipe") => {
             let (a, b) = (pt!(num(1)?, num(2)?), pt!(num(3)?, num(4)?));
             let steps = 10;
@@ -181,10 +217,17 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
             for i in 1..=steps {
                 thread::sleep(pause);
                 let p = pt!(a.x + (b.x - a.x) * i / steps, a.y + (b.y - a.y) * i / steps);
-                finger(if i == steps { FingerStatus::Up } else { FingerStatus::Motion }, p);
+                finger(
+                    if i == steps {
+                        FingerStatus::Up
+                    } else {
+                        FingerStatus::Motion
+                    },
+                    p,
+                );
             }
             Ok(String::new())
-        },
+        }
         Some("button") => {
             let code = match words.get(1).copied() {
                 Some("forward") => ButtonCode::Forward,
@@ -194,11 +237,21 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
                 Some("home") => ButtonCode::Home,
                 other => return Err(format!("unknown button {:?}", other)),
             };
-            ty.send(DeviceEvent::Button { time: now(), code, status: ButtonStatus::Pressed }).ok();
+            ty.send(DeviceEvent::Button {
+                time: now(),
+                code,
+                status: ButtonStatus::Pressed,
+            })
+            .ok();
             thread::sleep(Duration::from_millis(opt_ms(2, 80)?));
-            ty.send(DeviceEvent::Button { time: now(), code, status: ButtonStatus::Released }).ok();
+            ty.send(DeviceEvent::Button {
+                time: now(),
+                code,
+                status: ButtonStatus::Released,
+            })
+            .ok();
             Ok(String::new())
-        },
+        }
         Some("rotate") => {
             let n = num(1)?;
             if !(0..4).contains(&n) {
@@ -206,11 +259,11 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
             }
             ty.send(DeviceEvent::RotateScreen(n as i8)).ok();
             Ok(String::new())
-        },
+        }
         Some("shot") => {
             let path = words.get(1).ok_or("missing path")?.to_string();
             ask(queries, Query::Shot(path))
-        },
+        }
         Some("state") => ask(queries, Query::State),
         Some("netup") => {
             let hold = match words.get(1).copied() {
@@ -219,7 +272,7 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
                 other => return Err(format!("netup takes hold or release, not {:?}", other)),
             };
             ask(queries, Query::NetUp { hold })
-        },
+        }
         other => Err(format!("unknown command {:?}", other)),
     }
 }
@@ -227,5 +280,6 @@ fn run(line: &str, ty: &Sender<DeviceEvent>, queries: &Sender<Request>, start: I
 fn ask(queries: &Sender<Request>, query: Query) -> Result<String, String> {
     let (tx, rx) = mpsc::channel();
     queries.send((query, tx)).map_err(|e| e.to_string())?;
-    rx.recv_timeout(Duration::from_secs(25)).map_err(|e| e.to_string())?
+    rx.recv_timeout(Duration::from_secs(25))
+        .map_err(|e| e.to_string())?
 }

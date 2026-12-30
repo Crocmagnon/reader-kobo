@@ -1,33 +1,33 @@
-pub mod pdf;
 pub mod epub;
 pub mod html;
+pub mod pdf;
 
 mod mupdf_sys;
 
-use std::env;
-use std::process::Command;
-use std::path::Path;
-use std::fs::{self, File};
-use std::ffi::OsStr;
-use std::collections::BTreeSet;
-use std::os::unix::fs::FileExt;
-use anyhow::{Error, format_err};
-use regex::Regex;
+use self::epub::EpubDocument;
+use self::html::HtmlDocument;
+use self::pdf::PdfOpener;
+use crate::device::CURRENT_DEVICE;
+use crate::framebuffer::Pixmap;
+use crate::geom::{Boundary, CycleDir, Point};
+use crate::metadata::{Annotation, TextAlign};
+use crate::settings::INTERNAL_CARD_ROOT;
+use anyhow::{format_err, Error};
+use fxhash::FxHashMap;
 use nix::sys::statvfs;
 #[cfg(target_os = "linux")]
 use nix::sys::sysinfo;
-use fxhash::FxHashMap;
-use unicode_normalization::UnicodeNormalization;
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+use std::env;
+use std::ffi::OsStr;
+use std::fs::{self, File};
+use std::os::unix::fs::FileExt;
+use std::path::Path;
+use std::process::Command;
 use unicode_normalization::char::is_combining_mark;
-use serde::{Serialize, Deserialize};
-use self::pdf::PdfOpener;
-use self::epub::EpubDocument;
-use self::html::HtmlDocument;
-use crate::geom::{Boundary, CycleDir, Point};
-use crate::metadata::{TextAlign, Annotation};
-use crate::framebuffer::Pixmap;
-use crate::settings::INTERNAL_CARD_ROOT;
-use crate::device::CURRENT_DEVICE;
+use unicode_normalization::UnicodeNormalization;
 
 pub const BYTES_PER_PAGE: f64 = 2048.0;
 
@@ -61,11 +61,19 @@ pub fn scaled_page(page: usize, count: usize, new_count: usize) -> usize {
 /// backwards at each rotation, so the location the reader first had is kept as
 /// an anchor for as long as the reader stays on the page it produced. Returns
 /// the new position and the anchor to pass to the next call.
-pub fn relayout_position(doc: &mut dyn Document, current: usize, pages_count: usize,
-                         anchor: Option<RelayoutAnchor>) -> (usize, Option<RelayoutAnchor>) {
+pub fn relayout_position(
+    doc: &mut dyn Document,
+    current: usize,
+    pages_count: usize,
+    anchor: Option<RelayoutAnchor>,
+) -> (usize, Option<RelayoutAnchor>) {
     let anchor = match anchor {
         Some(anchor) if anchor.page == current => anchor,
-        _ => RelayoutAnchor { location: current, pages_count, page: current },
+        _ => RelayoutAnchor {
+            location: current,
+            pages_count,
+            page: current,
+        },
     };
     let new_count = doc.pages_count();
     let target = if doc.has_synthetic_page_numbers() {
@@ -73,8 +81,16 @@ pub fn relayout_position(doc: &mut dyn Document, current: usize, pages_count: us
     } else {
         scaled_page(anchor.location, anchor.pages_count, new_count)
     };
-    let new = doc.resolve_location(Location::Exact(target)).unwrap_or(current);
-    (new, Some(RelayoutAnchor { page: new, ..anchor }))
+    let new = doc
+        .resolve_location(Location::Exact(target))
+        .unwrap_or(current);
+    (
+        new,
+        Some(RelayoutAnchor {
+            page: new,
+            ..anchor
+        }),
+    )
 }
 
 /// Position to record for the page at offset `current`: `saved`, an earlier one, if it falls on
@@ -87,7 +103,8 @@ pub fn relayout_position(doc: &mut dyn Document, current: usize, pages_count: us
 pub fn kept_position(doc: &mut dyn Document, saved: usize, current: usize) -> usize {
     // Resolving a position in another file would lay that file out, which can take seconds.
     let on_the_page = |doc: &mut dyn Document| {
-        doc.same_file(saved, current) && doc.resolve_location(Location::Exact(saved)) == Some(current)
+        doc.same_file(saved, current)
+            && doc.resolve_location(Location::Exact(saved)) == Some(current)
     };
     if saved == current || on_the_page(doc) {
         saved
@@ -158,9 +175,13 @@ pub struct Neighbors {
     pub has_next_page: bool,
 }
 
-pub trait Document: Send+Sync {
+pub trait Document: Send + Sync {
     /// Only background layout workers set this; ordinary reading stays uncancellable.
-    fn set_layout_cancel_token(&mut self, _token: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>) {}
+    fn set_layout_cancel_token(
+        &mut self,
+        _token: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) {
+    }
     fn dims(&self, index: usize) -> Option<(f32, f32)>;
     fn pages_count(&self) -> usize;
 
@@ -172,26 +193,59 @@ pub trait Document: Send+Sync {
             _ => None,
         }
     }
-    fn chapter<'a>(&mut self, offset: usize, toc: &'a [TocEntry]) -> Option<(&'a TocEntry, f32, f32)>;
+    fn chapter<'a>(
+        &mut self,
+        offset: usize,
+        toc: &'a [TocEntry],
+    ) -> Option<(&'a TocEntry, f32, f32)>;
     /// Exact additional turns, allowing at most max_extra_files uncached continuation or boundary layouts.
-    fn chapter_turns(&mut self, _offset: usize, _toc: &[TocEntry], _max_extra_files: usize) -> Option<usize> { None }
+    fn chapter_turns(
+        &mut self,
+        _offset: usize,
+        _toc: &[TocEntry],
+        _max_extra_files: usize,
+    ) -> Option<usize> {
+        None
+    }
     /// Rendered spine and page, both zero-based. Never paginate for the footer.
-    fn rendered_position(&self, _offset: usize) -> Option<(usize, usize)> { None }
-    fn cached_page_index(&mut self, _toc: &[TocEntry]) -> Option<epub::PageIndex> { None }
+    fn rendered_position(&self, _offset: usize) -> Option<(usize, usize)> {
+        None
+    }
+    fn cached_page_index(&mut self, _toc: &[TocEntry]) -> Option<epub::PageIndex> {
+        None
+    }
     /// Cheap conservative predictor; may read source metadata, never paginates.
-    fn pending_layout_bytes(&mut self, _loc: Location, _toc: &[TocEntry], _max_extra_files: usize) -> usize { 0 }
+    fn pending_layout_bytes(
+        &mut self,
+        _loc: Location,
+        _toc: &[TocEntry],
+        _max_extra_files: usize,
+    ) -> usize {
+        0
+    }
 
     /// Whether the two offsets are in the same file of the document, each file being laid out
     /// on its own. Never lays out.
-    fn same_file(&self, _a: usize, _b: usize) -> bool { true }
-    fn chapter_relative<'a>(&mut self, offset: usize, dir: CycleDir, toc: &'a [TocEntry]) -> Option<&'a TocEntry>;
+    fn same_file(&self, _a: usize, _b: usize) -> bool {
+        true
+    }
+    fn chapter_relative<'a>(
+        &mut self,
+        offset: usize,
+        dir: CycleDir,
+        toc: &'a [TocEntry],
+    ) -> Option<&'a TocEntry>;
     fn words(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     fn lines(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     fn links(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     /// The HTML of the note that `uri`, a link found on the page at `offset`, points to, if it is one.
-    fn note_html(&mut self, _offset: usize, _uri: &str) -> Option<FootnoteContent> { None }
+    fn note_html(&mut self, _offset: usize, _uri: &str) -> Option<FootnoteContent> {
+        None
+    }
     /// The bytes of the file at `path` in the document's archive.
-    fn fetch_image(&mut self, _path: &str) -> Option<Vec<u8>> { None }
+    fn fetch_image(&mut self, _path: &str) -> Option<Vec<u8>> {
+        None
+    }
     fn images(&mut self, loc: Location) -> Option<(Vec<Boundary>, usize)>;
     /// The path and bytes of the image drawn under `point`, in the coordinates of the page at `loc`.
     fn image_at(&mut self, _loc: Location, _point: Point) -> Option<(String, Vec<u8>)> {
@@ -203,9 +257,13 @@ pub trait Document: Send+Sync {
     fn record_layout_use(&mut self, _opening: bool) {}
     fn flush_layout_cache(&mut self) {}
     /// Speculative navigation may decline work that would delay foreground use.
-    fn prefetch_neighbor(&mut self, loc: Location) -> Option<usize> { self.resolve_location(loc) }
+    fn prefetch_neighbor(&mut self, loc: Location) -> Option<usize> {
+        self.resolve_location(loc)
+    }
     /// Navigation controls need existence, without forcing adjacent page layout.
-    fn has_neighbor(&mut self, loc: Location) -> bool { self.resolve_location(loc).is_some() }
+    fn has_neighbor(&mut self, loc: Location) -> bool {
+        self.resolve_location(loc).is_some()
+    }
     fn layout(&mut self, width: u32, height: u32, font_size: f32, dpi: u16);
     fn set_font_family(&mut self, family_name: &str, search_path: &str);
     fn set_font_weight(&mut self, _weight: f32) {}
@@ -215,9 +273,12 @@ pub trait Document: Send+Sync {
     fn set_hyphen_penalty(&mut self, hyphen_penalty: i32);
     fn set_stretch_tolerance(&mut self, stretch_tolerance: f32);
     fn set_ignore_document_css(&mut self, ignore: bool);
-    fn set_extra_css(&mut self, _text: &str) {
-    }
-    fn get_node_data_at(&mut self, _offset: usize, _chunk_size: usize) -> Option<(String, String, String, String)> {
+    fn set_extra_css(&mut self, _text: &str) {}
+    fn get_node_data_at(
+        &mut self,
+        _offset: usize,
+        _chunk_size: usize,
+    ) -> Option<(String, String, String, String)> {
         None
     }
 
@@ -241,10 +302,12 @@ pub trait Document: Send+Sync {
     }
 
     fn preview_pixmap(&mut self, width: f32, height: f32, samples: usize) -> Option<Pixmap> {
-        self.dims(0).and_then(|dims| {
-            let scale = (width / dims.0).min(height / dims.1);
-            self.pixmap(Location::Exact(0), scale, samples)
-        }).map(|(pixmap, _)| pixmap)
+        self.dims(0)
+            .and_then(|dims| {
+                let scale = (width / dims.0).min(height / dims.1);
+                self.pixmap(Location::Exact(0), scale, samples)
+            })
+            .map(|(pixmap, _)| pixmap)
     }
 
     fn resolve_location(&mut self, loc: Location) -> Option<usize> {
@@ -259,14 +322,14 @@ pub trait Document: Send+Sync {
                 } else {
                     Some(index)
                 }
-            },
+            }
             Location::Previous(index) => {
                 if index > 0 {
                     Some(index - 1)
                 } else {
                     None
                 }
-            },
+            }
             Location::Next(index) => {
                 if index < self.pages_count() - 1 {
                     Some(index + 1)
@@ -280,12 +343,11 @@ pub trait Document: Send+Sync {
 }
 
 pub fn file_kind<P: AsRef<Path>>(path: P) -> Option<String> {
-    path.as_ref().extension()
+    path.as_ref()
+        .extension()
         .and_then(OsStr::to_str)
         .map(str::to_lowercase)
-        .or_else(|| guess_kind(path.as_ref())
-                              .ok()
-                              .map(String::from))
+        .or_else(|| guess_kind(path.as_ref()).ok().map(String::from))
 }
 
 pub fn guess_kind<P: AsRef<Path>>(path: P) -> Result<&'static str, Error> {
@@ -318,12 +380,19 @@ impl HumanSize for u64 {
         let level = (value.max(1.0).log(SIZE_BASE).floor() as usize).min(3);
         let factor = value / (SIZE_BASE).powi(level as i32);
         let precision = level.saturating_sub(1 + factor.log(10.0).floor() as usize);
-        format!("{0:.1$} {2}", factor, precision, ['B', 'K', 'M', 'G'][level])
+        format!(
+            "{0:.1$} {2}",
+            factor,
+            precision,
+            ['B', 'K', 'M', 'G'][level]
+        )
     }
 }
 
 pub fn asciify(name: &str) -> String {
-    name.nfkd().filter(|&c| !is_combining_mark(c)).collect::<String>()
+    name.nfkd()
+        .filter(|&c| !is_combining_mark(c))
+        .collect::<String>()
         .replace('œ', "oe")
         .replace('Œ', "Oe")
         .replace('æ', "ae")
@@ -333,28 +402,21 @@ pub fn asciify(name: &str) -> String {
 }
 
 pub fn open<P: AsRef<Path>>(path: P) -> Option<Box<dyn Document>> {
-    file_kind(path.as_ref()).and_then(|k| {
-        match k.as_ref() {
-            "epub" => {
-                EpubDocument::new(&path)
-                             .map_err(|e| eprintln!("{}: {:#}.", path.as_ref().display(), e))
-                             .map(|d| Box::new(d) as Box<dyn Document>).ok()
-            },
-            "html" | "htm" => {
-                HtmlDocument::new(&path)
-                             .map_err(|e| eprintln!("{}: {:#}.", path.as_ref().display(), e))
-                             .map(|d| Box::new(d) as Box<dyn Document>).ok()
-            },
-            _ => {
-                PdfOpener::new().and_then(|mut o| {
-                    if matches!(k.as_ref(), "mobi" | "fb2" | "xps" | "txt") {
-                        o.load_user_stylesheet();
-                    }
-                    o.open(path)
-                     .map(|d| Box::new(d) as Box<dyn Document>)
-                })
-            },
-        }
+    file_kind(path.as_ref()).and_then(|k| match k.as_ref() {
+        "epub" => EpubDocument::new(&path)
+            .map_err(|e| eprintln!("{}: {:#}.", path.as_ref().display(), e))
+            .map(|d| Box::new(d) as Box<dyn Document>)
+            .ok(),
+        "html" | "htm" => HtmlDocument::new(&path)
+            .map_err(|e| eprintln!("{}: {:#}.", path.as_ref().display(), e))
+            .map(|d| Box::new(d) as Box<dyn Document>)
+            .ok(),
+        _ => PdfOpener::new().and_then(|mut o| {
+            if matches!(k.as_ref(), "mobi" | "fb2" | "xps" | "txt") {
+                o.load_user_stylesheet();
+            }
+            o.open(path).map(|d| Box::new(d) as Box<dyn Document>)
+        }),
     })
 }
 
@@ -381,10 +443,14 @@ impl From<TocLocation> for Location {
     }
 }
 
-pub fn annotations_as_html(annotations: &[Annotation], active_range: Option<(TextLocation, TextLocation)>) -> String {
+pub fn annotations_as_html(
+    annotations: &[Annotation],
+    active_range: Option<(TextLocation, TextLocation)>,
+) -> String {
     let mut buf = "<html>\n\t<head>\n\t\t<title>Annotations</title>\n\t\t\
                    <link rel=\"stylesheet\" type=\"text/css\" href=\"css/annotations.css\"/>\n\t\
-                   </head>\n\t<body>\n".to_string();
+                   </head>\n\t<body>\n"
+        .to_string();
     buf.push_str("\t\t<ul>\n");
     for annot in annotations {
         let mut note = annot.note.replace('<', "&lt;").replace('>', "&gt;");
@@ -397,9 +463,18 @@ pub fn annotations_as_html(annotations: &[Annotation], active_range: Option<(Tex
             text = format!("<b>{}</b>", text);
         }
         if note.is_empty() {
-            buf.push_str(&format!("\t\t<li><a href=\"@{}\">{}</a></li>\n", start.location(), text));
+            buf.push_str(&format!(
+                "\t\t<li><a href=\"@{}\">{}</a></li>\n",
+                start.location(),
+                text
+            ));
         } else {
-            buf.push_str(&format!("\t\t<li><a href=\"@{}\"><i>{}</i> — {}</a></li>\n", start.location(), note, text));
+            buf.push_str(&format!(
+                "\t\t<li><a href=\"@{}\"><i>{}</i> — {}</a></li>\n",
+                start.location(),
+                note,
+                text
+            ));
         }
     }
     buf.push_str("\t\t</ul>\n");
@@ -410,7 +485,8 @@ pub fn annotations_as_html(annotations: &[Annotation], active_range: Option<(Tex
 pub fn bookmarks_as_html(bookmarks: &BTreeSet<usize>, index: usize, synthetic: bool) -> String {
     let mut buf = "<html>\n\t<head>\n\t\t<title>Bookmarks</title>\n\t\t\
                    <link rel=\"stylesheet\" type=\"text/css\" href=\"css/bookmarks.css\"/>\n\t\
-                   </head>\n\t<body>\n".to_string();
+                   </head>\n\t<body>\n"
+        .to_string();
     buf.push_str("\t\t<ul>\n");
     for bkm in bookmarks {
         let mut text = if synthetic {
@@ -434,11 +510,22 @@ fn chapter(index: usize, pages_count: usize, toc: &[TocEntry]) -> Option<(&TocEn
     let mut chap_index = 0;
     let mut end_index = pages_count;
     chapter_aux(toc, index, &mut chap, &mut chap_index, &mut end_index);
-    chap.and_then(|c| Some((c, (index - chap_index) as f32 / (end_index - chap_index) as f32, (end_index - index) as f32)))
+    chap.and_then(|c| {
+        Some((
+            c,
+            (index - chap_index) as f32 / (end_index - chap_index) as f32,
+            (end_index - index) as f32,
+        ))
+    })
 }
 
-fn chapter_aux<'a>(toc: &'a [TocEntry], index: usize, chap: &mut Option<&'a TocEntry>,
-                   chap_index: &mut usize, end_index: &mut usize) {
+fn chapter_aux<'a>(
+    toc: &'a [TocEntry],
+    index: usize,
+    chap: &mut Option<&'a TocEntry>,
+    chap_index: &mut usize,
+    end_index: &mut usize,
+) {
     for entry in toc {
         if let Location::Exact(entry_index) = entry.location {
             if entry_index <= index && (chap.is_none() || entry_index > *chap_index) {
@@ -463,7 +550,11 @@ fn chapter_relative(index: usize, dir: CycleDir, toc: &[TocEntry]) -> Option<&To
     }
 }
 
-fn previous_chapter<'a>(chap: Option<&TocEntry>, index: usize, toc: &'a [TocEntry]) -> Option<&'a TocEntry> {
+fn previous_chapter<'a>(
+    chap: Option<&TocEntry>,
+    index: usize,
+    toc: &'a [TocEntry],
+) -> Option<&'a TocEntry> {
     for entry in toc.iter().rev() {
         let result = previous_chapter(chap, index, &entry.children);
         if result.is_some() {
@@ -474,7 +565,7 @@ fn previous_chapter<'a>(chap: Option<&TocEntry>, index: usize, toc: &'a [TocEntr
             if entry.index < chap.index {
                 if let Location::Exact(entry_index) = entry.location {
                     if entry_index != index {
-                        return Some(entry)
+                        return Some(entry);
                     }
                 }
             }
@@ -489,13 +580,17 @@ fn previous_chapter<'a>(chap: Option<&TocEntry>, index: usize, toc: &'a [TocEntr
     None
 }
 
-fn next_chapter<'a>(chap: Option<&TocEntry>, index: usize, toc: &'a [TocEntry]) -> Option<&'a TocEntry> {
+fn next_chapter<'a>(
+    chap: Option<&TocEntry>,
+    index: usize,
+    toc: &'a [TocEntry],
+) -> Option<&'a TocEntry> {
     for entry in toc {
         if let Some(chap) = chap {
             if entry.index > chap.index {
                 if let Location::Exact(entry_index) = entry.location {
                     if entry_index != index {
-                        return Some(entry)
+                        return Some(entry);
                     }
                 }
             }
@@ -531,32 +626,60 @@ pub fn chapter_from_uri<'a>(target_uri: &str, toc: &'a [TocEntry]) -> Option<&'a
 }
 
 const CPUINFO_KEYS: [&str; 3] = ["Processor", "Features", "Hardware"];
-const HWINFO_KEYS: [&str; 19] = ["CPU", "PCB", "DisplayPanel", "DisplayCtrl", "DisplayBusWidth",
-                                 "DisplayResolution", "FrontLight", "FrontLight_LEDrv", "FL_PWM",
-                                 "TouchCtrl", "TouchType", "Battery", "IFlash", "RamSize", "RamType",
-                                 "LightSensor", "HallSensor", "RSensor", "Wifi"];
+const HWINFO_KEYS: [&str; 19] = [
+    "CPU",
+    "PCB",
+    "DisplayPanel",
+    "DisplayCtrl",
+    "DisplayBusWidth",
+    "DisplayResolution",
+    "FrontLight",
+    "FrontLight_LEDrv",
+    "FL_PWM",
+    "TouchCtrl",
+    "TouchType",
+    "Battery",
+    "IFlash",
+    "RamSize",
+    "RamType",
+    "LightSensor",
+    "HallSensor",
+    "RSensor",
+    "Wifi",
+];
 
 pub fn sys_info_as_html() -> String {
     let mut buf = "<html>\n\t<head>\n\t\t<title>System Info</title>\n\t\t\
                    <link rel=\"stylesheet\" type=\"text/css\" \
-                   href=\"css/sysinfo.css\"/>\n\t</head>\n\t<body>\n".to_string();
+                   href=\"css/sysinfo.css\"/>\n\t</head>\n\t<body>\n"
+        .to_string();
 
     buf.push_str("\t\t<table>\n");
 
     buf.push_str("\t\t\t<tr>\n");
     buf.push_str("\t\t\t\t<td class=\"key\">Model name</td>\n");
-    buf.push_str(&format!("\t\t\t\t<td class=\"value\">{}</td>\n", CURRENT_DEVICE.model));
+    buf.push_str(&format!(
+        "\t\t\t\t<td class=\"value\">{}</td>\n",
+        CURRENT_DEVICE.model
+    ));
     buf.push_str("\t\t\t</tr>\n");
 
     buf.push_str("\t\t\t<tr>\n");
     buf.push_str("\t\t\t\t<td class=\"key\">Hardware</td>\n");
-    buf.push_str(&format!("\t\t\t\t<td class=\"value\">Mark {}</td>\n", CURRENT_DEVICE.mark()));
+    buf.push_str(&format!(
+        "\t\t\t\t<td class=\"value\">Mark {}</td>\n",
+        CURRENT_DEVICE.mark()
+    ));
     buf.push_str("\t\t\t</tr>\n");
     buf.push_str("\t\t\t<tr class=\"sep\"></tr>\n");
 
-    for (name, var) in [("Code name", "PRODUCT"),
-                         ("Model number", "MODEL_NUMBER"),
-                         ("Firmware version", "FIRMWARE_VERSION")].iter() {
+    for (name, var) in [
+        ("Code name", "PRODUCT"),
+        ("Model number", "MODEL_NUMBER"),
+        ("Firmware version", "FIRMWARE_VERSION"),
+    ]
+    .iter()
+    {
         if let Ok(value) = env::var(var) {
             buf.push_str("\t\t\t<tr>\n");
             buf.push_str(&format!("\t\t\t\t<td class=\"key\">{}</td>\n", name));
@@ -568,13 +691,15 @@ pub fn sys_info_as_html() -> String {
     buf.push_str("\t\t\t<tr class=\"sep\"></tr>\n");
 
     let output = Command::new("scripts/ip.sh")
-                         .output()
-                         .map_err(|e| eprintln!("Can't execute command: {:#}.", e))
-                         .ok();
+        .output()
+        .map_err(|e| eprintln!("Can't execute command: {:#}.", e))
+        .ok();
 
-    if let Some(stdout) = output.filter(|output| output.status.success())
-                                .and_then(|output| String::from_utf8(output.stdout).ok())
-                                .filter(|stdout| !stdout.is_empty()) {
+    if let Some(stdout) = output
+        .filter(|output| output.status.success())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .filter(|stdout| !stdout.is_empty())
+    {
         buf.push_str("\t\t\t<tr>\n");
         buf.push_str("\t\t\t\t<td>IP Address</td>\n");
         buf.push_str(&format!("\t\t\t\t<td>{}</td>\n", stdout));
@@ -587,7 +712,11 @@ pub fn sys_info_as_html() -> String {
         let total = info.blocks() as u64 * fbs;
         buf.push_str("\t\t\t<tr>\n");
         buf.push_str("\t\t\t\t<td>Storage (Free / Total)</td>\n");
-        buf.push_str(&format!("\t\t\t\t<td>{} / {}</td>\n", free.human_size(), total.human_size()));
+        buf.push_str(&format!(
+            "\t\t\t\t<td>{} / {}</td>\n",
+            free.human_size(),
+            total.human_size()
+        ));
         buf.push_str("\t\t\t</tr>\n");
     }
 
@@ -595,17 +724,21 @@ pub fn sys_info_as_html() -> String {
     if let Ok(info) = sysinfo::sysinfo() {
         buf.push_str("\t\t\t<tr>\n");
         buf.push_str("\t\t\t\t<td>Memory (Free / Total)</td>\n");
-        buf.push_str(&format!("\t\t\t\t<td>{} / {}</td>\n",
-                              info.ram_unused().human_size(),
-                              info.ram_total().human_size()));
+        buf.push_str(&format!(
+            "\t\t\t\t<td>{} / {}</td>\n",
+            info.ram_unused().human_size(),
+            info.ram_total().human_size()
+        ));
         buf.push_str("\t\t\t</tr>\n");
         let load = info.load_average();
         buf.push_str("\t\t\t<tr>\n");
         buf.push_str("\t\t\t\t<td>Load Average</td>\n");
-        buf.push_str(&format!("\t\t\t\t<td>{:.1}% {:.1}% {:.1}%</td>\n",
-                              load.0 * 100.0,
-                              load.1 * 100.0,
-                              load.2 * 100.0));
+        buf.push_str(&format!(
+            "\t\t\t\t<td>{:.1}% {:.1}% {:.1}%</td>\n",
+            load.0 * 100.0,
+            load.1 * 100.0,
+            load.2 * 100.0
+        ));
         buf.push_str("\t\t\t</tr>\n");
     }
 
@@ -615,7 +748,7 @@ pub fn sys_info_as_html() -> String {
         for line in info.lines() {
             if let Some(index) = line.find(':') {
                 let key = line[0..index].trim();
-                let value = line[index+1..].trim();
+                let value = line[index + 1..].trim();
                 if CPUINFO_KEYS.contains(&key) {
                     buf.push_str("\t\t\t<tr>\n");
                     buf.push_str(&format!("\t\t\t\t<td class=\"key\">{}</td>\n", key));
@@ -629,10 +762,10 @@ pub fn sys_info_as_html() -> String {
     buf.push_str("\t\t\t<tr class=\"sep\"></tr>\n");
 
     let output = Command::new("/bin/ntx_hwconfig")
-                         .args(&["-s", "/dev/mmcblk0"])
-                         .output()
-                         .map_err(|e| eprintln!("Can't execute command: {:#}.", e))
-                         .ok();
+        .args(&["-s", "/dev/mmcblk0"])
+        .output()
+        .map_err(|e| eprintln!("Can't execute command: {:#}.", e))
+        .ok();
 
     let mut map = FxHashMap::default();
 
@@ -660,10 +793,10 @@ pub fn sys_info_as_html() -> String {
 
 #[cfg(test)]
 mod page_number_tests {
-    use std::fs;
-    use super::*;
     use super::pdf::PdfOpener;
+    use super::*;
     use crate::reader_hub::test_support::TempDir;
+    use std::fs;
 
     #[test]
     fn a_page_number_keeps_its_place_in_another_page_count() {
@@ -683,7 +816,10 @@ mod page_number_tests {
     /// The numbers of the paragraphs starting on `page`.
     fn paragraphs(doc: &mut dyn Document, page: usize) -> Vec<usize> {
         let (words, _) = doc.words(Location::Exact(page)).unwrap();
-        words.iter().filter_map(|w| w.text.strip_prefix('#')?.parse().ok()).collect()
+        words
+            .iter()
+            .filter_map(|w| w.text.strip_prefix('#')?.parse().ok())
+            .collect()
     }
 
     #[test]
@@ -691,11 +827,19 @@ mod page_number_tests {
         let dir = TempDir::new("relayout-fb2");
         let path = dir.join("book.fb2");
         let body: String = (0..600)
-            .map(|n| format!("<p>#{n} the quick brown fox jumps over the lazy dog on its way home.</p>"))
+            .map(|n| {
+                format!("<p>#{n} the quick brown fox jumps over the lazy dog on its way home.</p>")
+            })
             .collect();
-        fs::write(&path, format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\
+        fs::write(
+            &path,
+            format!(
+                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
                   <FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\">\
-                  <body><section>{body}</section></body></FictionBook>")).unwrap();
+                  <body><section>{body}</section></body></FictionBook>"
+            ),
+        )
+        .unwrap();
         let mut doc = PdfOpener::new().unwrap().open(&path).unwrap();
         doc.layout(600, 800, 12.5, 300);
         let count = doc.pages_count();
@@ -705,8 +849,14 @@ mod page_number_tests {
         doc.layout(600, 800, 9.5, 300);
         let (page, _) = relayout_position(&mut doc, start, count, None);
         let last = (page + 1).min(doc.pages_count() - 1);
-        let around: Vec<usize> = (page.saturating_sub(1) ..= last).flat_map(|p| paragraphs(&mut doc, p)).collect();
-        assert!(around.contains(&first), "page {page}/{}: {around:?}, not {first}", doc.pages_count());
+        let around: Vec<usize> = (page.saturating_sub(1)..=last)
+            .flat_map(|p| paragraphs(&mut doc, p))
+            .collect();
+        assert!(
+            around.contains(&first),
+            "page {page}/{}: {around:?}, not {first}",
+            doc.pages_count()
+        );
 
         let (mut current, mut current_count, mut anchor) = (start, count, None);
         for size in [13.0, 13.5, 14.0, 14.5, 15.0, 14.5, 14.0, 13.5, 13.0, 12.5] {

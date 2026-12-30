@@ -1,6 +1,5 @@
 //! The UI thread's side of the sync: what Plato's main loop and home view call.
 
-use crate::wifi::{Action, Lease, Radio, Use, WifiManager};
 use super::adapters::package::Trial;
 use super::adapters::plato;
 use super::adapters::store::{JsonFileStore, STATE_FILE};
@@ -9,16 +8,17 @@ use super::domain::types::{Choice, Reply};
 use super::domain::update::Offer;
 use super::worker::{self, Command, Notice, Proposal, StatusLine, UpdateNotice};
 use crate::context::Context;
-use crate::framebuffer::UpdateMode;
 use crate::document::BYTES_PER_PAGE;
+use crate::framebuffer::UpdateMode;
 use crate::library::Library;
 use crate::metadata::{Info, SimpleStatus, SortMethod};
 use crate::settings::{LibraryMode, LibrarySettings, Settings};
+use crate::view::common::{locate, locate_by_id};
 use crate::view::dialog::Dialog;
 use crate::view::intermission::Intermission;
-use crate::view::common::{locate, locate_by_id};
 use crate::view::reader::Reader;
 use crate::view::{EntryId, Event, Hub, RenderData, RenderQueue, View, ViewId};
+use crate::wifi::{Action, Lease, Radio, Use, WifiManager};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::Sender;
@@ -54,7 +54,9 @@ pub struct Session {
 /// and the emulator right after loading the settings, so that a saved selection of that
 /// library stays valid.
 pub fn declare_library(settings: &mut Settings) {
-    let Some(rh) = &settings.reader_hub else { return };
+    let Some(rh) = &settings.reader_hub else {
+        return;
+    };
     if !settings.libraries.iter().any(|l| l.path == rh.library_path) {
         settings.libraries.push(LibrarySettings {
             name: "Reader hub".to_string(),
@@ -70,12 +72,22 @@ pub fn declare_library(settings: &mut Settings) {
 /// Without `[reader-hub]`, does nothing. Otherwise starts the worker, and syncs if its library
 /// is selected.
 pub fn start(context: &mut Context, hub: &Sender<Event>) {
-    let Some(rh) = context.settings.reader_hub.clone() else { return };
+    let Some(rh) = context.settings.reader_hub.clone() else {
+        return;
+    };
     if let Err(e) = fs::create_dir_all(&rh.library_path) {
-        eprintln!("reader-hub: can't create {}: {}", rh.library_path.display(), e);
+        eprintln!(
+            "reader-hub: can't create {}: {}",
+            rh.library_path.display(),
+            e
+        );
     }
     // The last manifest, to show the libraries before (or without) a sync.
-    let manifest = JsonFileStore { path: rh.library_path.join(STATE_FILE) }.load().manifest;
+    let manifest = JsonFileStore {
+        path: rh.library_path.join(STATE_FILE),
+    }
+    .load()
+    .manifest;
     let hub = hub.clone();
     let library_path = rh.library_path.clone();
     let open = worker::Open::default();
@@ -112,7 +124,10 @@ fn installed_dir() -> PathBuf {
 
 /// The session, if the selected library is the reader-hub one.
 fn active(context: &Context) -> Option<&Session> {
-    context.reader_hub.as_ref().filter(|s| s.library_path == context.library.home)
+    context
+        .reader_hub
+        .as_ref()
+        .filter(|s| s.library_path == context.library.home)
 }
 
 pub fn is_active(context: &Context) -> bool {
@@ -138,7 +153,11 @@ pub fn sync(context: &Context, manual: bool) {
     snapshot(s, &context.library);
     // The automatic right, even for a manual sync: it decides whether a failure pauses.
     let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
-    s.tx.send(Command::Sync { manual, may_ask_wifi }).ok();
+    s.tx.send(Command::Sync {
+        manual,
+        may_ask_wifi,
+    })
+    .ok();
 }
 
 /// Whether the reader-hub library is selected and one of its books is open.
@@ -197,7 +216,11 @@ impl Prompt {
             Prompt::Confirm(text) => {
                 let event = Some(Event::Select(EntryId::ReaderHubInstall));
                 let dialog = Dialog::new(ViewId::UpdateDialog, event, text, context);
-                rq.add(RenderData::new(dialog.id(), *dialog.rect(), UpdateMode::Gui));
+                rq.add(RenderData::new(
+                    dialog.id(),
+                    *dialog.rect(),
+                    UpdateMode::Gui,
+                ));
                 view.children_mut().push(Box::new(dialog));
             }
         }
@@ -206,7 +229,11 @@ impl Prompt {
 
 fn confirm(offer: &Offer) -> Prompt {
     let mb = format!("{:.1}", offer.size() as f64 / 1e6).replace('.', ",");
-    Prompt::Confirm(format!("Mettre à jour {} → {} ({mb} Mo) ?", super::VERSION, offer.version()))
+    Prompt::Confirm(format!(
+        "Mettre à jour {} → {} ({mb} Mo) ?",
+        super::VERSION,
+        offer.version()
+    ))
 }
 
 /// The update entry was selected: syncs and checks, then asks to install what reader-hub offers
@@ -238,7 +265,12 @@ impl Session {
                 Err(e) => eprintln!("reader-hub: can't load the library: {:#}", e),
             }
         }
-        self.tx.send(Command::Sleep { seq: self.sleeps, may_ask_wifi }).ok();
+        self.tx
+            .send(Command::Sleep {
+                seq: self.sleeps,
+                may_ask_wifi,
+            })
+            .ok();
         self.sleeps
     }
 
@@ -249,15 +281,28 @@ impl Session {
         if !library.has_unread_states() {
             return;
         }
-        let docs: Vec<_> = plato::local_docs(library, m).into_iter().filter(|d| d.lost).collect();
+        let docs: Vec<_> = plato::local_docs(library, m)
+            .into_iter()
+            .filter(|d| d.lost)
+            .collect();
         if !docs.is_empty() {
-            self.tx.send(Command::Snapshot { docs, applied: self.applied }).ok();
+            self.tx
+                .send(Command::Snapshot {
+                    docs,
+                    applied: self.applied,
+                })
+                .ok();
         }
     }
 
     fn update_selected(&self, library: &Library, may_ask_wifi: bool) {
         snapshot(self, library);
-        self.tx.send(Command::Update { install: None, may_ask_wifi }).ok();
+        self.tx
+            .send(Command::Update {
+                install: None,
+                may_ask_wifi,
+            })
+            .ok();
     }
 }
 
@@ -267,7 +312,11 @@ pub fn install(context: &Context) {
     let Some(offer) = s.offer.clone() else { return };
     snapshot(s, &context.library);
     let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
-    s.tx.send(Command::Update { install: Some(offer), may_ask_wifi }).ok();
+    s.tx.send(Command::Update {
+        install: Some(offer),
+        may_ask_wifi,
+    })
+    .ok();
 }
 
 fn update_sync_line(view: &mut dyn View, rq: &mut RenderQueue, context: &Context) {
@@ -281,7 +330,13 @@ fn update_sync_line(view: &mut dyn View, rq: &mut RenderQueue, context: &Context
 /// then updates its status line), installs once confirmed, keeps the position received for the open
 /// book, and tells how a sync asked from the reader ended, unless a sync line does.
 /// Nothing is drawn over the sleep screen: the status line keeps the update found.
-pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
+pub fn on_app_event(
+    evt: &Event,
+    view: &mut dyn View,
+    hub: &Hub,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     match evt {
         Event::ReaderHub(Notice::Update(update)) => {
             let prompt = on_update(context, update);
@@ -299,7 +354,9 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
             prompt.show(view, rq, context);
         }
         Event::ReaderHub(Notice::Status(line)) => {
-            let Some(s) = context.reader_hub.as_mut() else { return };
+            let Some(s) = context.reader_hub.as_mut() else {
+                return;
+            };
             s.status = Some(line.clone());
             update_sync_line(view, rq, context);
         }
@@ -312,10 +369,15 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
             }
         }
         Event::ReaderHub(Notice::ManualDone(status)) => {
-            let Some(s) = context.reader_hub.as_mut() else { return };
+            let Some(s) = context.reader_hub.as_mut() else {
+                return;
+            };
             // The question tells enough.
-            let asked = std::mem::take(&mut s.reader_sync) && s.pending.is_none() && s.shown.is_none();
-            let told = view.downcast_ref::<Reader>().is_some_and(|r| r.sync_line().is_some());
+            let asked =
+                std::mem::take(&mut s.reader_sync) && s.pending.is_none() && s.shown.is_none();
+            let told = view
+                .downcast_ref::<Reader>()
+                .is_some_and(|r| r.sync_line().is_some());
             if asked && !told && locate::<Intermission>(view).is_none() {
                 context.notices.push(status.to_string());
             }
@@ -329,8 +391,12 @@ pub fn on_app_event(evt: &Event, view: &mut dyn View, hub: &Hub, rq: &mut Render
 /// notifications covers the book.
 pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Context) {
     let dialog = locate_by_id(view, ViewId::PositionDialog);
-    let Some(reader) = view.downcast_mut::<Reader>().filter(|r| !r.is_ephemeral()) else { return };
-    let Some(s) = context.reader_hub.as_mut() else { return };
+    let Some(reader) = view.downcast_mut::<Reader>().filter(|r| !r.is_ephemeral()) else {
+        return;
+    };
+    let Some(s) = context.reader_hub.as_mut() else {
+        return;
+    };
     if dialog.is_none() {
         // An answer takes `shown` before the box closes.
         if let Some(p) = s.shown.take() {
@@ -343,7 +409,9 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
     if !reader.shows_book() {
         return;
     }
-    let Some(proposal) = s.pending.take() else { return };
+    let Some(proposal) = s.pending.take() else {
+        return;
+    };
     let current_page = reader.location().1;
     let mut received = None;
     let question = next_question(
@@ -356,21 +424,32 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
             let start = Instant::now();
             // Timed to know whether it holds up the reading.
             let place = received.insert(reader.place(proposal.offset));
-            eprintln!("reader-hub: received position located in {} ms", start.elapsed().as_millis());
+            eprintln!(
+                "reader-hub: received position located in {} ms",
+                start.elapsed().as_millis()
+            );
             place.page
         },
     );
     // Without a question, the received position was not even located.
-    let Some(received) = received.filter(|_| question != Question::None) else { return };
+    let Some(received) = received.filter(|_| question != Question::None) else {
+        return;
+    };
     // The box of an older position.
     s.shown = None;
     let here = reader.place(current_page);
     if let Some(index) = dialog {
-        rq.add(RenderData::expose(*view.child(index).rect(), UpdateMode::Gui));
+        rq.add(RenderData::expose(
+            *view.child(index).rect(),
+            UpdateMode::Gui,
+        ));
         view.children_mut().remove(index);
     }
     if question == Question::Adopt {
-        s.answered = Some((proposal.candidate.id.clone(), proposal.candidate.position_rev));
+        s.answered = Some((
+            proposal.candidate.id.clone(),
+            proposal.candidate.position_rev,
+        ));
         if let Some(reader) = view.downcast_mut::<Reader>() {
             reader.keep_received(proposal.offset, context);
         }
@@ -390,10 +469,24 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
         format!("Ici : {}", here.label),
         format!("Reçue : {}", received.label),
     ];
-    let button = |label: &str, choice| (label.to_string(), Event::Select(EntryId::ReaderHubPosition(choice)));
-    let dialog = Dialog::choice(ViewId::PositionDialog, lines, button("Rester ici", Choice::Stay),
-                                button("Y aller", Choice::Go), context);
-    rq.add(RenderData::new(dialog.id(), *dialog.rect(), UpdateMode::Gui));
+    let button = |label: &str, choice| {
+        (
+            label.to_string(),
+            Event::Select(EntryId::ReaderHubPosition(choice)),
+        )
+    };
+    let dialog = Dialog::choice(
+        ViewId::PositionDialog,
+        lines,
+        button("Rester ici", Choice::Stay),
+        button("Y aller", Choice::Go),
+        context,
+    );
+    rq.add(RenderData::new(
+        dialog.id(),
+        *dialog.rect(),
+        UpdateMode::Gui,
+    ));
     view.children_mut().push(Box::new(dialog));
 }
 
@@ -401,7 +494,10 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
 pub fn answer(context: &mut Context) -> Option<Proposal> {
     let s = context.reader_hub.as_mut()?;
     let proposal = s.shown.take()?;
-    s.answered = Some((proposal.candidate.id.clone(), proposal.candidate.position_rev));
+    s.answered = Some((
+        proposal.candidate.id.clone(),
+        proposal.candidate.position_rev,
+    ));
     Some(proposal)
 }
 
@@ -421,14 +517,22 @@ fn on_update(context: &mut Context, notice: &UpdateNotice) -> Option<Prompt> {
                 (Some(o), true) => Some(confirm(o)),
                 (Some(o), false) if s.announced.as_deref() != Some(o.version()) => {
                     s.announced = Some(o.version().to_string());
-                    Some(Prompt::Notify(format!("reader-kobo {} est disponible.", o.version())))
+                    Some(Prompt::Notify(format!(
+                        "reader-kobo {} est disponible.",
+                        o.version()
+                    )))
                 }
-                (None, true) => Some(Prompt::Notify(format!("reader-kobo est à jour ({}).", super::VERSION))),
+                (None, true) => Some(Prompt::Notify(format!(
+                    "reader-kobo est à jour ({}).",
+                    super::VERSION
+                ))),
                 _ => None,
             }
         }
         UpdateNotice::Failed(e) => Some(Prompt::Notify(format!("Mise à jour impossible : {e}."))),
-        UpdateNotice::Installed(v) => Some(Prompt::Restart(format!("Installation de reader-kobo {v}…"))),
+        UpdateNotice::Installed(v) => {
+            Some(Prompt::Restart(format!("Installation de reader-kobo {v}…")))
+        }
     }
 }
 
@@ -449,9 +553,13 @@ pub fn on_trial() -> bool {
 /// What to tell the reader at startup when the launcher or the supervisor rolled an update back
 /// just before: they set `PLATO_UPDATE_REFUSED` for this start only.
 pub fn rolled_back() -> Option<String> {
-    let version = std::env::var("PLATO_UPDATE_REFUSED").ok().filter(|v| !v.is_empty())?;
+    let version = std::env::var("PLATO_UPDATE_REFUSED")
+        .ok()
+        .filter(|v| !v.is_empty())?;
     eprintln!("reader-hub: update: {version} was rolled back");
-    Some(format!("Mise à jour {version} annulée : elle n'a pas démarré."))
+    Some(format!(
+        "Mise à jour {version} annulée : elle n'a pas démarré."
+    ))
 }
 
 /// « Ajouter à Readeck »: the worker queues the link, sent with the next sync (started now if
@@ -464,7 +572,11 @@ pub fn save_link(context: &Context, url: &str) {
 
 fn snapshot(s: &Session, library: &Library) {
     if let Some(m) = &s.manifest {
-        s.tx.send(Command::Snapshot { docs: plato::local_docs(library, m), applied: s.applied }).ok();
+        s.tx.send(Command::Snapshot {
+            docs: plato::local_docs(library, m),
+            applied: s.applied,
+        })
+        .ok();
     }
 }
 
@@ -498,7 +610,12 @@ pub fn setting_status(context: &mut Context, path: &Path, status: SimpleStatus) 
 /// to wait for. `None` without `[reader-hub]`.
 pub fn suspending(context: &mut Context) -> Option<u32> {
     let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
-    Some(context.reader_hub.as_mut()?.light_sync(&context.library, may_ask_wifi))
+    Some(
+        context
+            .reader_hub
+            .as_mut()?
+            .light_sync(&context.library, may_ask_wifi),
+    )
 }
 
 /// Whether `[reader-hub]` is set: going to sleep then syncs.
@@ -524,7 +641,10 @@ pub fn sleep_limit(context: &Context) {
 
 pub fn net_up(context: &Context) {
     if let Some(s) = &context.reader_hub {
-        s.tx.send(Command::NetUp { may_ask_wifi: context.wifi.may_switch_on(Use::Automatic) }).ok();
+        s.tx.send(Command::NetUp {
+            may_ask_wifi: context.wifi.may_switch_on(Use::Automatic),
+        })
+        .ok();
     }
 }
 
@@ -538,18 +658,34 @@ impl Session {
     /// The worker asks for Wi-Fi only when it may; a use denied while the device goes to sleep
     /// is only logged. A radio already connected won't report `NetUp` again: the worker gets
     /// it at once and retries.
-    fn want_wifi(&mut self, wifi: &mut WifiManager, on: bool, manual: bool, now: Instant) -> Option<Action> {
+    fn want_wifi(
+        &mut self,
+        wifi: &mut WifiManager,
+        on: bool,
+        manual: bool,
+        now: Instant,
+    ) -> Option<Action> {
         if !on {
             self.wifi.release(wifi, now);
             return None;
         }
-        let use_ = if manual { Use::Explicit } else { Use::Automatic };
-        let action = self.wifi.take(wifi, use_, now)
-                         .map_err(|_| eprintln!("reader-hub: Wi-Fi denied to the sync"))
-                         .ok()
-                         .flatten();
+        let use_ = if manual {
+            Use::Explicit
+        } else {
+            Use::Automatic
+        };
+        let action = self
+            .wifi
+            .take(wifi, use_, now)
+            .map_err(|_| eprintln!("reader-hub: Wi-Fi denied to the sync"))
+            .ok()
+            .flatten();
         if matches!(wifi.radio(), Radio::Connected(_)) {
-            self.tx.send(Command::NetUp { may_ask_wifi: wifi.may_switch_on(Use::Automatic) }).ok();
+            self.tx
+                .send(Command::NetUp {
+                    may_ask_wifi: wifi.may_switch_on(Use::Automatic),
+                })
+                .ok();
         }
         action
     }
@@ -558,10 +694,16 @@ impl Session {
 /// Handles a worker notice in the home view; true if the selected library changed.
 pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
     let active = is_active(context);
-    let Some(s) = context.reader_hub.as_mut() else { return false };
+    let Some(s) = context.reader_hub.as_mut() else {
+        return false;
+    };
     match notice {
         // `Status` is recorded by `on_app_event`, whatever the view.
-        Notice::Status(_) | Notice::WantWifi { .. } | Notice::Update(_) | Notice::Proposed(_) | Notice::ManualDone(_)
+        Notice::Status(_)
+        | Notice::WantWifi { .. }
+        | Notice::Update(_)
+        | Notice::Proposed(_)
+        | Notice::ManualDone(_)
         | Notice::SleepDone(..) => {}
         Notice::Applied(plan, manifest) => {
             let start = Instant::now();
@@ -616,12 +758,20 @@ enum Question {
     Show,
 }
 
-fn next_question(pending: Option<(&str, i64)>, shown_rev: Option<i64>, answered: Option<(&str, i64)>,
-                 open_id: Option<&str>, current_page: usize,
-                 received_page: impl FnOnce() -> usize) -> Question {
-    let Some((id, rev)) = pending else { return Question::None };
+fn next_question(
+    pending: Option<(&str, i64)>,
+    shown_rev: Option<i64>,
+    answered: Option<(&str, i64)>,
+    open_id: Option<&str>,
+    current_page: usize,
+    received_page: impl FnOnce() -> usize,
+) -> Question {
+    let Some((id, rev)) = pending else {
+        return Question::None;
+    };
     // A pass started before the answer may announce the same position again.
-    let done = answered.is_some_and(|(answered_id, answered_rev)| answered_id == id && answered_rev >= rev);
+    let done = answered
+        .is_some_and(|(answered_id, answered_rev)| answered_id == id && answered_rev >= rev);
     if open_id != Some(id) || done || shown_rev >= Some(rev) {
         Question::None
     } else if current_page == received_page() {
@@ -633,7 +783,12 @@ fn next_question(pending: Option<(&str, i64)>, shown_rev: Option<i64>, answered:
 
 /// How the question names a position: chapter, page numbered as in "Go to page", and a whole
 /// percentage rounded down (the bottom bar adds a decimal below 1 % and above 99 %).
-pub(crate) fn position_label(title: &str, offset: usize, pages_count: usize, synthetic: bool) -> String {
+pub(crate) fn position_label(
+    title: &str,
+    offset: usize,
+    pages_count: usize,
+    synthetic: bool,
+) -> String {
     let page = if synthetic {
         format!("{:.1}", offset as f64 / BYTES_PER_PAGE)
     } else {
@@ -658,9 +813,9 @@ const TITLE_CHARS: usize = 17;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::library::METADATA_FILENAME;
     use crate::metadata::ReaderInfo;
     use crate::reader_hub::domain::types::{LocalStatus, NativePlan};
-    use crate::library::METADATA_FILENAME;
     use crate::wifi::WifiMode;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -702,7 +857,9 @@ mod tests {
     fn only_the_books_of_the_reader_hub_library_are_synced() {
         let dir = crate::reader_hub::test_support::TempDir::new("is-synced");
         let mut context = crate::view::intermission::tests::context(&dir);
-        let ours = plato::info_from_manifest_document(&crate::reader_hub::test_support::manifest().documents[0]);
+        let ours = plato::info_from_manifest_document(
+            &crate::reader_hub::test_support::manifest().documents[0],
+        );
         let mut test_book = ours.clone();
         test_book.file.path = PathBuf::from("test.epub");
         assert!(!is_synced(&context, &ours), "reader-hub is not configured");
@@ -724,7 +881,13 @@ mod tests {
         *s.open.lock().unwrap() = Some("doc".to_string());
         for (seq, may_ask_wifi) in [(1, true), (2, false)] {
             assert_eq!(s.light_sync(&library, may_ask_wifi), seq);
-            assert_eq!(rx.try_recv(), Ok(Command::Snapshot { docs: Vec::new(), applied: 0 }));
+            assert_eq!(
+                rx.try_recv(),
+                Ok(Command::Snapshot {
+                    docs: Vec::new(),
+                    applied: 0
+                })
+            );
             assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq, may_ask_wifi }));
             assert!(rx.try_recv().is_err());
         }
@@ -737,8 +900,20 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &library);
         s.light_sync(&library, true);
-        assert_eq!(rx.try_recv(), Ok(Command::Snapshot { docs: Vec::new(), applied: 0 }));
-        assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 1, may_ask_wifi: true }));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Command::Snapshot {
+                docs: Vec::new(),
+                applied: 0
+            })
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Command::Sleep {
+                seq: 1,
+                may_ask_wifi: true
+            })
+        );
         assert!(rx.try_recv().is_err());
     }
 
@@ -751,23 +926,47 @@ mod tests {
         let mut hubs = Library::new(&*dir, LibraryMode::Database).unwrap();
         let info = plato::info_from_manifest_document(doc);
         fs::write(dir.join(&info.file.path), "book").unwrap();
-        let reading = ReaderInfo { current_page: 900, pages_count: 1000, ..Default::default() };
-        hubs.add_document(Info { reader: Some(reading), ..info });
+        let reading = ReaderInfo {
+            current_page: 900,
+            pages_count: 1000,
+            ..Default::default()
+        };
+        hubs.add_document(Info {
+            reader: Some(reading),
+            ..info
+        });
         hubs.flush();
         let other = Library::new(&*other_dir, LibraryMode::Database).unwrap();
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &hubs);
         s.manifest = Some(manifest.clone());
         s.light_sync(&other, true);
-        let Ok(Command::Snapshot { docs, .. }) = rx.try_recv() else { panic!("no snapshot") };
+        let Ok(Command::Snapshot { docs, .. }) = rx.try_recv() else {
+            panic!("no snapshot")
+        };
         assert_eq!(docs.len(), 1, "{docs:?}");
-        assert_eq!((&docs[0].id, docs[0].status, docs[0].offset), (&doc.id, LocalStatus::Reading, Some(900)));
-        assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 1, may_ask_wifi: true }));
+        assert_eq!(
+            (&docs[0].id, docs[0].status, docs[0].offset),
+            (&doc.id, LocalStatus::Reading, Some(900))
+        );
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Command::Sleep {
+                seq: 1,
+                may_ask_wifi: true
+            })
+        );
         // A library that doesn't load: the sync starts all the same.
         fs::remove_file(dir.join(METADATA_FILENAME)).unwrap();
         fs::create_dir(dir.join(METADATA_FILENAME)).unwrap();
         s.light_sync(&other, true);
-        assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 2, may_ask_wifi: true }));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Command::Sleep {
+                seq: 2,
+                may_ask_wifi: true
+            })
+        );
     }
 
     /// The list lost too: the reply puts the book back after the sync read the library, and it
@@ -779,7 +978,10 @@ mod tests {
         let info = plato::info_from_manifest_document(&manifest.documents[0]);
         fs::write(dir.join(&info.file.path), "book").unwrap();
         let mut library = Library::new(&*dir, LibraryMode::Database).unwrap();
-        library.add_document(Info { reader: Some(ReaderInfo::default()), ..info });
+        library.add_document(Info {
+            reader: Some(ReaderInfo::default()),
+            ..info
+        });
         library.flush();
         let states = dir.join(crate::library::READING_STATES_DIRNAME);
         for entry in fs::read_dir(states).unwrap() {
@@ -789,9 +991,14 @@ mod tests {
         let mut context = crate::view::intermission::tests::context(&dir);
         let (tx, rx) = mpsc::channel();
         context.reader_hub = Some(synced_session(tx, &context.library));
-        let plan = NativePlan { number: 3, ..NativePlan::default() };
+        let plan = NativePlan {
+            number: 3,
+            ..NativePlan::default()
+        };
         on_notice(&mut context, &Notice::Applied(plan, manifest.clone()));
-        let Ok(Command::Snapshot { docs, applied }) = rx.try_recv() else { panic!("no snapshot") };
+        let Ok(Command::Snapshot { docs, applied }) = rx.try_recv() else {
+            panic!("no snapshot")
+        };
         assert_eq!(applied, 3);
         let told: Vec<_> = docs.iter().map(|d| (d.id.as_str(), d.lost)).collect();
         assert_eq!(told, [(manifest.documents[0].id.as_str(), true)]);
@@ -807,10 +1014,22 @@ mod tests {
         assert!(rx.try_recv().is_err(), "no book open");
         *s.open.lock().unwrap() = Some("doc".to_string());
         s.light_sync(&library, true);
-        assert_eq!(rx.try_iter().last(), Some(Command::Sleep { seq: 1, may_ask_wifi: true }));
+        assert_eq!(
+            rx.try_iter().last(),
+            Some(Command::Sleep {
+                seq: 1,
+                may_ask_wifi: true
+            })
+        );
         s.waking(&library, false);
         // Its own number: its end must not be taken for that of a later sleep sync.
-        assert_eq!(rx.try_iter().last(), Some(Command::Sleep { seq: 2, may_ask_wifi: false }));
+        assert_eq!(
+            rx.try_iter().last(),
+            Some(Command::Sleep {
+                seq: 2,
+                may_ask_wifi: false
+            })
+        );
         s.library_path = PathBuf::new();
         s.waking(&library, true);
         assert!(rx.try_recv().is_err(), "another library selected");
@@ -821,7 +1040,8 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let mut s = session(tx);
         let now = Instant::now();
-        let (mut wifi, _) = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::On, now);
+        let (mut wifi, _) =
+            WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::On, now);
         assert_eq!(s.want_wifi(&mut wifi, true, true, now), Some(Action::Scan));
         assert!(rx.try_recv().is_err());
         s.want_wifi(&mut wifi, false, true, now);
@@ -840,17 +1060,31 @@ mod tests {
         let dir = crate::reader_hub::test_support::TempDir::new("update-selected");
         let library = Library::new(&*dir, LibraryMode::Database).unwrap();
         s.update_selected(&library, true);
-        assert_eq!(rx.try_recv(), Ok(Command::Update { install: None, may_ask_wifi: true }));
+        assert_eq!(
+            rx.try_recv(),
+            Ok(Command::Update {
+                install: None,
+                may_ask_wifi: true
+            })
+        );
     }
 
     #[test]
     fn a_position_reads_as_chapter_page_and_percentage() {
-        assert_eq!(position_label("Le phare", 111, 360, false), "ch. Le phare, page 112 (30 %)");
+        assert_eq!(
+            position_label("Le phare", 111, 360, false),
+            "ch. Le phare, page 112 (30 %)"
+        );
         assert_eq!(position_label("", 111, 360, false), "page 112 (30 %)");
         let long = "Où l'on retrouve le gardien du phare";
-        assert_eq!(position_label(long, 0, 360, false), "ch. Où l'on retrouve …, page 1 (0 %)");
-        assert_eq!(position_label("12345678901234567", 0, 360, false),
-                   "ch. 12345678901234567, page 1 (0 %)");
+        assert_eq!(
+            position_label(long, 0, 360, false),
+            "ch. Où l'on retrouve …, page 1 (0 %)"
+        );
+        assert_eq!(
+            position_label("12345678901234567", 0, 360, false),
+            "ch. 12345678901234567, page 1 (0 %)"
+        );
         // A synthetic page is a number of bytes, shown like "Go to page"; the percentage is rounded
         // down.
         assert_eq!(position_label("", 2867, 4096, true), "page 1.4 (69 %)");
@@ -859,23 +1093,39 @@ mod tests {
     #[test]
     fn a_received_position_is_shown_adopted_or_dropped() {
         let pending = Some(("doc", 5));
-        let next = |shown, answered, open, received| next_question(pending, shown, answered, open, 100, || received);
+        let next = |shown, answered, open, received| {
+            next_question(pending, shown, answered, open, 100, || received)
+        };
         assert_eq!(next(None, None, Some("doc"), 100), Question::Adopt);
         // The box was dismissed without an answer.
         assert_eq!(next(None, None, Some("doc"), 200), Question::Show);
         assert_eq!(next(Some(4), None, Some("doc"), 200), Question::Show);
-        assert_eq!(next(None, Some(("doc", 4)), Some("doc"), 200), Question::Show);
-        assert_eq!(next(None, Some(("other", 9)), Some("doc"), 200), Question::Show);
+        assert_eq!(
+            next(None, Some(("doc", 4)), Some("doc"), 200),
+            Question::Show
+        );
+        assert_eq!(
+            next(None, Some(("other", 9)), Some("doc"), 200),
+            Question::Show
+        );
         // Dropped without locating the received page, which lays out its chapter.
         let dropped = |pending, shown, answered, open| {
-            next_question(pending, shown, answered, open, 100, || panic!("the received page was located"))
+            next_question(pending, shown, answered, open, 100, || {
+                panic!("the received page was located")
+            })
         };
         assert_eq!(dropped(None, None, None, Some("doc")), Question::None);
         assert_eq!(dropped(pending, None, None, Some("other")), Question::None);
         assert_eq!(dropped(pending, None, None, None), Question::None);
         assert_eq!(dropped(pending, Some(5), None, Some("doc")), Question::None);
-        assert_eq!(dropped(pending, None, Some(("doc", 5)), Some("doc")), Question::None);
-        assert_eq!(dropped(pending, None, Some(("doc", 6)), Some("doc")), Question::None);
+        assert_eq!(
+            dropped(pending, None, Some(("doc", 5)), Some("doc")),
+            Question::None
+        );
+        assert_eq!(
+            dropped(pending, None, Some(("doc", 6)), Some("doc")),
+            Question::None
+        );
     }
 
     /// The bottom bar shows about 21 characters before its ellipsis: the update must come first,

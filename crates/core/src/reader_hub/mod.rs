@@ -33,8 +33,10 @@ pub(crate) mod test_support {
     use std::path::{Path, PathBuf};
 
     /// A one-spine EPUB, as reader-hub renders a Readeck article.
-    pub(crate) const ARTICLE: &str =
-        concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/reader_hub/article.epub");
+    pub(crate) const ARTICLE: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/reader_hub/article.epub"
+    );
 
     pub(crate) const MANIFEST: &str = include_str!("../../tests/fixtures/reader_hub/manifest.json");
 
@@ -85,7 +87,9 @@ pub(crate) mod test_support {
     }
 
     /// Serves each response to one connection, in order, closing it after; yields the requests.
-    pub(crate) fn serve_each(responses: Vec<Vec<u8>>) -> (String, std::sync::mpsc::Receiver<String>) {
+    pub(crate) fn serve_each(
+        responses: Vec<Vec<u8>>,
+    ) -> (String, std::sync::mpsc::Receiver<String>) {
         use std::io::{BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
@@ -115,7 +119,8 @@ pub(crate) mod test_support {
 
     impl TempDir {
         pub(crate) fn new(name: &str) -> TempDir {
-            let dir = std::env::temp_dir().join(format!("reader-hub-{name}-{}", std::process::id()));
+            let dir =
+                std::env::temp_dir().join(format!("reader-hub-{name}-{}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
             fs::create_dir_all(&dir).unwrap();
             TempDir(dir)
@@ -169,7 +174,10 @@ mod tests {
         super::ui::declare_library(&mut s);
         assert_eq!(s.libraries.len(), 2);
         let saved = toml::to_string(&s).unwrap();
-        assert!(saved.contains("Mine") && !saved.contains("Reader hub"), "{saved}");
+        assert!(
+            saved.contains("Mine") && !saved.contains("Reader hub"),
+            "{saved}"
+        );
 
         s.libraries.remove(0);
         let saved = toml::to_string(&s).unwrap();

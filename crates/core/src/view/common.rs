@@ -1,14 +1,14 @@
-use crate::wifi::WifiMode;
-use std::sync::mpsc;
-use chrono::Local;
-use crate::device::{CURRENT_DEVICE, Device};
-use crate::settings::{ButtonScheme, RotationLock};
-use crate::framebuffer::UpdateMode;
-use crate::geom::{Point, Rectangle};
-use super::{View, RenderQueue, RenderData, ViewId, AppCmd, EntryId, EntryKind};
 use super::menu::{Menu, MenuKind};
 use super::notification::Notification;
+use super::{AppCmd, EntryId, EntryKind, RenderData, RenderQueue, View, ViewId};
 use crate::context::Context;
+use crate::device::{Device, CURRENT_DEVICE};
+use crate::framebuffer::UpdateMode;
+use crate::geom::{Point, Rectangle};
+use crate::settings::{ButtonScheme, RotationLock};
+use crate::wifi::WifiMode;
+use chrono::Local;
+use std::sync::mpsc;
 
 pub fn shift(view: &mut dyn View, delta: Point) {
     *view.rect_mut() += delta;
@@ -36,7 +36,9 @@ pub fn rlocate<T: View>(view: &dyn View) -> Option<usize> {
 }
 
 pub fn locate_by_id(view: &dyn View, id: ViewId) -> Option<usize> {
-    view.children().iter().position(|c| c.view_id().map_or(false, |i| i == id))
+    view.children()
+        .iter()
+        .position(|c| c.view_id().map_or(false, |i| i == id))
 }
 
 pub fn overlapping_rectangle(view: &dyn View) -> Rectangle {
@@ -48,7 +50,12 @@ pub fn overlapping_rectangle(view: &dyn View) -> Rectangle {
 }
 
 // Transfer the notifications from the view1 to the view2.
-pub fn transfer_notifications(view1: &mut dyn View, view2: &mut dyn View, rq: &mut RenderQueue, context: &mut Context) {
+pub fn transfer_notifications(
+    view1: &mut dyn View,
+    view2: &mut dyn View,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     for index in (0..view1.len()).rev() {
         if view1.child(index).is::<Notification>() {
             let mut child = view1.children_mut().remove(index);
@@ -63,52 +70,88 @@ pub fn transfer_notifications(view1: &mut dyn View, view2: &mut dyn View, rq: &m
 
 fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
     let rotation = device.to_canonical(context.display.rotation);
-    let angles = (0..4).map(|n|
-        EntryKind::RadioButton((n as i16 * 90).to_string(),
-                               EntryId::Rotate(device.from_canonical(n)),
-                               n == rotation));
+    let angles = (0..4).map(|n| {
+        EntryKind::RadioButton(
+            (n as i16 * 90).to_string(),
+            EntryId::Rotate(device.from_canonical(n)),
+            n == rotation,
+        )
+    });
     let mut rotate = Vec::new();
     if device.has_gyroscope() {
         let lock = context.settings.rotation_lock;
-        let choice = |label: &str, value: Option<RotationLock>|
-            EntryKind::RadioButton(label.to_string(), EntryId::SetRotationLock(value), lock == value);
-        rotate.extend([choice("Auto", None),
-                       choice("Portrait", Some(RotationLock::Portrait)),
-                       choice("Landscape", Some(RotationLock::Landscape)),
-                       choice("Ignore", Some(RotationLock::Current)),
-                       EntryKind::Separator]);
+        let choice = |label: &str, value: Option<RotationLock>| {
+            EntryKind::RadioButton(
+                label.to_string(),
+                EntryId::SetRotationLock(value),
+                lock == value,
+            )
+        };
+        rotate.extend([
+            choice("Auto", None),
+            choice("Portrait", Some(RotationLock::Portrait)),
+            choice("Landscape", Some(RotationLock::Landscape)),
+            choice("Ignore", Some(RotationLock::Current)),
+            EntryKind::Separator,
+        ]);
     }
     rotate.extend(angles);
 
     let mut entries = vec![EntryKind::SubMenu("Rotation".to_string(), rotate)];
     if device.has_page_turn_buttons() {
         let scheme = context.settings.button_scheme;
-        let schemes = [ButtonScheme::Natural, ButtonScheme::Inverted].into_iter()
-            .map(|s| EntryKind::RadioButton(s.to_string(), EntryId::SetButtonScheme(s), scheme == s))
+        let schemes = [ButtonScheme::Natural, ButtonScheme::Inverted]
+            .into_iter()
+            .map(|s| {
+                EntryKind::RadioButton(s.to_string(), EntryId::SetButtonScheme(s), scheme == s)
+            })
             .collect();
         entries.push(EntryKind::SubMenu("Button Scheme".to_string(), schemes));
     }
 
-    let mut system = vec![EntryKind::Command("About".to_string(), EntryId::About),
-                          EntryKind::Command("System Info".to_string(), EntryId::SystemInfo)];
+    let mut system = vec![
+        EntryKind::Command("About".to_string(), EntryId::About),
+        EntryKind::Command("System Info".to_string(), EntryId::SystemInfo),
+    ];
     if let Some(ssh) = context.ssh.as_ref() {
-        system.push(EntryKind::SubMenu("SSH".to_string(), crate::ssh::menu_entries(&ssh.status())));
+        system.push(EntryKind::SubMenu(
+            "SSH".to_string(),
+            crate::ssh::menu_entries(&ssh.status()),
+        ));
     }
-    system.extend([EntryKind::Command("Touch Events".to_string(), EntryId::Launch(AppCmd::TouchEvents)),
-                   EntryKind::Command("Rotation Values".to_string(), EntryId::Launch(AppCmd::RotationValues))]);
+    system.extend([
+        EntryKind::Command(
+            "Touch Events".to_string(),
+            EntryId::Launch(AppCmd::TouchEvents),
+        ),
+        EntryKind::Command(
+            "Rotation Values".to_string(),
+            EntryId::Launch(AppCmd::RotationValues),
+        ),
+    ]);
 
-    let quit = vec![EntryKind::Command("Restart".to_string(), EntryId::Restart),
-                    EntryKind::Command("Reboot".to_string(), EntryId::Reboot),
-                    EntryKind::Command("Quit".to_string(), EntryId::Quit)];
+    let quit = vec![
+        EntryKind::Command("Restart".to_string(), EntryId::Restart),
+        EntryKind::Command("Reboot".to_string(), EntryId::Reboot),
+        EntryKind::Command("Quit".to_string(), EntryId::Quit),
+    ];
 
-    entries.extend([EntryKind::Separator,
-                    EntryKind::Command("USB Connect".to_string(), EntryId::ConnectUsb),
-                    EntryKind::SubMenu("System".to_string(), system),
-                    EntryKind::SubMenu("Quit".to_string(), quit)]);
+    entries.extend([
+        EntryKind::Separator,
+        EntryKind::Command("USB Connect".to_string(), EntryId::ConnectUsb),
+        EntryKind::SubMenu("System".to_string(), system),
+        EntryKind::SubMenu("Quit".to_string(), quit),
+    ]);
     entries
 }
 
-pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
+pub fn toggle_main_menu(
+    view: &mut dyn View,
+    rect: Rectangle,
+    enable: Option<bool>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     if let Some(index) = locate_by_id(view, ViewId::MainMenu) {
         if let Some(true) = enable {
             return;
@@ -123,12 +166,23 @@ pub fn toggle_main_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
         let entries = main_menu_entries(&CURRENT_DEVICE, context);
 
         let main_menu = Menu::new(rect, ViewId::MainMenu, MenuKind::DropDown, entries, context);
-        rq.add(RenderData::new(main_menu.id(), *main_menu.rect(), UpdateMode::Gui));
-        view.children_mut().push(Box::new(main_menu) as Box<dyn View>);
+        rq.add(RenderData::new(
+            main_menu.id(),
+            *main_menu.rect(),
+            UpdateMode::Gui,
+        ));
+        view.children_mut()
+            .push(Box::new(main_menu) as Box<dyn View>);
     }
 }
 
-pub fn toggle_battery_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
+pub fn toggle_battery_menu(
+    view: &mut dyn View,
+    rect: Rectangle,
+    enable: Option<bool>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     if let Some(index) = locate_by_id(view, ViewId::BatteryMenu) {
         if let Some(true) = enable {
             return;
@@ -142,34 +196,74 @@ pub fn toggle_battery_menu(view: &mut dyn View, rect: Rectangle, enable: Option<
 
         let mut entries = Vec::new();
 
-        match context.battery.status().ok().zip(context.battery.capacity().ok()) {
+        match context
+            .battery
+            .status()
+            .ok()
+            .zip(context.battery.capacity().ok())
+        {
             Some((status, capacity)) => {
                 for (i, (s, c)) in status.iter().zip(capacity.iter()).enumerate() {
-                    entries.push(EntryKind::Message(format!("{:?} {}%", s, c),
-                                                    if i > 0 { Some("cover".to_string()) } else { None }));
+                    entries.push(EntryKind::Message(
+                        format!("{:?} {}%", s, c),
+                        if i > 0 {
+                            Some("cover".to_string())
+                        } else {
+                            None
+                        },
+                    ));
                 }
-            },
+            }
             _ => {
-                entries.push(EntryKind::Message("Information Unavailable".to_string(), None));
-            },
+                entries.push(EntryKind::Message(
+                    "Information Unavailable".to_string(),
+                    None,
+                ));
+            }
         }
 
-        let battery_menu = Menu::new(rect, ViewId::BatteryMenu, MenuKind::DropDown, entries, context);
-        rq.add(RenderData::new(battery_menu.id(), *battery_menu.rect(), UpdateMode::Gui));
-        view.children_mut().push(Box::new(battery_menu) as Box<dyn View>);
+        let battery_menu = Menu::new(
+            rect,
+            ViewId::BatteryMenu,
+            MenuKind::DropDown,
+            entries,
+            context,
+        );
+        rq.add(RenderData::new(
+            battery_menu.id(),
+            *battery_menu.rect(),
+            UpdateMode::Gui,
+        ));
+        view.children_mut()
+            .push(Box::new(battery_menu) as Box<dyn View>);
     }
 }
 
 fn wifi_entries(context: &Context) -> Vec<EntryKind> {
-    [(WifiMode::Always, "Toujours allumé"), (WifiMode::OnDemand, "Autorisé"), (WifiMode::Off, "Éteint")]
-        .into_iter()
-        .map(|(mode, label)| EntryKind::RadioButton(label.to_string(), EntryId::SetWifiMode(mode),
-                                                    context.wifi.mode() == mode))
-        .collect()
+    [
+        (WifiMode::Always, "Toujours allumé"),
+        (WifiMode::OnDemand, "Autorisé"),
+        (WifiMode::Off, "Éteint"),
+    ]
+    .into_iter()
+    .map(|(mode, label)| {
+        EntryKind::RadioButton(
+            label.to_string(),
+            EntryId::SetWifiMode(mode),
+            context.wifi.mode() == mode,
+        )
+    })
+    .collect()
 }
 
 /// The Wi-Fi modes, opened from the top bar's indicator.
-pub fn toggle_wifi_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
+pub fn toggle_wifi_menu(
+    view: &mut dyn View,
+    rect: Rectangle,
+    enable: Option<bool>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     if let Some(index) = locate_by_id(view, ViewId::WifiMenu) {
         if let Some(true) = enable {
             return;
@@ -180,13 +274,30 @@ pub fn toggle_wifi_menu(view: &mut dyn View, rect: Rectangle, enable: Option<boo
         if let Some(false) = enable {
             return;
         }
-        let wifi_menu = Menu::new(rect, ViewId::WifiMenu, MenuKind::DropDown, wifi_entries(context), context);
-        rq.add(RenderData::new(wifi_menu.id(), *wifi_menu.rect(), UpdateMode::Gui));
-        view.children_mut().push(Box::new(wifi_menu) as Box<dyn View>);
+        let wifi_menu = Menu::new(
+            rect,
+            ViewId::WifiMenu,
+            MenuKind::DropDown,
+            wifi_entries(context),
+            context,
+        );
+        rq.add(RenderData::new(
+            wifi_menu.id(),
+            *wifi_menu.rect(),
+            UpdateMode::Gui,
+        ));
+        view.children_mut()
+            .push(Box::new(wifi_menu) as Box<dyn View>);
     }
 }
 
-pub fn toggle_clock_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
+pub fn toggle_clock_menu(
+    view: &mut dyn View,
+    rect: Rectangle,
+    enable: Option<bool>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     if let Some(index) = locate_by_id(view, ViewId::ClockMenu) {
         if let Some(true) = enable {
             return;
@@ -197,15 +308,35 @@ pub fn toggle_clock_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bo
         if let Some(false) = enable {
             return;
         }
-        let text = Local::now().format(&context.settings.date_format).to_string();
+        let text = Local::now()
+            .format(&context.settings.date_format)
+            .to_string();
         let entries = vec![EntryKind::Message(text, None)];
-        let clock_menu = Menu::new(rect, ViewId::ClockMenu, MenuKind::DropDown, entries, context);
-        rq.add(RenderData::new(clock_menu.id(), *clock_menu.rect(), UpdateMode::Gui));
-        view.children_mut().push(Box::new(clock_menu) as Box<dyn View>);
+        let clock_menu = Menu::new(
+            rect,
+            ViewId::ClockMenu,
+            MenuKind::DropDown,
+            entries,
+            context,
+        );
+        rq.add(RenderData::new(
+            clock_menu.id(),
+            *clock_menu.rect(),
+            UpdateMode::Gui,
+        ));
+        view.children_mut()
+            .push(Box::new(clock_menu) as Box<dyn View>);
     }
 }
 
-pub fn toggle_input_history_menu(view: &mut dyn View, id: ViewId, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
+pub fn toggle_input_history_menu(
+    view: &mut dyn View,
+    id: ViewId,
+    rect: Rectangle,
+    enable: Option<bool>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     if let Some(index) = locate_by_id(view, ViewId::InputHistoryMenu) {
         if let Some(true) = enable {
             return;
@@ -216,26 +347,40 @@ pub fn toggle_input_history_menu(view: &mut dyn View, id: ViewId, rect: Rectangl
         if let Some(false) = enable {
             return;
         }
-        let entries = context.input_history.get(&id)
-                             .map(|h| h.iter().map(|s|
-                                 EntryKind::Command(s.to_string(),
-                                                    EntryId::SetInputText(id, s.to_string())))
-                                           .collect::<Vec<EntryKind>>());
+        let entries = context.input_history.get(&id).map(|h| {
+            h.iter()
+                .map(|s| {
+                    EntryKind::Command(s.to_string(), EntryId::SetInputText(id, s.to_string()))
+                })
+                .collect::<Vec<EntryKind>>()
+        });
         if let Some(entries) = entries {
             let menu_kind = match id {
-                ViewId::HomeSearchInput |
-                ViewId::ReaderSearchInput |
-                ViewId::DictionarySearchInput => MenuKind::DropDown,
+                ViewId::HomeSearchInput
+                | ViewId::ReaderSearchInput
+                | ViewId::DictionarySearchInput => MenuKind::DropDown,
                 _ => MenuKind::Contextual,
             };
-            let input_history_menu = Menu::new(rect, ViewId::InputHistoryMenu, menu_kind, entries, context);
-            rq.add(RenderData::new(input_history_menu.id(), *input_history_menu.rect(), UpdateMode::Gui));
-            view.children_mut().push(Box::new(input_history_menu) as Box<dyn View>);
+            let input_history_menu =
+                Menu::new(rect, ViewId::InputHistoryMenu, menu_kind, entries, context);
+            rq.add(RenderData::new(
+                input_history_menu.id(),
+                *input_history_menu.rect(),
+                UpdateMode::Gui,
+            ));
+            view.children_mut()
+                .push(Box::new(input_history_menu) as Box<dyn View>);
         }
     }
 }
 
-pub fn toggle_keyboard_layout_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bool>, rq: &mut RenderQueue, context: &mut Context) {
+pub fn toggle_keyboard_layout_menu(
+    view: &mut dyn View,
+    rect: Rectangle,
+    enable: Option<bool>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     if let Some(index) = locate_by_id(view, ViewId::KeyboardLayoutMenu) {
         if let Some(true) = enable {
             return;
@@ -246,30 +391,53 @@ pub fn toggle_keyboard_layout_menu(view: &mut dyn View, rect: Rectangle, enable:
         if let Some(false) = enable {
             return;
         }
-        let entries = context.keyboard_layouts.keys()
-                             .map(|s| EntryKind::Command(s.to_string(),
-                                                         EntryId::SetKeyboardLayout(s.to_string())))
-                             .collect::<Vec<EntryKind>>();
-        let keyboard_layout_menu = Menu::new(rect, ViewId::KeyboardLayoutMenu, MenuKind::Contextual, entries, context);
-        rq.add(RenderData::new(keyboard_layout_menu.id(), *keyboard_layout_menu.rect(), UpdateMode::Gui));
-        view.children_mut().push(Box::new(keyboard_layout_menu) as Box<dyn View>);
+        let entries = context
+            .keyboard_layouts
+            .keys()
+            .map(|s| EntryKind::Command(s.to_string(), EntryId::SetKeyboardLayout(s.to_string())))
+            .collect::<Vec<EntryKind>>();
+        let keyboard_layout_menu = Menu::new(
+            rect,
+            ViewId::KeyboardLayoutMenu,
+            MenuKind::Contextual,
+            entries,
+            context,
+        );
+        rq.add(RenderData::new(
+            keyboard_layout_menu.id(),
+            *keyboard_layout_menu.rect(),
+            UpdateMode::Gui,
+        ));
+        view.children_mut()
+            .push(Box::new(keyboard_layout_menu) as Box<dyn View>);
     }
 }
 
 /// return full save path name according to save_to_library setting
 ///        and index of said library or None
 pub fn get_save_path(title: &str, kind: &str, context: &mut Context) -> (String, Option<usize>) {
-    let mut path = format!("{}  {}.{}", title.replace('/', "-"),
-                           Local::now().format("%Y%m%d-%H%M%S"),
-                           kind);
+    let mut path = format!(
+        "{}  {}.{}",
+        title.replace('/', "-"),
+        Local::now().format("%Y%m%d-%H%M%S"),
+        kind
+    );
 
     let library_index = match context.settings.save_to_library {
         Some(ref name) => {
             if name.is_empty() {
                 None
             } else {
-                let index = context.settings.libraries.iter().position(|x| x.name == *name);
-                if index.is_some() { index } else { Some(0) }
+                let index = context
+                    .settings
+                    .libraries
+                    .iter()
+                    .position(|x| x.name == *name);
+                if index.is_some() {
+                    index
+                } else {
+                    Some(0)
+                }
             }
         }
         None => {
@@ -298,18 +466,23 @@ pub fn about_text() -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::mpsc::Sender;
     use super::*;
     use crate::reader_hub::test_support::TempDir;
     use crate::ssh::{Ssh, Status};
-    use crate::view::Event;
     use crate::view::intermission::tests::context;
+    use crate::view::Event;
+    use std::sync::mpsc::Sender;
 
     struct FakeSsh;
 
     impl Ssh for FakeSsh {
         fn status(&self) -> Status {
-            Status { running: false, enabled: false, address: None, keys: 0 }
+            Status {
+                running: false,
+                enabled: false,
+                address: None,
+                keys: 0,
+            }
         }
         fn set(&self, _on: bool, _hub: &Sender<Event>) {}
         fn repair(&self, _hub: &Sender<Event>) {}
@@ -317,12 +490,16 @@ mod tests {
 
     /// One entry per item, a submenu's entries between brackets, a separator as `-`.
     fn outline(entries: &[EntryKind]) -> String {
-        entries.iter().map(|entry| match entry {
-            EntryKind::Separator => "-".to_string(),
-            EntryKind::Message(..) => "…".to_string(),
-            EntryKind::SubMenu(name, entries) => format!("{name}[{}]", outline(entries)),
-            _ => entry.text().to_string(),
-        }).collect::<Vec<_>>().join(", ")
+        entries
+            .iter()
+            .map(|entry| match entry {
+                EntryKind::Separator => "-".to_string(),
+                EntryKind::Message(..) => "…".to_string(),
+                EntryKind::SubMenu(name, entries) => format!("{name}[{}]", outline(entries)),
+                _ => entry.text().to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     const ROTATE: &str = "0, 90, 180, 270";
@@ -336,9 +513,13 @@ mod tests {
         let mut context = context(&library);
         context.ssh = Some(Box::new(FakeSsh));
         let menu = outline(&main_menu_entries(&Device::new("storm", "384"), &context));
-        assert_eq!(menu, format!(
-            "Rotation[{GYRO}, {ROTATE}], Button Scheme[Natural, Inverted], -, USB Connect, \
-             System[About, System Info, SSH[…, Activer], Touch Events, Rotation Values], {QUIT}"));
+        assert_eq!(
+            menu,
+            format!(
+                "Rotation[{GYRO}, {ROTATE}], Button Scheme[Natural, Inverted], -, USB Connect, \
+             System[About, System Info, SSH[…, Activer], Touch Events, Rotation Values], {QUIT}"
+            )
+        );
     }
 
     #[test]
@@ -346,6 +527,9 @@ mod tests {
         let library = TempDir::new("main-menu-bare");
         let context = context(&library);
         let menu = outline(&main_menu_entries(&Device::new("dahlia", ""), &context));
-        assert_eq!(menu, format!("Rotation[{ROTATE}], -, USB Connect, System[{SYSTEM}], {QUIT}"));
+        assert_eq!(
+            menu,
+            format!("Rotation[{ROTATE}], -, USB Connect, System[{SYSTEM}], {QUIT}")
+        );
     }
 }

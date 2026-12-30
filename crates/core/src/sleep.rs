@@ -1,23 +1,23 @@
 //! Going to sleep and waking up. The main loop decides when; suspending and carrying out the Wi-Fi
 //! actions are left to its `Platform`, the Kobo or the emulator.
 
+use crate::context::Context;
+use crate::framebuffer::UpdateMode;
+use crate::helpers::save_toml;
+use crate::input::DeviceEvent;
+use crate::reader_hub::ui as reader_hub;
+use crate::reader_hub::worker::StatusLine;
+use crate::settings::{IntermKind, SETTINGS_PATH};
+use crate::view::common::locate;
+use crate::view::intermission::Intermission;
+use crate::view::notification;
+use crate::view::reader::Reader;
+use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
+use crate::wifi::Action;
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
-use crate::context::Context;
-use crate::framebuffer::UpdateMode;
-use crate::input::DeviceEvent;
-use crate::helpers::save_toml;
-use crate::reader_hub::ui as reader_hub;
-use crate::reader_hub::worker::StatusLine;
-use crate::settings::{IntermKind, SETTINGS_PATH};
-use crate::view::notification;
-use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
-use crate::view::common::locate;
-use crate::view::intermission::Intermission;
-use crate::view::reader::Reader;
-use crate::wifi::Action;
 
 /// How far asleep: `Preparing` until `PrepareSuspend`, then `Syncing` while the sleep sync of
 /// that number runs, with `[reader-hub]`, then `Suspending` until the wake-up.
@@ -74,7 +74,10 @@ pub struct Sleep {
 impl Sleep {
     /// Awake, with these waits.
     pub fn new(delays: Delays) -> Sleep {
-        Sleep { delays, ..Sleep::default() }
+        Sleep {
+            delays,
+            ..Sleep::default()
+        }
     }
 
     /// `None`: awake.
@@ -104,7 +107,11 @@ impl Sleep {
             return NetUp::Nobody;
         }
         self.held_net_up = self.stage().is_some();
-        if self.held_net_up { NetUp::Worker } else { NetUp::WorkerAndNotice }
+        if self.held_net_up {
+            NetUp::Worker
+        } else {
+            NetUp::WorkerAndNotice
+        }
     }
 
     /// At a wake-up: sends a held `NetUp` again, unless its connection is gone.
@@ -128,12 +135,23 @@ impl Sleep {
     }
 
     /// Shows the sleep screen; `PrepareSuspend` follows. `history`: the views under `view`.
-    pub fn fall_asleep<'a>(&mut self, view: &mut dyn View, history: impl Iterator<Item = &'a mut Box<dyn View>>,
-                           hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) {
+    pub fn fall_asleep<'a>(
+        &mut self,
+        view: &mut dyn View,
+        history: impl Iterator<Item = &'a mut Box<dyn View>>,
+        hub: &Hub,
+        bus: &mut Bus,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
         suspend_views(view, history, hub, bus, rq, context);
         notification::dismiss(view, context);
         let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, context);
-        rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
+        rq.add(RenderData::new(
+            interm.id(),
+            *interm.rect(),
+            UpdateMode::Full,
+        ));
         self.enter(Stage::Preparing, self.delays.prepare, hub);
         view.children_mut().push(Box::new(interm) as Box<dyn View>);
     }
@@ -142,12 +160,20 @@ impl Sleep {
     /// says on the sleep screen that it syncs and waits in `Syncing`; otherwise returns the Wi-Fi
     /// action, and `Suspend` follows. Does nothing outside `Preparing`: the timer may have sent
     /// the event just before a wake-up.
-    pub fn prepare(&mut self, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Option<Action> {
+    pub fn prepare(
+        &mut self,
+        view: &mut dyn View,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> Option<Action> {
         if self.stage() != Some(Stage::Preparing) {
             return None;
         }
         let path = Path::new(SETTINGS_PATH);
-        save_toml(&context.settings, path).map_err(|e| eprintln!("Can't save settings: {:#}.", e)).ok();
+        save_toml(&context.settings, path)
+            .map_err(|e| eprintln!("Can't save settings: {:#}.", e))
+            .ok();
         context.library.flush();
 
         if context.settings.frontlight {
@@ -157,7 +183,10 @@ impl Sleep {
         }
         match reader_hub::suspending(context) {
             Some(seq) => {
-                eprintln!("reader-hub: sleep: waiting for sync {seq}, at most {} s", self.delays.sync_limit.as_secs());
+                eprintln!(
+                    "reader-hub: sleep: waiting for sync {seq}, at most {} s",
+                    self.delays.sync_limit.as_secs()
+                );
                 show_status(view, StatusLine::Syncing(None).to_string(), rq, context);
                 self.enter(Stage::Syncing(seq), self.delays.sync_limit, hub);
                 None
@@ -168,8 +197,15 @@ impl Sleep {
 
     /// On `SleepDone`: the Wi-Fi action if the sleep was waiting for that sync, whose end is
     /// then shown.
-    pub fn sync_over(&mut self, seq: u32, status: StatusLine, view: &mut dyn View, hub: &Hub,
-                     rq: &mut RenderQueue, context: &mut Context) -> Option<Action> {
+    pub fn sync_over(
+        &mut self,
+        seq: u32,
+        status: StatusLine,
+        view: &mut dyn View,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> Option<Action> {
         if !self.awaits(seq) {
             return None;
         }
@@ -179,14 +215,23 @@ impl Sleep {
     }
 
     /// On `SleepSyncLimit`: stops waiting for that sync, if the sleep still was.
-    pub fn sync_limit(&mut self, seq: u32, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue,
-                      context: &mut Context) -> Option<Action> {
+    pub fn sync_limit(
+        &mut self,
+        seq: u32,
+        view: &mut dyn View,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> Option<Action> {
         if !self.awaits(seq) {
             return None;
         }
         show_status(view, "Synchronisation interrompue".to_string(), rq, context);
         reader_hub::sleep_limit(context);
-        eprintln!("reader-hub: sleep: sync {seq} not over after {} s, suspending", self.delays.sync_limit.as_secs());
+        eprintln!(
+            "reader-hub: sleep: sync {seq} not over after {} s, suspending",
+            self.delays.sync_limit.as_secs()
+        );
         self.suspend(hub, context)
     }
 
@@ -204,7 +249,13 @@ impl Sleep {
 
     /// Removes the sleep screen and returns the Wi-Fi action to carry out, after turning the
     /// light back on.
-    pub fn wake(&mut self, view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> Option<Action> {
+    pub fn wake(
+        &mut self,
+        view: &mut dyn View,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> Option<Action> {
         let mut action = None;
         let stage = self.current.take()?.0;
         if let Stage::Syncing(seq) = stage {
@@ -265,8 +316,14 @@ impl Sleep {
 
 /// Sends `Suspend` to `view` and to the books under it in `history`: a book under a dictionary or
 /// system information screen must record its page and stop its background work too.
-pub fn suspend_views<'a>(view: &mut dyn View, history: impl Iterator<Item = &'a mut Box<dyn View>>,
-                         hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) {
+pub fn suspend_views<'a>(
+    view: &mut dyn View,
+    history: impl Iterator<Item = &'a mut Box<dyn View>>,
+    hub: &Hub,
+    bus: &mut Bus,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     view.handle_event(&Event::Suspend, hub, bus, rq, context);
     for under in history {
         if under.is::<Reader>() {
@@ -276,7 +333,9 @@ pub fn suspend_views<'a>(view: &mut dyn View, history: impl Iterator<Item = &'a 
 }
 
 fn show_status(view: &mut dyn View, text: String, rq: &mut RenderQueue, context: &mut Context) {
-    let Some(index) = locate::<Intermission>(view) else { return };
+    let Some(index) = locate::<Intermission>(view) else {
+        return;
+    };
     if let Some(screen) = view.child_mut(index).downcast_mut::<Intermission>() {
         screen.show_status(text, rq, &mut context.fonts);
     }
@@ -299,7 +358,10 @@ mod tests {
         sleep.enter(Stage::Suspending, DELAY, &hub);
         assert_eq!(sleep.stage(), Some(Stage::Suspending));
         assert!(matches!(events.recv_timeout(LONG), Ok(Event::Suspend)));
-        assert!(events.recv_timeout(LONG).is_err(), "the replaced stage's timer fired");
+        assert!(
+            events.recv_timeout(LONG).is_err(),
+            "the replaced stage's timer fired"
+        );
     }
 
     #[test]
@@ -317,7 +379,10 @@ mod tests {
         let (hub, events) = mpsc::channel();
         let mut sleep = Sleep::default();
         sleep.enter(Stage::Syncing(7), DELAY, &hub);
-        assert!(matches!(events.recv_timeout(LONG), Ok(Event::SleepSyncLimit(7))));
+        assert!(matches!(
+            events.recv_timeout(LONG),
+            Ok(Event::SleepSyncLimit(7))
+        ));
     }
 
     #[test]
@@ -342,12 +407,20 @@ mod tests {
 
     #[test]
     fn a_net_up_heard_under_the_sleep_screen_is_notified_at_wake_up() {
-        for stages in [&[Stage::Preparing][..], &[Stage::Syncing(1)], &[Stage::Preparing, Stage::Syncing(1)]] {
+        for stages in [
+            &[Stage::Preparing][..],
+            &[Stage::Syncing(1)],
+            &[Stage::Preparing, Stage::Syncing(1)],
+        ] {
             let (hub, events) = mpsc::channel();
             let mut sleep = Sleep::default();
             sleep.enter(stages[0], LONG, &hub);
             assert_eq!(sleep.net_up_reach(false), NetUp::Worker, "{stages:?}");
-            assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "both udhcpc and the poll report it");
+            assert_eq!(
+                sleep.net_up_reach(true),
+                NetUp::Nobody,
+                "both udhcpc and the poll report it"
+            );
             for &stage in &stages[1..] {
                 sleep.enter(stage, LONG, &hub);
             }
@@ -355,7 +428,11 @@ mod tests {
             sleep.replay_net_up(true, &hub);
             assert!(replayed(&events), "{stages:?}");
             // The replay finds the connection known, and is notified all the same, once.
-            assert_eq!(sleep.net_up_reach(true), NetUp::WorkerAndNotice, "{stages:?}");
+            assert_eq!(
+                sleep.net_up_reach(true),
+                NetUp::WorkerAndNotice,
+                "{stages:?}"
+            );
             assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "{stages:?}");
         }
     }
@@ -366,7 +443,10 @@ mod tests {
         let mut sleep = Sleep::default();
         assert_eq!(sleep.net_up_reach(false), NetUp::WorkerAndNotice, "awake");
         assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "awake, known");
-        for (stage, what) in [(Stage::Suspending, "the radio is cut"), (Stage::Preparing, "another sleep")] {
+        for (stage, what) in [
+            (Stage::Suspending, "the radio is cut"),
+            (Stage::Preparing, "another sleep"),
+        ] {
             sleep.enter(Stage::Syncing(1), LONG, &hub);
             assert_eq!(sleep.net_up_reach(false), NetUp::Worker);
             sleep.enter(stage, LONG, &hub);
@@ -379,7 +459,10 @@ mod tests {
         assert_eq!(sleep.net_up_reach(false), NetUp::Worker);
         sleep.current = None;
         sleep.replay_net_up(false, &hub);
-        assert!(!replayed(&events), "the connection was lost before the wake-up");
+        assert!(
+            !replayed(&events),
+            "the connection was lost before the wake-up"
+        );
         assert_eq!(sleep.net_up_reach(true), NetUp::Nobody);
     }
 
@@ -388,7 +471,11 @@ mod tests {
         let (hub, _events) = mpsc::channel();
         let mut sleep = Sleep::default();
         assert!(!sleep.light_is_off(), "awake");
-        for (stage, off) in [(Stage::Preparing, false), (Stage::Syncing(1), true), (Stage::Suspending, true)] {
+        for (stage, off) in [
+            (Stage::Preparing, false),
+            (Stage::Syncing(1), true),
+            (Stage::Suspending, true),
+        ] {
             sleep.enter(stage, LONG, &hub);
             assert_eq!(sleep.light_is_off(), off, "{stage:?}");
         }

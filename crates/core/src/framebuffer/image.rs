@@ -1,10 +1,10 @@
+use super::{Framebuffer, UpdateMode};
+use crate::color::{Color, WHITE};
+use crate::geom::{lerp, Point, Rectangle};
+use anyhow::{format_err, Context, Error};
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
-use anyhow::{Error, Context, format_err};
-use super::{Framebuffer, UpdateMode};
-use crate::color::{Color, WHITE};
-use crate::geom::{Point, Rectangle, lerp};
 
 #[derive(Debug, Clone)]
 pub struct Pixmap {
@@ -53,11 +53,17 @@ impl Pixmap {
         // out of 256, of the second.
         let taps = |from: u32, to: u32| -> Vec<(usize, usize, u32)> {
             let last = (from - 1) as f32;
-            (0..to).map(|i| {
-                let at = ((i as f32 + 0.5) * from as f32 / to as f32 - 0.5).clamp(0.0, last);
-                let first = at as usize;
-                (first, (first + 1).min(last as usize), (256.0 * (at - first as f32)) as u32)
-            }).collect()
+            (0..to)
+                .map(|i| {
+                    let at = ((i as f32 + 0.5) * from as f32 / to as f32 - 0.5).clamp(0.0, last);
+                    let first = at as usize;
+                    (
+                        first,
+                        (first + 1).min(last as usize),
+                        (256.0 * (at - first as f32)) as u32,
+                    )
+                })
+                .collect()
         };
         let columns = taps(self.width, width);
         let s = self.samples;
@@ -67,12 +73,19 @@ impl Pixmap {
             let (top, bottom) = (&self.data[top * stride..], &self.data[bottom * stride..]);
             for &(left, right, wx) in &columns {
                 for c in 0..s {
-                    let mix = |row: &[u8]| row[left * s + c] as u32 * (256 - wx) + row[right * s + c] as u32 * wx;
+                    let mix = |row: &[u8]| {
+                        row[left * s + c] as u32 * (256 - wx) + row[right * s + c] as u32 * wx
+                    };
                     data.push(((mix(top) * (256 - wy) + mix(bottom) * wy + (1 << 15)) >> 16) as u8);
                 }
             }
         }
-        Pixmap { width, height, samples: s, data }
+        Pixmap {
+            width,
+            height,
+            samples: s,
+            data,
+        }
     }
 
     pub fn data(&self) -> &[u8] {
@@ -102,7 +115,7 @@ impl Pixmap {
         if self.samples == 1 {
             Color::Gray(self.data[addr])
         } else {
-            Color::from_rgb(&self.data[addr..addr+3])
+            Color::from_rgb(&self.data[addr..addr + 3])
         }
     }
 }
@@ -112,24 +125,29 @@ impl Framebuffer for Pixmap {
         let Some(dest) = (pixmap.rect() + pt).intersection(&self.rect()) else {
             return;
         };
-        if !self.data.is_empty() && !pixmap.data.is_empty()
-            && self.samples == pixmap.samples && matches!(self.samples, 1 | 3)
+        if !self.data.is_empty()
+            && !pixmap.data.is_empty()
+            && self.samples == pixmap.samples
+            && matches!(self.samples, 1 | 3)
         {
             let width = dest.width() as usize * self.samples;
             let source_x = (dest.min.x - pt.x) as usize;
             let source_y = (dest.min.y - pt.y) as usize;
             for y in 0..dest.height() as usize {
                 let src = ((source_y + y) * pixmap.width as usize + source_x) * self.samples;
-                let dst = ((dest.min.y as usize + y) * self.width as usize
-                    + dest.min.x as usize) * self.samples;
+                let dst = ((dest.min.y as usize + y) * self.width as usize + dest.min.x as usize)
+                    * self.samples;
                 self.data[dst..dst + width].copy_from_slice(&pixmap.data[src..src + width]);
             }
             return;
         }
         for y in dest.min.y..dest.max.y {
             for x in dest.min.x..dest.max.x {
-                self.set_pixel(x as u32, y as u32,
-                               pixmap.get_pixel((x - pt.x) as u32, (y - pt.y) as u32));
+                self.set_pixel(
+                    x as u32,
+                    y as u32,
+                    pixmap.get_pixel((x - pt.x) as u32, (y - pt.y) as u32),
+                );
             }
         }
     }
@@ -146,7 +164,7 @@ impl Framebuffer for Pixmap {
             self.data[addr] = color.gray();
         } else {
             let rgb = color.rgb();
-            self.data[addr..addr+3].copy_from_slice(&rgb);
+            self.data[addr..addr + 3].copy_from_slice(&rgb);
         }
     }
 
@@ -166,7 +184,7 @@ impl Framebuffer for Pixmap {
             self.data[addr] = lerp(self.data[addr] as f32, color.gray() as f32, alpha) as u8;
         } else {
             let rgb = color.rgb();
-            for (i, c) in self.data[addr..addr+3].iter_mut().enumerate() {
+            for (i, c) in self.data[addr..addr + 3].iter_mut().enumerate() {
                 *c = lerp(*c as f32, rgb[i] as f32, alpha) as u8;
             }
         }
@@ -182,7 +200,7 @@ impl Framebuffer for Pixmap {
                 if self.samples == 1 {
                     self.data[addr] = 255 - self.data[addr];
                 } else {
-                    for c in self.data[addr..addr+3].iter_mut() {
+                    for c in self.data[addr..addr + 3].iter_mut() {
                         *c = 255 - *c;
                     }
                 }
@@ -200,7 +218,7 @@ impl Framebuffer for Pixmap {
                 if self.samples == 1 {
                     self.data[addr] = self.data[addr].saturating_sub(drift);
                 } else {
-                    for c in self.data[addr..addr+3].iter_mut() {
+                    for c in self.data[addr..addr + 3].iter_mut() {
                         *c = c.saturating_sub(drift);
                     }
                 }
@@ -221,12 +239,21 @@ impl Framebuffer for Pixmap {
             return Err(format_err!("nothing to save"));
         }
         let (width, height) = self.dims();
-        let file = File::create(path).with_context(|| format!("can't create output file {}", path))?;
+        let file =
+            File::create(path).with_context(|| format!("can't create output file {}", path))?;
         let mut encoder = png::Encoder::new(file, width, height);
         encoder.set_depth(png::BitDepth::Eight);
-        encoder.set_color(if self.samples == 3 { png::ColorType::Rgb } else { png::ColorType::Grayscale });
-        let mut writer = encoder.write_header().with_context(|| format!("can't write PNG header for {}", path))?;
-        writer.write_image_data(&self.data).with_context(|| format!("can't write PNG data to {}", path))?;
+        encoder.set_color(if self.samples == 3 {
+            png::ColorType::Rgb
+        } else {
+            png::ColorType::Grayscale
+        });
+        let mut writer = encoder
+            .write_header()
+            .with_context(|| format!("can't write PNG header for {}", path))?;
+        writer
+            .write_image_data(&self.data)
+            .with_context(|| format!("can't write PNG data to {}", path))?;
         Ok(())
     }
 
@@ -234,11 +261,9 @@ impl Framebuffer for Pixmap {
         Err(format_err!("unsupported"))
     }
 
-    fn set_dithered(&mut self, _enable: bool) {
-    }
+    fn set_dithered(&mut self, _enable: bool) {}
 
-    fn set_inverted(&mut self, _enable: bool) {
-    }
+    fn set_inverted(&mut self, _enable: bool) {}
 
     fn dithered(&self) -> bool {
         false
@@ -294,7 +319,12 @@ mod stretch_tests {
     #[test]
     fn stretching_keeps_edges_and_channels() {
         let (left, right) = ([0, 100, 200], [90, 10, 110]);
-        let pixmap = Pixmap { width: 2, height: 1, samples: 3, data: [left, right].concat() };
+        let pixmap = Pixmap {
+            width: 2,
+            height: 1,
+            samples: 3,
+            data: [left, right].concat(),
+        };
 
         let p = pixmap.stretched(4, 2);
         assert_eq!((p.width, p.height, p.samples, p.data.len()), (4, 2, 3, 24));
@@ -304,15 +334,31 @@ mod stretch_tests {
             for c in 0..3 {
                 let values: Vec<u8> = row.iter().skip(c).step_by(3).copied().collect();
                 let rising = left[c] < right[c];
-                assert!(values.windows(2).all(|v| if rising { v[0] <= v[1] } else { v[0] >= v[1] }),
-                        "channel {} {:?}", c, values);
-                assert!(values[0] != values[1] || values[2] != values[3], "channel {} {:?}", c, values);
+                assert!(
+                    values
+                        .windows(2)
+                        .all(|v| if rising { v[0] <= v[1] } else { v[0] >= v[1] }),
+                    "channel {} {:?}",
+                    c,
+                    values
+                );
+                assert!(
+                    values[0] != values[1] || values[2] != values[3],
+                    "channel {} {:?}",
+                    c,
+                    values
+                );
             }
         }
 
         assert_eq!(pixmap.stretched(2, 1).data, pixmap.data);
 
-        let uniform = Pixmap { width: 3, height: 3, samples: 1, data: vec![137; 9] };
+        let uniform = Pixmap {
+            width: 3,
+            height: 3,
+            samples: 1,
+            data: vec![137; 9],
+        };
         assert_eq!(uniform.stretched(7, 5).data, vec![137; 35]);
     }
 }

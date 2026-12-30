@@ -3,7 +3,7 @@
 # System packages: tools/check-system-deps.sh.
 
 [tools]
-rust = { version = "1.99.1", profile = "minimal", components = "clippy", targets = "arm-unknown-linux-gnueabihf" }
+rust = { version = "1.99.1", profile = "minimal", components = "clippy,rustfmt", targets = "arm-unknown-linux-gnueabihf" }
 prek = "0.6.1"
 shellcheck = "0.11.0"
 
@@ -52,11 +52,14 @@ done
 '''
 
 [tasks.lint]
-description = "shellcheck and Clippy"
-depends = ["lint:shell", "lint:rust"]
+description = "shellcheck, rustfmt and Clippy"
+depends = ["lint:shell", "lint:format", "lint:rust"]
 
 [tasks."lint:shell"]
 run = "git ls-files -z -- '*.sh' ':!thirdparty' | xargs -0 shellcheck -S warning"
+
+[tasks."lint:format"]
+run = "cargo fmt --all -- --check"
 
 [tasks."lint:rust"]
 depends = ["host-libs"]

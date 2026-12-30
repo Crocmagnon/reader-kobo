@@ -41,17 +41,28 @@ impl Stepper {
             Stepper::MarginWidth => 1.0,
         };
         let steps = value * per_unit;
-        let steps = if up { (steps + EPSILON).floor() + 1.0 } else { (steps - EPSILON).ceil() - 1.0 };
+        let steps = if up {
+            (steps + EPSILON).floor() + 1.0
+        } else {
+            (steps - EPSILON).ceil() - 1.0
+        };
         Some(self.setting((steps / per_unit).clamp(min, max)))
     }
 
     /// The current value and its bounds.
     fn range(self, settings: &ReaderSettings) -> (f32, f32, f32) {
         match self {
-            Stepper::FontSize => (settings.font_size, settings.min_font_size, settings.max_font_size),
+            Stepper::FontSize => (
+                settings.font_size,
+                settings.min_font_size,
+                settings.max_font_size,
+            ),
             Stepper::LineHeight => (settings.line_height, MIN_LINE_HEIGHT, MAX_LINE_HEIGHT),
-            Stepper::MarginWidth => (settings.margin_width as f32, settings.min_margin_width as f32,
-                                     settings.max_margin_width as f32),
+            Stepper::MarginWidth => (
+                settings.margin_width as f32,
+                settings.min_margin_width as f32,
+                settings.max_margin_width as f32,
+            ),
             Stepper::FontWeight => (settings.font_weight, -MAX_FONT_WEIGHT, MAX_FONT_WEIGHT),
         }
     }
@@ -90,8 +101,12 @@ impl Stepper {
             Stepper::MarginWidth => format!("{} mm", settings.margin_width),
             Stepper::FontWeight => {
                 let shown = number(settings.font_weight);
-                if settings.font_weight > 0.0 && shown != "0" { format!("+{shown}") } else { shown }
-            },
+                if settings.font_weight > 0.0 && shown != "0" {
+                    format!("+{shown}")
+                } else {
+                    shown
+                }
+            }
         }
     }
 }
@@ -119,10 +134,22 @@ mod tests {
     #[test]
     fn an_off_grid_size_goes_to_the_neighbouring_multiple() {
         let from = |size| settings(|s| s.font_size = size);
-        assert_eq!(Stepper::FontSize.next(true, &from(11.3)), Some(LayoutSetting::FontSize(11.5)));
-        assert_eq!(Stepper::FontSize.next(false, &from(11.3)), Some(LayoutSetting::FontSize(11.0)));
-        assert_eq!(Stepper::FontSize.next(true, &from(11.5)), Some(LayoutSetting::FontSize(12.0)));
-        assert_eq!(Stepper::FontSize.next(false, &from(11.5)), Some(LayoutSetting::FontSize(11.0)));
+        assert_eq!(
+            Stepper::FontSize.next(true, &from(11.3)),
+            Some(LayoutSetting::FontSize(11.5))
+        );
+        assert_eq!(
+            Stepper::FontSize.next(false, &from(11.3)),
+            Some(LayoutSetting::FontSize(11.0))
+        );
+        assert_eq!(
+            Stepper::FontSize.next(true, &from(11.5)),
+            Some(LayoutSetting::FontSize(12.0))
+        );
+        assert_eq!(
+            Stepper::FontSize.next(false, &from(11.5)),
+            Some(LayoutSetting::FontSize(11.0))
+        );
     }
 
     #[test]
@@ -139,7 +166,12 @@ mod tests {
             s.margin_width = s.min_margin_width;
             s.font_weight = -3.0;
         });
-        for stepper in [Stepper::FontSize, Stepper::LineHeight, Stepper::MarginWidth, Stepper::FontWeight] {
+        for stepper in [
+            Stepper::FontSize,
+            Stepper::LineHeight,
+            Stepper::MarginWidth,
+            Stepper::FontWeight,
+        ] {
             assert_eq!(stepper.next(true, &s), None, "{stepper:?}");
             assert!(stepper.next(false, &s).is_some(), "{stepper:?}");
             assert_eq!(stepper.next(false, &low), None, "{stepper:?}");
@@ -169,10 +201,22 @@ mod tests {
             s.margin_width = 5;
             s.font_weight = 0.0;
         });
-        assert_eq!(Stepper::MarginWidth.next(true, &s), Some(LayoutSetting::MarginWidth(6)));
-        assert_eq!(Stepper::MarginWidth.next(false, &s), Some(LayoutSetting::MarginWidth(4)));
-        assert_eq!(Stepper::FontWeight.next(true, &s), Some(LayoutSetting::FontWeight(0.5)));
-        assert_eq!(Stepper::FontWeight.next(false, &s), Some(LayoutSetting::FontWeight(-0.5)));
+        assert_eq!(
+            Stepper::MarginWidth.next(true, &s),
+            Some(LayoutSetting::MarginWidth(6))
+        );
+        assert_eq!(
+            Stepper::MarginWidth.next(false, &s),
+            Some(LayoutSetting::MarginWidth(4))
+        );
+        assert_eq!(
+            Stepper::FontWeight.next(true, &s),
+            Some(LayoutSetting::FontWeight(0.5))
+        );
+        assert_eq!(
+            Stepper::FontWeight.next(false, &s),
+            Some(LayoutSetting::FontWeight(-0.5))
+        );
     }
 
     #[test]
@@ -186,30 +230,68 @@ mod tests {
         for text in ["", "abc", "1,2,3", "nan", "inf"] {
             assert_eq!(size(text), None, "{text:?}");
         }
-        assert_eq!(Stepper::LineHeight.parse("3", &s), Some(LayoutSetting::LineHeight(2.5)));
-        assert_eq!(Stepper::MarginWidth.parse("4,6", &s), Some(LayoutSetting::MarginWidth(5)));
+        assert_eq!(
+            Stepper::LineHeight.parse("3", &s),
+            Some(LayoutSetting::LineHeight(2.5))
+        );
+        assert_eq!(
+            Stepper::MarginWidth.parse("4,6", &s),
+            Some(LayoutSetting::MarginWidth(5))
+        );
         for text in ["-1,5", "\u{2212}1,5"] {
-            assert_eq!(Stepper::FontWeight.parse(text, &s), Some(LayoutSetting::FontWeight(-1.5)), "{text:?}");
+            assert_eq!(
+                Stepper::FontWeight.parse(text, &s),
+                Some(LayoutSetting::FontWeight(-1.5)),
+                "{text:?}"
+            );
         }
     }
 
     #[test]
     fn a_weight_that_rounds_to_zero_has_no_sign() {
         for weight in [-0.0, -0.001, 0.001] {
-            assert_eq!(Stepper::FontWeight.text(&settings(|s| s.font_weight = weight)), "0", "{weight}");
+            assert_eq!(
+                Stepper::FontWeight.text(&settings(|s| s.font_weight = weight)),
+                "0",
+                "{weight}"
+            );
         }
     }
 
     #[test]
     fn values_are_written_in_french_without_useless_decimals() {
         let text = |stepper: Stepper, s: ReaderSettings| stepper.text(&s);
-        assert_eq!(text(Stepper::FontSize, settings(|s| s.font_size = 11.5)), "11,5");
-        assert_eq!(text(Stepper::FontSize, settings(|s| s.font_size = 12.0)), "12");
-        assert_eq!(text(Stepper::FontSize, settings(|s| s.font_size = 11.25)), "11,25");
-        assert_eq!(text(Stepper::LineHeight, settings(|s| s.line_height = 1.2)), "1,2");
-        assert_eq!(text(Stepper::MarginWidth, settings(|s| s.margin_width = 5)), "5 mm");
-        assert_eq!(text(Stepper::FontWeight, settings(|s| s.font_weight = 0.0)), "0");
-        assert_eq!(text(Stepper::FontWeight, settings(|s| s.font_weight = 0.5)), "+0,5");
-        assert_eq!(text(Stepper::FontWeight, settings(|s| s.font_weight = -1.0)), "−1");
+        assert_eq!(
+            text(Stepper::FontSize, settings(|s| s.font_size = 11.5)),
+            "11,5"
+        );
+        assert_eq!(
+            text(Stepper::FontSize, settings(|s| s.font_size = 12.0)),
+            "12"
+        );
+        assert_eq!(
+            text(Stepper::FontSize, settings(|s| s.font_size = 11.25)),
+            "11,25"
+        );
+        assert_eq!(
+            text(Stepper::LineHeight, settings(|s| s.line_height = 1.2)),
+            "1,2"
+        );
+        assert_eq!(
+            text(Stepper::MarginWidth, settings(|s| s.margin_width = 5)),
+            "5 mm"
+        );
+        assert_eq!(
+            text(Stepper::FontWeight, settings(|s| s.font_weight = 0.0)),
+            "0"
+        );
+        assert_eq!(
+            text(Stepper::FontWeight, settings(|s| s.font_weight = 0.5)),
+            "+0,5"
+        );
+        assert_eq!(
+            text(Stepper::FontWeight, settings(|s| s.font_weight = -1.0)),
+            "−1"
+        );
     }
 }

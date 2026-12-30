@@ -14,11 +14,11 @@ fn main() {
         match target_os.as_ref() {
             "linux" => {
                 println!("cargo:rustc-link-search=target/mupdf_wrapper/Linux");
-            },
+            }
             "macos" => {
                 println!("cargo:rustc-link-search=target/mupdf_wrapper/Darwin");
                 println!("cargo:rustc-link-lib=dylib=c++");
-            },
+            }
             _ => panic!("Unsupported platform: {}.", target_os),
         }
 

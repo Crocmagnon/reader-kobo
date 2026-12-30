@@ -760,7 +760,10 @@ mod tests {
         let (header, footer) = (toc.header_height(), toc.footer_height());
         assert_eq!(toc.inner_bar(Band::Top), Some(rect![0, 0, 1264, header]));
         let bottom = toc.inner_bar(Band::Bottom).unwrap();
-        assert_eq!(bottom, rect![0, 1680 - footer - toc.footer_line() / 2, 1264, 1680]);
+        assert_eq!(
+            bottom,
+            rect![0, 1680 - footer - toc.footer_line() / 2, 1264, 1680]
+        );
     }
     #[test]
     fn page_and_location_labels_use_distinct_units_on_nested_rows() {

@@ -1,5 +1,5 @@
 use crate::context::Context;
-use crate::device::{CURRENT_DEVICE, FrontlightKind};
+use crate::device::{FrontlightKind, CURRENT_DEVICE};
 use crate::geom::{Point, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::unit::mm_to_px;
@@ -76,7 +76,11 @@ pub fn next_intensity(current: f32, on: bool, up: i32, height: i32) -> Option<(f
 pub fn next_warmth(current: f32, up: i32, height: i32) -> (f32, i32) {
     let native = (current / 10.0).round() as i32;
     let delta = step(up.abs(), height, 10);
-    let next = if up > 0 { native + delta } else { native - delta };
+    let next = if up > 0 {
+        native + delta
+    } else {
+        native - delta
+    };
     ((next.clamp(0, 10) * 10) as f32, delta)
 }
 
@@ -89,12 +93,7 @@ pub fn has_warmth() -> bool {
 }
 
 /// Returns true when this swipe switched the light on.
-pub fn adjust_light(
-    edge: Edge,
-    up: i32,
-    height: i32,
-    context: &mut Context,
-) -> bool {
+pub fn adjust_light(edge: Edge, up: i32, height: i32, context: &mut Context) -> bool {
     let was_on = context.settings.frontlight;
     let levels = context.frontlight.levels();
     let change = match edge {
@@ -109,7 +108,10 @@ pub fn adjust_light(
     let mut switched_on = false;
     let text = match change {
         None => {
-            eprintln!("light gesture: edge={:?} up={} ignored (light off)", edge, up);
+            eprintln!(
+                "light gesture: edge={:?} up={} ignored (light off)",
+                edge, up
+            );
             "Lumière éteinte".to_string()
         }
         Some((before, after, step)) => {
@@ -141,9 +143,7 @@ pub fn adjust_light(
 }
 
 pub fn only_notifications(children: &[Box<dyn View>]) -> bool {
-    children
-        .iter()
-        .all(|c| c.is::<Notification>())
+    children.iter().all(|c| c.is::<Notification>())
 }
 
 #[cfg(test)]
@@ -158,24 +158,49 @@ mod tests {
     }
 
     fn swipe(start: Point, end: Point) -> GestureEvent {
-        GestureEvent::Swipe { dir: Dir::North, start, end }
+        GestureEvent::Swipe {
+            dir: Dir::North,
+            start,
+            end,
+        }
     }
 
     #[test]
     fn edge_swipe_cases() {
         let w = true;
-        assert_eq!(edge_swipe(pt!(20, 1000), pt!(30, 600), r(), BAND, w), Some((Edge::Left, 400)));
-        assert_eq!(edge_swipe(pt!(1250, 600), pt!(1240, 1000), r(), BAND, w), Some((Edge::Right, -400)));
+        assert_eq!(
+            edge_swipe(pt!(20, 1000), pt!(30, 600), r(), BAND, w),
+            Some((Edge::Left, 400))
+        );
+        assert_eq!(
+            edge_swipe(pt!(1250, 600), pt!(1240, 1000), r(), BAND, w),
+            Some((Edge::Right, -400))
+        );
         assert_eq!(edge_swipe(pt!(20, 800), pt!(600, 820), r(), BAND, w), None);
-        assert_eq!(edge_swipe(pt!(300, 1000), pt!(300, 600), r(), BAND, w), None);
-        assert_eq!(edge_swipe(pt!(20, 600), pt!(300, 1000), r(), BAND, w), Some((Edge::Left, -400)));
-        assert_eq!(edge_swipe(pt!(1250, 1000), pt!(1200, 600), r(), BAND, w), Some((Edge::Right, 400)));
+        assert_eq!(
+            edge_swipe(pt!(300, 1000), pt!(300, 600), r(), BAND, w),
+            None
+        );
+        assert_eq!(
+            edge_swipe(pt!(20, 600), pt!(300, 1000), r(), BAND, w),
+            Some((Edge::Left, -400))
+        );
+        assert_eq!(
+            edge_swipe(pt!(1250, 1000), pt!(1200, 600), r(), BAND, w),
+            Some((Edge::Right, 400))
+        );
     }
 
     #[test]
     fn edge_swipe_without_warmth() {
-        assert_eq!(edge_swipe(pt!(1250, 600), pt!(1240, 1000), r(), BAND, false), None);
-        assert_eq!(edge_swipe(pt!(20, 1000), pt!(30, 600), r(), BAND, false), Some((Edge::Left, 400)));
+        assert_eq!(
+            edge_swipe(pt!(1250, 600), pt!(1240, 1000), r(), BAND, false),
+            None
+        );
+        assert_eq!(
+            edge_swipe(pt!(20, 1000), pt!(30, 600), r(), BAND, false),
+            Some((Edge::Left, 400))
+        );
     }
 
     #[test]
@@ -192,11 +217,23 @@ mod tests {
     fn stroke_ends_cases() {
         let ends = Some((pt!(20, 1000), pt!(30, 600)));
         assert_eq!(stroke_ends(&swipe(pt!(20, 1000), pt!(30, 600))), ends);
-        let slanted = GestureEvent::SlantedSwipe { dir: DiagDir::SouthEast, start: pt!(20, 1000), end: pt!(30, 600) };
+        let slanted = GestureEvent::SlantedSwipe {
+            dir: DiagDir::SouthEast,
+            start: pt!(20, 1000),
+            end: pt!(30, 600),
+        };
         assert_eq!(stroke_ends(&slanted), ends);
-        let arrow = GestureEvent::Arrow { dir: Dir::East, start: pt!(20, 1000), end: pt!(30, 600) };
+        let arrow = GestureEvent::Arrow {
+            dir: Dir::East,
+            start: pt!(20, 1000),
+            end: pt!(30, 600),
+        };
         assert_eq!(stroke_ends(&arrow), ends);
-        let corner = GestureEvent::Corner { dir: DiagDir::NorthWest, start: pt!(20, 1000), end: pt!(30, 600) };
+        let corner = GestureEvent::Corner {
+            dir: DiagDir::NorthWest,
+            start: pt!(20, 1000),
+            end: pt!(30, 600),
+        };
         assert_eq!(stroke_ends(&corner), ends);
         assert_eq!(stroke_ends(&GestureEvent::Tap(pt!(20, 1000))), None);
         let multi = GestureEvent::MultiSwipe {
@@ -210,9 +247,15 @@ mod tests {
     #[test]
     fn step_values() {
         let h = 1680;
-        let got: Vec<i32> = [118, 354, 709, 1344, 2000].iter().map(|&d| step(d, h, 100)).collect();
+        let got: Vec<i32> = [118, 354, 709, 1344, 2000]
+            .iter()
+            .map(|&d| step(d, h, 100))
+            .collect();
         assert_eq!(got, vec![1, 4, 14, 50, 50]);
-        let got: Vec<i32> = [118, 354, 709, 1344, 2000].iter().map(|&d| step(d, h, 10)).collect();
+        let got: Vec<i32> = [118, 354, 709, 1344, 2000]
+            .iter()
+            .map(|&d| step(d, h, 10))
+            .collect();
         assert_eq!(got, vec![1, 1, 2, 5, 5]);
         assert_eq!(step(1, h, 100), 1);
     }

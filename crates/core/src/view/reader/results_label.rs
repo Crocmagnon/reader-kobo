@@ -1,10 +1,10 @@
-use crate::device::CURRENT_DEVICE;
-use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
-use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::color::TEXT_NORMAL;
-use crate::geom::{Rectangle};
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
 use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
+use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::geom::Rectangle;
+use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 
 pub struct ResultsLabel {
     id: Id,
@@ -32,20 +32,28 @@ impl ResultsLabel {
     }
 
     fn text(&self) -> String {
-        if self.completed { format!("« {} results", self.count) }
-        else { format!("« {} found...", self.count) }
+        if self.completed {
+            format!("« {} results", self.count)
+        } else {
+            format!("« {} found...", self.count)
+        }
     }
-
 }
 
-
 impl View for ResultsLabel {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, _bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        _hub: &Hub,
+        _bus: &mut Bus,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         match *evt {
             Event::Gesture(crate::gesture::GestureEvent::Tap(p)) if self.rect.includes(p) => {
                 _bus.push_back(Event::ShowSearchResults);
                 true
-            },
+            }
             _ => false,
         }
     }
@@ -89,12 +97,12 @@ mod tests {
     use super::*;
     #[test]
     fn count_text_tracks_search_completion() {
-        let mut label=ResultsLabel::new(rect![0,0,400,80],0,false);
-        assert_eq!(label.text(),"« 0 found...");
-        let mut rq=RenderQueue::new();
-        label.update(12,false,&mut rq);
-        assert_eq!(label.text(),"« 12 found...");
-        label.update(12,true,&mut rq);
-        assert_eq!(label.text(),"« 12 results");
+        let mut label = ResultsLabel::new(rect![0, 0, 400, 80], 0, false);
+        assert_eq!(label.text(), "« 0 found...");
+        let mut rq = RenderQueue::new();
+        label.update(12, false, &mut rq);
+        assert_eq!(label.text(), "« 12 found...");
+        label.update(12, true, &mut rq);
+        assert_eq!(label.text(), "« 12 results");
     }
 }
