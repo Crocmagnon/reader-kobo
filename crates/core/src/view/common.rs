@@ -348,5 +348,4 @@ mod tests {
         let menu = outline(&main_menu_entries(&Device::new("dahlia", ""), &context));
         assert_eq!(menu, format!("Rotation[{ROTATE}], -, USB Connect, System[{SYSTEM}], {QUIT}"));
     }
-
 }

@@ -66,7 +66,8 @@ retention](LAYOUT_CACHE.md) for details.
 
 ## Verification and remaining work
 
-Background pagination and navigation were exercised together on the device. Regression tests cover index recovery, chapter boundaries,
+Background pagination and navigation were exercised together on the
+device. Regression tests cover index recovery, chapter boundaries,
 search, retention and one-shot invalidation. Release
 builds leave profiling features off and retain failure reports.
 
