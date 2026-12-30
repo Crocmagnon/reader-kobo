@@ -1,4 +1,5 @@
 use plato_core::battery::FakeBattery;
+use plato_core::color::WHITE;
 use plato_core::context::Context;
 use plato_core::font::Fonts;
 use plato_core::framebuffer::Pixmap;
@@ -6,7 +7,10 @@ use plato_core::frontlight::LightLevels;
 use plato_core::geom::{CycleDir, Point};
 use plato_core::gesture::GestureEvent;
 use plato_core::library::Library;
-use plato_core::settings::{LibraryMode, Settings};
+use plato_core::settings::{IntermKind, LibraryMode, Settings};
+use plato_core::sleep::suspend_views;
+use plato_core::view::filler::Filler;
+use plato_core::view::intermission::Intermission;
 use plato_core::view::reader::layout_setting::Stepper;
 use plato_core::wifi::{Radio, WifiManager, WifiMode};
 use plato_core::view::{reader::Reader, Bus, Event, Hub, RenderQueue, View};
@@ -304,4 +308,62 @@ fn switching_back_to_builtin_serif_reuses_the_opening_layout_and_font() {
     assert_eq!(doc.pending_layout_bytes(page.clone(), &[], 0), 0);
     assert!(render(&mut doc) == original);
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn no_pass_starts_under_the_sleep_screen_and_waking_starts_it() {
+    let (dir, mut ctx) = fixture("sleep-screen");
+    let (hub, events) = mpsc::channel();
+    let book = ctx.library.list(&dir, None, false).0.remove(0);
+    let mut reader = Reader::new(ctx.fb.rect(), book, &hub, &mut ctx).unwrap();
+    // Asleep before the first pass, as `Sleep::fall_asleep` does it.
+    send(&mut reader, &mut ctx, &hub, Event::Suspend);
+    let screen = Intermission::new(ctx.fb.rect(), IntermKind::Suspend, &ctx);
+    reader.children_mut().push(Box::new(screen));
+    for event in events.try_iter() {
+        send(&mut reader, &mut ctx, &hub, event);
+    }
+    // A minute passes: the clock redraws the page under the sleep screen.
+    send(&mut reader, &mut ctx, &hub, Event::ClockTick);
+    for event in events.try_iter() {
+        send(&mut reader, &mut ctx, &hub, event);
+    }
+    assert!(events.recv_timeout(Duration::from_secs(2)).is_err(), "a pass ran while asleep");
+
+    reader.children_mut().pop();
+    send(&mut reader, &mut ctx, &hub, Event::WakeUp);
+    wait_for_pass(&mut reader, &mut ctx, &hub, &events);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_book_under_another_view_stops_on_sleep_and_resumes_when_shown() {
+    let (dir, mut ctx) = fixture("sleep-under");
+    let (hub, events) = mpsc::channel();
+    let book = ctx.library.list(&dir, None, false).0.remove(0);
+    let reader = Reader::new(ctx.fb.rect(), book, &hub, &mut ctx).unwrap();
+    for event in events.try_iter().collect::<Vec<_>>() {
+        assert!(!matches!(event, Event::PaginationFinished(..)));
+    }
+    let mut under: Vec<Box<dyn View>> = vec![Box::new(reader)];
+    let mut above = Filler::new(ctx.fb.rect(), WHITE);
+    suspend_views(&mut above, under.iter_mut(), &hub, &mut Bus::new(), &mut RenderQueue::new(), &mut ctx);
+    assert!(ctx.library.list(&dir, None, false).0[0].reader.is_some());
+    while events.try_recv().is_ok() {}
+
+    let reader = under[0].downcast_mut::<Reader>().unwrap();
+    send(reader, &mut ctx, &hub, Event::Reseed);
+    wait_for_pass(reader, &mut ctx, &hub, &events);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn wait_for_pass(reader: &mut Reader, context: &mut Context, hub: &Hub, events: &mpsc::Receiver<Event>) {
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(10)).expect("no pass");
+        let done = matches!(event, Event::PaginationFinished(..));
+        send(reader, context, hub, event);
+        if done {
+            break;
+        }
+    }
 }

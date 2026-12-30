@@ -38,6 +38,7 @@ use septem::{Roman, Digit};
 use rand_core::RngCore;
 use crate::input::{DeviceEvent, FingerStatus, ButtonCode, ButtonStatus};
 use crate::framebuffer::{Framebuffer, UpdateMode, Pixmap};
+use crate::view::intermission::Intermission;
 use crate::view::light_gesture::{edge_swipe, stroke_ends, adjust_light, band_width, has_warmth, only_notifications};
 use crate::view::{View, Event, AppCmd, Hub, Bus, RenderQueue, RenderData};
 use crate::view::{ViewId, Id, ID_FEEDER, EntryKind, EntryId, SliderId};
@@ -875,6 +876,11 @@ impl Reader {
 
     fn start_pagination(&mut self, hub: &Hub, context: &Context) {
         let Some(layout) = self.chapter_count_layout.clone() else { return };
+        // The sleep screen is still redrawn, by the clock or a sync: `WakeUp` asks again.
+        if locate::<Intermission>(self).is_some() {
+            self.chapter_count_page = None;
+            return;
+        }
         let whole_book = context.settings.reader.idle_pagination;
         // Recheck after page submission. A completed index needs no file
         // scan, and navigation repairs individual display lists on demand.
