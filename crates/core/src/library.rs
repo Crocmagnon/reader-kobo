@@ -316,9 +316,10 @@ impl Library {
                         }
 
                         let kind = file_kind(&path).unwrap_or_default();
-                        let md = entry.metadata().unwrap();
+                        let Ok((md, fp)) = entry.metadata()
+                            .map_err(IoError::from)
+                            .and_then(|md| md.fingerprint(self.fat32_epoch).map(|fp| (md, fp))) else { continue };
                         let size = md.len();
-                        let fp = md.fingerprint(self.fat32_epoch).unwrap();
                         let file = FileInfo {
                             path: relat.to_path_buf(),
                             kind,
@@ -364,8 +365,9 @@ impl Library {
             let path = entry.path();
             let relat = path.strip_prefix(&self.home)
                             .unwrap_or(path);
-            let md = entry.metadata().unwrap();
-            let fp = md.fingerprint(self.fat32_epoch).unwrap();
+            let Ok((md, fp)) = entry.metadata()
+                .map_err(IoError::from)
+                .and_then(|md| md.fingerprint(self.fat32_epoch).map(|fp| (md, fp))) else { continue };
             let fp = self.distinct_fingerprint(relat, fp);
 
             // The fp is know: update the path if it changed.
@@ -463,7 +465,8 @@ impl Library {
 
         self.db.retain(|fp, info| {
             let path = home.join(&info.file.path);
-            if path.exists() {
+            // A book that can't be examined is not a removed one: its state would go with it.
+            if path.try_exists().unwrap_or(true) {
                 true
             } else {
                 println!("Remove entry: {}, {}.", fp, info.file.path.display());
@@ -547,8 +550,11 @@ impl Library {
 
     pub fn add_document(&mut self, mut info: Info) {
         let path = self.home.join(&info.file.path);
-        let md = path.metadata().unwrap();
-        let mut fp = md.fingerprint(self.fat32_epoch).unwrap();
+        let Some(mut fp) = path.metadata().ok()
+            .and_then(|md| md.fingerprint(self.fat32_epoch).ok()) else {
+            eprintln!("Can't add {}: it can't be examined.", path.display());
+            return;
+        };
         if self.mode == LibraryMode::Database {
             fp = self.distinct_fingerprint(&info.file.path, fp);
         }
@@ -877,18 +883,23 @@ impl Library {
             return;
         }
 
-        let fps = WalkDir::new(&self.home)
-                          .min_depth(1).into_iter()
-                          .filter_map(|entry| entry.ok())
-                          .filter_map(|entry| {
-                              if entry.file_type().is_dir() {
-                                  None
-                              } else {
-                                  Some(entry.metadata().unwrap()
-                                            .fingerprint(self.fat32_epoch).unwrap())
-                              }
-                          })
-                          .collect::<FxHashSet<Fp>>();
+        let mut fps = FxHashSet::default();
+        for entry in WalkDir::new(&self.home).min_depth(1).into_iter().filter_map(|e| e.ok()) {
+            if entry.file_type().is_dir() {
+                continue;
+            }
+            let fp = entry.metadata().map_err(IoError::from)
+                          .and_then(|md| md.fingerprint(self.fat32_epoch));
+            match fp {
+                Ok(fp) => { fps.insert(fp); },
+                Err(e) if e.kind() == ErrorKind::NotFound => (),
+                // Without the fingerprint of a book still there, its state would look orphaned.
+                Err(e) => {
+                    eprintln!("Can't clean up, {}: {e}.", entry.path().display());
+                    return;
+                },
+            }
+        }
 
         self.reading_states.retain(|fp, _| {
             if fps.contains(fp) {
@@ -947,12 +958,20 @@ impl Library {
         self.has_db_changed = true;
     }
 
-    pub fn sync_reader_info<P: AsRef<Path>>(&mut self, path: P, reader: &ReaderInfo) {
-        let fp = self.paths.get(path.as_ref()).cloned().unwrap_or_else(|| {
-            self.home.join(path.as_ref())
-                .metadata().unwrap()
-                .fingerprint(self.fat32_epoch).unwrap()
+    /// The fingerprint of the book at `path`, from the list or else from the file, if still there.
+    fn known_fingerprint(&self, path: &Path) -> Option<Fp> {
+        let fp = self.paths.get(path).cloned().or_else(|| {
+            self.home.join(path).metadata().ok()
+                .and_then(|md| md.fingerprint(self.fat32_epoch).ok())
         });
+        if fp.is_none() {
+            eprintln!("No such book: {}.", path.display());
+        }
+        fp
+    }
+
+    pub fn sync_reader_info<P: AsRef<Path>>(&mut self, path: P, reader: &ReaderInfo) {
+        let Some(fp) = self.known_fingerprint(path.as_ref()) else { return };
         self.modified_reading_states.insert(fp);
         match self.mode {
             LibraryMode::Database => {
@@ -970,21 +989,15 @@ impl Library {
         if path.as_ref().starts_with(THUMBNAIL_PREVIEWS_DIRNAME) {
             self.home.join(path.as_ref())
         } else {
-            let fp = self.paths.get(path.as_ref()).cloned().unwrap_or_else(|| {
-                self.home.join(path.as_ref())
-                    .metadata().unwrap()
-                    .fingerprint(self.fat32_epoch).unwrap()
-            });
-            self.thumbnail_preview_path(fp)
+            // No preview of a book that is gone: the path returned leads nowhere.
+            self.known_fingerprint(path.as_ref())
+                .map(|fp| self.thumbnail_preview_path(fp))
+                .unwrap_or_default()
         }
     }
 
     pub fn set_status<P: AsRef<Path>>(&mut self, path: P, status: SimpleStatus) {
-        let fp = self.paths.get(path.as_ref()).cloned().unwrap_or_else(|| {
-            self.home.join(path.as_ref())
-                .metadata().unwrap()
-                .fingerprint(self.fat32_epoch).unwrap()
-        });
+        let Some(fp) = self.known_fingerprint(path.as_ref()) else { return };
         if self.mode == LibraryMode::Database {
             match status {
                 SimpleStatus::New => {
@@ -1646,6 +1659,46 @@ mod tests {
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "kept");
         assert!(!home.join(".metadata.json.bad").exists());
+    }
+
+    #[test]
+    fn a_book_gone_from_the_disk_is_left_alone() {
+        for mode in [LibraryMode::Database, LibraryMode::Filesystem] {
+            let home = TempDir::new("lib-gone");
+            let mut lib = Library::new(&home, mode).unwrap();
+            lib.add_document(info("gone.epub"));
+            lib.sync_reader_info("gone.epub", &ReaderInfo::default());
+            lib.set_status("gone.epub", SimpleStatus::Finished);
+            assert!(!lib.thumbnail_preview("gone.epub").exists());
+            assert!(lib.db.is_empty() && lib.reading_states.is_empty());
+            assert!(lib.modified_reading_states.is_empty());
+        }
+    }
+
+    /// Entries that are listed but can't be examined, as a book removed in between.
+    #[test]
+    fn a_book_that_can_no_longer_be_examined_is_skipped_and_keeps_its_state() {
+        use std::os::unix::fs::PermissionsExt;
+        for mode in [LibraryMode::Database, LibraryMode::Filesystem] {
+            let home = TempDir::new("lib-unexaminable");
+            fs::create_dir(home.join("sub")).unwrap();
+            fs::write(home.join("sub/a.epub"), "book").unwrap();
+            let mut lib = Library::new(&home, mode).unwrap();
+            lib.add_document(info("sub/a.epub"));
+            lib.sync_reader_info("sub/a.epub", &ReaderInfo::default());
+            lib.flush();
+            let states = || fs::read_dir(home.join(READING_STATES_DIRNAME)).unwrap().count();
+            assert_eq!(states(), 1);
+
+            fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(0o400)).unwrap();
+            assert!(lib.list(home.join("sub"), None, false).0.len() <= 1);
+            lib.import(&ImportSettings::default());
+            lib.clean_up();
+            fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
+
+            assert_eq!(states(), 1);
+            assert_eq!(lib.db.len(), usize::from(mode == LibraryMode::Database));
+        }
     }
 
     #[test]
