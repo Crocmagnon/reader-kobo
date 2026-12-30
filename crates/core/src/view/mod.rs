@@ -43,8 +43,6 @@ pub mod key;
 pub mod home;
 pub mod reader;
 pub mod dictionary;
-pub mod translate;
-pub mod wikipedia;
 pub mod touch_events;
 pub mod turn;
 pub mod rotation_values;
@@ -477,7 +475,6 @@ pub enum Event {
     PropagateSelect(EntryId),
     EditLanguages,
     Define(String),
-    Proceed,
     Read,
     Download,
     Submit(ViewId, String),
@@ -552,14 +549,6 @@ pub enum AppCmd {
         query: String,
         language: String,
     },
-    Translate {
-        query: String,
-        source: String,
-        target: String,
-    },
-    Wiki {
-        query: String,
-    },
     TouchEvents,
     RotationValues,
 }
@@ -577,10 +566,7 @@ pub enum ViewId {
     ClockMenu,
     WifiMenu,
     SearchTargetMenu,
-    SourceLangMenu,
-    TargetLangMenu,
     ChapterMenu,
-    WikiLangMenu,
     InputHistoryMenu,
     KeyboardLayoutMenu,
     Frontlight,
@@ -616,8 +602,6 @@ pub enum ViewId {
     HomeSearchInput,
     ReaderSearchInput,
     DictionarySearchInput,
-    WikiSearchInput,
-    TranslateSearchInput,
     SearchBar,
     AddressBar,
     AddressBarInput,
@@ -747,8 +731,6 @@ pub enum EntryId {
     AnnotateSelection,
     DefineSelection,
     SearchForSelection,
-    TranslateSelection,
-    WikiSelection,
     AdjustSelection,
     Annotations,
     Bookmarks,
@@ -775,9 +757,6 @@ pub enum EntryId {
     ShowCssTweaks,
     SetRotationLock(Option<RotationLock>),
     SetSearchTarget(Option<String>),
-    SetSourceLang(String),
-    SetTargetLang(String),
-    SetWikiLang(String),
     SetInputText(ViewId, String),
     SetKeyboardLayout(String),
     ToggleShowHidden,

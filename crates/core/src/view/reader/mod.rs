@@ -2515,10 +2515,6 @@ impl Reader {
                 EntryKind::Command("Add Note".to_string(), EntryId::AnnotateSelection),
                 EntryKind::Command("Adjust Selection".to_string(), EntryId::AdjustSelection),
             ]));
-            entries.push(EntryKind::SubMenu("Online".to_string(), vec![
-                EntryKind::Command("Translate".to_string(), EntryId::TranslateSelection),
-                EntryKind::Command("Wikipedia".to_string(), EntryId::WikiSelection),
-            ]));
 
             if self.info.file.kind == "epub" {
                 let has_extra_css = self.info.reader.as_ref().map_or(false, |r| r.extra_css.is_some());
@@ -5001,24 +4997,6 @@ impl Reader {
                     let query = trim_non_alphanumeric(&first_n_words(&text, 5));
                     let language = self.info.language.clone();
                     hub.send(Event::Select(EntryId::Launch(AppCmd::Dictionary { query, language }))).ok();
-                }
-                self.selection = None;
-                true
-            },
-            Event::Select(EntryId::TranslateSelection) => {
-                if let Some(text) = self.selected_text() {
-                    let query = text.trim().to_string();
-                    let source = "auto".to_string();
-                    let target = context.settings.languages[0].clone();
-                    hub.send(Event::Select(EntryId::Launch(AppCmd::Translate { query, source, target }))).ok();
-                }
-                self.selection = None;
-                true
-            },
-            Event::Select(EntryId::WikiSelection) => {
-                if let Some(text) = self.selected_text() {
-                    let query = trim_non_alphanumeric(&first_n_words(&text, 8));
-                    hub.send(Event::Select(EntryId::Launch(AppCmd::Wiki { query }))).ok();
                 }
                 self.selection = None;
                 true

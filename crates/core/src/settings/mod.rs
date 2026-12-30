@@ -9,7 +9,6 @@ use crate::reader_hub::ui::on_trial;
 use std::collections::{BTreeMap, HashMap};
 use fxhash::FxHashSet;
 use serde::{Serialize, Deserialize};
-use sys_locale::get_locale;
 use crate::metadata::{SortMethod, TextAlign};
 use crate::frontlight::LightLevels;
 use crate::wifi::WifiMode;
@@ -133,11 +132,8 @@ pub struct Settings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub external_urls_queue: Option<PathBuf>,
     pub max_warmth: f32,
-    pub google_translate_server: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub save_to_library: Option<String>,
-    pub wikipedia_languages: Vec<String>,
-    pub languages: Vec<String>,
     // Always written, even empty: a missing list would bring back the default libraries.
     #[serde(serialize_with = "persisted_libraries")]
     pub libraries: Vec<LibrarySettings>,
@@ -660,10 +656,7 @@ impl Default for Settings {
             battery: BatterySettings::default(),
             frontlight_levels: LightLevels::default(),
             max_warmth: 100.0,
-            google_translate_server: "https://translate.googleapis.com".to_string(),
             save_to_library: None,
-            wikipedia_languages: vec![String::from("en")],
-            languages: vec![get_locale().unwrap_or_else(|| String::from("en"))],
             themes: vec![
                 Theme {
                     name: "Comfy".to_string(),
@@ -732,6 +725,26 @@ mod tests {
              [calculator]\nfont-size = 9.0\nmargin-width = 3\nhistory-size = 10\n").unwrap();
         let saved = toml::to_string(&settings).unwrap();
         assert!(!saved.contains("sketch") && !saved.contains("calculator"), "{saved}");
+    }
+
+    #[test]
+    fn translate_and_wikipedia_settings_of_an_earlier_version_load_and_are_forgotten() {
+        let dir = crate::reader_hub::test_support::TempDir::new("settings-translate");
+        let path = dir.join("Settings.toml");
+        std::fs::write(&path,
+            "google-translate-server = \"https://translate.google.fr\"\n\
+             wikipedia-languages = [\"fr\", \"en\"]\nlanguages = [\"fr\"]\nauto-suspend = 12.0\n\n\
+             [reader]\nfont-size = 14.0\n\n\
+             [dictionary.languages]\n\"WikDict fr-en\" = [\"fr\"]\n").unwrap();
+        let (settings, message) = load_settings(&path).unwrap();
+        assert_eq!(message, None);
+        assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
+        assert_eq!((settings.auto_suspend, settings.reader.font_size), (12.0, 14.0));
+        assert_eq!(settings.dictionary.languages["WikDict fr-en"], ["fr"]);
+        let saved = toml::to_string(&settings).unwrap();
+        for key in ["google-translate-server", "wikipedia-languages", "\nlanguages = "] {
+            assert!(!saved.contains(key), "{saved}");
+        }
     }
 
     /// The reader has no themes any more: the list is kept for who goes back to Plato.

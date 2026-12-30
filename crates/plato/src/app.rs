@@ -47,8 +47,6 @@ use plato_core::library::Library;
 use plato_core::font::Fonts;
 use plato_core::context::Context;
 use plato_core::reader_hub::{ui as reader_hub, worker::Notice};
-use plato_core::view::translate::Translate;
-use plato_core::view::wikipedia::Wiki;
 use crate::platform::Platform;
 
 #[cfg(all(target_arch = "arm", target_env = "musl"))]
@@ -740,7 +738,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         }
                         let essid = if VOYAGE { String::new() } else { platform.essid() };
                         context.notices.push(wifi_connected(&essid));
-                        if view.is::<Home>() || view.is::<Translate>() || view.is::<Wiki>() {
+                        if view.is::<Home>() {
                             view.handle_event(&evt, &tx, &mut bus, &mut rq, &mut context);
                         } else if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>()) {
                             let (tx, _rx) = mpsc::channel();
@@ -1115,12 +1113,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 let mut next_view: Box<dyn View> = match app_cmd {
                     AppCmd::Dictionary { ref query, ref language } => Box::new(DictionaryApp::new(context.fb.rect(), query,
                                                                                                   language, &tx, &mut rq, &mut context)),
-                    AppCmd::Translate { ref query, ref source, ref target } => {
-                        Box::new(Translate::new(context.fb.rect(), query, source, target, &tx, &mut rq, &mut context))
-                    },
-                    AppCmd::Wiki { ref query } => {
-                        Box::new(Wiki::new(context.fb.rect(), query, &tx, &mut rq, &mut context))
-                    },
 
                     AppCmd::TouchEvents => {
                         Box::new(TouchEvents::new(context.fb.rect(), &mut rq, &mut context))

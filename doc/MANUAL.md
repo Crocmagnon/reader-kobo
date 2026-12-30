@@ -193,7 +193,7 @@ These settings are common to all books and saved in the `[reader]` section of `S
 
 ## Bottom bar
 
-In EPUB and HTML books it holds *Aa*, the chapter, the location and search. Tap the location to show or hide the slider above it; on the slider, *n°* asks for a location. While you drag, the slider shows the location aimed at, redrawn a few times a second at most, and the arrow on its right leads back to the place you left. Pages made on the fly (Wikipedia, list of annotations) have no *Aa*.
+In EPUB and HTML books it holds *Aa*, the chapter, the location and search. Tap the location to show or hide the slider above it; on the slider, *n°* asks for a location. While you drag, the slider shows the location aimed at, redrawn a few times a second at most, and the arrow on its right leads back to the place you left. Pages made on the fly (list of annotations) have no *Aa*.
 
 In a reader-hub book, a line above this bar tells how the sync goes, as on the home view (*Synchroniser* before there is anything to tell). Tap it to sync. While it is in sight, a sync asked by hand shows no message; close the bars and you are told how it ends. The search hides it.
 
