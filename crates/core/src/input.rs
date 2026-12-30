@@ -25,10 +25,6 @@ pub const ABS_MT_TRACKING_ID: u16 = 0x39;
 pub const ABS_MT_POSITION_X: u16 = 0x35;
 pub const ABS_MT_POSITION_Y: u16 = 0x36;
 pub const ABS_MT_PRESSURE: u16 = 0x3a;
-pub const ABS_MT_TOUCH_MAJOR: u16 = 0x30;
-pub const ABS_X: u16 = 0x00;
-pub const ABS_Y: u16 = 0x01;
-pub const ABS_PRESSURE: u16 = 0x18;
 pub const MSC_RAW: u16 = 0x03;
 pub const SYN_REPORT: u16 = 0x00;
 
@@ -68,21 +64,10 @@ pub const BTN_TOUCH: u16 = 330;
 pub const KEY_ROTATE_DISPLAY: u16 = 0xffff;
 pub const KEY_BUTTON_SCHEME: u16 = 0xfffe;
 
-pub const SINGLE_TOUCH_CODES: TouchCodes = TouchCodes {
-    pressure: ABS_PRESSURE,
-    x: ABS_X,
-    y: ABS_Y,
-};
-
-pub const MULTI_TOUCH_CODES_A: TouchCodes = TouchCodes {
-    pressure: ABS_MT_TOUCH_MAJOR,
+pub const MULTI_TOUCH_CODES: TouchCodes = TouchCodes {
+    pressure: ABS_MT_PRESSURE,
     x: ABS_MT_POSITION_X,
     y: ABS_MT_POSITION_Y,
-};
-
-pub const MULTI_TOUCH_CODES_B: TouchCodes = TouchCodes {
-    pressure: ABS_MT_PRESSURE,
-    ..MULTI_TOUCH_CODES_A
 };
 
 #[repr(C)]
@@ -103,8 +88,6 @@ pub struct TouchCodes {
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum TouchProto {
-    Single,
-    MultiA,
     MultiB, // Pressure won't indicate a finger release.
     MultiC,
 }
@@ -387,16 +370,7 @@ pub fn parse_device_events(
     let mut packets: FxHashMap<i32, TouchState> = FxHashMap::default();
     let proto = CURRENT_DEVICE.proto;
 
-    let mut tc = match proto {
-        TouchProto::Single => SINGLE_TOUCH_CODES,
-        TouchProto::MultiA => MULTI_TOUCH_CODES_A,
-        TouchProto::MultiB => MULTI_TOUCH_CODES_B,
-        TouchProto::MultiC => MULTI_TOUCH_CODES_B,
-    };
-
-    if proto == TouchProto::Single {
-        packets.insert(id, TouchState::default());
-    }
+    let mut tc = MULTI_TOUCH_CODES;
 
     let (mut mirror_x, mut mirror_y) = CURRENT_DEVICE.should_mirror_axes(rotation);
     if CURRENT_DEVICE.should_swap_axes(rotation) {
@@ -431,13 +405,6 @@ pub fn parse_device_events(
             } else if evt.code == tc.pressure {
                 if let Some(state) = packets.get_mut(&id) {
                     state.pressure = evt.value;
-                    if proto == TouchProto::Single
-                        && CURRENT_DEVICE.mark() == 3
-                        && state.pressure == 0
-                    {
-                        state.position.x = dims.0 as i32 - 1 - state.position.x;
-                        mem::swap(&mut state.position.x, &mut state.position.y);
-                    }
                 }
             }
         } else if evt.kind == EV_SYN && evt.code == SYN_REPORT {
@@ -497,9 +464,7 @@ pub fn parse_device_events(
                 }
             }
 
-            if proto != TouchProto::Single {
-                packets.clear();
-            }
+            packets.clear();
         } else if evt.kind == EV_KEY {
             if SLEEP_COVER.contains(&evt.code) {
                 if evt.value == VAL_PRESS {

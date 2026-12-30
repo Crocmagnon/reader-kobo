@@ -8,7 +8,7 @@ What reader-kobo adds to thataboy's Plato:
 - Two-way sync from the status line menu (« Synchroniser »): downloads with progress (« Téléchargement N/M »), reading positions and statuses pushed to the sources, offline queue. The sync line of the reader's bars syncs without closing the book; if another device moved it, a question shows both positions (« Rester ici » or « Y aller ») and the page only moves if you say so. Going to sleep, from anywhere, syncs positions and statuses too, without downloads, for 20 s at most (a full sync already running gets those 20 s); so does waking up with a reader-hub book open.
 - A three-position Wi-Fi setting (menu of the top bar's Wi-Fi icon: « Toujours allumé », « Autorisé », « Éteint »; `wifi = "always" | "on-demand" | "off"` in `Settings.toml`): one manager switches the radio on for whatever needs it (only explicit gestures when « Éteint »), off after `wifi-idle-off` minutes without use and on sleep, and detects the connection by its default route (`/proc/net/route`). Automatic syncs pause after a failed Wi-Fi wait (« Synchroniser et reprendre » lifts the pause).
 - Fixed-length progress bars in the library, the list kept on its page after a sync, a French AZERTY keyboard layout.
-- Frontlight gestures: a tap in the bottom-left corner toggles the light in the reader; a vertical swipe on the left or right 12 mm edge adjusts the intensity (left) or the warmth (right, premixed frontlights only) in the reader and on the home book list, in KOReader-style steps, with the level shown in a banner at the top.
+- Frontlight gestures: a tap in the bottom-left corner toggles the light in the reader; a vertical swipe on the left or right 12 mm edge adjusts the intensity (left) or the warmth (right) in the reader and on the home book list, in KOReader-style steps, with the level shown in a banner at the top.
 - Notifications as a thin banner across the bottom of the screen, shown one after the other (4 s each, 2 s when another is waiting); taps and swipes go through it.
 - Image viewer: in EPUB and HTML books, a tap and hold on an image shows it full screen (KOReader-style), turned with the device as the rotation lock allows; a tap, swipe or page button closes it, and the book takes the device's new orientation.
 - Sleep, USB share and power-off screens in French (« En veille », « Partage USB », « Éteint »), with the reader-hub logo under the text (`logo:`, and the fallback of `cover:` and image folders), instead of Plato's dodecahedron: in colour on colour screens, grey otherwise, the same size under every text (`icons/reader-hub.svg`, `icons/reader-hub-dark.svg` on black).
@@ -21,9 +21,10 @@ Most reader-hub code lives in `crates/core/src/reader_hub/` (domain and adapters
 
 ## Devices
 
-One binary for both devices, each with its own reader-hub device token:
+One binary for three devices, each with its own reader-hub device token. reader-kobo refuses to start on any other Kobo (its `PRODUCT` is in `info.log`):
 
 - *Libra H₂O* (model 384, firmware 4.38).
+- *Sage* (model 383, firmware 4.38).
 - *Libra Colour* (model 390, firmware 4.46; stay on 4.x, NickelMenu does not support 5.x or the 6.0 beta):
   - MediaTek: the device does not go to sleep while plugged in (wall or computer), whether the power button, the cover or the idle timer asks: sleeping while charging can hang the kernel. The sleep screen shows and the light and Wi-Fi go off, but the actual suspend is retried every 15 s while plugged in.
   - MediaTek: the Wi-Fi level comes from the driver's dBm (the quality column of `/proc/net/wireless` is always 0 with `wlan_drv_gen4m`).

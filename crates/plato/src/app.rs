@@ -240,13 +240,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     let mut suspend_deferred = false;
     let mut exit_status = ExitStatus::Quit;
 
-    let mut fb = platform.framebuffer()?;
-
-    let initial_rotation = CURRENT_DEVICE.transformed_rotation(fb.rotation());
-    let startup_rotation = CURRENT_DEVICE.startup_rotation();
-    if !CURRENT_DEVICE.has_gyroscope() && initial_rotation != startup_rotation {
-        fb.set_rotation(startup_rotation).ok();
-    }
+    let fb = platform.framebuffer()?;
 
     let (mut context, wifi_action) = build_context(platform, fb).context("can't build context")?;
 
@@ -1290,13 +1284,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
 
     if exit_status == ExitStatus::Restart {
         wait_for_all(&mut updating, &mut context);
-    }
-
-    if matches!(exit_status, ExitStatus::Quit | ExitStatus::Restart)
-        && !CURRENT_DEVICE.has_gyroscope()
-        && context.display.rotation != initial_rotation
-    {
-        context.fb.set_rotation(initial_rotation).ok();
     }
 
     // Off for a sleep, the light keeps the levels saved when going to sleep.

@@ -1,5 +1,4 @@
 use crate::battery::Battery;
-use crate::device::CURRENT_DEVICE;
 use crate::dictionary::{load_dictionary_from_file, Dictionary};
 use crate::font::Fonts;
 use crate::framebuffer::{Display, Framebuffer};
@@ -64,7 +63,7 @@ impl Context {
         wifi: WifiManager,
     ) -> Context {
         let dims = fb.dims();
-        let rotation = CURRENT_DEVICE.transformed_rotation(fb.rotation());
+        let rotation = fb.rotation();
         let rng = Xoroshiro128Plus::seed_from_u64(Local::now().timestamp_subsec_nanos() as u64);
         // A radio left connected (by Nickel) raises no `NetUp`.
         let online = matches!(wifi.radio(), Radio::Connected(_));

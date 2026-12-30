@@ -82,9 +82,9 @@ mod tests {
 
     #[test]
     fn turns_between_rotations_are_rotations_never_mirrors() {
-        // Libra Colour, Libra H₂O, and a model mirroring the other way.
-        for product in ["monza", "storm", "frost"] {
-            let device = Device::new(product, "");
+        // Libra Colour, Libra H₂O and Sage.
+        for product in ["monza", "storm", "cadmus"] {
+            let device = Device::new(product);
             for from in 0..4 {
                 assert_eq!(
                     Turn::between(&device, from, from),

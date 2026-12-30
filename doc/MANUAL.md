@@ -166,7 +166,7 @@ To select text, tap and hold the first or last word of the selection. Wait for t
 
 ### Images
 
-In EPUB and HTML books, tap and hold an image to show it as large as the screen allows, in the book's orientation. On devices with a gyroscope, the image turns when you turn the device, as the rotation lock allows, so a landscape image fills more of the screen when you turn the device sideways. Tap, swipe or press a page button to go back to the book; if you turned the device, the book then takes its new orientation.
+In EPUB and HTML books, tap and hold an image to show it as large as the screen allows, in the book's orientation. The image turns when you turn the device, as the rotation lock allows, so a landscape image fills more of the screen when you turn the device sideways. Tap, swipe or press a page button to go back to the book; if you turned the device, the book then takes its new orientation.
 
 ## Layout panel
 
@@ -251,7 +251,7 @@ You can select a menu entry *without closing the menu* by tapping and holding it
 
 The menu icon at the right of the top bar opens it:
 
-- *Rotation*: what the gyroscope may do (*Auto*, *Portrait*, *Landscape*, *Ignore*; on devices that have one), and the screen orientation.
+- *Rotation*: what the gyroscope may do (*Auto*, *Portrait*, *Landscape*, *Ignore*), and the screen orientation.
 - *Button Scheme*, on devices with page turn buttons.
 - *USB Connect*.
 - *System*: *About*, *System Info*, *SSH* ([if the firmware has the server](SSH.md)), and two troubleshooting screens, *Touch Events* and *Rotation Values*. The arrow in the middle of the screen leads back from *Touch Events*; *Rotation Values* closes once you have tapped every mark it shows.

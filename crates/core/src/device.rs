@@ -6,33 +6,8 @@ use std::fmt;
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum Model {
     LibraColour,
-    ClaraColour,
-    ClaraBW,
-    Elipsa2E,
-    Clara2E,
-    Libra2,
     Sage,
-    Elipsa,
-    Nia,
     LibraH2O,
-    Forma32GB,
-    Forma,
-    ClaraHD,
-    AuraH2OEd2V2,
-    AuraH2OEd2V1,
-    AuraEd2V2,
-    AuraEd2V1,
-    AuraONELimEd,
-    AuraONE,
-    Touch2,
-    GloHD,
-    AuraH2O,
-    Aura,
-    AuraHD,
-    Mini,
-    Glo,
-    TouchC,
-    TouchAB,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -45,33 +20,8 @@ impl fmt::Display for Model {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match *self {
             Model::LibraColour => write!(f, "Libra Colour"),
-            Model::ClaraColour => write!(f, "Clara Colour"),
-            Model::ClaraBW => write!(f, "Clara BW"),
-            Model::Elipsa2E => write!(f, "Elipsa 2E"),
-            Model::Clara2E => write!(f, "Clara 2E"),
-            Model::Libra2 => write!(f, "Libra 2"),
             Model::Sage => write!(f, "Sage"),
-            Model::Elipsa => write!(f, "Elipsa"),
-            Model::Nia => write!(f, "Nia"),
             Model::LibraH2O => write!(f, "Libra H₂O"),
-            Model::Forma32GB => write!(f, "Forma 32GB"),
-            Model::Forma => write!(f, "Forma"),
-            Model::ClaraHD => write!(f, "Clara HD"),
-            Model::AuraH2OEd2V1 => write!(f, "Aura H₂O Edition 2 Version 1"),
-            Model::AuraH2OEd2V2 => write!(f, "Aura H₂O Edition 2 Version 2"),
-            Model::AuraEd2V1 => write!(f, "Aura Edition 2 Version 1"),
-            Model::AuraEd2V2 => write!(f, "Aura Edition 2 Version 2"),
-            Model::AuraONELimEd => write!(f, "Aura ONE Limited Edition"),
-            Model::AuraONE => write!(f, "Aura ONE"),
-            Model::Touch2 => write!(f, "Touch 2.0"),
-            Model::GloHD => write!(f, "Glo HD"),
-            Model::AuraH2O => write!(f, "Aura H₂O"),
-            Model::Aura => write!(f, "Aura"),
-            Model::AuraHD => write!(f, "Aura HD"),
-            Model::Mini => write!(f, "Mini"),
-            Model::Glo => write!(f, "Glo"),
-            Model::TouchC => write!(f, "Touch C"),
-            Model::TouchAB => write!(f, "Touch A/B"),
         }
     }
 }
@@ -84,156 +34,20 @@ pub struct Device {
     pub dpi: u16,
 }
 
-#[derive(Debug, Copy, Clone, PartialEq)]
-pub enum FrontlightKind {
-    Standard,
-    Natural,
-    Premixed,
-}
-
 impl Device {
-    pub fn new(product: &str, model_number: &str) -> Device {
+    /// From the code name of the Kobo, its `PRODUCT` variable.
+    pub fn new(product: &str) -> Device {
         match product {
-            "kraken" => Device {
-                model: Model::Glo,
-                proto: TouchProto::Single,
-                dims: (758, 1024),
-                dpi: 212,
-            },
-            "pixie" => Device {
-                model: Model::Mini,
-                proto: TouchProto::Single,
-                dims: (600, 800),
-                dpi: 200,
-            },
-            "dragon" => Device {
-                model: Model::AuraHD,
-                proto: TouchProto::Single,
-                dims: (1080, 1440),
-                dpi: 265,
-            },
-            "phoenix" => Device {
-                model: Model::Aura,
-                proto: TouchProto::MultiA,
-                dims: (758, 1024),
-                dpi: 212,
-            },
-            "dahlia" => Device {
-                model: Model::AuraH2O,
-                proto: TouchProto::MultiA,
-                dims: (1080, 1440),
-                dpi: 265,
-            },
-            "alyssum" => Device {
-                model: Model::GloHD,
-                proto: TouchProto::MultiA,
-                dims: (1072, 1448),
-                dpi: 300,
-            },
-            "pika" => Device {
-                model: Model::Touch2,
-                proto: TouchProto::MultiA,
-                dims: (600, 800),
-                dpi: 167,
-            },
-            "daylight" => Device {
-                model: if model_number == "381" {
-                    Model::AuraONELimEd
-                } else {
-                    Model::AuraONE
-                },
-                proto: TouchProto::MultiA,
-                dims: (1404, 1872),
-                dpi: 300,
-            },
-            "star" => Device {
-                model: if model_number == "379" {
-                    Model::AuraEd2V2
-                } else {
-                    Model::AuraEd2V1
-                },
-                proto: TouchProto::MultiA,
-                dims: (758, 1024),
-                dpi: 212,
-            },
-            "snow" => Device {
-                model: if model_number == "378" {
-                    Model::AuraH2OEd2V2
-                } else {
-                    Model::AuraH2OEd2V1
-                },
-                proto: TouchProto::MultiB,
-                dims: (1080, 1440),
-                dpi: 265,
-            },
-            "nova" => Device {
-                model: Model::ClaraHD,
-                proto: TouchProto::MultiB,
-                dims: (1072, 1448),
-                dpi: 300,
-            },
-            "frost" => Device {
-                model: if model_number == "380" {
-                    Model::Forma32GB
-                } else {
-                    Model::Forma
-                },
-                proto: TouchProto::MultiB,
-                dims: (1440, 1920),
-                dpi: 300,
-            },
             "storm" => Device {
                 model: Model::LibraH2O,
                 proto: TouchProto::MultiB,
                 dims: (1264, 1680),
                 dpi: 300,
             },
-            "luna" => Device {
-                model: Model::Nia,
-                proto: TouchProto::MultiA,
-                dims: (758, 1024),
-                dpi: 212,
-            },
-            "europa" => Device {
-                model: Model::Elipsa,
-                proto: TouchProto::MultiC,
-                dims: (1404, 1872),
-                dpi: 227,
-            },
             "cadmus" => Device {
                 model: Model::Sage,
                 proto: TouchProto::MultiC,
                 dims: (1440, 1920),
-                dpi: 300,
-            },
-            "io" => Device {
-                model: Model::Libra2,
-                proto: TouchProto::MultiC,
-                dims: (1264, 1680),
-                dpi: 300,
-            },
-            "goldfinch" => Device {
-                model: Model::Clara2E,
-                proto: TouchProto::MultiB,
-                dims: (1072, 1448),
-                dpi: 300,
-            },
-            "condor" => Device {
-                model: Model::Elipsa2E,
-                proto: TouchProto::MultiC,
-                dims: (1404, 1872),
-                dpi: 227,
-            },
-            "spaBW" | "spaBWTPV" => Device {
-                model: Model::ClaraBW,
-                proto: TouchProto::MultiB,
-                dims: (1072, 1448),
-                dpi: 300,
-            },
-            "spaColour" => Device {
-                model: Model::ClaraColour,
-                proto: TouchProto::MultiB,
-                dims: (1072, 1448),
                 dpi: 300,
             },
             "monza" => Device {
@@ -242,84 +56,24 @@ impl Device {
                 dims: (1264, 1680),
                 dpi: 300,
             },
-            _ => Device {
-                model: if model_number == "320" {
-                    Model::TouchC
-                } else {
-                    Model::TouchAB
-                },
-                proto: TouchProto::Single,
-                dims: (600, 800),
-                dpi: 167,
-            },
+            _ => panic!(
+                "unsupported Kobo (PRODUCT={product:?}): reader-kobo only runs on the \
+                 Libra H₂O, the Libra Colour and the Sage"
+            ),
         }
     }
 
     pub fn color_samples(&self) -> usize {
         match self.model {
-            Model::ClaraColour | Model::LibraColour => 3,
+            Model::LibraColour => 3,
             _ => 1,
         }
-    }
-
-    pub fn frontlight_kind(&self) -> FrontlightKind {
-        match self.model {
-            Model::ClaraHD
-            | Model::Forma
-            | Model::Forma32GB
-            | Model::LibraH2O
-            | Model::Sage
-            | Model::Libra2
-            | Model::Clara2E
-            | Model::Elipsa2E
-            | Model::ClaraBW
-            | Model::ClaraColour
-            | Model::LibraColour => FrontlightKind::Premixed,
-            Model::AuraONE | Model::AuraONELimEd | Model::AuraH2OEd2V1 | Model::AuraH2OEd2V2 => {
-                FrontlightKind::Natural
-            }
-            _ => FrontlightKind::Standard,
-        }
-    }
-
-    pub fn has_natural_light(&self) -> bool {
-        self.frontlight_kind() != FrontlightKind::Standard
-    }
-
-    pub fn has_gyroscope(&self) -> bool {
-        matches!(
-            self.model,
-            Model::Forma
-                | Model::Forma32GB
-                | Model::LibraH2O
-                | Model::Elipsa
-                | Model::Sage
-                | Model::Libra2
-                | Model::Elipsa2E
-                | Model::LibraColour
-        )
-    }
-
-    pub fn has_page_turn_buttons(&self) -> bool {
-        matches!(
-            self.model,
-            Model::Forma
-                | Model::Forma32GB
-                | Model::LibraH2O
-                | Model::Sage
-                | Model::Libra2
-                | Model::LibraColour
-        )
     }
 
     /// Whether the device may suspend now. MediaTek kernels hang when they suspend while
     /// charging (KOReader #12221), so these wait for the cable to go.
     pub fn may_suspend(&self, charging: bool) -> bool {
-        !charging
-            || !matches!(
-                self.model,
-                Model::Elipsa2E | Model::ClaraBW | Model::ClaraColour | Model::LibraColour
-            )
+        !charging || self.model != Model::LibraColour
     }
 
     pub fn has_power_cover(&self) -> bool {
@@ -344,27 +98,8 @@ impl Device {
     pub fn mark(&self) -> u8 {
         match self.model {
             Model::LibraColour => 13,
-            Model::ClaraBW | Model::ClaraColour => 12,
-            Model::Elipsa2E => 11,
-            Model::Clara2E => 10,
-            Model::Libra2 => 9,
-            Model::Sage | Model::Elipsa => 8,
-            Model::Nia
-            | Model::LibraH2O
-            | Model::Forma32GB
-            | Model::Forma
-            | Model::ClaraHD
-            | Model::AuraH2OEd2V2
-            | Model::AuraEd2V2 => 7,
-            Model::AuraH2OEd2V1
-            | Model::AuraEd2V1
-            | Model::AuraONELimEd
-            | Model::AuraONE
-            | Model::Touch2
-            | Model::GloHD => 6,
-            Model::AuraH2O | Model::Aura => 5,
-            Model::AuraHD | Model::Mini | Model::Glo | Model::TouchC => 4,
-            Model::TouchAB => 3,
+            Model::Sage => 8,
+            Model::LibraH2O => 7,
         }
     }
 
@@ -380,11 +115,9 @@ impl Device {
     // Returns the center and direction of the mirroring pattern.
     pub fn mirroring_scheme(&self) -> (i8, i8) {
         match self.model {
-            Model::AuraH2OEd2V1 | Model::LibraH2O | Model::Libra2 => (3, 1),
+            Model::LibraH2O => (3, 1),
             Model::Sage => (0, 1),
-            Model::AuraH2OEd2V2 => (0, -1),
-            Model::Forma | Model::Forma32GB => (2, -1),
-            _ => (2, 1),
+            Model::LibraColour => (2, 1),
         }
     }
 
@@ -404,14 +137,7 @@ impl Device {
     pub fn startup_rotation(&self) -> i8 {
         match self.model {
             Model::LibraH2O => 0,
-            Model::AuraH2OEd2V1
-            | Model::Forma
-            | Model::Forma32GB
-            | Model::Sage
-            | Model::Libra2
-            | Model::Elipsa2E
-            | Model::LibraColour => 1,
-            _ => 3,
+            Model::Sage | Model::LibraColour => 1,
         }
     }
 
@@ -429,32 +155,20 @@ impl Device {
         (self.startup_rotation() + (4 + dir * n) % 4) % 4
     }
 
-    // Return a device dependent written rotation value given
-    // the device dependent read rotation value *n*.
-    pub fn transformed_rotation(&self, n: i8) -> i8 {
-        match self.model {
-            Model::AuraHD | Model::AuraH2O => n ^ 2,
-            Model::AuraH2OEd2V2 | Model::Forma | Model::Forma32GB => (4 - n) % 4,
-            _ => n,
-        }
-    }
-
     pub fn transformed_gyroscope_rotation(&self, n: i8) -> i8 {
         match self.model {
             Model::LibraH2O => n ^ 1,
-            Model::Libra2 | Model::Sage | Model::Elipsa2E | Model::LibraColour => (6 - n) % 4,
-            Model::Elipsa => (4 - n) % 4,
-            _ => n,
+            Model::Sage | Model::LibraColour => (6 - n) % 4,
         }
     }
 }
 
 lazy_static! {
     pub static ref CURRENT_DEVICE: Device = {
-        let product = env::var("PRODUCT").unwrap_or_default();
-        let model_number = env::var("MODEL_NUMBER").unwrap_or_default();
+        // Every Kobo sets `PRODUCT`; without it, this is the tests or the emulator.
+        let product = env::var("PRODUCT").unwrap_or_else(|_| "storm".to_string());
 
-        Device::new(&product, &model_number)
+        Device::new(&product)
     };
 }
 
@@ -470,9 +184,9 @@ mod tests {
         //  suspends while charging, mirroring scheme, swapping scheme, startup rotation)
         #[rustfmt::skip]
         let expected = [
-            (Device::new("storm", "384"), "Libra H₂O", TouchProto::MultiB, (1264, 1680), 7, 1, false, true, (3, 1), 0, 0),
-            (Device::new("cadmus", "383"), "Sage", TouchProto::MultiC, (1440, 1920), 8, 1, true, true, (0, 1), 1, 1),
-            (Device::new("monza", "390"), "Libra Colour", TouchProto::MultiB, (1264, 1680), 13, 3, false, false, (2, 1), 1, 1),
+            (Device::new("storm"), "Libra H₂O", TouchProto::MultiB, (1264, 1680), 7, 1, false, true, (3, 1), 0, 0),
+            (Device::new("cadmus"), "Sage", TouchProto::MultiC, (1440, 1920), 8, 1, true, true, (0, 1), 1, 1),
+            (Device::new("monza"), "Libra Colour", TouchProto::MultiB, (1264, 1680), 13, 3, false, false, (2, 1), 1, 1),
         ];
         for (d, name, proto, dims, mark, samples, cover, suspends, mirroring, swapping, startup) in
             expected
@@ -486,11 +200,6 @@ mod tests {
             assert_eq!(d.mirroring_scheme(), mirroring, "{name}");
             assert_eq!(d.swapping_scheme(), swapping, "{name}");
             assert_eq!(d.startup_rotation(), startup, "{name}");
-            assert_eq!(d.frontlight_kind(), super::FrontlightKind::Premixed);
-            assert!(d.has_natural_light() && d.has_gyroscope() && d.has_page_turn_buttons());
-            for n in 0..4 {
-                assert_eq!(d.transformed_rotation(n), n);
-            }
         }
     }
 
@@ -503,9 +212,9 @@ mod tests {
         // (device, mirrored axes, inverted buttons, orientation, canonical, gyroscope)
         #[rustfmt::skip]
         let expected = [
-            (Device::new("storm", "384"), [(T, F), (F, F), (F, T), (T, T)], [F, F, T, T], [P, L, P, L], [0, 1, 2, 3], [1, 0, 3, 2]),
-            (Device::new("cadmus", "383"), [(T, T), (T, F), (F, F), (F, T)], [T, F, F, T], [L, P, L, P], [3, 0, 1, 2], [2, 1, 0, 3]),
-            (Device::new("monza", "390"), [(F, F), (F, T), (T, T), (T, F)], [T, F, F, T], [L, P, L, P], [3, 0, 1, 2], [2, 1, 0, 3]),
+            (Device::new("storm"), [(T, F), (F, F), (F, T), (T, T)], [F, F, T, T], [P, L, P, L], [0, 1, 2, 3], [1, 0, 3, 2]),
+            (Device::new("cadmus"), [(T, T), (T, F), (F, F), (F, T)], [T, F, F, T], [L, P, L, P], [3, 0, 1, 2], [2, 1, 0, 3]),
+            (Device::new("monza"), [(F, F), (F, T), (T, T), (T, F)], [T, F, F, T], [L, P, L, P], [3, 0, 1, 2], [2, 1, 0, 3]),
         ];
         for (d, mirrored, inverted, orientation, canonical, gyroscope) in expected {
             for n in 0..4 {
@@ -521,33 +230,8 @@ mod tests {
     }
 
     #[test]
-    fn mediatek_devices_do_not_suspend_while_charging() {
-        for (product, model_number) in [
-            ("monza", "390"),
-            ("spaColour", "393"),
-            ("spaBW", "391"),
-            ("condor", "389"),
-        ] {
-            let device = Device::new(product, model_number);
-            assert!(!device.may_suspend(true), "{product}");
-            assert!(device.may_suspend(false), "{product}");
-        }
-        let libra_h2o = Device::new("storm", "384");
-        assert!(libra_h2o.may_suspend(true));
-        assert!(libra_h2o.may_suspend(false));
-    }
-
-    #[test]
-    fn test_device_canonical_rotation() {
-        let forma = Device::new("frost", "377");
-        let aura_one = Device::new("daylight", "373");
-        for n in 0..4 {
-            assert_eq!(forma.from_canonical(forma.to_canonical(n)), n);
-        }
-        assert_eq!(aura_one.from_canonical(0), aura_one.startup_rotation());
-        assert_eq!(
-            forma.from_canonical(1) - forma.from_canonical(0),
-            aura_one.from_canonical(2) - aura_one.from_canonical(3)
-        );
+    #[should_panic(expected = "unsupported Kobo (PRODUCT=\"frost\")")]
+    fn another_kobo_is_refused() {
+        Device::new("frost");
     }
 }

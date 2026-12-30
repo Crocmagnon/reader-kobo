@@ -1,5 +1,5 @@
 use crate::context::Context;
-use crate::device::{FrontlightKind, CURRENT_DEVICE};
+use crate::device::CURRENT_DEVICE;
 use crate::geom::{Point, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::unit::mm_to_px;
@@ -88,8 +88,9 @@ pub fn band_width() -> i32 {
     mm_to_px(12.0, CURRENT_DEVICE.dpi) as i32
 }
 
+/// Every supported Kobo has a warm light.
 pub fn has_warmth() -> bool {
-    CURRENT_DEVICE.frontlight_kind() == FrontlightKind::Premixed
+    true
 }
 
 /// Returns true when this swipe switched the light on.

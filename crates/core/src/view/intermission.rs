@@ -449,8 +449,8 @@ pub(crate) mod tests {
 
     #[test]
     fn an_image_picks_its_own_orientation() {
-        for product in ["monza", "storm", "frost"] {
-            let device = Device::new(product, "");
+        for product in ["monza", "storm", "cadmus"] {
+            let device = Device::new(product);
             let portrait = device.startup_rotation();
             let landscape = device.from_canonical(1);
             for current in 0..4 {
@@ -668,12 +668,15 @@ pub(crate) mod tests {
         let fb = drawn(&screen, screen.child(0).id(), &mut fonts);
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
-                let touched = fb.get_pixel(x as u32, y as u32) != UNTOUCHED;
-                assert_eq!(touched, banner.includes(pt!(x, y)), "{x}, {y}");
+                // Inside, an antialiased letter can take any grey, `UNTOUCHED` included.
+                if !banner.includes(pt!(x, y)) {
+                    assert_eq!(fb.get_pixel(x as u32, y as u32), UNTOUCHED, "{x}, {y}");
+                }
             }
         }
         assert_eq!(fb.get_pixel(0, banner.min.y as u32), BLACK, "the line");
         assert_eq!(fb.get_pixel(0, HEIGHT as u32 - 1), WHITE);
+        assert_eq!(fb.get_pixel(WIDTH as u32 - 1, HEIGHT as u32 - 1), WHITE);
         assert!(
             (0..WIDTH).any(|x| fb.get_pixel(x as u32, (HEIGHT - height / 2) as u32) != WHITE),
             "text"

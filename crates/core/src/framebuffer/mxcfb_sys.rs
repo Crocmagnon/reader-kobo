@@ -6,10 +6,8 @@ use std::ptr;
 
 const MAGIC: u8 = b'F';
 
-ioctl_write_ptr!(send_update_v1, MAGIC, 0x2E, MxcfbUpdateDataV1);
 ioctl_write_ptr!(send_update_v2, MAGIC, 0x2E, MxcfbUpdateDataV2);
 ioctl_write_ptr!(send_update_v3, MAGIC, 0x2E, HwtConUpdateData);
-ioctl_write_ptr!(wait_for_update_v1, MAGIC, 0x2F, u32);
 ioctl_readwrite!(wait_for_update_v2, MAGIC, 0x2F, MxcfbUpdateMarkerData);
 
 #[repr(C)]
@@ -25,40 +23,6 @@ impl Default for MxcfbRect {
     fn default() -> Self {
         unsafe { mem::zeroed() }
     }
-}
-
-#[repr(C)]
-#[derive(Clone, Debug)]
-pub struct MxcfbAltBufferDataV1 {
-    pub virt_addr: *const libc::c_void,
-    pub phys_addr: u32,
-    pub width: u32,
-    pub height: u32,
-    pub alt_update_region: MxcfbRect,
-}
-
-impl Default for MxcfbAltBufferDataV1 {
-    fn default() -> Self {
-        MxcfbAltBufferDataV1 {
-            virt_addr: ptr::null(),
-            phys_addr: 0,
-            width: 0,
-            height: 0,
-            alt_update_region: MxcfbRect::default(),
-        }
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Debug)]
-pub struct MxcfbUpdateDataV1 {
-    pub update_region: MxcfbRect,
-    pub waveform_mode: u32,
-    pub update_mode: u32,
-    pub update_marker: u32,
-    pub temp: libc::c_int,
-    pub flags: libc::c_uint,
-    pub alt_buffer_data: MxcfbAltBufferDataV1,
 }
 
 #[repr(C)]

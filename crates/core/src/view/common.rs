@@ -77,37 +77,32 @@ fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
             n == rotation,
         )
     });
-    let mut rotate = Vec::new();
-    if device.has_gyroscope() {
-        let lock = context.settings.rotation_lock;
-        let choice = |label: &str, value: Option<RotationLock>| {
-            EntryKind::RadioButton(
-                label.to_string(),
-                EntryId::SetRotationLock(value),
-                lock == value,
-            )
-        };
-        rotate.extend([
-            choice("Auto", None),
-            choice("Portrait", Some(RotationLock::Portrait)),
-            choice("Landscape", Some(RotationLock::Landscape)),
-            choice("Ignore", Some(RotationLock::Current)),
-            EntryKind::Separator,
-        ]);
-    }
+    let lock = context.settings.rotation_lock;
+    let choice = |label: &str, value: Option<RotationLock>| {
+        EntryKind::RadioButton(
+            label.to_string(),
+            EntryId::SetRotationLock(value),
+            lock == value,
+        )
+    };
+    let mut rotate = vec![
+        choice("Auto", None),
+        choice("Portrait", Some(RotationLock::Portrait)),
+        choice("Landscape", Some(RotationLock::Landscape)),
+        choice("Ignore", Some(RotationLock::Current)),
+        EntryKind::Separator,
+    ];
     rotate.extend(angles);
 
-    let mut entries = vec![EntryKind::SubMenu("Rotation".to_string(), rotate)];
-    if device.has_page_turn_buttons() {
-        let scheme = context.settings.button_scheme;
-        let schemes = [ButtonScheme::Natural, ButtonScheme::Inverted]
-            .into_iter()
-            .map(|s| {
-                EntryKind::RadioButton(s.to_string(), EntryId::SetButtonScheme(s), scheme == s)
-            })
-            .collect();
-        entries.push(EntryKind::SubMenu("Button Scheme".to_string(), schemes));
-    }
+    let scheme = context.settings.button_scheme;
+    let schemes = [ButtonScheme::Natural, ButtonScheme::Inverted]
+        .into_iter()
+        .map(|s| EntryKind::RadioButton(s.to_string(), EntryId::SetButtonScheme(s), scheme == s))
+        .collect();
+    let mut entries = vec![
+        EntryKind::SubMenu("Rotation".to_string(), rotate),
+        EntryKind::SubMenu("Button Scheme".to_string(), schemes),
+    ];
 
     let mut system = vec![
         EntryKind::Command("About".to_string(), EntryId::About),
@@ -508,11 +503,11 @@ mod tests {
     const QUIT: &str = "Quit[Restart, Reboot, Quit]";
 
     #[test]
-    fn main_menu_with_gyroscope_buttons_and_ssh() {
+    fn main_menu_with_ssh() {
         let library = TempDir::new("main-menu-full");
         let mut context = context(&library);
         context.ssh = Some(Box::new(FakeSsh));
-        let menu = outline(&main_menu_entries(&Device::new("storm", "384"), &context));
+        let menu = outline(&main_menu_entries(&Device::new("storm"), &context));
         assert_eq!(
             menu,
             format!(
@@ -523,13 +518,16 @@ mod tests {
     }
 
     #[test]
-    fn main_menu_without_gyroscope_buttons_nor_ssh() {
+    fn main_menu_without_ssh() {
         let library = TempDir::new("main-menu-bare");
         let context = context(&library);
-        let menu = outline(&main_menu_entries(&Device::new("dahlia", ""), &context));
+        let menu = outline(&main_menu_entries(&Device::new("storm"), &context));
         assert_eq!(
             menu,
-            format!("Rotation[{ROTATE}], -, USB Connect, System[{SYSTEM}], {QUIT}")
+            format!(
+                "Rotation[{GYRO}, {ROTATE}], Button Scheme[Natural, Inverted], -, USB Connect, \
+             System[{SYSTEM}], {QUIT}"
+            )
         );
     }
 }

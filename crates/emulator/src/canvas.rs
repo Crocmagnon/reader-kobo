@@ -102,8 +102,7 @@ impl Framebuffer for FBCanvas {
     }
 
     fn rotation(&self) -> i8 {
-        // As a framebuffer reads it: the transformation is its own inverse.
-        CURRENT_DEVICE.transformed_rotation(CURRENT_DEVICE.startup_rotation())
+        CURRENT_DEVICE.startup_rotation()
     }
 
     fn set_rotation(&mut self, n: i8) -> Result<(u32, u32), Error> {

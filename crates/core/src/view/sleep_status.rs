@@ -114,8 +114,8 @@ mod tests {
             samples: 1,
             data: vec![255, 255, 255, 255, 255, 255, 255, 0, 255],
         };
-        for product in ["monza", "storm", "frost"] {
-            let device = Device::new(product, "");
+        for product in ["monza", "storm", "cadmus"] {
+            let device = Device::new(product);
             for from in 0..4 {
                 let (w, h) = match device.orientation(from) {
                     Orientation::Portrait => (1264, 1680),

@@ -33,11 +33,7 @@ impl FrontlightWindow {
         let padding = font_from_style(fonts, &NORMAL_STYLE, dpi).em() as i32;
 
         let window_width = width as i32 - 2 * padding;
-        let sliders_count = if CURRENT_DEVICE.has_natural_light() {
-            2
-        } else {
-            1
-        };
+        let sliders_count = 2;
         // The title, the sliders and the line that inverts the colors.
         let window_height = small_height * (sliders_count + 2) + padding;
 
@@ -80,70 +76,52 @@ impl FrontlightWindow {
 
         children.push(Box::new(label) as Box<dyn View>);
 
-        if CURRENT_DEVICE.has_natural_light() {
-            let max_label_width = {
-                let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
-                ["Intensity", "Warmth"]
-                    .iter()
-                    .map(|t| font.plan(t, None, None).width)
-                    .max()
-                    .unwrap() as i32
-            };
-
-            for (index, slider_id) in [SliderId::LightIntensity, SliderId::LightWarmth]
+        let max_label_width = {
+            let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
+            ["Intensity", "Warmth"]
                 .iter()
-                .enumerate()
-            {
-                let min_y = rect.min.y + (index + 1) as i32 * small_height;
-                let label = Label::new(
-                    rect![
-                        rect.min.x + padding,
-                        min_y,
-                        rect.min.x + 2 * padding + max_label_width,
-                        min_y + small_height
-                    ],
-                    slider_id.label(),
-                    Align::Right(padding / 2),
-                );
-                children.push(Box::new(label) as Box<dyn View>);
+                .map(|t| font.plan(t, None, None).width)
+                .max()
+                .unwrap() as i32
+        };
 
-                let (value, max_value) = if *slider_id == SliderId::LightIntensity {
-                    (levels.intensity, 100.0)
-                } else {
-                    (
-                        levels.warmth,
-                        context.settings.max_warmth.clamp(10.0, 100.0),
-                    )
-                };
-
-                let slider = Slider::new(
-                    rect![
-                        rect.min.x + max_label_width + 3 * padding,
-                        min_y,
-                        rect.max.x - padding,
-                        min_y + small_height
-                    ],
-                    *slider_id,
-                    value,
-                    0.0,
-                    max_value,
-                    1.0,
-                );
-                children.push(Box::new(slider) as Box<dyn View>);
-            }
-        } else {
-            let min_y = rect.min.y + small_height;
-            let slider = Slider::new(
+        for (index, slider_id) in [SliderId::LightIntensity, SliderId::LightWarmth]
+            .iter()
+            .enumerate()
+        {
+            let min_y = rect.min.y + (index + 1) as i32 * small_height;
+            let label = Label::new(
                 rect![
                     rect.min.x + padding,
+                    min_y,
+                    rect.min.x + 2 * padding + max_label_width,
+                    min_y + small_height
+                ],
+                slider_id.label(),
+                Align::Right(padding / 2),
+            );
+            children.push(Box::new(label) as Box<dyn View>);
+
+            let (value, max_value) = if *slider_id == SliderId::LightIntensity {
+                (levels.intensity, 100.0)
+            } else {
+                (
+                    levels.warmth,
+                    context.settings.max_warmth.clamp(10.0, 100.0),
+                )
+            };
+
+            let slider = Slider::new(
+                rect![
+                    rect.min.x + max_label_width + 3 * padding,
                     min_y,
                     rect.max.x - padding,
                     min_y + small_height
                 ],
-                SliderId::LightIntensity,
-                levels.intensity,
+                *slider_id,
+                value,
                 0.0,
-                100.0,
+                max_value,
                 1.0,
             );
             children.push(Box::new(slider) as Box<dyn View>);
