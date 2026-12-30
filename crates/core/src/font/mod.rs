@@ -347,20 +347,21 @@ pub fn font_from_style<'a>(fonts: &'a mut Fonts, style: &Style, dpi: u16) -> &'a
 
 // For the characters the fonts in use lack. No Chinese, Japanese or Korean font: such a text
 // shows only if the book brings its own.
-const ARABIC: &[u8] = include_bytes!("../../fallback-fonts/NotoNaskhArabic-Regular.otf");
-const ARMENIAN: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifArmenian-Regular.otf");
-const DEVANAGARI: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifDevanagari-Regular.otf");
-const GEORGIAN: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifGeorgian-Regular.otf");
-const HEBREW: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifHebrew-Regular.otf");
-const THAI: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifThai-Regular.otf");
-const MATHS: &[u8] = include_bytes!("../../fallback-fonts/NotoSansMath-Regular.otf");
-const MUSIC: &[u8] = include_bytes!("../../fallback-fonts/NotoMusic-Regular.otf");
-const SYMBOLS: &[u8] = include_bytes!("../../fallback-fonts/NotoSansSymbols-Regular.otf");
-const SYMBOLS_2: &[u8] = include_bytes!("../../fallback-fonts/NotoSansSymbols2-Regular.otf");
-const EMOJI: &[u8] = include_bytes!("../../fallback-fonts/NotoEmoji-Regular.ttf");
-const SERIF: &[u8] = include_bytes!("../../../../fonts/NotoSerif-Regular.ttf");
+// `static`, not `const`: each font is in the binary once.
+static ARABIC: &[u8] = include_bytes!("../../fallback-fonts/NotoNaskhArabic-Regular.otf");
+static ARMENIAN: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifArmenian-Regular.otf");
+static DEVANAGARI: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifDevanagari-Regular.otf");
+static GEORGIAN: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifGeorgian-Regular.otf");
+static HEBREW: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifHebrew-Regular.otf");
+static THAI: &[u8] = include_bytes!("../../fallback-fonts/NotoSerifThai-Regular.otf");
+static MATHS: &[u8] = include_bytes!("../../fallback-fonts/NotoSansMath-Regular.otf");
+static MUSIC: &[u8] = include_bytes!("../../fallback-fonts/NotoMusic-Regular.otf");
+static SYMBOLS: &[u8] = include_bytes!("../../fallback-fonts/NotoSansSymbols-Regular.otf");
+static SYMBOLS_2: &[u8] = include_bytes!("../../fallback-fonts/NotoSansSymbols2-Regular.otf");
+static EMOJI: &[u8] = include_bytes!("../../fallback-fonts/NotoEmoji-Regular.ttf");
+static SERIF: &[u8] = include_bytes!("../../../../fonts/NotoSerif-Regular.ttf");
 
-pub(crate) const FALLBACK_FONTS: [&[u8]; 12] = [
+pub(crate) static FALLBACK_FONTS: [&[u8]; 12] = [
     ARABIC, ARMENIAN, DEVANAGARI, GEORGIAN, HEBREW, THAI, MATHS, MUSIC, SYMBOLS, SYMBOLS_2, EMOJI,
     SERIF,
 ];
