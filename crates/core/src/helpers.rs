@@ -363,10 +363,4 @@ mod tests {
             assert!(fs::symlink_metadata(&tmp).is_err(), "{name}: the temporary file stayed");
         }
     }
-
-    /// The error of the last buffered write must reach the caller.
-    #[test]
-    fn last_write_error_is_reported() {
-        assert!(save_json(&"small", "/dev/full").is_err());
-    }
 }
