@@ -575,11 +575,7 @@ fn asleep_on_the_charger_it_waits_until_it_runs_on_battery() {
     let status = run(
         &hardware,
         vec![
-            device(DeviceEvent::Button {
-                time: 0.0,
-                code: ButtonCode::Power,
-                status: ButtonStatus::Released,
-            }),
+            power(),
             until("the end of the preparation", |seen| {
                 seen.stage == Some(Stage::Suspending)
             }),
@@ -639,6 +635,8 @@ fn a_charger_asks_nothing_and_leaves_the_reader_asleep() {
             plug(),
             then(|seen| assert_eq!(seen.question(), None)),
             unplug(),
+            // The battery stays `Discharging`: charging, a Libra Colour would hold the suspension
+            // back. Only a model that sleeps on its charger (H2O, Sage) wakes at the unplug.
             power(),
             until("the end of the preparation", |seen| {
                 seen.stage == Some(Stage::Suspending)
@@ -694,6 +692,11 @@ fn a_computer_cable_wakes_the_reader_and_asks_to_share_unless_the_cover_is_close
                     seen.question(),
                     Some(&["Share storage via USB?".to_string()][..])
                 );
+            }),
+            plug(),
+            then(|seen| {
+                let questions = seen.view.children().iter().filter(|c| c.is::<Dialog>());
+                assert_eq!(questions.count(), 1, "asked twice for one cable");
             }),
             send(Event::Select(EntryId::Quit)),
         ],
@@ -813,6 +816,115 @@ fn holding_the_power_button_in_a_book_shows_the_power_off_screen_and_keeps_its_p
         )))],
     );
     assert!(status == ExitStatus::PowerOff);
+}
+
+#[test]
+fn a_low_battery_in_a_book_shows_the_power_off_screen_and_keeps_its_page() {
+    let (dir, hardware) = reader();
+    let empty = hardware.clone();
+    let status = leaving_a_book(
+        &dir,
+        &hardware,
+        IntermKind::PowerOff,
+        vec![
+            then(move |_| empty.capacity.set(2.0)),
+            send(Event::CheckBattery),
+        ],
+    );
+    assert!(status == ExitStatus::PowerOff);
+}
+
+/// Covers the open book with the system information, then takes the `leaving` step.
+fn from_under_another_view(leaving: Step) -> Vec<Step> {
+    vec![
+        send(Event::Select(EntryId::SystemInfo)),
+        then(|seen| {
+            let reader = seen.view.downcast_ref::<Reader>();
+            assert!(
+                reader.is_some_and(Reader::is_ephemeral),
+                "the book is not covered"
+            );
+        }),
+        leaving,
+    ]
+}
+
+#[test]
+fn powering_off_keeps_the_page_of_a_book_under_another_view() {
+    let (dir, hardware) = reader();
+    let hold = send(Event::Gesture(GestureEvent::HoldButtonLong(
+        ButtonCode::Power,
+    )));
+    let status = leaving_a_book(
+        &dir,
+        &hardware,
+        IntermKind::PowerOff,
+        from_under_another_view(hold),
+    );
+    assert!(status == ExitStatus::PowerOff);
+}
+
+#[test]
+fn sharing_keeps_the_page_of_a_book_under_another_view() {
+    let (dir, hardware) = reader();
+    let _supervisor = Supervisor::new();
+    let status = leaving_a_book(
+        &dir,
+        &hardware,
+        IntermKind::Share,
+        from_under_another_view(send(Event::PrepareShare)),
+    );
+    assert!(status == ExitStatus::Share);
+}
+
+#[test]
+fn powering_off_saves_the_levels_of_the_light() {
+    let (_dir, hardware) = reader();
+    let [changed, restarted] = [(); 2].map(|_| hardware.clone());
+    let status = run(
+        &hardware,
+        vec![
+            then(move |_| {
+                changed.light.set(LightLevels {
+                    intensity: 55.0,
+                    warmth: 30.0,
+                })
+            }),
+            send(Event::Gesture(GestureEvent::HoldButtonLong(
+                ButtonCode::Power,
+            ))),
+        ],
+    );
+    assert!(status == ExitStatus::PowerOff);
+    run(
+        &hardware,
+        vec![
+            then(move |_| assert_eq!(lit(&restarted), (55.0, 30.0))),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+}
+
+#[test]
+fn sharing_waits_for_the_wifi_and_turns_the_light_off_keeping_its_levels() {
+    let (_dir, hardware) = reader();
+    let _supervisor = Supervisor::new();
+    let status = run(&hardware, vec![send(Event::PrepareShare)]);
+    assert!(status == ExitStatus::Share);
+    assert_eq!(lit(&hardware), (0.0, 0.0), "the light stayed on");
+    assert_eq!(
+        hardware.calls().last(),
+        Some(&Call::WaitForWifi),
+        "left before the Wi-Fi was off"
+    );
+    let restarted = hardware.clone();
+    run(
+        &hardware,
+        vec![
+            then(move |_| assert_eq!(lit(&restarted), (40.0, 20.0))),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 }
 
 /// The power button pressed just before a view opens is handled first.
