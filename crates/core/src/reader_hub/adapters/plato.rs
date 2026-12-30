@@ -46,10 +46,18 @@ pub fn local_docs(lib: &Library, manifest: &Reply) -> Vec<NativeDoc> {
         .documents
         .iter()
         .filter_map(|d| {
-            if let Some(info) = entry(lib, &file_name(&d.id, &d.file)) {
-                return Some(native_doc(d, info.reader.as_ref()));
+            let path = file_name(&d.id, &d.file);
+            let current = entry(lib, &path);
+            if let Some(reader) = current.and_then(|info| info.reader.as_ref()) {
+                return Some(native_doc(d, Some(reader)));
             }
-            let info = lib.db.values().find(|info| hub_id(info) == Some(d.id.as_str()))?;
+            // Listed without a state, the current version has not taken over the old one's yet.
+            let old = lib.db.values().find(|info| {
+                hub_id(info) == Some(d.id.as_str())
+                    && info.file.path != Path::new(&path)
+                    && (current.is_none() || info.reader.is_some())
+            });
+            let Some(info) = old else { return current.map(|_| native_doc(d, None)) };
             let name = info.file.path.to_str()?;
             let version = name.strip_prefix(&format!("{}-", d.id))?.strip_suffix(".epub")?;
             Some(NativeDoc { version: version.to_string(), ..native_doc(d, info.reader.as_ref()) })
@@ -93,13 +101,23 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         let mut info = info_from_manifest_document(d);
         // Already listed, or imported by Plato from the EPUB: the manifest's metadata wins.
         let fp = lib.paths.get(Path::new(path)).copied();
+        let inherited = ours
+            .iter()
+            .filter(|(id, ..)| id == &d.id)
+            .filter_map(|(.., r)| r.clone())
+            .max_by_key(|r| r.opened);
         if let Some(old) = fp.and_then(|fp| lib.db.get_mut(&fp)) {
+            let unread = old.reader.is_none();
             if (&old.title, &old.author, &old.language, &old.identifier, &old.series, &old.number)
                 != (&info.title, &info.author, &info.language, &info.identifier, &info.series, &info.number)
             {
                 (old.title, old.author, old.language, old.identifier, old.series, old.number) =
                     (info.title, info.author, info.language, info.identifier, info.series, info.number);
                 lib.has_db_changed = true;
+            }
+            // Imported before this ran: the old version, about to go, hands its state over.
+            if let Some(reader) = inherited.filter(|_| unread && open != Some(d.id.as_str())) {
+                lib.sync_reader_info(path, &reader);
             }
             continue;
         }
@@ -108,11 +126,7 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         }
         // ponytail: a new version keeps the old one's offset as is; convert it through the
         // protocol position if re-extracted articles shift text much.
-        info.reader = ours
-            .iter()
-            .filter(|(id, ..)| id == &d.id)
-            .filter_map(|(.., r)| r.clone())
-            .max_by_key(|r| r.opened);
+        info.reader = inherited;
         lib.add_document(info);
     }
 
@@ -688,6 +702,40 @@ mod tests {
         assert_eq!(local_docs(&lib, &m)[0].offset, Some(950));
         apply(&mut lib, &NativePlan::default(), &m, None);
         assert_eq!(entry(&lib, &new).unwrap().reader.as_ref().unwrap().current_page, 950);
+        assert!(!lib.home.join(&old).exists());
+    }
+
+    /// A new version downloaded, the power cut before `apply`: the startup's import lists it
+    /// without a reading state.
+    #[test]
+    fn an_imported_new_version_takes_over_the_old_state() {
+        let old = format!("{HUB_ID}-000000000001.epub");
+        let new = format!("{HUB_ID}-000000000002.epub");
+        let (_home, mut lib) = library("imported-new-version");
+        let m = hub_manifest("000000000001");
+        copy(&lib, &old, 0);
+        let mut info = super::info_from_manifest_document(&m.documents[0]);
+        info.reader = Some(ReaderInfo { current_page: 900, ..Default::default() });
+        lib.add_document(info);
+        let mut state = ClientState::default();
+        adopt(&mut state, &[], m, &BTreeMap::from([(HUB_ID.to_string(), "000000000001".to_string())]), &[]);
+        state.docs.get_mut(HUB_ID).unwrap().local.status = LocalStatus::Reading;
+        copy(&lib, &new, 1);
+        lib.import(&ImportSettings::default());
+
+        let m = hub_manifest("000000000002");
+        let docs: Vec<LocalDoc> = local_docs(&lib, &m)
+            .into_iter()
+            .map(|d| LocalDoc { id: d.id, status: d.status, position: None })
+            .collect();
+        record_local(&mut state, &docs);
+        let queued: Vec<&Kind> = state.queue.iter().map(|u| &u.kind).collect();
+        assert!(queued.is_empty(), "{queued:?}");
+        apply(&mut lib, &NativePlan::default(), &m, Some(HUB_ID));
+        lib.sync_reader_info(&old, &ReaderInfo { current_page: 950, ..Default::default() });
+        assert_eq!(local_docs(&lib, &m)[0].offset, Some(950), "what is read while open");
+        apply(&mut lib, &NativePlan::default(), &m, None);
+        assert_eq!(entry(&lib, &new).unwrap().reader.as_ref().expect("state lost").current_page, 950);
         assert!(!lib.home.join(&old).exists());
     }
 }
