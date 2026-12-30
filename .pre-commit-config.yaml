@@ -8,6 +8,12 @@ repos:
         language: system
         files: '\.sh$|^mise\.toml$'
         pass_filenames: false
+      - id: lint-format
+        name: mise run lint:format
+        entry: mise run lint:format
+        language: system
+        files: '\.rs$|(^|/)Cargo\.toml$|^mise\.toml$'
+        pass_filenames: false
       - id: lint-rust
         name: mise run lint:rust
         entry: mise run lint:rust

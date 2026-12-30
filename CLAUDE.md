@@ -14,7 +14,7 @@ Vision and cross-repository tracking of the reader-hub ecosystem (open threads, 
 Tools and tasks are in `mise.toml`; the commit hooks and the CI call its tasks. Details: [doc/BUILD.md](doc/BUILD.md).
 
 - New clone: `mise run setup` (checks the system packages, installs the hooks for every worktree). New worktree: `mise run` trusts it by itself; `mise tasks`, `mise exec` and the shell's activation need `mise trust`.
-- Before a commit: the hooks run `lint:shell`, `lint:rust`, `test:rust` and `test:scripts` according to the files committed. By hand: `mise run lint`, `mise run test`; what the CI's `rust tests` runs: `prek run --all-files`.
+- Before a commit: the hooks run `lint:shell`, `lint:format` (fix: `cargo fmt --all`), `lint:rust`, `test:rust` and `test:scripts` according to the files committed. By hand: `mise run lint`, `mise run test`; what the CI's `rust tests` runs: `prek run --all-files`.
 - While iterating: `mise run lint:shell`, `mise run test:scripts`, `cargo test -p plato-core <filter>`, `python3 -m unittest discover -s contrib/tests -p test_ssh.py`.
 - Raw `cargo` and `tools/emu-start.sh` work in a worktree once `mise run host-libs` has built the MuPDF wrapper there (the tasks that need it run it), not before, nor after `cargo clean`.
 - A change on screen: `mise run emulator` (a window), or headless `tools/emu-start.sh`, `tools/emu state`, then `tools/emu stop`.
