@@ -960,10 +960,12 @@ impl Home {
                                                                     EntryId::SetStatus(path.clone(), *s)))
                                  .collect();
             entries.push(EntryKind::SubMenu("Mark As".to_string(), submenu));
-            entries.push(EntryKind::Separator);
 
-            let synced = reader_hub::is_synced(context, info);
-            entries.extend(file_entries(path, synced, &context.settings));
+            let file_entries = file_entries(path, reader_hub::is_synced(context, info), &context.settings);
+            if !file_entries.is_empty() {
+                entries.push(EntryKind::Separator);
+                entries.extend(file_entries);
+            }
 
             let book_menu = Menu::new(rect, ViewId::BookMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(book_menu.id(), *book_menu.rect(), UpdateMode::Gui));
@@ -1993,9 +1995,10 @@ impl View for Home {
     }
 }
 
-/// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Taken out
-/// of the library, such a book comes back at the next sync without its reading state, and is then
-/// reported unread, which resets it on the other e-readers too.
+/// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Moved,
+/// removed or renamed (the sync knows it by its file name), such a book comes back at the next
+/// sync without its reading state, and is then reported unread, which resets it on the other
+/// e-readers too.
 fn file_entries(path: &Path, synced: bool, settings: &Settings) -> Vec<EntryKind> {
     let mut entries = Vec::new();
     let others = settings.libraries.iter().enumerate()
@@ -2013,8 +2016,8 @@ fn file_entries(path: &Path, synced: bool, settings: &Settings) -> Vec<EntryKind
             entries.push(EntryKind::SubMenu("Move To".to_string(), move_to));
         }
     }
-    entries.push(EntryKind::Command("Rename".to_string(), EntryId::Rename(path.to_path_buf())));
     if !synced {
+        entries.push(EntryKind::Command("Rename".to_string(), EntryId::Rename(path.to_path_buf())));
         entries.push(EntryKind::Command("Remove".to_string(), EntryId::Remove(path.to_path_buf())));
     }
     entries
@@ -2039,12 +2042,12 @@ mod tests {
 
     #[test]
     fn a_synced_book_cannot_leave_the_library_from_its_menu() {
-        assert_eq!(labels(true, 1), ["Rename"]);
-        assert_eq!(labels(true, 2), ["Copy To", "Rename"]);
+        assert!(labels(true, 1).is_empty());
+        assert_eq!(labels(true, 2), ["Copy To"]);
     }
 
     #[test]
-    fn another_book_can_be_moved_and_removed() {
+    fn another_book_can_be_moved_renamed_and_removed() {
         assert_eq!(labels(false, 1), ["Rename", "Remove"]);
         assert_eq!(labels(false, 2), ["Copy To", "Move To", "Rename", "Remove"]);
     }

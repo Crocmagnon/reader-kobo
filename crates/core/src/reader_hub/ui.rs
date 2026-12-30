@@ -679,6 +679,23 @@ mod tests {
     }
 
     #[test]
+    fn only_the_books_of_the_reader_hub_library_are_synced() {
+        let dir = crate::reader_hub::test_support::TempDir::new("is-synced");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        let ours = plato::info_from_manifest_document(&crate::reader_hub::test_support::manifest().documents[0]);
+        let mut test_book = ours.clone();
+        test_book.file.path = PathBuf::from("test.epub");
+        assert!(!is_synced(&context, &ours), "reader-hub is not configured");
+
+        context.reader_hub = Some(synced_session(mpsc::channel().0, &context.library));
+        assert!(is_synced(&context, &ours));
+        assert!(!is_synced(&context, &test_book));
+
+        context.reader_hub.as_mut().unwrap().library_path = PathBuf::from("/elsewhere");
+        assert!(!is_synced(&context, &ours), "another library is selected");
+    }
+
+    #[test]
     fn sleeping_with_a_book_open_sends_its_page_in_a_numbered_sync() {
         let dir = crate::reader_hub::test_support::TempDir::new("sleep-sync");
         let library = Library::new(&*dir, LibraryMode::Database).unwrap();
