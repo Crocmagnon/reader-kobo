@@ -197,6 +197,7 @@ impl Device {
             version: version.to_string(),
             status,
             offset,
+            lost: false,
         };
         self.tx.send(Command::Snapshot { docs: vec![doc], applied: self.applied.get() }).unwrap();
     }

@@ -441,6 +441,14 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     }
                     !behind
                 });
+                // A lost state is not an unread. Forgetting what was adopted makes the next
+                // reply a first sight of the document, applied whole.
+                docs.retain(|d| {
+                    if d.lost && self.state.docs.remove(&d.id).is_some() {
+                        eprintln!("reader-hub: {}: reading state unreadable, taken back from reader-hub", d.id);
+                    }
+                    !d.lost
+                });
                 let docs: Vec<LocalDoc> = docs.iter().map(|d| self.local_doc(d)).collect();
                 record_local(&mut self.state, &docs);
                 self.save();
@@ -1092,10 +1100,10 @@ impl Positions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::Library;
-    use crate::metadata::ReaderInfo;
+    use crate::library::{Library, METADATA_FILENAME, READING_STATES_DIRNAME};
+    use crate::metadata::{ReaderInfo, SimpleStatus};
     use crate::reader_hub::adapters::plato;
-    use crate::settings::LibraryMode;
+    use crate::settings::{ImportSettings, LibraryMode};
     use crate::reader_hub::domain::fixtures::*;
     use crate::reader_hub::adapters::package::tests::{good_files, package};
     use crate::reader_hub::domain::ports::{Downloaded, HubError};
@@ -1310,6 +1318,7 @@ mod tests {
             version: "v1".into(),
             status,
             offset,
+            lost: false,
         }]
     }
 
@@ -2548,6 +2557,111 @@ mod tests {
                 let sent = p.sync(&r, newer.clone(), true);
                 assert!(sent.updates.is_empty(), "{name}: {:?}", sent.updates);
             }
+        }
+    }
+
+    impl Plato {
+        /// The reading state file of "d".
+        fn state_file(&self) -> PathBuf {
+            let fp = self.lib.paths[&self.path()];
+            self.lib.home.join(READING_STATES_DIRNAME).join(format!("{fp}.json"))
+        }
+
+        /// reader-kobo starting again on what is on disk.
+        fn restart(&mut self) {
+            self.lib = Library::new(self.lib.home.clone(), LibraryMode::Database).unwrap();
+        }
+    }
+
+    #[test]
+    fn an_unreadable_reading_state_is_not_an_unread_and_takes_back_the_known_one() {
+        use std::os::unix::fs::PermissionsExt;
+        for (name, status, denied) in
+            [("lost-content", "reading", false), ("lost-denied", "reading", true), ("lost-finished", "read", false)]
+        {
+            let (r, mut p) = Plato::rig(name, FakeHub::default());
+            let mut known = listed(&p.v1, 3, "w0", position_in(&p.v1, offset_of(&pos(0.1))));
+            known.documents[0].state.status = status.into();
+            assert!(p.sync(&r, known.clone(), false).updates.is_empty());
+            p.lib.flush();
+            let file = p.state_file();
+            fs::write(&file, "{").unwrap();
+            if denied {
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+            }
+            // Twice, for a stop before anything was told of it.
+            p.restart();
+            p.restart();
+
+            let sent = p.sync(&r, known.clone(), false);
+            assert!(sent.updates.is_empty(), "{name}: {:?}", sent.updates);
+            let reader = p.reader().expect("the state reader-hub knows");
+            assert_eq!(reader.current_page, offset_of(&pos(0.1)), "{name}");
+            assert_eq!(reader.finished, status == "read", "{name}");
+            p.lib.flush();
+            assert!(p.sync(&r, known.clone(), false).updates.is_empty(), "{name}");
+            let bad = PathBuf::from(format!("{}.bad", file.display()));
+            fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(fs::read_to_string(bad).unwrap(), "{", "{name}");
+            p.restart();
+            assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.1)), "{name}");
+
+            // « Mark as New » by the reader is still told.
+            let path = p.path();
+            p.lib.set_status(path, SimpleStatus::New);
+            let sent = p.sync(&r, known, false);
+            let kinds: Vec<_> = sent.updates.iter().map(|u| u.kind.clone()).collect();
+            assert_eq!(kinds, [Kind::MarkUnread], "{name}");
+        }
+    }
+
+    /// reader-hub says unread: nothing comes back, and the book is still not told unread.
+    #[test]
+    fn an_unreadable_state_of_a_book_unread_elsewhere_stays_untold() {
+        let (r, mut p) = Plato::rig("lost-unread", FakeHub::default());
+        p.lib.flush();
+        fs::write(p.state_file(), "").unwrap();
+        p.restart();
+        let unread = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+        let mut unread_elsewhere = unread.clone();
+        unread_elsewhere.documents[0].state.status = "unread".into();
+        unread_elsewhere.documents[0].state.cycle = 2;
+        for _ in 0..2 {
+            assert!(p.sync(&r, unread_elsewhere.clone(), false).updates.is_empty());
+        }
+        assert!(p.reader().is_none());
+    }
+
+    /// The list set aside, then a new version of a book whose state is unreadable: the new one
+    /// is not told unread, and takes back what reader-hub knows.
+    #[test]
+    fn a_lost_state_follows_its_book_to_a_new_version_after_a_lost_list() {
+        for by_import in [false, true] {
+            let (r, mut p) = Plato::rig(if by_import { "lost-both-import" } else { "lost-both" }, FakeHub::default());
+            p.lib.flush();
+            fs::write(p.state_file(), "{").unwrap();
+            fs::write(p.lib.home.join(METADATA_FILENAME), "{").unwrap();
+            let v2 = "000000000002";
+            let new = p.lib.home.join(file_name("d", v2));
+            fs::copy(ARTICLE, &new).unwrap();
+            fs::File::options().write(true).open(&new).unwrap()
+                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(400_000_000)).unwrap();
+            p.restart();
+            if by_import {
+                p.lib.import(&ImportSettings::default());
+            }
+            let read = offset_of(&pos(0.1));
+            let reply = listed(v2, 3, "w0", position_in(v2, read));
+            for pass in 0..3 {
+                let sent = p.sync(&r, reply.clone(), false);
+                assert!(sent.updates.is_empty(), "by import: {by_import}, pass {pass}: {:?}", sent.updates);
+                p.lib.flush();
+                p.restart();
+            }
+            assert_eq!(p.path(), PathBuf::from(file_name("d", v2)), "by import: {by_import}");
+            assert_eq!(p.reader().expect("the state reader-hub knows").current_page, read);
+            let bad = PathBuf::from(format!("{}.bad", p.state_file().display()));
+            assert_eq!(fs::read_to_string(bad).unwrap(), "{", "by import: {by_import}");
         }
     }
 

@@ -35,7 +35,7 @@ pub fn native_doc(doc: &ServerDoc, reader: Option<&ReaderInfo>) -> NativeDoc {
         Some(r) if r.finished => (LocalStatus::Finished, None),
         Some(r) => (LocalStatus::Reading, Some(r.current_page)),
     };
-    NativeDoc { id: doc.id.clone(), version: doc.file.clone(), status, offset }
+    NativeDoc { id: doc.id.clone(), version: doc.file.clone(), status, offset, lost: false }
 }
 
 /// The library's entries for the manifest's documents. A new version is not in while the old
@@ -57,10 +57,13 @@ pub fn local_docs(lib: &Library, manifest: &Reply) -> Vec<NativeDoc> {
                     && info.file.path != Path::new(&path)
                     && (current.is_none() || info.reader.is_some())
             });
-            let Some(info) = old else { return current.map(|_| native_doc(d, None)) };
+            let Some(info) = old else {
+                return current.map(|info| NativeDoc { lost: lib.state_lost(&info.file.path), ..native_doc(d, None) });
+            };
             let name = info.file.path.to_str()?;
             let version = name.strip_prefix(&format!("{}-", d.id))?.strip_suffix(".epub")?;
-            Some(NativeDoc { version: version.to_string(), ..native_doc(d, info.reader.as_ref()) })
+            let lost = lib.state_lost(&info.file.path);
+            Some(NativeDoc { version: version.to_string(), lost, ..native_doc(d, info.reader.as_ref()) })
         })
         .collect()
 }
@@ -137,6 +140,9 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
             Some(now) => now == path || entry(lib, now).is_none(),
         };
         if !keep && open != Some(id.as_str()) {
+            if let Some(now) = current.get(id.as_str()) {
+                lib.hand_over_unread_state(path.as_path(), Path::new(now));
+            }
             if let Err(e) = lib.remove(path) {
                 eprintln!("reader-hub: can't remove {}: {:#}", path.display(), e);
             }
@@ -434,7 +440,7 @@ mod tests {
         assert_eq!((done.status, done.offset), (LocalStatus::Finished, None));
         r.finished = false;
         let reading = super::native_doc(d1, Some(&r));
-        assert_eq!(reading, NativeDoc { id: "d1".into(), version: "v1".into(), status: LocalStatus::Reading, offset: Some(900) });
+        assert_eq!(reading, NativeDoc { id: "d1".into(), version: "v1".into(), status: LocalStatus::Reading, offset: Some(900), lost: false });
     }
 
     #[test]
@@ -559,7 +565,7 @@ mod tests {
         let docs = local_docs(&lib, &m);
         assert_eq!(docs.len(), 2);
         assert_eq!((docs[0].id.as_str(), docs[0].status), ("d1", LocalStatus::Finished));
-        assert_eq!(docs[1], NativeDoc { id: "d2".into(), version: "v2".into(), status: LocalStatus::Reading, offset: Some(500) });
+        assert_eq!(docs[1], NativeDoc { id: "d2".into(), version: "v2".into(), status: LocalStatus::Reading, offset: Some(500), lost: false });
         assert_eq!(document_id(&lib, Path::new("d2-v2.epub")).as_deref(), Some("d2"));
         assert_eq!(document_id(&lib, Path::new("book.epub")), None);
     }
