@@ -165,7 +165,8 @@ impl Device {
 
 lazy_static! {
     pub static ref CURRENT_DEVICE: Device = {
-        // Every Kobo sets `PRODUCT`; without it, this is the tests or the emulator.
+        // The Kobo binary refuses to start without `PRODUCT`: the default serves the tests
+        // and the emulator.
         let product = env::var("PRODUCT").unwrap_or_else(|_| "storm".to_string());
 
         Device::new(&product)

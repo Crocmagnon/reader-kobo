@@ -1,6 +1,6 @@
 # EPUB pagination and device handoff
 
-This work covers the Kobo Libra 2. The [manual](../doc/MANUAL.md)
+The [manual](../doc/MANUAL.md)
 describes reader controls. Implementation details live in [Layout cache](LAYOUT_CACHE.md)
 and [EPUB layout optimization](EPUB_LAYOUT_OPTIMIZATION_SUMMARY.md).
 
@@ -54,15 +54,6 @@ itself invalidate layouts. Clear caches after changing font files, with
 `INVALIDATE_LAYOUT_CACHE` beside the executable or at the USB root. Startup clears configured library layout caches
 before resuming and removes the marker on success. See [packaging and
 retention](LAYOUT_CACHE.md) for details.
-
-## Device changes
-
-- **Libra 2** (`a2c9b8a`). Prepare inverted full updates before blanking
-  the light. Protect both submission and completion. A stalled driver can
-  release the light after observed panel activity ends. A timeout alone
-  cannot safely distinguish a late refresh from a finished one. Buffer
-  reuse still waits for the driver. The reported multi-second dark periods
-  stopped during device testing.
 
 ## Verification and remaining work
 

@@ -158,7 +158,7 @@ Estimates in focused working days, for the device as it is (4.46).
 | 3 | MTK sleep guard: no suspend while charging, on every path (power button, auto-suspend `MightSuspend`, cover), and no going back to sleep when plugged in while asleep (`Plug(Wall)` keeps the `Suspend` task, `app.rs:869-874`, and `Suspend` reschedules itself, `app.rs:1006`). Source of truth: the FIFO plug state and/or `status`, failing towards sleep if unreadable, with a log line | Kernel hang on MTK | 0.5–1 d, worth offering upstream |
 | 4 | Colour decision: try `epub`/`pdf` in `dithered-kinds`, dithering on the home screen; look at Readeck images, covers, the QR overlay | Default refresh uses greyscale waveforms for EPUB and PDF | 0.5–1 d |
 | 5 | Docs: device list in the README, constraints in the specs (two devices, MTK) | Keep docs true | 0.25 d |
-| 6 | *(only on 5.x/6.0)* A launcher without NickelMenu (KFMon, or Nickelite), `PRODUCT`/`PLATFORM` from `nickel-env.sh` (without them `Device::new` falls back to a 600×800 Touch A/B), `wpa_supplicant` arguments, USB gadget | New userland | 2–5 d, uncertain; upstream Plato has none of it |
+| 6 | *(only on 5.x/6.0)* A launcher without NickelMenu (KFMon, or Nickelite), `PRODUCT`/`PLATFORM` from `nickel-env.sh` (without `PRODUCT` reader-kobo refuses to start), `wpa_supplicant` arguments, USB gadget | New userland | 2–5 d, uncertain; upstream Plato has none of it |
 | 7 | *(optional)* Colour-aware reader-kobo UI (colour accents, highlights) | Comfort | 1–2 d |
 
 Total for a 4.x device: about **2.5 to 5 days**, most of it testing.

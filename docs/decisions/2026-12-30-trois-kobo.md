@@ -8,7 +8,7 @@ reader-kobo ne sert qu'à la Libra H₂O (`storm`, modèle 384), à la Sage (`ca
 
 ## Decision
 
-`device.rs` ne connaît plus que ces trois `PRODUCT`. Tout autre fait quitter reader-kobo au démarrage, avec ce `PRODUCT` dans `info.log` ; le lanceur rend alors la main à Nickel. Sans variable `PRODUCT` (tests, émulateur lancé à la main), c'est une Libra H₂O : sur une Kobo, la variable est toujours là.
+`device.rs` ne connaît plus que ces trois `PRODUCT`. Tout autre fait quitter reader-kobo au démarrage, avec ce `PRODUCT` dans `info.log` ; le lanceur rend alors la main à Nickel. Le binaire de la Kobo refuse de même de démarrer sans variable `PRODUCT`, avant d'ouvrir l'écran : les firmwares 5.x et 6.0 ne l'exportent plus ([faisabilité](../plans/2026-12-02-libra-colour-feasibility.md)). En 4.x, `plato.sh` la tient de Nickel et aucun chemin de lancement ne la retire. Seuls les tests et l'émulateur prennent alors la Libra H₂O.
 
 Les scripts gardent leurs branches selon `PLATFORM` et `WIFI_MODULE` : le dépôt ne dit pas lesquelles ces trois liseuses prennent.
 

@@ -252,7 +252,7 @@ You can select a menu entry *without closing the menu* by tapping and holding it
 The menu icon at the right of the top bar opens it:
 
 - *Rotation*: what the gyroscope may do (*Auto*, *Portrait*, *Landscape*, *Ignore*), and the screen orientation.
-- *Button Scheme*, on devices with page turn buttons.
+- *Button Scheme*.
 - *USB Connect*.
 - *System*: *About*, *System Info*, *SSH* ([if the firmware has the server](SSH.md)), and two troubleshooting screens, *Touch Events* and *Rotation Values*. The arrow in the middle of the screen leads back from *Touch Events*; *Rotation Values* closes once you have tapped every mark it shows.
 - *Quit*: *Restart*, *Reboot* and *Quit*.

@@ -635,8 +635,13 @@ pub(crate) mod tests {
 
     /// Draws what `render` draws for `id` alone, over an untouched screen.
     fn drawn(view: &Intermission, id: Id, fonts: &mut Fonts) -> Pixmap {
+        drawn_over(view, id, fonts, UNTOUCHED)
+    }
+
+    /// The same, over a screen filled with `under`.
+    fn drawn_over(view: &Intermission, id: Id, fonts: &mut Fonts, under: Color) -> Pixmap {
         let mut fb = Pixmap::new(WIDTH as u32, HEIGHT as u32, 1);
-        fb.draw_rectangle(&view.rect, UNTOUCHED);
+        fb.draw_rectangle(&view.rect, under);
         let mut ids = FxHashMap::default();
         ids.insert(id, vec![view.rect]);
         render(
@@ -666,11 +671,17 @@ pub(crate) mod tests {
         assert_eq!(banner, rect![0, HEIGHT - height, WIDTH, HEIGHT]);
 
         let fb = drawn(&screen, screen.child(0).id(), &mut fonts);
+        // An antialiased letter can take any grey, `UNTOUCHED` included: inside the banner,
+        // what is drawn is what does not depend on the screen underneath.
+        let id = screen.child(0).id();
+        let other = drawn_over(&screen, id, &mut fonts, Color::Gray(0xb2));
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
-                // Inside, an antialiased letter can take any grey, `UNTOUCHED` included.
-                if !banner.includes(pt!(x, y)) {
-                    assert_eq!(fb.get_pixel(x as u32, y as u32), UNTOUCHED, "{x}, {y}");
+                let pixel = fb.get_pixel(x as u32, y as u32);
+                if banner.includes(pt!(x, y)) {
+                    assert_eq!(pixel, other.get_pixel(x as u32, y as u32), "{x}, {y}");
+                } else {
+                    assert_eq!(pixel, UNTOUCHED, "{x}, {y}");
                 }
             }
         }

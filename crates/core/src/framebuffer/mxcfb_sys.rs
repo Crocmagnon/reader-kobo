@@ -86,11 +86,8 @@ pub const NTX_WFM_MODE_GC4: u32 = 3;
 pub const NTX_WFM_MODE_A2: u32 = 4;
 pub const NTX_WFM_MODE_GL16: u32 = 5;
 pub const NTX_WFM_MODE_GLR16: u32 = 6;
-pub const NTX_WFM_MODE_GLD16: u32 = 7;
 /* Mark 9 */
 pub const NTX_WFM_MODE_DU4: u32 = 8;
-pub const NTX_WFM_MODE_GCK16: u32 = 9;
-pub const NTX_WFM_MODE_GLKW16: u32 = 10;
 
 pub const UPDATE_MODE_PARTIAL: u32 = 0x0;
 pub const UPDATE_MODE_FULL: u32 = 0x1;
@@ -100,10 +97,8 @@ pub const TEMP_USE_AMBIENT: libc::c_int = 0x1000;
 pub const EPDC_FLAG_ENABLE_INVERSION: libc::c_uint = 0x01;
 pub const EPDC_FLAG_FORCE_MONOCHROME: libc::c_uint = 0x02;
 
-pub const EPDC_FLAG_TEST_COLLISION: libc::c_uint = 0x200;
 pub const EPDC_FLAG_GROUP_UPDATE: libc::c_uint = 0x400;
 
-pub const EPDC_FLAG_USE_AAD: libc::c_uint = 0x1000;
 pub const EPDC_FLAG_USE_REGAL: libc::c_uint = 0x8000;
 
 pub const EPDC_FLAG_USE_DITHERING_Y1: libc::c_uint = 0x2000;
