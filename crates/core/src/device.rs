@@ -460,7 +460,65 @@ lazy_static! {
 
 #[cfg(test)]
 mod tests {
-    use super::Device;
+    use super::{Device, Orientation};
+    use crate::input::TouchProto;
+
+    /// Every value derived from the model, for the three supported Kobos.
+    #[test]
+    fn supported_devices_keep_their_values() {
+        // (device, name, touch protocol, dims, mark, colour samples, power cover,
+        //  suspends while charging, mirroring scheme, swapping scheme, startup rotation)
+        #[rustfmt::skip]
+        let expected = [
+            (Device::new("storm", "384"), "Libra H₂O", TouchProto::MultiB, (1264, 1680), 7, 1, false, true, (3, 1), 0, 0),
+            (Device::new("cadmus", "383"), "Sage", TouchProto::MultiC, (1440, 1920), 8, 1, true, true, (0, 1), 1, 1),
+            (Device::new("monza", "390"), "Libra Colour", TouchProto::MultiB, (1264, 1680), 13, 3, false, false, (2, 1), 1, 1),
+        ];
+        for (d, name, proto, dims, mark, samples, cover, suspends, mirroring, swapping, startup) in
+            expected
+        {
+            assert_eq!(d.model.to_string(), name);
+            assert_eq!((d.proto, d.dims, d.dpi), (proto, dims, 300), "{name}");
+            assert_eq!((d.mark(), d.color_samples()), (mark, samples), "{name}");
+            assert_eq!(d.has_power_cover(), cover, "{name}");
+            assert!(d.may_suspend(false), "{name}");
+            assert_eq!(d.may_suspend(true), suspends, "{name}");
+            assert_eq!(d.mirroring_scheme(), mirroring, "{name}");
+            assert_eq!(d.swapping_scheme(), swapping, "{name}");
+            assert_eq!(d.startup_rotation(), startup, "{name}");
+            assert_eq!(d.frontlight_kind(), super::FrontlightKind::Premixed);
+            assert!(d.has_natural_light() && d.has_gyroscope() && d.has_page_turn_buttons());
+            for n in 0..4 {
+                assert_eq!(d.transformed_rotation(n), n);
+            }
+        }
+    }
+
+    /// The same, for what depends on a rotation: each array is indexed by it, 0 to 3.
+    #[test]
+    fn supported_devices_keep_their_rotations() {
+        use Orientation::{Landscape as L, Portrait as P};
+        const F: bool = false;
+        const T: bool = true;
+        // (device, mirrored axes, inverted buttons, orientation, canonical, gyroscope)
+        #[rustfmt::skip]
+        let expected = [
+            (Device::new("storm", "384"), [(T, F), (F, F), (F, T), (T, T)], [F, F, T, T], [P, L, P, L], [0, 1, 2, 3], [1, 0, 3, 2]),
+            (Device::new("cadmus", "383"), [(T, T), (T, F), (F, F), (F, T)], [T, F, F, T], [L, P, L, P], [3, 0, 1, 2], [2, 1, 0, 3]),
+            (Device::new("monza", "390"), [(F, F), (F, T), (T, T), (T, F)], [T, F, F, T], [L, P, L, P], [3, 0, 1, 2], [2, 1, 0, 3]),
+        ];
+        for (d, mirrored, inverted, orientation, canonical, gyroscope) in expected {
+            for n in 0..4 {
+                let (i, at) = (n as usize, format!("{} at {n}", d.model));
+                assert_eq!(d.should_mirror_axes(n), mirrored[i], "{at}");
+                assert_eq!(d.should_invert_buttons(n), inverted[i], "{at}");
+                assert_eq!(d.orientation(n), orientation[i], "{at}");
+                assert_eq!(d.to_canonical(n), canonical[i], "{at}");
+                assert_eq!(d.from_canonical(canonical[i]), n, "{at}");
+                assert_eq!(d.transformed_gyroscope_rotation(n), gyroscope[i], "{at}");
+            }
+        }
+    }
 
     #[test]
     fn mediatek_devices_do_not_suspend_while_charging() {
