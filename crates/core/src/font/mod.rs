@@ -6,7 +6,6 @@ use self::freetype_sys::*;
 
 use std::str;
 use std::ptr;
-use std::slice;
 use std::ffi::{CString, CStr};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -620,7 +619,6 @@ bitflags! {
 pub enum Family {
     SansSerif,
     Serif,
-    Monospace,
     Keyboard,
     Display,
 }
@@ -651,10 +649,6 @@ pub fn font_from_style<'a>(fonts: &'a mut Fonts, style: &Style, dpi: u16) -> &'a
         },
         Family::Serif => {
             let family = &mut fonts.serif;
-            font_from_variant(family, style.variant)
-        },
-        Family::Monospace => {
-            let family = &mut fonts.monospace;
             font_from_variant(family, style.variant)
         },
         Family::Keyboard => &mut fonts.keyboard,
@@ -1241,25 +1235,6 @@ impl FontOpener {
                       glyph_cache_bytes: 0 })
         }
     }
-
-    pub fn open_memory(&self, buf: &[u8]) -> Result<Font, Error> {
-        unsafe {
-            let mut face = ptr::null_mut();
-            let ret = FT_New_Memory_Face((self.0).0, buf.as_ptr() as *const FtByte, buf.len() as libc::c_long, 0, &mut face);
-            if ret != FT_ERR_OK {
-               return Err(Error::from(FreetypeError::from(ret)));
-            }
-            let ellipsis = RenderPlan::default();
-            let font = ptr::null_mut();
-            let x_heights = (0, 0);
-            let space_codepoint = FT_Get_Char_Index(face, ' ' as libc::c_ulong);
-            Ok(Font { lib: self.0.clone(), face, font,
-                      size: 0, dpi: 0, ellipsis, x_heights, space_codepoint,
-                      plan_cache: FxHashMap::default(),
-                      glyph_cache: FxHashMap::default(),
-                      glyph_cache_bytes: 0 })
-        }
-    }
 }
 
 impl Font {
@@ -1360,64 +1335,6 @@ impl Font {
 
             FT_Done_MM_Var(self.lib.0, varia);
         }
-    }
-
-    pub fn set_variations_from_name(&mut self, name: &str) -> bool {
-        let mut found = false;
-
-        unsafe {
-            let mut varia = ptr::null_mut();
-            let ret = FT_Get_MM_Var(self.face, &mut varia);
-
-            if ret != FT_ERR_OK {
-                return found;
-            }
-
-            let styles_count = (*varia).num_namedstyles as isize;
-            let names_count = FT_Get_Sfnt_Name_Count(self.face);
-            let mut sfnt_name = FtSfntName::default();
-
-            'outer: for i in 0..styles_count {
-                let style = ((*varia).namedstyle).offset(i);
-                let strid = (*style).strid as libc::c_ushort;
-                for j in 0..names_count {
-                    let ret = FT_Get_Sfnt_Name(self.face, j, &mut sfnt_name);
-
-                    if ret != FT_ERR_OK || sfnt_name.name_id != strid {
-                        continue;
-                    }
-
-                    if sfnt_name.platform_id != TT_PLATFORM_MICROSOFT ||
-                       sfnt_name.encoding_id != TT_MS_ID_UNICODE_CS ||
-                       sfnt_name.language_id != TT_MS_LANGID_ENGLISH_UNITED_STATES {
-                        continue;
-                    }
-
-                    let slice = slice::from_raw_parts(sfnt_name.text, sfnt_name.len as usize);
-                    // We're assuming ASCII encoded as UTF_16BE
-                    let vec_ascii: Vec<u8> = slice.iter().enumerate().filter_map(|x| {
-                        if x.0 % 2 == 0 { None } else { Some(*x.1) }
-                    }).collect();
-
-                    if let Ok(name_str) = str::from_utf8(&vec_ascii[..]) {
-                        if name.eq_ignore_ascii_case(name_str) {
-                            found = true;
-                            let ret = FT_Set_Var_Design_Coordinates(self.face, (*varia).num_axis, (*style).coords);
-                            if ret == FT_ERR_OK && !self.font.is_null() {
-                                hb_ft_font_changed(self.font);
-                            }
-                            break 'outer;
-                        }
-                    }
-                }
-            }
-
-            FT_Done_MM_Var(self.lib.0, varia);
-        }
-
-        if found { self.plan_cache.clear(); }
-        if found { self.clear_glyph_cache(); }
-        found
     }
 
     #[inline]

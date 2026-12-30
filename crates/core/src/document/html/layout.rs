@@ -428,7 +428,6 @@ pub struct ImageElement {
     pub relative_offset: Point,
     pub display: Display,
     pub margin: Edge,
-    pub float: Option<Float>,
     pub path: String,
     pub uri: Option<String>,
 }

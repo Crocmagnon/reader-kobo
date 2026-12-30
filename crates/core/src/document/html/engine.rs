@@ -154,10 +154,6 @@ impl Engine {
         self.font_weight = if weight.is_finite() { weight.clamp(-3.0, 3.0) } else { 0.0 };
     }
 
-    pub fn set_font_size(&mut self, font_size: f32) {
-        self.font_size = font_size;
-    }
-
     pub fn layout(&mut self, width: u32, height: u32, font_size: f32, dpi: u16) {
         // TODO: Reject absurd values?
         self.dims = (width, height);
@@ -1206,7 +1202,6 @@ impl Engine {
                                     relative_offset: style.relative_offset,
                                     display: style.display,
                                     margin,
-                                    float: style.float,
                                     path: path.clone(),
                                     uri: style.uri.clone(),
                             };

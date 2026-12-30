@@ -381,42 +381,6 @@ impl From<TocLocation> for Location {
     }
 }
 
-pub fn toc_as_html(toc: &[TocEntry], chap_index: usize) -> String {
-    let mut buf = format!(
-        "<html>\n\t<head>\n\t\t<title>Table of Contents</title>\n\t\t\
-        <link rel=\"stylesheet\" type=\"text/css\" href=\"{}\"/>\n\t\
-        </head>\n\t<body>\n",
-        if Path::new("css/toc-user.css").exists() {"css/toc-user.css"} else {"css/toc.css"});
-    toc_as_html_aux(toc, chap_index, 0, &mut buf);
-    buf.push_str("\t</body>\n</html>");
-    buf
-}
-
-pub fn toc_as_html_aux(toc: &[TocEntry], chap_index: usize, depth: usize, buf: &mut String) {
-    buf.push_str(&"\t".repeat(depth + 2));
-    buf.push_str("<ul>\n");
-    for entry in toc {
-        buf.push_str(&"\t".repeat(depth + 3));
-        match entry.location {
-            Location::Exact(n) => buf.push_str(&format!("<li><a href=\"@{}\">", n)),
-            Location::Uri(ref uri) => buf.push_str(&format!("<li><a href=\"@{}\">", uri)),
-            _ => buf.push_str("<li><a href=\"#\">"),
-        }
-        let title = entry.title.replace('<', "&lt;").replace('>', "&gt;");
-        if entry.index == chap_index {
-            buf.push_str(&format!("<strong>{}</strong>", title));
-        } else {
-            buf.push_str(&title);
-        }
-        buf.push_str("</a></li>\n");
-        if !entry.children.is_empty() {
-            toc_as_html_aux(&entry.children, chap_index, depth + 1, buf);
-        }
-    }
-    buf.push_str(&"\t".repeat(depth + 2));
-    buf.push_str("</ul>\n");
-}
-
 pub fn annotations_as_html(annotations: &[Annotation], active_range: Option<(TextLocation, TextLocation)>) -> String {
     let mut buf = "<html>\n\t<head>\n\t\t<title>Annotations</title>\n\t\t\
                    <link rel=\"stylesheet\" type=\"text/css\" href=\"css/annotations.css\"/>\n\t\

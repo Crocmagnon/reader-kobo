@@ -40,16 +40,11 @@ impl ResultsLabel {
 
 
 impl View for ResultsLabel {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(&mut self, evt: &Event, _hub: &Hub, _bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
         match *evt {
             Event::Gesture(crate::gesture::GestureEvent::Tap(p)) if self.rect.includes(p) => {
                 _bus.push_back(Event::ShowSearchResults);
                 true
-            },
-            Event::EndOfSearch => {
-                self.completed = true;
-                rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
-                false
             },
             _ => false,
         }

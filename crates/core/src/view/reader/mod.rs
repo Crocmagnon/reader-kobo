@@ -4475,10 +4475,6 @@ impl Reader {
                 self.crop_margins(current_page, margin.as_ref(), hub, rq, context);
                 true
             },
-            Event::Toggle(ViewId::TopBottomBars) => {
-                self.toggle_bars(None, hub, rq, context);
-                true
-            },
             Event::Toggle(ViewId::Scrubber) => {
                 self.toggle_page_slider(rq);
                 true
@@ -4747,50 +4743,6 @@ impl Reader {
                     self.update_results_bar(rq);
                     self.update(Some(UpdateMode::Gui), hub, rq, context);
                 }
-                true
-            },
-            Event::SearchResult(location, ref rects) => {
-                if let Some(ref mut s) = self.search {
-                    let pages_count = s.highlights.len();
-                    s.highlights.entry(location).or_insert_with(Vec::new).push(rects.clone());
-                    s.results_count += 1;
-                    let results_count = s.results_count;
-                    if results_count > 1 && location <= self.current_page && s.highlights.len() > pages_count {
-                        s.current_page += 1;
-                    }
-
-                    self.update_results_bar(rq);
-
-                    if results_count == 1 {
-                        self.toggle_results_bar(false, rq, context);
-                        self.toggle_search_bar(false, hub, rq, context);
-                        self.go_to_page(location, true, hub, rq, context);
-                    } else if location == self.current_page {
-                        self.update(Some(UpdateMode::Partial), hub, rq, context);
-                    }
-                }
-                true
-            },
-            Event::EndOfSearch => {
-                if self.search.is_none() {
-                    return true;
-                }
-                let (results_count, pages_count) =
-                     self.search.as_ref().map(|s| (s.results_count, s.highlights.len())).unwrap();
-                if results_count == 0 {
-                    self.toggle_search_bar(true, hub, rq, context);
-                    hub.send(Event::Focus(Some(ViewId::ReaderSearchInput))).ok();
-                }
-                let mut msg = if results_count > 0 {
-                    results_count.to_string()
-                } else {
-                    "No".to_string()
-                } + " search result" + if results_count != 1 {"s"} else {""};
-                if pages_count > 0 {
-                    msg += &format!(" in {} page{}", pages_count, if pages_count > 1 {"s"} else {""});
-                }
-                context.notices.push(msg);
-                self.update(Some(UpdateMode::Partial), hub, rq, context);
                 true
             },
             Event::Select(EntryId::AnnotateSelection) => {

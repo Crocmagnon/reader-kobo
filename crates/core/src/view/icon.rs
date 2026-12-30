@@ -26,7 +26,7 @@ lazy_static! {
                      "move-backward", "move-backward-short", "move-forward", "move-forward-short",
                      "close", "close-small", "check_mark-small", "check_mark", "check_mark-large", "bullet",
                      "arrow-left", "arrow-right", "crop", "toc", "aa", "page-number",
-                     "stop", "close2", "exit", "vertical-dots",
+                     "stop", "close2", "vertical-dots",
                      "margin", "minus", "plus", "plug", "cover", "contrast", "gray",
                      "wifi-1", "wifi-2", "wifi-connected", "wifi-searching", "wifi-off"].iter().cloned() {
             let path = dir.join(&format!("{}.svg", if name == "close-small" { "close" } else { name }));
@@ -48,7 +48,6 @@ pub struct Icon {
     corners: Option<CornerSpec>,
     pub event: Event,
     pub active: bool,
-    pub hold: Option<Event>,
 }
 
 impl Icon {
@@ -63,7 +62,6 @@ impl Icon {
             corners: None,
             event,
             active: false,
-            hold: None,
         }
     }
 
@@ -79,11 +77,6 @@ impl Icon {
 
     pub fn corners(mut self, corners: Option<CornerSpec>) -> Icon {
         self.corners = corners;
-        self
-    }
-
-    pub fn hold(mut self, event: Event) -> Icon {
-        self.hold = Some(event);
         self
     }
 }
@@ -111,19 +104,15 @@ impl View for Icon {
                 true
             },
             Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => {
-                if let Some(event) = &self.hold {
-                    bus.push_back(event.clone());
-                } else {
-                    match self.event {
-                        Event::Page(dir) => bus.push_back(Event::Chapter(dir)),
-                        Event::Show(ViewId::Frontlight) => {
-                            hub.send(Event::ToggleFrontlight).ok();
-                        },
-                        Event::Show(ViewId::MarginCropper) => {
-                            bus.push_back(Event::ToggleNear(ViewId::MarginCropperMenu, self.rect));
-                        },
-                        _ => (),
-                    }
+                match self.event {
+                    Event::Page(dir) => bus.push_back(Event::Chapter(dir)),
+                    Event::Show(ViewId::Frontlight) => {
+                        hub.send(Event::ToggleFrontlight).ok();
+                    },
+                    Event::Show(ViewId::MarginCropper) => {
+                        bus.push_back(Event::ToggleNear(ViewId::MarginCropperMenu, self.rect));
+                    },
+                    _ => (),
                 }
                 true
             },

@@ -290,12 +290,6 @@ impl Device {
         matches!(self.model, Model::Sage)
     }
 
-    pub fn has_removable_storage(&self) -> bool {
-        matches!(self.model,
-                 Model::AuraH2O | Model::Aura | Model::AuraHD |
-                 Model::Glo | Model::TouchAB | Model::TouchC)
-    }
-
     pub fn should_invert_buttons(&self, rotation: i8) -> bool {
         let sr = self.startup_rotation();
         let (_, dir) = self.mirroring_scheme();

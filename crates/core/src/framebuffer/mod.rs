@@ -188,7 +188,6 @@ pub trait Framebuffer {
             CornerSpec::North(v) => (v, v, 0, 0),
             CornerSpec::East(v) => (0, v, v, 0),
             CornerSpec::South(v) => (0, 0, v, v),
-            CornerSpec::West(v) => (v, 0, 0, v),
             CornerSpec::Detailed {
                 north_west,
                 north_east,
@@ -230,7 +229,6 @@ pub trait Framebuffer {
             CornerSpec::North(v) => (v, v, 0, 0),
             CornerSpec::East(v) => (0, v, v, 0),
             CornerSpec::South(v) => (0, 0, v, v),
-            CornerSpec::West(v) => (v, 0, 0, v),
             CornerSpec::Detailed {
                 north_west,
                 north_east,

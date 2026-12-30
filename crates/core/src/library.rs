@@ -18,7 +18,7 @@ use crate::settings::{LibraryMode, ImportSettings};
 use crate::document::file_kind;
 use crate::reader_hub::ui::on_trial;
 use crate::document::epub::cache::remove_book_cache;
-use crate::helpers::{Fingerprint, Fp, save_json, load_json, load_or_set_aside, set_aside, IsHidden};
+use crate::helpers::{Fingerprint, Fp, save_json, load_or_set_aside, set_aside, IsHidden};
 
 pub const METADATA_FILENAME: &str = ".metadata.json";
 pub const FAT32_EPOCH_FILENAME: &str = ".fat32-epoch";
@@ -1027,53 +1027,6 @@ impl Library {
                     self.modified_reading_states.insert(fp);
                 },
             }
-        }
-    }
-
-    pub fn reload(&mut self) {
-        if self.mode == LibraryMode::Database {
-            let path = self.home.join(METADATA_FILENAME);
-
-            match load_json(&path) {
-                Err(e) => {
-                    eprintln!("Can't reload database: {:#}.", e);
-                    return;
-                },
-                Ok(v) => {
-                    self.db = v;
-                    self.has_db_changed = false;
-                },
-            }
-        }
-
-        let path = self.home.join(READING_STATES_DIRNAME);
-
-        self.modified_reading_states.clear();
-        if self.mode == LibraryMode::Filesystem {
-            self.reading_states.clear();
-        }
-
-        for entry in fs::read_dir(&path).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            if let Some(fp) = path.file_stem().and_then(|v| v.to_str())
-                                  .and_then(|v| Fp::from_str(v).ok()) {
-                if let Ok(reader_info) = load_json(path).map_err(|e| eprintln!("Can't load reading state: {:#}.", e)) {
-                    if self.mode == LibraryMode::Database {
-                        if let Some(info) = self.db.get_mut(&fp) {
-                            info.reader = Some(reader_info);
-                        } else {
-                            eprintln!("Unknown fingerprint: {}.", fp);
-                        }
-                    } else {
-                        self.reading_states.insert(fp, reader_info);
-                    }
-                }
-            }
-        }
-
-        if self.mode == LibraryMode::Database {
-            self.paths = self.db.iter().map(|(fp, info)| (info.file.path.clone(), *fp)).collect();
         }
     }
 

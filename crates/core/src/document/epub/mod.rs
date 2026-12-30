@@ -924,10 +924,6 @@ impl EpubDocument {
         Some((buf, doc))
     }
 
-    pub fn description(&self) -> Option<String> {
-        self.metadata("dc:description")
-    }
-
     pub fn publisher(&self) -> Option<String> {
         self.metadata("dc:publisher")
     }

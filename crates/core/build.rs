@@ -8,14 +8,12 @@ fn main() {
         println!("cargo:rustc-env=PKG_CONFIG_ALLOW_CROSS=1");
         println!("cargo:rustc-link-search=target/mupdf_wrapper/Kobo");
         println!("cargo:rustc-link-search=libs");
-        println!("cargo:rustc-link-lib=dylib=stdc++");
     // Handle the Linux and macOS platforms.
     } else {
         let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap();
         match target_os.as_ref() {
             "linux" => {
                 println!("cargo:rustc-link-search=target/mupdf_wrapper/Linux");
-                println!("cargo:rustc-link-lib=dylib=stdc++");
             },
             "macos" => {
                 println!("cargo:rustc-link-search=target/mupdf_wrapper/Darwin");

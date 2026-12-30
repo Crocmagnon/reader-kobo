@@ -53,10 +53,10 @@ impl Default for Delays {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NetUp {
     Nobody,
-    /// The sync worker only: the views learn it at the wake-up.
+    /// The sync worker only: the notification waits for the wake-up.
     Worker,
-    /// The sync worker and the views.
-    Views,
+    /// The sync worker and the notification of the connection.
+    WorkerAndNotice,
 }
 
 #[derive(Default)]
@@ -64,8 +64,7 @@ pub struct Sleep {
     delays: Delays,
     /// Dropping the receiver cancels the stage's timer.
     current: Option<(Stage, Receiver<()>)>,
-    /// A `NetUp` the views haven't got, heard under the sleep screen: a view waiting for the
-    /// network would act over it.
+    /// A `NetUp` heard under the sleep screen, not notified yet.
     held_net_up: bool,
     /// The event that opens a view, heard under the sleep screen: that view would replace the one
     /// carrying the screen. Only the last one is kept.
@@ -100,12 +99,12 @@ impl Sleep {
 
     /// Whom a `NetUp` heard now reaches; `online`: the connection was already known.
     pub fn net_up_reach(&mut self, online: bool) -> NetUp {
-        // A held one is known already, and the views still miss it.
+        // A held one is known already, and is still to be notified.
         if online && (self.stage().is_some() || !self.held_net_up) {
             return NetUp::Nobody;
         }
         self.held_net_up = self.stage().is_some();
-        if self.held_net_up { NetUp::Worker } else { NetUp::Views }
+        if self.held_net_up { NetUp::Worker } else { NetUp::WorkerAndNotice }
     }
 
     /// At a wake-up: sends a held `NetUp` again, unless its connection is gone.
@@ -342,7 +341,7 @@ mod tests {
     }
 
     #[test]
-    fn a_net_up_heard_under_the_sleep_screen_reaches_the_views_at_wake_up() {
+    fn a_net_up_heard_under_the_sleep_screen_is_notified_at_wake_up() {
         for stages in [&[Stage::Preparing][..], &[Stage::Syncing(1)], &[Stage::Preparing, Stage::Syncing(1)]] {
             let (hub, events) = mpsc::channel();
             let mut sleep = Sleep::default();
@@ -355,8 +354,8 @@ mod tests {
             sleep.current = None; // woken up
             sleep.replay_net_up(true, &hub);
             assert!(replayed(&events), "{stages:?}");
-            // The replay finds the connection known, and reaches the views all the same, once.
-            assert_eq!(sleep.net_up_reach(true), NetUp::Views, "{stages:?}");
+            // The replay finds the connection known, and is notified all the same, once.
+            assert_eq!(sleep.net_up_reach(true), NetUp::WorkerAndNotice, "{stages:?}");
             assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "{stages:?}");
         }
     }
@@ -365,7 +364,7 @@ mod tests {
     fn a_held_net_up_does_not_outlive_its_connection_or_its_sleep() {
         let (hub, events) = mpsc::channel();
         let mut sleep = Sleep::default();
-        assert_eq!(sleep.net_up_reach(false), NetUp::Views, "awake");
+        assert_eq!(sleep.net_up_reach(false), NetUp::WorkerAndNotice, "awake");
         assert_eq!(sleep.net_up_reach(true), NetUp::Nobody, "awake, known");
         for (stage, what) in [(Stage::Suspending, "the radio is cut"), (Stage::Preparing, "another sleep")] {
             sleep.enter(Stage::Syncing(1), LONG, &hub);

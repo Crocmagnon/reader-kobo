@@ -87,7 +87,6 @@ pub const BORDER_RADIUS_LARGE: f32 = 12.0;
 // On the *Aura ONE*, the height is exactly `2 * sb + 10 * bb`.
 pub const SMALL_BAR_HEIGHT: f32 = 111.0; // luu 121.0;
 pub const BIG_BAR_HEIGHT: f32 = 165.0; // 163.0;
-pub const MENU_HEIGHT: f32 = 121.0;
 
 pub const CLOSE_IGNITION_DELAY: Duration = Duration::from_millis(150);
 
@@ -429,7 +428,6 @@ pub enum Event {
     ResultsPage(CycleDir),
     GoTo(usize),
     GoToLocation(Location),
-    ResultsGoTo(usize),
     CropMargins(Box<Margin>),
     Chapter(CycleDir),
     SelectDirectory(PathBuf),
@@ -456,8 +454,6 @@ pub enum Event {
     Show(ViewId),
     Close(ViewId),
     CloseSub(ViewId),
-    Search(String),
-    SearchResult(usize, Vec<Boundary>),
     SearchHit(Id, crate::view::reader::search_results::Hit, Vec<Boundary>),
     SearchFinished(Id),
     ShowSearchResults,
@@ -466,12 +462,9 @@ pub enum Event {
     CloseListSearch,
     OpenSearchHit(usize),
     ReaderHub(crate::reader_hub::worker::Notice),
-    EndOfSearch,
-    Finished,
     ClockTick,
     BatteryTick,
     ToggleFrontlight,
-    Load(PathBuf),
     CheckBattery,
     /// Time to read the radio's state and apply the idle rule.
     WifiPoll,
@@ -488,7 +481,6 @@ pub enum Event {
     Cancel,
     Reseed,
     Back,
-    Quit,
     WakeUp,
 }
 
@@ -504,8 +496,6 @@ pub enum AppCmd {
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq)]
 pub enum ViewId {
-    Home,
-    Reader,
     SortMenu,
     MainMenu,
     TitleMenu,
@@ -518,13 +508,11 @@ pub enum ViewId {
     InputHistoryMenu,
     KeyboardLayoutMenu,
     Frontlight,
-    Dictionary,
     TextAlignMenu,
     FontFamilyMenu,
     MarginWidthMenu,
     ContrastExponentMenu,
     ContrastGrayMenu,
-    DirectoryMenu,
     BookMenu,
     LibraryMenu,
     PageMenu,
@@ -553,13 +541,11 @@ pub enum ViewId {
     SearchBar,
     AddressBar,
     AddressBarInput,
-    Keyboard,
     AboutDialog,
     UpdateDialog,
     PositionDialog,
     ShareDialog,
     MarginCropper,
-    TopBottomBars,
     TableOfContents,
     SubMenu(u8),
     Scrubber,
@@ -626,7 +612,6 @@ pub enum KeyboardEvent {
 pub enum TextKind {
     Char,
     Word,
-    Extremum,
 }
 
 #[derive(Debug, Clone)]
@@ -662,7 +647,6 @@ pub enum EntryId {
     Remove(PathBuf),
     CopyTo(PathBuf, usize),
     MoveTo(PathBuf, usize),
-    AddDirectory(PathBuf),
     SelectDirectory(PathBuf),
     SetStatus(PathBuf, SimpleStatus),
     SearchAuthor(String),
