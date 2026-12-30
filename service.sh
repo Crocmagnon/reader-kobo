@@ -28,9 +28,6 @@ case "$CMD" in
 	run_emulator)
 		cargo run -p emulator "$@"
 		;;
-	install_importer)
-		cargo install --path crates/importer "$@"
-		;;
 	*)
 		printf 'Unknown command: %s.\n' "$CMD" 1>&2
 		exit 1

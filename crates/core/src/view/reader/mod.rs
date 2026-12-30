@@ -23,8 +23,6 @@ use std::sync::{Arc, Mutex};
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering as AtomicOrdering;
 use std::path::PathBuf;
-use std::io::prelude::*;
-use std::fs::OpenOptions;
 use std::collections::{VecDeque, BTreeMap};
 use std::cell::{Cell, RefCell, Ref};
 #[cfg(feature = "prefetch-profiling")]
@@ -4143,22 +4141,10 @@ impl Reader {
                         if let Some(location) = doc.resolve_location(loc) {
                             hub.send(Event::GoTo(location)).ok();
                         } else {
-                            if link.text.starts_with("https:") || link.text.starts_with("http:") {
-                                if context.reader_hub.is_some() {
-                                    let qr = QrOverlay::new(self.rect, link.text.clone(), rq);
-                                    self.children.push(Box::new(qr) as Box<dyn View>);
-                                } else if let Some(path) = context.settings.external_urls_queue.as_ref() {
-                                    if let Ok(mut file) = OpenOptions::new().create(true)
-                                                                            .append(true)
-                                                                            .open(path) {
-                                        if let Err(e) = writeln!(file, "{}", link.text) {
-                                            eprintln!("Couldn't write to {}: {:#}.", path.display(), e);
-                                        } else {
-                                            let message = format!("Queued {}.", link.text);
-                                            context.notices.push(message);
-                                        }
-                                    }
-                                }
+                            if context.reader_hub.is_some() &&
+                               (link.text.starts_with("https:") || link.text.starts_with("http:")) {
+                                let qr = QrOverlay::new(self.rect, link.text.clone(), rq);
+                                self.children.push(Box::new(qr) as Box<dyn View>);
                             } else {
                                 eprintln!("Can't resolve URI: {}.", link.text);
                             }

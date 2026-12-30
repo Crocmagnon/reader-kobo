@@ -8,19 +8,11 @@ mod book;
 mod preview;
 mod bottom_bar;
 
-use crate::wifi::{Lease, Radio, Use};
 use std::fs;
 use std::mem;
-use std::time::Instant;
-use std::thread;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Child, Stdio};
-use std::io::{BufRead, BufReader};
-use fxhash::FxHashMap;
 use rand_core::RngCore;
-use serde_json::{json, Value as JsonValue};
-use anyhow::{Error, format_err};
+use anyhow::Error;
 use crate::library::Library;
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::metadata::{Info, Metadata, SortMethod, BookQuery, SimpleStatus, sort};
@@ -28,7 +20,7 @@ use crate::settings::LibraryView;
 use crate::view::{View, Event, Hub, Bus, RenderQueue, RenderData};
 use crate::view::{Id, ID_FEEDER, ViewId, EntryId, EntryKind};
 use crate::view::{SMALL_BAR_HEIGHT, BIG_BAR_HEIGHT, THICKNESS_MEDIUM};
-use crate::settings::{FirstColumn, Hook, LibraryMode, Settings};
+use crate::settings::{FirstColumn, LibraryMode, Settings};
 use crate::view::common::{toggle_main_menu, toggle_battery_menu, toggle_clock_menu, toggle_wifi_menu};
 use crate::view::common::{locate, rlocate, locate_by_id};
 use crate::view::filler::Filler;
@@ -71,33 +63,6 @@ pub struct Home {
     visible_books: Metadata,
     current_directory: PathBuf,
     target_document: Option<PathBuf>,
-    background_fetchers: FxHashMap<u32, Fetcher>,
-}
-
-#[derive(Debug)]
-struct Fetcher {
-    path: PathBuf,
-    full_path: PathBuf,
-    process: Child,
-    sort_method: Option<SortMethod>,
-    first_column: Option<FirstColumn>,
-    /// A running fetcher uses a radio that is on, until its `setWifi(false)`.
-    wants_wifi: bool,
-    wifi: Lease,
-}
-
-impl Fetcher {
-    fn hold_wifi(&mut self, context: &mut Context) {
-        if self.wants_wifi && context.wifi.radio() != Radio::Off {
-            // An automatic use of a radio already on: never denied, never an action.
-            self.wifi.take(&mut context.wifi, Use::Automatic, Instant::now()).ok();
-        }
-    }
-
-    fn release_wifi(&mut self, context: &mut Context) {
-        self.wants_wifi = false;
-        self.wifi.release(&mut context.wifi, Instant::now());
-    }
 }
 
 impl Home {
@@ -228,7 +193,6 @@ impl Home {
             visible_books,
             current_directory,
             target_document: None,
-            background_fetchers: FxHashMap::default(),
         })
     }
 
@@ -237,16 +201,7 @@ impl Home {
             return;
         }
 
-        let old_path = mem::replace(&mut self.current_directory, path.to_path_buf());
-        self.terminate_fetchers(&old_path, true, hub, context);
-
-        let selected_library = context.settings.selected_library;
-        for hook in &context.settings.libraries[selected_library].hooks {
-            if context.library.home.join(&hook.path) == path {
-                self.insert_fetcher(hook, hub, context);
-            }
-        }
-        self.hold_fetchers_wifi(context);
+        self.current_directory = path.to_path_buf();
 
         let (files, dirs) = context.library.list(&self.current_directory,
                                                  self.query.as_ref(),
@@ -1025,15 +980,6 @@ impl Home {
                 entries.push(EntryKind::SubMenu("Filesystem".to_string(), filesystem));
             }
 
-            let hooks: Vec<EntryKind> =
-                context.settings.libraries[selected_library].hooks.iter()
-                       .map(|v| EntryKind::Command(v.path.to_string_lossy().into_owned(),
-                                                   EntryId::ToggleSelectDirectory(context.library.home.join(&v.path)))).collect();
-
-            if !hooks.is_empty() {
-                entries.push(EntryKind::SubMenu("Toggle Select".to_string(), hooks));
-            }
-
             entries.push(EntryKind::Separator);
 
             let library_view = library_settings.library_view;
@@ -1072,12 +1018,6 @@ impl Home {
             rq.add(RenderData::new(library_menu.id(), *library_menu.rect(), UpdateMode::Gui));
             self.children.push(Box::new(library_menu) as Box<dyn View>);
         }
-    }
-
-    fn add_document(&mut self, info: Info, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
-        context.library.add_document(info);
-        self.sort(false, hub, rq, context);
-        self.refresh_visibles(true, false, hub, rq, context);
     }
 
     fn set_status(&mut self, path: &Path, status: SimpleStatus, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
@@ -1221,8 +1161,7 @@ impl Home {
 
         let library = library.unwrap();
 
-        let old_path = mem::take(&mut self.current_directory);
-        self.terminate_fetchers(&old_path, false, hub, context);
+        self.current_directory = PathBuf::new();
 
         let mut update_top_bar = false;
 
@@ -1272,142 +1211,6 @@ impl Home {
 
     fn flush(&mut self, context: &mut Context) {
         context.library.flush();
-    }
-
-    fn terminate_fetchers(&mut self, path: &Path, update: bool, hub: &Hub, context: &mut Context) {
-        self.background_fetchers.retain(|id, fetcher| {
-            if fetcher.full_path == path {
-                unsafe { libc::kill(*id as libc::pid_t, libc::SIGTERM) };
-                fetcher.process.wait().ok();
-                fetcher.release_wifi(context);
-                if update {
-                    if let Some(sort_method) = fetcher.sort_method {
-                        hub.send(Event::Select(EntryId::Sort(sort_method))).ok();
-                    }
-                    if let Some(first_column) = fetcher.first_column {
-                        hub.send(Event::Select(EntryId::FirstColumn(first_column))).ok();
-                    }
-                } else {
-                    let selected_library = context.settings.selected_library;
-                    if let Some(sort_method) = fetcher.sort_method {
-                        context.settings.libraries[selected_library].sort_method = sort_method;
-                    }
-                    if let Some(first_column) = fetcher.first_column {
-                        context.settings.libraries[selected_library].first_column = first_column;
-                    }
-                }
-                false
-            } else {
-                true
-            }
-        });
-    }
-
-    fn hold_fetchers_wifi(&mut self, context: &mut Context) {
-        for fetcher in self.background_fetchers.values_mut() {
-            fetcher.hold_wifi(context);
-        }
-    }
-
-    fn insert_fetcher(&mut self, hook: &Hook, hub: &Hub, context: &Context) {
-        let library_path = &context.library.home;
-        let save_path = context.library.home.join(&hook.path);
-        match self.spawn_child(library_path, &save_path, &hook.program, context.wifi.radio() != Radio::Off, context.online, hub) {
-            Ok(process) => {
-                let mut sort_method = hook.sort_method;
-                let mut first_column = hook.first_column;
-                if let Some(sort_method) = sort_method.replace(self.sort_method) {
-                    hub.send(Event::Select(EntryId::Sort(sort_method))).ok();
-                }
-                let selected_library = context.settings.selected_library;
-                if let Some(first_column) = first_column.replace(context.settings.libraries[selected_library].first_column) {
-                    hub.send(Event::Select(EntryId::FirstColumn(first_column))).ok();
-                }
-                self.background_fetchers.insert(process.id(),
-                                                Fetcher { path: hook.path.clone(), full_path: save_path, process,
-                                                          sort_method, first_column,
-                                                          wants_wifi: true, wifi: Lease::default() });
-            },
-            Err(e) => eprintln!("Can't spawn child: {:#}.", e),
-        }
-    }
-
-    fn spawn_child(&mut self, library_path: &Path, save_path: &Path, program: &Path, wifi: bool, online: bool, hub: &Hub) -> Result<Child, Error> {
-        let path = program.canonicalize()?;
-        let parent = path.parent()
-                         .unwrap_or_else(|| Path::new(""));
-        let mut process = Command::new(&path)
-                                 .current_dir(parent)
-                                 .arg(library_path)
-                                 .arg(save_path)
-                                 .arg(wifi.to_string())
-                                 .arg(online.to_string())
-                                 .stdin(Stdio::piped())
-                                 .stdout(Stdio::piped())
-                                 .spawn()?;
-        let stdout = process.stdout.take()
-                            .ok_or_else(|| format_err!("can't take stdout"))?;
-        let id = process.id();
-        let hub2 = hub.clone();
-        thread::spawn(move || {
-            let reader = BufReader::new(stdout);
-            for line_res in reader.lines() {
-                if let Ok(line) = line_res {
-                    if let Ok(event) = serde_json::from_str::<JsonValue>(&line) {
-                        match event.get("type")
-                                   .and_then(JsonValue::as_str) {
-                            Some("notify") => {
-                                if let Some(msg) = event.get("message")
-                                                        .and_then(JsonValue::as_str) {
-                                    hub2.send(Event::Notify(msg.to_string())).ok();
-                                }
-                            },
-                            Some("setWifi") => {
-                                if let Some(enable) = event.get("enable")
-                                                           .and_then(JsonValue::as_bool) {
-                                    // Sent here, not by Home: Home may not be the current
-                                    // view, and then gets its events on a throwaway channel.
-                                    if enable {
-                                        hub2.send(Event::RequestNetwork(Use::Automatic)).ok();
-                                    }
-                                    hub2.send(Event::FetcherSetWifi(id, enable)).ok();
-                                }
-                            },
-                            Some("addDocument") => {
-                                if let Some(info) = event.get("info")
-                                                         .map(ToString::to_string)
-                                                         .and_then(|v| serde_json::from_str(&v).ok()) {
-                                    hub2.send(Event::FetcherAddDocument(id, Box::new(info))).ok();
-                                }
-                            },
-                            Some("removeDocument") => {
-                                if let Some(path) = event.get("path")
-                                                         .and_then(JsonValue::as_str) {
-                                    hub2.send(Event::FetcherRemoveDocument(id, PathBuf::from(path))).ok();
-                                }
-                            },
-                            Some("search") => {
-                                let path = event.get("path")
-                                                .and_then(JsonValue::as_str)
-                                                .map(PathBuf::from);
-                                let query = event.get("query")
-                                                 .and_then(JsonValue::as_str)
-                                                 .map(String::from);
-                                let sort_by = event.get("sortBy")
-                                                   .map(ToString::to_string)
-                                                   .and_then(|v| serde_json::from_str(&v).ok());
-                                hub2.send(Event::FetcherSearch { id, path, query, sort_by }).ok();
-                            },
-                            _ => (),
-                        }
-                    }
-                } else {
-                    break;
-                }
-            }
-            hub2.send(Event::CheckFetcher(id)).ok();
-        });
-        Ok(process)
     }
 
     fn reseed(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
@@ -1609,10 +1412,6 @@ impl View for Home {
                 self.flush(context);
                 true
             },
-            Event::FetcherAddDocument(_, ref info) => {
-                self.add_document(*info.clone(), hub, rq, context);
-                true
-            },
             Event::Select(EntryId::SetStatus(ref path, status)) => {
                 reader_hub::setting_status(context, path, status);
                 self.set_status(path, status, hub, rq, context);
@@ -1717,7 +1516,7 @@ impl View for Home {
                 self.toggle_rename_document(Some(true), hub, rq, context);
                 true
             },
-            Event::Select(EntryId::Remove(ref path)) | Event::FetcherRemoveDocument(_, ref path) => {
+            Event::Select(EntryId::Remove(ref path)) => {
                 self.remove(path, hub, rq, context)
                     .map_err(|e| eprintln!("Can't remove document: {:#}.", e))
                     .ok();
@@ -1745,8 +1544,7 @@ impl View for Home {
                 self.select_directory(path, hub, rq, context);
                 true
             },
-            Event::ToggleSelectDirectory(ref path) |
-            Event::Select(EntryId::ToggleSelectDirectory(ref path)) => {
+            Event::ToggleSelectDirectory(ref path) => {
                 self.toggle_select_directory(path, hub, rq, context);
                 true
             },
@@ -1790,58 +1588,6 @@ impl View for Home {
             },
             Event::Device(DeviceEvent::Button { code: ButtonCode::Forward, status: ButtonStatus::Pressed, .. }) => {
                 self.go_to_neighbor(CycleDir::Next, hub, rq, context);
-                true
-            },
-            Event::Device(DeviceEvent::NetUp) => {
-                self.hold_fetchers_wifi(context);
-                for fetcher in self.background_fetchers.values_mut() {
-                    if let Some(stdin) = fetcher.process.stdin.as_mut() {
-                        writeln!(stdin, "{}", json!({"type": "network", "status": "up"})).ok();
-                    }
-                }
-                true
-            },
-            Event::FetcherSearch { id, ref path, ref query, ref sort_by } => {
-                let path = path.as_ref().unwrap_or(&context.library.home);
-                let query = query.as_ref().and_then(|text| BookQuery::new(text));
-                let (mut files, _) = context.library.list(path, query.as_ref(), false);
-                if let Some((sort_method, reverse_order)) = *sort_by {
-                    sort(&mut files, sort_method, reverse_order);
-                }
-                for entry in &mut files {
-                    // Let the *reader* field pass through.
-                    mem::swap(&mut entry.reader, &mut entry.reader_info);
-                }
-                if let Some(fetcher) = self.background_fetchers.get_mut(&id) {
-                    if let Some(stdin) = fetcher.process.stdin.as_mut() {
-                        writeln!(stdin, "{}", json!({"type": "search",
-                                                     "results": files})).ok();
-                    }
-                }
-                true
-            },
-            Event::FetcherSetWifi(id, enable) => {
-                if let Some(fetcher) = self.background_fetchers.get_mut(&id) {
-                    if !enable {
-                        fetcher.release_wifi(context);
-                    } else {
-                        // With the radio off, held at `NetUp`: the fetcher's thread asked for it.
-                        fetcher.wants_wifi = true;
-                        fetcher.hold_wifi(context);
-                    }
-                }
-                true
-            },
-            Event::CheckFetcher(id) => {
-                if let Some(fetcher) = self.background_fetchers.get_mut(&id) {
-                    fetcher.release_wifi(context);
-                    if let Ok(exit_status) = fetcher.process.wait() {
-                        if !exit_status.success() {
-                            let msg = format!("{}: abnormal process termination.", fetcher.path.display());
-                            context.notices.push(msg);
-                        }
-                    }
-                }
                 true
             },
             Event::ToggleFrontlight => {

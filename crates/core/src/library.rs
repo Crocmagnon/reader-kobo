@@ -955,18 +955,6 @@ impl Library {
         }
     }
 
-    pub fn apply<F>(&mut self, f: F) where F: Fn(&Path, &mut Info) {
-        if self.mode == LibraryMode::Filesystem {
-            return;
-        }
-
-        for (_, info) in &mut self.db {
-            f(&self.home, info);
-        }
-
-        self.has_db_changed = true;
-    }
-
     /// The fingerprint of the book at `path`, from the list or else from the file, if still there.
     fn known_fingerprint(&self, path: &Path) -> Option<Fp> {
         let fp = self.paths.get(path).cloned().or_else(|| {

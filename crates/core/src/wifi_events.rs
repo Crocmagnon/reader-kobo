@@ -10,7 +10,7 @@ use chrono::Local;
 use crate::context::Context;
 use crate::reader_hub::{ui as reader_hub, worker::Notice};
 use crate::view::{EntryId, Event};
-use crate::wifi::{Action, Radio, Use, WifiManager};
+use crate::wifi::{Action, Radio, WifiManager};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(3);
 
@@ -50,7 +50,7 @@ impl RadioWatch {
     }
 }
 
-/// Handles `RequestNetwork`, `WifiPoll`, `SetWifiMode` and the sync's `WantWifi`: returns the
+/// Handles `WifiPoll`, `SetWifiMode` and the sync's `WantWifi`: returns the
 /// action to carry out and the reason to log with it. On `WifiPoll`, `read_radio` reads the
 /// machine's radio, `None` when it can't be read now.
 pub fn handle(evt: &Event, context: &mut Context, hub: &Sender<Event>,
@@ -58,20 +58,6 @@ pub fn handle(evt: &Event, context: &mut Context, hub: &Sender<Event>,
     let now = Instant::now();
     catch_up_off(&mut context.wifi, now);
     match *evt {
-        Event::RequestNetwork(use_) => {
-            let reason = if use_ == Use::Explicit { "gesture" } else { "fetcher" };
-            // A one-off use: the idle delay covers the rest.
-            match context.wifi.request(use_, now) {
-                Ok(action) => {
-                    context.wifi.release(now);
-                    (action, reason)
-                },
-                Err(_) => {
-                    eprintln!("wifi: {use_:?} use denied");
-                    (None, reason)
-                },
-            }
-        },
         Event::WifiPoll => {
             if context.wifi.radio() != Radio::Off {
                 if let Some(radio) = read_radio() {
@@ -128,7 +114,7 @@ pub fn announce(action: Action, reason: &str, context: &mut Context) {
 mod tests {
     use super::*;
     use std::sync::mpsc;
-    use crate::wifi::WifiMode;
+    use crate::wifi::{Use, WifiMode};
 
     #[test]
     fn a_switch_off_asked_during_a_use_does_not_cut_the_next_radio() {
