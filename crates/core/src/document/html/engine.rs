@@ -18,7 +18,7 @@ use super::parse::{
     parse_width,
 };
 use super::parse::{parse_letter_spacing, parse_word_spacing};
-use super::style::{first_letter_values, specified_values, StyleSheet};
+use super::style::{first_letter_values, specified_values, PropertyMap, StyleSheet};
 use super::xml::XmlExt;
 use crate::document::pdf::PdfOpener;
 use crate::document::{Document, Location};
@@ -68,6 +68,8 @@ const HYPHENATION_CACHE_LIMIT: usize = 4096;
 const MAX_COLSPAN: usize = 100;
 // Far off any page. A dotted or dashed border is one command per dash along its whole length.
 const MAX_BOX_EXTENT: i32 = 16_384;
+// The size `sup` and `sub` have in `css/epub.css`.
+const SCRIPT_SIZE_RATIO: f32 = 0.83;
 
 // Promote explicitly block-styled inline elements into the block layout path.
 // Anonymous wrappers retain mixed inline runs around those blocks.
@@ -79,6 +81,50 @@ pub fn is_block_for_layout(node: NodeRef, stylesheet: &StyleSheet) -> bool {
                 .get("display")
                 .map(String::as_str)
                 == Some("block"))
+}
+
+// The book's sizes are ignored: the reader shrinks its superscripts and subscripts, once.
+fn script_font_size(
+    node: NodeRef,
+    props: &PropertyMap,
+    parent_size: f32,
+    stylesheet: &StyleSheet,
+) -> Option<f32> {
+    let is_script = |props: &PropertyMap| {
+        matches!(
+            props.get("vertical-align").map(String::as_str),
+            Some("super" | "sub")
+        )
+    };
+    if !stylesheet.ignores_book_css() || !is_script(props) {
+        None
+    } else if node
+        .ancestor_elements()
+        .any(|ancestor| is_script(&specified_values(ancestor, stylesheet)))
+    {
+        Some(parent_size)
+    } else {
+        (!props.contains_key("font-size")).then_some(parent_size * SCRIPT_SIZE_RATIO)
+    }
+}
+
+// `font-variant` adds to the inherited features; `normal` and `font-variant-caps` replace the
+// small capitals among them.
+fn apply_font_variant(props: &PropertyMap, features: &mut Option<Vec<String>>) {
+    for name in ["font-variant", "font-variant-caps"] {
+        let Some(value) = props.get(name) else {
+            continue;
+        };
+        if name == "font-variant-caps" || value == "normal" {
+            if let Some(features) = features {
+                features.retain(|feature| feature != "smcp" && feature != "c2sc");
+            }
+        }
+        let added = parse_font_variant(value);
+        if !added.is_empty() {
+            features.get_or_insert_with(Vec::new).extend(added);
+        }
+    }
 }
 
 pub type Page = Vec<DrawCommand>;
@@ -376,18 +422,19 @@ impl Engine {
             .cloned()
             .or_else(|| parent_style.language.clone());
 
-        style.font_size = props
-            .get("font-size")
-            .and_then(|value| {
-                parse_font_size(
-                    value,
-                    parent_style.font_size,
-                    if node.tag_name() == Some("html") {
-                        self.font_size
-                    } else {
-                        root_font_size
-                    },
-                )
+        style.font_size = script_font_size(node, &props, parent_style.font_size, stylesheet)
+            .or_else(|| {
+                props.get("font-size").and_then(|value| {
+                    parse_font_size(
+                        value,
+                        parent_style.font_size,
+                        if node.tag_name() == Some("html") {
+                            self.font_size
+                        } else {
+                            root_font_size
+                        },
+                    )
+                })
             })
             .unwrap_or(
                 if node.tag_name() == Some("body") && parent_style.root_font_size == 0.0 {
@@ -492,12 +539,7 @@ impl Engine {
             style.list_style_type = value;
         }
 
-        if let Some(value) = props.get("font-variant") {
-            let mut features = parse_font_variant(value);
-            if let Some(v) = style.font_features.as_mut() {
-                v.append(&mut features);
-            }
-        }
+        apply_font_variant(&props, &mut style.font_features);
 
         if node.parent().is_some() {
             style.margin = parse_edge(
@@ -1529,12 +1571,14 @@ impl Engine {
                     self.font_size
                 };
                 style.root_font_size = root_font_size;
-                style.font_size = props
-                    .get("font-size")
-                    .and_then(|value| {
-                        parse_font_size(value, parent_style.font_size, root_font_size)
-                    })
-                    .unwrap_or(parent_style.font_size);
+                style.font_size =
+                    script_font_size(node, &props, parent_style.font_size, stylesheet)
+                        .or_else(|| {
+                            props.get("font-size").and_then(|value| {
+                                parse_font_size(value, parent_style.font_size, root_font_size)
+                            })
+                        })
+                        .unwrap_or(parent_style.font_size);
 
                 style.width = props
                     .get("width")
@@ -1606,12 +1650,7 @@ impl Engine {
                     .map(|value| parse_font_features(value))
                     .or_else(|| parent_style.font_features.clone());
 
-                if let Some(value) = props.get("font-variant") {
-                    let mut features = parse_font_variant(value);
-                    if let Some(v) = style.font_features.as_mut() {
-                        v.append(&mut features);
-                    }
-                }
+                apply_font_variant(&props, &mut style.font_features);
 
                 self.resolve_line_height(props.get("line-height"), &mut style, parent_style);
                 style.vertical_align = props

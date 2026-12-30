@@ -498,7 +498,9 @@ impl<'a> CssParser<'a> {
             }
         }
 
-        StyleSheet { rules }
+        let mut stylesheet = StyleSheet::new();
+        stylesheet.rules = rules;
+        stylesheet
     }
 }
 

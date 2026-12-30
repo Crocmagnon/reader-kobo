@@ -177,19 +177,27 @@ pub fn parse_vertical_align(
 }
 
 pub fn parse_font_weight(value: &str) -> Option<FontWeight> {
-    if value == "normal" {
-        Some(FontWeight::Normal)
-    } else if value == "bold" {
-        Some(FontWeight::Bold)
-    } else {
-        None
+    match value {
+        "normal" | "lighter" => Some(FontWeight::Normal),
+        "bold" | "bolder" => Some(FontWeight::Bold),
+        _ => value
+            .parse::<f32>()
+            .ok()
+            .filter(|v| (1.0..=1000.0).contains(v))
+            .map(|v| {
+                if v >= 600.0 {
+                    FontWeight::Bold
+                } else {
+                    FontWeight::Normal
+                }
+            }),
     }
 }
 
 pub fn parse_font_style(value: &str) -> Option<FontStyle> {
     if value == "normal" {
         Some(FontStyle::Normal)
-    } else if value == "italic" {
+    } else if value == "italic" || value.split_whitespace().next() == Some("oblique") {
         Some(FontStyle::Italic)
     } else {
         None

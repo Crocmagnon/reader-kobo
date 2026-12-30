@@ -1,5 +1,5 @@
 use super::css::{AttributeOperator, Combinator, PseudoClass};
-use super::css::{CssParser, Rule, Selector, SimpleSelector};
+use super::css::{CssParser, Declaration, Rule, Selector, SimpleSelector};
 use super::dom::NodeRef;
 use fxhash::FxHashMap;
 
@@ -8,11 +8,33 @@ pub type PropertyMap = FxHashMap<String, String>;
 #[derive(Debug, Clone)]
 pub struct StyleSheet {
     pub rules: Vec<Rule>,
+    /// Set when the book's CSS is ignored: where its rules start, after the reader's own.
+    filtered_from: Option<usize>,
 }
 
 impl StyleSheet {
     pub fn new() -> Self {
-        StyleSheet { rules: Vec::new() }
+        StyleSheet {
+            rules: Vec::new(),
+            filtered_from: None,
+        }
+    }
+
+    /// Adds the book's rules. When its CSS is ignored, only its emphasis and what it hides
+    /// are kept, here and in `style` attributes.
+    pub fn append_book(&mut self, mut book: StyleSheet, ignored: bool) {
+        if ignored {
+            self.filtered_from = Some(self.rules.len());
+            book.rules.retain(|rule| !rule.selector.first_letter);
+            for rule in &mut book.rules {
+                rule.declarations = keep_emphasis(std::mem::take(&mut rule.declarations));
+            }
+        }
+        self.append(&mut book, true);
+    }
+
+    pub fn ignores_book_css(&self) -> bool {
+        self.filtered_from.is_some()
     }
 
     pub fn append(&mut self, other: &mut Self, sort: bool) {
@@ -37,11 +59,115 @@ pub fn first_letter_values(node: NodeRef, stylesheet: &StyleSheet) -> PropertyMa
 }
 
 fn specified_values_for(node: NodeRef, stylesheet: &StyleSheet, first_letter: bool) -> PropertyMap {
+    let mut style_attribute = node
+        .attribute("style")
+        .filter(|_| !first_letter)
+        .map(|text| CssParser::new(text).parse_declarations())
+        .unwrap_or_default();
+
+    if stylesheet.ignores_book_css() {
+        // Without the size its attribute gives, an image is drawn at its natural one.
+        let sizes: Vec<_> = if matches!(node.tag_name(), Some("img" | "svg" | "image")) {
+            style_attribute
+                .iter()
+                .filter(|d| {
+                    matches!(
+                        d.name.as_str(),
+                        "width" | "height" | "min-width" | "max-width" | "max-height"
+                    )
+                })
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        style_attribute = keep_emphasis(style_attribute);
+        style_attribute.extend(sizes);
+    }
+
+    let mut props = cascade(node, &stylesheet.rules, &style_attribute, first_letter);
+
+    // The book takes back its own hiding: what the reader's sheets say applies again.
+    if let Some(end) = stylesheet.filtered_from {
+        for name in ["display", "visibility"] {
+            if props.get(name).map(String::as_str) == Some(REVERT) {
+                match cascade(node, &stylesheet.rules[..end], &[], first_letter).get(name) {
+                    Some(value) => props.insert(name.into(), value.clone()),
+                    None => props.remove(name),
+                };
+            }
+        }
+    }
+
+    props
+}
+
+const REVERT: &str = "revert";
+
+/// The rule shared with reader-xteink for a book whose CSS is ignored (issue #243).
+fn keep_emphasis(declarations: Vec<Declaration>) -> Vec<Declaration> {
+    declarations
+        .into_iter()
+        .filter_map(|mut declaration| {
+            let value = declaration.value.to_ascii_lowercase();
+            declaration.value = match declaration.name.as_str() {
+                "font-style" | "font-weight" => value,
+                "display" | "visibility" => match value.as_str() {
+                    "none" | "hidden" => value,
+                    _ => REVERT.into(),
+                },
+                "font-variant" | "font-variant-caps" => {
+                    declaration.name = "font-variant-caps".into();
+                    let has = |name| value.split_whitespace().any(|token| token == name);
+                    if has("all-small-caps") {
+                        "all-small-caps".into()
+                    } else if has("small-caps") {
+                        "small-caps".into()
+                    } else if value == "normal" || value == "none" {
+                        "normal".into()
+                    } else {
+                        return None;
+                    }
+                }
+                "vertical-align" => script(&value)?.into(),
+                _ => return None,
+            };
+            Some(declaration)
+        })
+        .collect()
+}
+
+/// Superscript or subscript: the keyword, or the sign of a length or a percentage.
+fn script(value: &str) -> Option<&'static str> {
+    match value {
+        "super" => Some("super"),
+        "sub" => Some("sub"),
+        _ => {
+            let number = value
+                .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '%')
+                .parse::<f32>()
+                .ok()?;
+            if number > 0.0 {
+                Some("super")
+            } else if number < 0.0 {
+                Some("sub")
+            } else {
+                None
+            }
+        }
+    }
+}
+
+fn cascade(
+    node: NodeRef,
+    rules: &[Rule],
+    style_attribute: &[Declaration],
+    first_letter: bool,
+) -> PropertyMap {
     let mut props = FxHashMap::default();
     let mut important = Vec::new();
 
-    for rule in stylesheet
-        .rules
+    for rule in rules
         .iter()
         .filter(|rule| rule.selector.first_letter == first_letter && rule.selector.matches(node))
     {
@@ -54,13 +180,7 @@ fn specified_values_for(node: NodeRef, stylesheet: &StyleSheet, first_letter: bo
         }
     }
 
-    let local_declarations = node
-        .attribute("style")
-        .filter(|_| !first_letter)
-        .map(|text| CssParser::new(text).parse_declarations())
-        .unwrap_or_default();
-
-    for declaration in &local_declarations {
+    for declaration in style_attribute {
         expand_and_insert(&declaration.name, &declaration.value, &mut props);
     }
 
