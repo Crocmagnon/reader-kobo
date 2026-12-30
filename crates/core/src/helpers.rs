@@ -174,12 +174,6 @@ pub fn encode_entities(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub fn save_text(data: &str, path: &str) -> Result<(), Error> {
-    fs::write(path, data)
-       .with_context(|| format!("can't write to file {}", path))
-       .map_err(Into::into)
-}
-
 pub trait Fingerprint {
     fn fingerprint(&self, epoch: SystemTime) -> io::Result<Fp>;
 }

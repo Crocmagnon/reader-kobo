@@ -26,7 +26,7 @@ lazy_static! {
                      "move-backward", "move-backward-short", "move-forward", "move-forward-short",
                      "close", "close-small", "check_mark-small", "check_mark", "check_mark-large", "bullet",
                      "arrow-left", "arrow-right", "crop", "toc", "aa", "page-number",
-                     "double_angle-left", "double_angle-right", "download", "read", "stop", "close2", "exit", "vertical-dots",
+                     "stop", "close2", "exit", "vertical-dots",
                      "margin", "minus", "plus", "plug", "cover", "contrast", "gray",
                      "wifi-1", "wifi-2", "wifi-connected", "wifi-searching", "wifi-off"].iter().cloned() {
             let path = dir.join(&format!("{}.svg", if name == "close-small" { "close" } else { name }));

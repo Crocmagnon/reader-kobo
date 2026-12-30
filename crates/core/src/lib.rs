@@ -9,8 +9,6 @@ pub mod battery;
 pub mod input;
 pub mod helpers;
 pub mod dictionary;
-mod translate;
-mod wikipedia;
 pub mod document;
 pub mod library;
 pub mod view;
