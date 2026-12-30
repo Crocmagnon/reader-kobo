@@ -272,20 +272,8 @@ fn writer() -> &'static SyncSender<WriterJob> {
                     },
                     WriterJob::Save(job) => job,
                 };
-                #[cfg(feature = "prefetch-profiling")]
-                let started = std::time::Instant::now();
-                let result = job.write();
-                match result {
-                    Ok(0) => continue, // another writer already published the layout
-                    Ok(bytes) => {
-                        #[cfg(feature = "prefetch-profiling")]
-                        tracing::info!(target: "plato_prefetch", stage = "layout-cache-written",
-                            index = job.index, bytes,
-                            write_ms = started.elapsed().as_secs_f64() * 1000.0);
-                        #[cfg(not(feature = "prefetch-profiling"))]
-                        let _ = bytes;
-                    },
-                    Err(error) => eprintln!("Can't save layout cache for {}: {error}", job.disk.book_path.display()),
+                if let Err(error) = job.write() {
+                    eprintln!("Can't save layout cache for {}: {error}", job.disk.book_path.display());
                 }
             }
         });

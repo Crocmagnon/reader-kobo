@@ -200,20 +200,12 @@ impl EpubDocument {
     }
 
     fn load_cached_spine(&mut self, index: usize) -> bool {
-        #[cfg(feature = "prefetch-profiling")]
-        let started = std::time::Instant::now();
         let Some(key) = self.disk_key() else { return false; };
         let Some(disk) = &self.disk_cache else { return false; };
         let spine = &self.spine[index];
         let Some(loaded) = disk.read(&key, index, &spine.path, spine.size) else {
-            #[cfg(feature = "prefetch-profiling")]
-            tracing::info!(target: "plato_prefetch", stage = "layout-cache-miss", index,
-                read_ms = started.elapsed().as_secs_f64() * 1000.0);
             return false;
         };
-        #[cfg(feature = "prefetch-profiling")]
-        tracing::info!(target: "plato_prefetch", stage = "layout-cache-hit", index,
-            pages = loaded.pages.len(), read_ms = started.elapsed().as_secs_f64() * 1000.0);
         // A disk hit bypasses build_display_list, which normally initializes
         // the font set needed later by render_page.
         self.engine.load_fonts();
@@ -252,17 +244,12 @@ impl EpubDocument {
         if self.layout_cancelled() { return; }
         if self.load_cached_spine(index) { return; }
         if self.layout_cancelled() { return; }
-        #[cfg(feature = "prefetch-profiling")]
-        let started = std::time::Instant::now();
         let pages = Arc::new(self.build_display_list(index, start_offset));
         if self.layout_cancelled() {
             self.chapter_anchors.remove(&index);
             self.content_start_anchors.remove(&index);
             return;
         }
-        #[cfg(feature = "prefetch-profiling")]
-        tracing::info!(target: "plato_prefetch", stage = "layout-cache-built", index,
-            pages = pages.len(), layout_ms = started.elapsed().as_secs_f64() * 1000.0);
         if let Some(key) = self.disk_key().filter(|_| !self.search_mode) {
             if let (Some(disk), Some(anchors), Some(starts)) =
                 (&self.disk_cache, self.chapter_anchors.get(&index), self.content_start_anchors.get(&index)) {
@@ -570,16 +557,10 @@ impl EpubDocument {
     }
 
     fn build_display_list(&mut self, index: usize, start_offset: usize) -> Vec<Page> {
-        #[cfg(feature = "layout-profiling")]
-        let _span = tracing::trace_span!("epub_spine_layout", path = self.spine[index].path.as_str()).entered();
-        #[cfg(feature = "page-profiling")]
-        let _profile = crate::tap_profile::stage("EPUB spine layout");
         let mut text = String::new();
         let mut spine_dir = PathBuf::default();
 
         {
-            #[cfg(feature = "page-profiling")]
-            let _source_profile = crate::tap_profile::stage("EPUB source read and decompress");
             let path = &self.spine[index].path;
             if let Some(parent) = Path::new(path).parent() {
                 spine_dir = parent.to_path_buf();
@@ -590,8 +571,6 @@ impl EpubDocument {
             }
         }
 
-        #[cfg(feature = "page-profiling")]
-        let parse_profile = crate::tap_profile::stage("EPUB source parse and anchors");
         let mut root = XmlParser::new(&text).parse();
         self.content_start_anchors.insert(index, Self::content_start_ids(&root));
         // Reuse the parse already needed for layout for source anchor metadata.
@@ -599,10 +578,6 @@ impl EpubDocument {
         Self::collect_anchors(root.root(), start_offset, &mut anchors);
         self.chapter_anchors.insert(index, anchors);
 
-        #[cfg(feature = "page-profiling")]
-        drop(parse_profile);
-        #[cfg(feature = "page-profiling")]
-        let styles_profile = crate::tap_profile::stage("EPUB stylesheet reads and parsing");
         let mut stylesheet = StyleSheet::new();
 
         if let Ok(text) = fs::read_to_string(VIEWER_STYLESHEET) {
@@ -645,13 +620,7 @@ impl EpubDocument {
             stylesheet.append(&mut css, true);
         }
 
-        #[cfg(feature = "page-profiling")]
-        drop(styles_profile);
-        #[cfg(feature = "page-profiling")]
-        let wrap_profile = crate::tap_profile::stage("EPUB block preparation");
         root.wrap_lost_inlines_with(|node| is_block_for_layout(node, &stylesheet));
-        #[cfg(feature = "page-profiling")]
-        drop(wrap_profile);
         let mut display_list = Vec::new();
 
         if let Some(body) = root.root().find("body") {
@@ -691,11 +660,7 @@ impl EpubDocument {
 
             display_list.push(Vec::new());
 
-            #[cfg(feature = "page-profiling")]
-            let _profile = crate::tap_profile::stage("EPUB page layout engine");
             {
-                #[cfg(feature = "layout-profiling")]
-                let _span = tracing::trace_span!("html_engine_layout").entered();
                 self.engine.build_display_list(body, &style, &loop_context, &stylesheet, &root_data, &mut self.archive, &mut draw_state, &mut display_list);
             }
 
@@ -1076,8 +1041,6 @@ impl Document for EpubDocument {
     }
 
     fn toc(&mut self) -> Option<Vec<TocEntry>> {
-        #[cfg(feature = "page-profiling")]
-        let _profile = crate::tap_profile::stage("EPUB TOC parse and resolution");
         let name = self.info.root().find("spine").and_then(|spine| {
             spine.attribute("toc")
         }).and_then(|toc_id| {
@@ -1123,8 +1086,6 @@ impl Document for EpubDocument {
     }
 
     fn chapter<'a>(&mut self, offset: usize, toc: &'a [TocEntry]) -> Option<(&'a TocEntry, f32, f32)> {
-        #[cfg(feature = "page-profiling")]
-        let _profile = crate::tap_profile::stage("EPUB chapter lookup");
         let next_offset = self.page_end_offset(offset).unwrap_or(usize::MAX);
         let (index, start_offset) = self.vertebra_coordinates(offset)?;
         let path = self.spine[index].path.clone();
@@ -1134,13 +1095,9 @@ impl Document for EpubDocument {
         let mut offset_before = 0;
         let mut offset_after = usize::MAX;
 
-        #[cfg(feature = "page-profiling")]
-        let anchors = crate::tap_profile::stage("EPUB chapter anchor lookup");
         self.chapter_aux(toc, offset, next_offset, &path, &mut end_offset,
                          &mut chap_before, &mut offset_before,
                          &mut chap_after, &mut offset_after);
-        #[cfg(feature = "page-profiling")]
-        drop(anchors);
 
         if chap_after.is_none() && chap_before.is_none() {
             for i in (0..index).rev() {
@@ -1329,21 +1286,16 @@ impl Document for EpubDocument {
     }
 
     fn has_neighbor(&mut self, loc: Location) -> bool {
-        #[cfg(feature = "legacy-prefetch")]
-        { self.resolve_location(loc).is_some() }
-        #[cfg(not(feature = "legacy-prefetch"))]
-        {
-            let (offset, next) = match loc {
-                Location::Next(offset) => (offset, true),
-                Location::Previous(offset) => (offset, false),
-                _ => return self.resolve_location(loc).is_some(),
-            };
-            let Some((index, _)) = self.vertebra_coordinates(offset) else { return false };
-            let Some(pages) = self.cache.get(&index) else { return false };
-            let Some(page) = cached_page_index(pages, offset) else { return false };
-            if next { page + 1 < pages.len() || index + 1 < self.spine.len() }
-            else { page > 0 || index > 0 }
-        }
+        let (offset, next) = match loc {
+            Location::Next(offset) => (offset, true),
+            Location::Previous(offset) => (offset, false),
+            _ => return self.resolve_location(loc).is_some(),
+        };
+        let Some((index, _)) = self.vertebra_coordinates(offset) else { return false };
+        let Some(pages) = self.cache.get(&index) else { return false };
+        let Some(page) = cached_page_index(pages, offset) else { return false };
+        if next { page + 1 < pages.len() || index + 1 < self.spine.len() }
+        else { page > 0 || index > 0 }
     }
 
     fn words(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)> {
@@ -1461,8 +1413,6 @@ impl Document for EpubDocument {
         let page_index = self.page_index(offset, index, start_offset)?;
         let page = self.cache.get(&index)?.get(page_index)?.clone();
 
-        #[cfg(feature = "page-profiling")]
-        let _profile = crate::tap_profile::stage("EPUB page rasterization");
         let pixmap = self.engine.render_page(&page, scale, samples, &mut self.archive)?;
 
         Some((pixmap, offset))
@@ -1840,7 +1790,6 @@ mod chapter_turn_tests {
         assert_eq!(doc.cache.len(), 1);
     }
 
-    #[cfg(not(feature = "legacy-prefetch"))]
     #[test]
     fn neighbor_controls_and_prefetch_do_not_paginate_missing_spines() {
         let mut doc = document();

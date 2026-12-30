@@ -950,7 +950,6 @@ version = "0.9.45"
 dependencies = [
  "plato-core",
  "signal-hook",
- "tracing",
 ]
 
 [[package]]
@@ -987,7 +986,6 @@ dependencies = [
  "sha2",
  "thiserror",
  "toml",
- "tracing",
  "unicode-normalization",
  "uuid",
  "walkdir",

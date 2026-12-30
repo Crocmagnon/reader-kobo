@@ -301,12 +301,8 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
         }
         let uncovered = if mode == UpdateMode::Full && ids.is_empty() { bgs.clone() } else { Vec::new() };
 
-        #[cfg(feature = "page-profiling")]
-        let profile = crate::tap_profile::stage("view drawing");
         render(view, wait, &ids, &mut rects, &mut bgs,
                context.fb.as_mut(), &mut context.fonts, updating);
-        #[cfg(feature = "page-profiling")]
-        drop(profile);
 
         if !uncovered.is_empty() {
             rects = uncovering_updates(&uncovered, &rects, context.fb.inverted());
@@ -338,27 +334,7 @@ fn uncovering_updates(uncovered: &[Rectangle], drawn: &[Rectangle], inverted: bo
 }
 
 fn submit_update(fb: &mut dyn Framebuffer, rect: &Rectangle, mode: UpdateMode) -> anyhow::Result<u32> {
-    #[cfg(feature = "page-profiling")]
-    if crate::tap_profile::is_page_turn() {
-        crate::tap_profile::point(match mode {
-            UpdateMode::Partial => "partial panel submit start",
-            UpdateMode::Full => "full panel submit start",
-            _ => "GUI panel submit start",
-        });
-    }
     let submitted = fb.update(rect, mode);
-    #[cfg(feature = "prefetch-profiling")]
-    if submitted.is_ok() {
-        tracing::info!(target: "plato_prefetch", stage = "frame-submitted", mode = ?mode, rect = ?rect);
-    }
-    #[cfg(feature = "page-profiling")]
-    if submitted.is_ok() && crate::tap_profile::is_page_turn() {
-        crate::tap_profile::point(match mode {
-            UpdateMode::Partial => "partial panel submitted",
-            UpdateMode::Full => "full panel submitted",
-            _ => "GUI panel submitted",
-        });
-    }
     submitted
 }
 
@@ -383,8 +359,6 @@ fn protected_refresh(fb: &mut dyn Framebuffer, light: &mut dyn Frontlight, rect:
     // Also restore on submission or wait failure, unless the panel already settled.
     restore();
     match result {
-        #[cfg(feature = "page-profiling")]
-        Ok(_) if crate::tap_profile::is_page_turn() => crate::tap_profile::point("full display complete"),
         Ok(_) => (),
         Err(error) => eprintln!("Can't update {rect}: {error:#}."),
     }
@@ -430,8 +404,6 @@ pub fn wait_for_all(updating: &mut Vec<UpdateData>, context: &mut Context) {
 pub enum Event {
     Device(DeviceEvent),
     Gesture(GestureEvent),
-    #[cfg(feature = "page-profiling")]
-    ProfileTap(crate::geom::Point, Instant),
     Keyboard(KeyboardEvent),
     Key(KeyKind),
     Open(Box<Info>),

@@ -69,7 +69,7 @@ retention](LAYOUT_CACHE.md) for details.
 Background pagination and navigation were exercised together on the
 device. Regression tests cover index recovery, chapter boundaries,
 search, retention and one-shot invalidation. Release
-builds leave profiling features off and retain failure reports.
+builds retain failure reports.
 
 **Incremental layout within one XHTML file remains deferred.** In cold
 opens of *Long Island Compromise*, the count was already known for some

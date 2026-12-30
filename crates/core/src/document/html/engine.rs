@@ -1134,8 +1134,6 @@ impl Engine {
     }
 
     fn make_paragraph_items(&mut self, inlines: &[InlineMaterial], parent_style: &StyleData, line_width: i32, resource_fetcher: &mut dyn ResourceFetcher) -> (Vec<ParagraphItem<ParagraphElement>>, Vec<FloatElement>) {
-        #[cfg(feature = "layout-profiling")]
-        let _span = tracing::trace_span!("paragraph_items").entered();
         let mut items = Vec::new();
         let mut floats = Vec::new();
         let big_stretch = 3 * {
@@ -1516,8 +1514,6 @@ impl Engine {
 
     fn place_paragraphs(&mut self, inlines: &[InlineMaterial], style: &StyleData, root_data: &RootData, markers: &[usize], resource_fetcher: &mut dyn ResourceFetcher, draw_state: &mut DrawState, rects: &mut Vec<Option<Rectangle>>, display_list: &mut Vec<Page>) {
         if self.cancelled() { return; }
-        #[cfg(feature = "layout-profiling")]
-        let _span = tracing::trace_span!("place_paragraphs").entered();
         let line_width = style.end_x - style.start_x;
         let (mut items, floats) = self.make_paragraph_items(inlines, style, line_width, resource_fetcher);
         if self.cancelled() { return; }
@@ -2106,8 +2102,6 @@ impl Engine {
     }
 
     fn hyphenate_paragraph(&mut self, style: &StyleData, dictionary: &Standard, items: Vec<ParagraphItem<ParagraphElement>>, hyph_indices: &mut Vec<[usize; 2]>) -> Vec<ParagraphItem<ParagraphElement>> {
-        #[cfg(feature = "layout-profiling")]
-        let _span = tracing::trace_span!("hyphenation").entered();
         let mut hyph_items = Vec::with_capacity(items.len());
 
         'items: for itm in items {
@@ -2191,8 +2185,6 @@ impl Engine {
     }
 
     fn cleanup_paragraph(&mut self, items: Vec<ParagraphItem<ParagraphElement>>, hyph_indices: &[[usize; 2]], glue_drifts: &mut Vec<f32>, bps: &mut Vec<Breakpoint>) -> Vec<ParagraphItem<ParagraphElement>> {
-        #[cfg(feature = "layout-profiling")]
-        let _span = tracing::trace_span!("hyphenation_cleanup").entered();
         let mut merged_items = Vec::with_capacity(items.len());
         let mut j = 0;
         let mut k = 0;
@@ -2298,10 +2290,6 @@ impl Engine {
     }
 
     pub fn render_page(&mut self, page: &[DrawCommand], scale_factor: f32, samples: usize, resource_fetcher: &mut dyn ResourceFetcher) -> Option<Pixmap> {
-        #[cfg(feature = "prefetch-profiling")]
-        let started = std::time::Instant::now();
-        #[cfg(feature = "prefetch-profiling")]
-        let mut glyphs = crate::font::GlyphRenderStats::default();
         let width = (self.dims.0 as f32 * scale_factor) as u32;
         let height = (self.dims.1 as f32 * scale_factor) as u32;
         let mut fb = Pixmap::try_new(width, height, samples)?;
@@ -2319,14 +2307,7 @@ impl Engine {
                     let plan = plan.scale(scale_factor);
                     font.set_size(font_size, self.dpi);
                     let weight = self.font_weight * self.dpi as f32 / 300.0 * scale_factor;
-                    let rendered = font.render_with_weight(&mut fb, *color, &plan, position, weight);
-                    #[cfg(feature = "prefetch-profiling")]
-                    {
-                        glyphs.cached += rendered.cached;
-                        glyphs.rasterized += rendered.rasterized;
-                    }
-                    #[cfg(not(feature = "prefetch-profiling"))]
-                    let _ = rendered;
+                    font.render_with_weight(&mut fb, *color, &plan, position, weight);
                 },
                 DrawCommand::Background(BackgroundCommand { position, rect, color, .. }) => {
                     let min = Point::from(scale_factor * Vec2::from(*position));
@@ -2349,12 +2330,6 @@ impl Engine {
             }
         }
 
-        #[cfg(feature = "prefetch-profiling")]
-        tracing::info!(target: "plato_prefetch", stage = "raster-page",
-            render_ms = started.elapsed().as_secs_f64() * 1000.0,
-            glyph_cache = cfg!(not(feature = "uncached-glyphs")),
-            glyph_hits = glyphs.cached, glyph_rasters = glyphs.rasterized,
-            commands = page.len(), offset = page.first().map(DrawCommand::offset).unwrap_or(0));
         Some(fb)
     }
 }

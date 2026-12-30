@@ -24,8 +24,6 @@ pub mod font;
 pub mod context;
 pub mod notices;
 pub mod gesture;
-#[cfg(feature = "page-profiling")]
-pub mod tap_profile;
 
 pub use anyhow;
 pub use fxhash;
