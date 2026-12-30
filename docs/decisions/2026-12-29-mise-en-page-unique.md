@@ -21,3 +21,5 @@ Chaque livre gardait ses propres taille, police, graisse, marges, interligne et 
 
 - Un livre réglé à part change d'aspect après la mise à jour.
 - Ajuster la mise en page pour un seul livre passe par les retouches CSS.
+
+Depuis #207 (hard fork, 2026-12-30), les retouches CSS n'existent plus et `themes` n'est plus lue : les deux sont ignorées à la lecture et effacées à l'enregistrement suivant.

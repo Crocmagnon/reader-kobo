@@ -80,14 +80,13 @@ The settings are read from `Settings.toml`: edit it when reader-kobo is not runn
 - The hyphenation bounds of a language can be overridden by a file `LANGUAGE_CODE.bounds` in `hyphenation-patterns`: the minimum number of letters before the hyphenation point, relative to the beginning and to the end of the word, separated by a space.
 - Dictionaries in the *dictd* or *StarDict* format go in `dictionaries`.
 - The scripts `scripts/wifi-{pre,post}-{up,down}.sh` can be created to run before or after the Wi-Fi is enabled or disabled.
-- [CSS tweaks](doc/CSS_TWEAKS.md) adjust the styles of one EPUB.
 
 ## Inherited from Plato
 
 - Formats: PDF, CBZ, FB2, MOBI, XPS and TXT via [MuPDF](https://mupdf.com/index.html); EPUB through a built-in renderer.
-- Reader: margin cropping, continuous fit-to-width zoom, rotation, contrast, annotations, highlights and bookmarks, dictionaries, one layout for all books, CSS tweaking, page scrubber, cover view in the library.
+- Reader: margin cropping, continuous fit-to-width zoom, rotation, contrast, annotations, highlights and bookmarks, dictionaries, one layout for all books, page scrubber, cover view in the library.
 
 ## Documentation
 
-- [User manual](doc/MANUAL.md), [navigation](doc/NAVIGATION.md), [library](doc/LIBRARY.md), [CSS tweaks](doc/CSS_TWEAKS.md).
+- [User manual](doc/MANUAL.md), [navigation](doc/NAVIGATION.md), [library](doc/LIBRARY.md).
 - Development: [build guide](doc/BUILD.md); [installing a build and reading the logs over SSH](doc/SSH.md); the [EPUB layout cache](notes/LAYOUT_CACHE.md) and [line spacing](notes/SPACING.md) notes.

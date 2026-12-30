@@ -139,10 +139,6 @@ pub struct Settings {
     pub dictionary: DictionarySettings,
     pub battery: BatterySettings,
     pub frontlight_levels: LightLevels,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub themes: Vec<Theme>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub css_styles: Vec<CssStyle>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reader_hub: Option<ReaderHubSettings>,
 }
@@ -205,72 +201,6 @@ impl Default for LibrarySettings {
             first_column: FirstColumn::TitleAndAuthor,
             library_view: LibraryView::Thumbnail,
             transient: false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct Theme {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub font_family: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub font_size: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub font_weight: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub font_size_relative: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text_align: Option<TextAlign>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub margin_width: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub line_height: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub ignore_document_css: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub inverted: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub frontlight: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub frontlight_levels: Option<LightLevels>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub dismiss: Option<bool>,
-}
-
-impl Default for Theme {
-    fn default() -> Self {
-        Theme {
-            name: "Unnamed".to_string(),
-            font_family: None,
-            font_size: None,
-            font_weight: None,
-            font_size_relative: None,
-            text_align: None,
-            margin_width: None,
-            line_height: None,
-            ignore_document_css: None,
-            inverted: None,
-            frontlight: None,
-            frontlight_levels: None,
-            dismiss: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default, rename_all = "kebab-case")]
-pub struct CssStyle {
-    pub name: String,
-    pub css: String,
-}
-
-impl Default for CssStyle {
-    fn default() -> Self {
-        CssStyle {
-            name: "Unnamed".to_string(),
-            css: "".to_string(),
         }
     }
 }
@@ -570,22 +500,22 @@ impl Default for Settings {
                 LibrarySettings {
                     name: "On Board".to_string(),
                     path: PathBuf::from(INTERNAL_CARD_ROOT),
-                    .. Default::default()
+                    ..Default::default()
                 },
                 LibrarySettings {
                     name: "Removable".to_string(),
                     path: PathBuf::from(EXTERNAL_CARD_ROOT),
-                    .. Default::default()
+                    ..Default::default()
                 },
                 LibrarySettings {
                     name: "Dropbox".to_string(),
                     path: PathBuf::from("/mnt/onboard/.kobo/dropbox"),
-                    .. Default::default()
+                    ..Default::default()
                 },
                 LibrarySettings {
                     name: "KePub".to_string(),
                     path: PathBuf::from("/mnt/onboard/.kobo/kepub"),
-                    .. Default::default()
+                    ..Default::default()
                 },
             ],
             keyboard_layout: "English".to_string(),
@@ -615,50 +545,7 @@ impl Default for Settings {
             frontlight_levels: LightLevels::default(),
             max_warmth: 100.0,
             save_to_library: None,
-            themes: vec![
-                Theme {
-                    name: "Comfy".to_string(),
-                    font_size: Some(15.0),
-                    line_height: Some(1.25),
-                    margin_width: Some(6),
-                    .. Default::default()
-                },
-                Theme {
-                    name: "Compact".to_string(),
-                    font_size: Some(13.0),
-                    line_height: Some(1.1),
-                    margin_width: Some(3),
-                    .. Default::default()
-                },
-                Theme {
-                    name: "Bed time".to_string(),
-                    font_size: Some(14.0),
-                    inverted: Some(false),
-                    frontlight: Some(true),
-                    frontlight_levels: Some(
-                        LightLevels {
-                            intensity: 10.0,
-                            warmth: 50.0,
-                        }
-                    ),
-                    .. Default::default()
-                },
-            ],
             reader_hub: None,
-            css_styles: vec![
-                CssStyle {
-                    name: "Main paragraph".to_string(),
-                    css: "margin:0; padding:0; text-indent:1.5em; text-align:%textalign%; font-size:%fontsize%; line-height:%lineheight%;".to_string(),
-                },
-                CssStyle {
-                    name: "Opening paragraph".to_string(),
-                    css: "margin:2em 0 0 0; padding:0; text-indent:0; text-align:%textalign%; font-size:%fontsize%; line-height:%lineheight%;".to_string(),
-                },
-                CssStyle {
-                    name: "Force preferences".to_string(),
-                    css: "font-family:serif; text-align:%textalign%; font-size:%fontsize%; line-height:%lineheight%;".to_string(),
-                },
-            ],
         }
     }
 }
@@ -756,19 +643,31 @@ mod tests {
         );
     }
 
-    /// The reader has no themes any more: the list is kept for who goes back to Plato.
     #[test]
-    fn themes_survive_and_the_line_height_gradient_is_forgotten() {
-        let settings: Settings = toml::from_str(
-            "[reader]\nline-height-gradient = 0.05\n\n[[themes]]\nname = \"Mine\"\nfont-size = 14.0\n").unwrap();
-        let saved = toml::to_string(&settings).unwrap();
-        assert!(!saved.contains("line-height-gradient"), "{saved}");
-        let reread: Settings = toml::from_str(&saved).unwrap();
-        assert_eq!(reread.themes.len(), 1);
+    fn themes_and_css_styles_of_an_earlier_version_load_and_are_forgotten() {
+        let dir = crate::reader_hub::test_support::TempDir::new("settings-themes");
+        let path = dir.join("Settings.toml");
+        std::fs::write(
+            &path,
+            "auto-suspend = 12.0\n\n\
+             [reader]\nfont-size = 14.0\nline-height-gradient = 0.05\n\n\
+             [[themes]]\nname = \"Bed time\"\nfont-size = 14.0\ninverted = false\nfrontlight = true\n\n\
+             [themes.frontlight-levels]\nintensity = 10.0\nwarmth = 50.0\n\n\
+             [[css-styles]]\nname = \"Main paragraph\"\n\
+             css = \"margin:0; text-align:%textalign%; font-size:%fontsize%;\"\n",
+        )
+        .unwrap();
+        let (settings, message) = load_settings(&path).unwrap();
+        assert_eq!(message, None);
+        assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
         assert_eq!(
-            (reread.themes[0].name.as_str(), reread.themes[0].font_size),
-            ("Mine", Some(14.0))
+            (settings.auto_suspend, settings.reader.font_size),
+            (12.0, 14.0)
         );
+        let saved = toml::to_string(&settings).unwrap();
+        for key in ["themes", "css-styles", "line-height-gradient"] {
+            assert!(!saved.contains(key), "{saved}");
+        }
     }
 
     #[test]

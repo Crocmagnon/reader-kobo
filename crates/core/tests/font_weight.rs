@@ -50,18 +50,12 @@ fn weight_changes_ink_without_changing_layout() {
 }
 
 #[test]
-fn book_and_theme_weight_round_trip() {
+fn book_weight_round_trip() {
     use plato_core::metadata::ReaderInfo;
-    use plato_core::settings::Theme;
     let mut book = ReaderInfo::default();
     assert_eq!(book.font_weight, None);
     book.font_weight = Some(-1.5);
     let restored: ReaderInfo =
         serde_json::from_str(&serde_json::to_string(&book).unwrap()).unwrap();
     assert_eq!(restored.font_weight, Some(-1.5));
-    let old: Theme = toml::from_str("name = 'Old'\nfont-size = 11.0").unwrap();
-    assert_eq!(old.font_weight, None);
-    let theme: Theme = toml::from_str("name = 'Weight'\nfont-weight = 2.5").unwrap();
-    let restored: Theme = toml::from_str(&toml::to_string(&theme).unwrap()).unwrap();
-    assert_eq!(restored.font_weight, Some(2.5));
 }

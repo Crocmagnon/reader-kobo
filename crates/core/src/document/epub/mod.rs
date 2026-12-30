@@ -13,12 +13,11 @@ use crate::document::{
 };
 use crate::framebuffer::Pixmap;
 use crate::geom::{Boundary, CycleDir, Point};
-use crate::helpers::{decode_entities, safe_slice, Normalize};
+use crate::helpers::{decode_entities, Normalize};
 use crate::unit::pt_to_px;
 use anyhow::{format_err, Error};
 use fxhash::FxHashMap;
 use percent_encoding::percent_decode_str;
-use regex::Regex;
 use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::Read;
@@ -62,7 +61,6 @@ pub struct EpubDocument {
     chapter_anchors: FxHashMap<usize, AnchorOffsets>,
     content_start_anchors: FxHashMap<usize, BTreeSet<String>>,
     ignore_document_css: bool,
-    extra_css: Option<String>,
     disk_cache: Option<DiskCache>,
     layout_key: Option<LayoutKey>,
     font_family: Option<(String, String)>,
@@ -176,7 +174,6 @@ impl EpubDocument {
             chapter_anchors: FxHashMap::default(),
             content_start_anchors: FxHashMap::default(),
             ignore_document_css: false,
-            extra_css: None,
             disk_cache: None,
             layout_key: None,
             font_family: None,
@@ -188,17 +185,6 @@ impl EpubDocument {
         self.cache.clear();
         self.layout_key = None;
         self.pending_writes.clear();
-    }
-
-    fn resolved_css(&self) -> Option<String> {
-        self.extra_css.as_ref().map(|text| {
-            text.replace("%fontsize%", &format!("{:.1}pt", self.engine.font_size))
-                .replace("%lineheight%", &format!("{:.3}em", self.engine.line_height))
-                .replace(
-                    "%textalign%",
-                    &self.engine.text_align.to_string().to_lowercase(),
-                )
-        })
     }
 
     fn disk_key(&mut self) -> Option<LayoutKey> {
@@ -217,7 +203,6 @@ impl EpubDocument {
                 self.engine.hyphen_penalty,
                 self.engine.stretch_tolerance,
                 self.ignore_document_css,
-                self.resolved_css(),
                 self.font_family.clone(),
             );
             match key {
@@ -781,11 +766,6 @@ impl EpubDocument {
             }
 
             stylesheet.append(&mut inner_css, true);
-        }
-
-        if let Some(text) = self.resolved_css() {
-            let mut css = CssParser::new(&text).parse();
-            stylesheet.append(&mut css, true);
         }
 
         root.wrap_lost_inlines_with(|node| is_block_for_layout(node, &stylesheet));
@@ -1920,91 +1900,6 @@ impl Document for EpubDocument {
     fn set_ignore_document_css(&mut self, ignore: bool) {
         self.ignore_document_css = ignore;
         self.clear_page_cache();
-    }
-
-    fn set_extra_css(&mut self, text: &str) {
-        let text = text.trim();
-        self.extra_css = if !text.is_empty() {
-            Some(text.to_string())
-        } else {
-            None
-        };
-        self.clear_page_cache();
-    }
-
-    /**
-    return selector of block level element containing offset;
-           selector of span level element with class attribute, if any;
-           text of block containing given offset;
-           snippet of raw html around given offset.
-           e.g., given <p class="indent">hello, <span class="bold">world</span></p>
-           and offset points at "world"
-           return ("p.indent", "span.bold", "hello, world",  "llo, <span class=\"bold\">world</span></p>")
-    */
-    fn get_node_data_at(
-        &mut self,
-        offset: usize,
-        chunk_size: usize,
-    ) -> Option<(String, String, String, String)> {
-        let (index, start_offset) = self.vertebra_coordinates(offset)?;
-        let mut text = String::new();
-        {
-            let path = &self.spine[index].path;
-            if let Ok(mut zf) = self.archive.by_name(path) {
-                zf.read_to_string(&mut text).ok();
-            }
-        }
-        if text.is_empty() {
-            return None;
-        }
-        let root = XmlParser::new(&text).parse();
-        let target = offset - start_offset;
-
-        // find text node containing target
-        let node = root
-            .root()
-            .descendants()
-            .find(|n| !n.has_children() && n.offset() + n.text().len() > target)?;
-        // find parent div or block-level element
-        let div = node.ancestors().find(|n| n.is_block())?;
-        // find parent wrapper with class attribute, if any
-        let span = node
-            .ancestors()
-            .take_while(|n| n.offset() > div.offset())
-            .find(|n| n.attribute("class").is_some());
-
-        let div_tag = div.tag_name()?;
-        let re = Regex::new(r" +").unwrap();
-        let div_selector = if let Some(ref cls) = div.attribute("class") {
-            // change "class1 class2 class3" to "class1.class2.class3"
-            let cls = re.replace_all(cls.trim(), ".");
-            format!("{}.{}", div_tag, cls)
-        } else {
-            div_tag.to_string()
-        };
-
-        let span_selector = if let Some(span) = span {
-            let cls = span.attribute("class").unwrap();
-            let cls = re.replace_all(cls.trim(), ".");
-            let tag = span.tag_name().unwrap_or("");
-            format!("{}.{}", tag, cls)
-        } else {
-            "".to_string()
-        };
-
-        if chunk_size > 0 {
-            let offset = div.offset();
-            let a = if offset > chunk_size / 2 {
-                offset - chunk_size / 2
-            } else {
-                0
-            };
-            let b = (offset + chunk_size).min(text.len());
-            let html = safe_slice(&text, a, b).trim();
-            Some((div_selector, span_selector, div.text(), html.to_string()))
-        } else {
-            Some((div_selector, span_selector, "".to_string(), "".to_string()))
-        }
     }
 
     fn title(&self) -> Option<String> {

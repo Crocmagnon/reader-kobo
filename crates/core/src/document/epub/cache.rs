@@ -21,7 +21,7 @@ use crate::document::TocEntry;
 mod retention;
 use self::retention::prune;
 
-const CACHE_FORMAT: u32 = 2;
+const CACHE_FORMAT: u32 = 3;
 const MAX_SPINE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_DECODED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
@@ -149,7 +149,6 @@ pub(super) struct LayoutKey {
     pub hyphen_penalty: i32,
     pub stretch_tolerance_bits: u32,
     pub ignore_document_css: bool,
-    tweak_rules: Vec<u8>,
     pub font_family: Option<(String, String)>,
     resources: Vec<(Vec<u8>, FileStamp)>,
 }
@@ -168,7 +167,6 @@ impl LayoutKey {
         hyphen_penalty: i32,
         stretch_tolerance: f32,
         ignore_document_css: bool,
-        extra_css: Option<String>,
         font_family: Option<(String, String)>,
     ) -> io::Result<Self> {
         let mut resources = Vec::new();
@@ -193,14 +191,6 @@ impl LayoutKey {
             hyphen_penalty,
             stretch_tolerance_bits: stretch_tolerance.to_bits(),
             ignore_document_css,
-            // Use the same parser as the renderer. Whitespace around rules
-            // and declarations is immaterial, descendant selectors are not.
-            tweak_rules: bincode::serialize(
-                &super::CssParser::new(extra_css.as_deref().unwrap_or_default())
-                    .parse()
-                    .rules,
-            )
-            .map_err(io::Error::other)?,
             font_family,
             resources,
         })
@@ -710,10 +700,10 @@ mod tests {
     }
 
     #[test]
-    fn layout_key_uses_parsed_rules_and_ignores_font_inventory() {
+    fn layout_key_ignores_font_inventory() {
         let dir = std::env::temp_dir().join(format!("plato-font-inventory-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let key = |css: &str| {
+        let key = || {
             LayoutKey::new(
                 Path::new("test.epub"),
                 FileStamp {
@@ -730,20 +720,13 @@ mod tests {
                 20,
                 2.0,
                 false,
-                Some(css.to_owned()),
                 Some(("Reader".to_owned(), dir.to_string_lossy().into_owned())),
             )
             .unwrap()
         };
-        let original = key("\np.note { color: red; }\n");
+        let original = key();
         fs::write(dir.join("Unrelated.ttf"), b"added").unwrap();
-        assert_eq!(original, key("p.note{color:red}"));
-        assert_ne!(original, key("p .note { color: red; }"));
-        assert_ne!(original, key("p.note { color: blue; }"));
-        assert_ne!(
-            key(r#"p { font-family: "A B" }"#),
-            key(r#"p { font-family: "AB" }"#)
-        );
+        assert_eq!(original, key());
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -773,7 +756,6 @@ mod tests {
             0,
             1.0,
             false,
-            None,
             None,
         )
         .unwrap();

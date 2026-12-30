@@ -1,6 +1,6 @@
 use super::icon::ICONS_PIXMAPS;
 use super::menu::MenuKind;
-use super::{Bus, EntryId, EntryKind, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
+use super::{Bus, EntryKind, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 use crate::color::{TEXT_INVERTED_HARD, TEXT_NORMAL};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
@@ -10,9 +10,6 @@ use crate::geom::{CornerSpec, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{DeviceEvent, FingerStatus};
 use std::mem;
-use std::sync::Mutex;
-
-static DOT_MENU_WIDTH: Mutex<i32> = Mutex::new(0);
 
 pub struct MenuEntry {
     id: Id,
@@ -23,7 +20,6 @@ pub struct MenuEntry {
     anchor: Rectangle,
     active: bool,
     disabled: bool,
-    dot_menu_active: Option<bool>,
 }
 
 impl MenuEntry {
@@ -42,7 +38,6 @@ impl MenuEntry {
             anchor,
             active: false,
             disabled: false,
-            dot_menu_active: None,
         }
     }
 
@@ -79,12 +74,6 @@ impl View for MenuEntry {
             }) => match status {
                 FingerStatus::Down if self.rect.includes(position) => {
                     self.active = true;
-                    self.dot_menu_active = if let EntryKind::CommandEx(..) = self.kind {
-                        let dot_menu_x = self.rect.max.x - *DOT_MENU_WIDTH.lock().unwrap();
-                        Some(position.x >= dot_menu_x)
-                    } else {
-                        None
-                    };
                     rq.add(RenderData::new(self.id, self.rect, UpdateMode::Fast));
                     true
                 }
@@ -123,27 +112,6 @@ impl View for MenuEntry {
                             entries.clone(),
                             MenuKind::SubMenu,
                         ));
-                    }
-                    EntryKind::CommandEx(_, ref id, ref entries) => {
-                        let dot_menu_x = self.rect.max.x - *DOT_MENU_WIDTH.lock().unwrap();
-                        let held_style = matches!(id, EntryId::SetCssTweak(_))
-                            && matches!(evt, Event::Gesture(GestureEvent::HoldFingerShort(..)));
-                        if center.x < dot_menu_x && !held_style {
-                            bus.push_back(Event::Select(id.clone()));
-                            bus.push_back(Event::Validate);
-                        } else {
-                            let rect = rect![
-                                dot_menu_x,
-                                self.rect.min.y,
-                                self.rect.max.x,
-                                self.rect.max.y
-                            ];
-                            bus.push_back(Event::SubMenu(
-                                rect,
-                                entries.clone(),
-                                MenuKind::Contextual,
-                            ));
-                        }
                     }
                     EntryKind::Message(..) => {
                         bus.push_back(Event::Validate);
@@ -186,32 +154,10 @@ impl View for MenuEntry {
         };
         let foreground = if self.disabled { scheme[2] } else { scheme[1] };
 
-        let arect = match self.dot_menu_active {
-            None => self.rect.clone(),
-            Some(active) => {
-                let dot_menu_x = self.rect.max.x - *DOT_MENU_WIDTH.lock().unwrap();
-                if active {
-                    rect![
-                        dot_menu_x,
-                        self.rect.min.y,
-                        self.rect.max.x,
-                        self.rect.max.y
-                    ]
-                } else {
-                    rect![
-                        self.rect.min.x,
-                        self.rect.min.y,
-                        dot_menu_x,
-                        self.rect.max.y
-                    ]
-                }
-            }
-        };
-
         if let Some(ref cs) = self.corner_spec {
-            fb.draw_rounded_rectangle(&arect, cs, scheme[0]);
+            fb.draw_rounded_rectangle(&self.rect, cs, scheme[0]);
         } else {
-            fb.draw_rectangle(&arect, scheme[0]);
+            fb.draw_rectangle(&self.rect, scheme[0]);
         }
 
         let max_width = self.rect.width() as i32 - padding;
@@ -228,14 +174,10 @@ impl View for MenuEntry {
             EntryKind::SubMenu(..) | EntryKind::More(..) => {
                 ("angle-right-small", self.rect.width() as i32 - padding / 2)
             }
-            EntryKind::CommandEx(..) => ("vertical-dots", self.rect.width() as i32 - padding / 2),
             _ => ("", 0),
         };
 
         if let Some(pixmap) = ICONS_PIXMAPS.get(icon_name) {
-            if let EntryKind::CommandEx(..) = self.kind {
-                *DOT_MENU_WIDTH.lock().unwrap() = padding / 2;
-            }
             let dx = x_offset + (padding / 2 - pixmap.width as i32) / 2;
             let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
             let pt = self.rect.min + pt!(dx, dy);

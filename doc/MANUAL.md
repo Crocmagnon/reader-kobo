@@ -187,7 +187,7 @@ In EPUB and HTML books, tap and hold an image to show it as large as the screen 
 
 In EPUB and HTML books, *Aa* in the bottom bar opens the layout panel: size, line height, margins, weight, font and alignment. The page above shows each change. Tap the value of size, line height, margins or weight to type it: a comma or a point, a minus sign for a negative weight; a value out of bounds is brought to the bound, and a text that is not a number changes nothing. Tap above the panel to close it; the page buttons still turn pages while it is open, and a rotation or going to sleep closes it. Changes come back to the page shown when the panel was opened, unless you turned pages since.
 
-These settings are common to all books and saved in the `[reader]` section of `Settings.toml` when the panel closes. The values a book was given by an earlier version are kept in its reading state and ignored. CSS tweaks and the display of the progress bar remain per book.
+These settings are common to all books and saved in the `[reader]` section of `Settings.toml` when the panel closes. The values a book was given by an earlier version are kept in its reading state and ignored. The display of the progress bar remains per book.
 
 *Weight* goes from -3.0 to +3.0 in 0.5 steps: negative lightens, positive boldens, and zero keeps the font's original strokes. It preserves the text layout. Its units are pixels at 300 DPI, scaled for the device.
 

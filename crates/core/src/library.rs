@@ -1554,6 +1554,37 @@ mod tests {
     }
 
     #[test]
+    fn a_reading_state_holding_css_tweaks_loses_nothing_else() {
+        let (home, mut lib) = library("state-tweaks", &["a"]);
+        lib.has_db_changed = true;
+        lib.flush();
+        // As saved by 2026.12.8 once a style was applied to a paragraph.
+        fs::write(
+            state_file(&home, ""),
+            r#"{"opened":"2026-12-20 21:14:03","currentPage":4213,"pagesCount":98304,
+"finished":false,"dithered":false,
+"extraCss":"p.indent {margin:0; text-align:%textalign%;}\np.note {font-size:%fontsize%;}",
+"pageNames":{"120":"1"},"bookmarks":[1200,4213],
+"annotations":[{"note":"here","text":"some words","selection":[10,20],
+"modified":"2026-12-20 21:10:00"}]}"#,
+        )
+        .unwrap();
+        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let reader = lib.db[&Fp::from_str(FP).unwrap()].reader.clone().unwrap();
+        lib.sync_reader_info("a", &reader);
+        lib.flush();
+        assert!(!state_file(&home, ".bad").exists());
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(state_file(&home, "")).unwrap()).unwrap();
+        assert_eq!(saved["currentPage"], 4213);
+        assert_eq!(saved["pageNames"]["120"], "1");
+        assert_eq!(saved["bookmarks"], serde_json::json!([1200, 4213]));
+        assert_eq!(saved["annotations"][0]["note"], "here");
+        assert_eq!(saved["annotations"][0]["text"], "some words");
+        assert_eq!(saved.get("extraCss"), None);
+    }
+
+    #[test]
     fn unreadable_reading_state_is_set_aside() {
         for content in ["", "{\"currentPage\": 1"] {
             let (home, mut lib) = library("state-bad", &["a"]);

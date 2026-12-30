@@ -634,14 +634,6 @@ pub enum ViewId {
     SubMenu(u8),
     Scrubber,
     LayoutPanel,
-    CssSelectorMenu,
-    NewCssTweak,
-    NewCssTweakInput,
-    NameCssTweak,
-    NameCssTweakInput,
-    ManageCssStyle,
-    EditCssStyleInput,
-    RenameCssStyleInput,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -702,7 +694,6 @@ pub enum TextKind {
 pub enum EntryKind {
     Message(String, Option<String>),
     Command(String, EntryId),
-    CommandEx(String, EntryId, Vec<EntryKind>), // command with extra 3 dot menu
     CheckBox(String, EntryId, bool),
     RadioButton(String, EntryId, bool),
     SubMenu(String, Vec<EntryKind>),
@@ -761,15 +752,6 @@ pub enum EntryId {
     SetMarginWidth(i32),
     SetContrastExponent(i32),
     SetContrastGray(i32),
-    SetCssTweak(usize),
-    SetCssTweakEx(String, String, String),
-    NewCssTweak,
-    EditCssStyle(usize),
-    RenameCssStyle(usize),
-    DeleteCssStyle(usize),
-    UndoLastCssTweak,
-    UndoAllCssTweaks,
-    ShowCssTweaks,
     SetRotationLock(Option<RotationLock>),
     SetSearchTarget(Option<String>),
     SetInputText(ViewId, String),
@@ -799,7 +781,6 @@ impl EntryKind {
         match *self {
             EntryKind::Message(ref s, ..)
             | EntryKind::Command(ref s, ..)
-            | EntryKind::CommandEx(ref s, ..)
             | EntryKind::CheckBox(ref s, ..)
             | EntryKind::RadioButton(ref s, ..)
             | EntryKind::SubMenu(ref s, ..) => s,
