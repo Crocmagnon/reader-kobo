@@ -2331,9 +2331,7 @@ impl Engine {
                 DrawCommand::Background(BackgroundCommand { position, rect, color, .. }) => {
                     let min = Point::from(scale_factor * Vec2::from(*position));
                     let max = Point::from(scale_factor * Vec2::from(*position + pt!(rect.width() as i32, rect.height() as i32)));
-                    // Only what is on the page: a huge box would be walked pixel by pixel.
-                    fb.draw_rectangle(&rect![min.x.max(0), min.y.max(0),
-                                             max.x.min(width as i32), max.y.min(height as i32)], *color);
+                    fb.draw_rectangle(&rect![min, max], *color);
                 },
                 DrawCommand::Image(ImageCommand { position, path, scale, .. }) => {
                     if let Ok(buf) = resource_fetcher.fetch(path) {
