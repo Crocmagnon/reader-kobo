@@ -2573,6 +2573,29 @@ mod tests {
         }
     }
 
+    /// Nothing to take back: the book is then read and synced like any other.
+    #[test]
+    fn an_unreadable_state_of_a_book_unread_at_the_hub_does_not_stay_lost() {
+        let (r, mut p) = Plato::rig("lost-unread-then-read", FakeHub::default());
+        p.lib.flush();
+        fs::write(p.state_file(), "{").unwrap();
+        p.restart();
+        let mut m = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+        (m.documents[0].state.status, m.documents[0].state.cycle) = ("unread".into(), 2);
+        for _ in 0..2 {
+            assert!(p.sync(&r, m.clone(), false).updates.is_empty());
+            p.lib.flush();
+            // What the interface tells after applying a reply.
+            let mut docs = plato::local_docs(&p.lib, &p.manifest);
+            docs.retain(|d| d.lost);
+            r.send(Command::Snapshot { docs, applied: p.applied });
+        }
+        p.read(&pos(0.5));
+        let sent = p.sync(&r, m, false);
+        assert_eq!(positions(&sent), [Some(position_in(&p.v1, offset_of(&pos(0.5))))]);
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
+    }
+
     #[test]
     fn an_unreadable_reading_state_is_not_an_unread_and_takes_back_the_known_one() {
         use std::os::unix::fs::PermissionsExt;

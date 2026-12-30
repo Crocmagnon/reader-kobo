@@ -592,6 +592,15 @@ impl Library {
         Ok(())
     }
 
+    /// Gives up the unreadable state of the book at `path`, known to hold nothing to take back:
+    /// kept aside, and the book is new again.
+    pub fn drop_lost_state<P: AsRef<Path>>(&mut self, path: P) {
+        // The trial may roll back to a version that reads it.
+        if self.state_lost(path.as_ref()) && !on_trial() {
+            self.set_status(path, SimpleStatus::New);
+        }
+    }
+
     /// Whether the reading state of the book at `path` still has to be written.
     pub fn has_unsaved_state<P: AsRef<Path>>(&self, path: P) -> bool {
         self.paths.get(path.as_ref()).is_some_and(|fp| self.modified_reading_states.contains(fp))

@@ -155,6 +155,11 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         }
     }
 
+    // Unread at reader-hub, a lost state would never be taken back, and the book never synced.
+    for d in manifest.documents.iter().filter(|d| d.state.status == "unread") {
+        lib.drop_lost_state(&current[d.id.as_str()]);
+    }
+
     for (id, status) in &plan.apply_status {
         // The reader would overwrite it on close; the domain plans it again then.
         if open != Some(id.as_str()) {
