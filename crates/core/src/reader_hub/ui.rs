@@ -12,7 +12,7 @@ use crate::context::Context;
 use crate::framebuffer::UpdateMode;
 use crate::document::BYTES_PER_PAGE;
 use crate::library::Library;
-use crate::metadata::{SimpleStatus, SortMethod};
+use crate::metadata::{Info, SimpleStatus, SortMethod};
 use crate::settings::{LibraryMode, LibrarySettings, Settings};
 use crate::view::dialog::Dialog;
 use crate::view::intermission::Intermission;
@@ -117,6 +117,11 @@ fn active(context: &Context) -> Option<&Session> {
 
 pub fn is_active(context: &Context) -> bool {
     active(context).is_some()
+}
+
+/// `info`, a book of the selected library, is one that the sync manages.
+pub fn is_synced(context: &Context, info: &Info) -> bool {
+    is_active(context) && plato::is_ours(info)
 }
 
 /// The selected library just changed: if it is the reader-hub one, show its libraries and sync.
@@ -633,7 +638,7 @@ const TITLE_CHARS: usize = 17;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::metadata::{Info, ReaderInfo};
+    use crate::metadata::ReaderInfo;
     use crate::reader_hub::domain::types::LocalStatus;
     use crate::library::METADATA_FILENAME;
     use crate::wifi::WifiMode;
@@ -671,6 +676,23 @@ mod tests {
             saves: Vec::new(),
         });
         s
+    }
+
+    #[test]
+    fn only_the_books_of_the_reader_hub_library_are_synced() {
+        let dir = crate::reader_hub::test_support::TempDir::new("is-synced");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        let ours = plato::info_from_manifest_document(&crate::reader_hub::test_support::manifest().documents[0]);
+        let mut test_book = ours.clone();
+        test_book.file.path = PathBuf::from("test.epub");
+        assert!(!is_synced(&context, &ours), "reader-hub is not configured");
+
+        context.reader_hub = Some(synced_session(mpsc::channel().0, &context.library));
+        assert!(is_synced(&context, &ours));
+        assert!(!is_synced(&context, &test_book));
+
+        context.reader_hub.as_mut().unwrap().library_path = PathBuf::from("/elsewhere");
+        assert!(!is_synced(&context, &ours), "another library is selected");
     }
 
     #[test]

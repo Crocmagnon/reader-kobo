@@ -28,7 +28,7 @@ use crate::settings::LibraryView;
 use crate::view::{View, Event, Hub, Bus, RenderQueue, RenderData};
 use crate::view::{Id, ID_FEEDER, ViewId, EntryId, EntryKind};
 use crate::view::{SMALL_BAR_HEIGHT, BIG_BAR_HEIGHT, THICKNESS_MEDIUM};
-use crate::settings::{Hook, LibraryMode, FirstColumn};
+use crate::settings::{FirstColumn, Hook, LibraryMode, Settings};
 use crate::view::common::{toggle_main_menu, toggle_battery_menu, toggle_clock_menu, toggle_wifi_menu};
 use crate::view::common::{locate, rlocate, locate_by_id};
 use crate::view::filler::Filler;
@@ -960,31 +960,12 @@ impl Home {
                                                                     EntryId::SetStatus(path.clone(), *s)))
                                  .collect();
             entries.push(EntryKind::SubMenu("Mark As".to_string(), submenu));
-            entries.push(EntryKind::Separator);
 
-            let selected_library = context.settings.selected_library;
-            let libraries = context.settings.libraries.iter().enumerate()
-                                   .filter(|(index, _)| *index != selected_library)
-                                   .map(|(index, lib)| (index, lib.name.clone()))
-                                   .collect::<Vec<(usize, String)>>();
-            if !libraries.is_empty() {
-                let copy_to = libraries.iter().map(|(index, name)| {
-                    EntryKind::Command(name.clone(),
-                                       EntryId::CopyTo(path.clone(), *index))
-                }).collect::<Vec<EntryKind>>();
-                let move_to = libraries.iter().map(|(index, name)| {
-                    EntryKind::Command(name.clone(),
-                                       EntryId::MoveTo(path.clone(), *index))
-                }).collect::<Vec<EntryKind>>();
-                entries.push(EntryKind::SubMenu("Copy To".to_string(), copy_to));
-                entries.push(EntryKind::SubMenu("Move To".to_string(), move_to));
+            let file_entries = file_entries(path, reader_hub::is_synced(context, info), &context.settings);
+            if !file_entries.is_empty() {
+                entries.push(EntryKind::Separator);
+                entries.extend(file_entries);
             }
-
-            entries.push(EntryKind::Command("Rename".to_string(),
-                                            EntryId::Rename(path.clone())));
-            entries.push(EntryKind::Command("Remove".to_string(),
-                                            EntryId::Remove(path.clone())));
-
 
             let book_menu = Menu::new(rect, ViewId::BookMenu, MenuKind::Contextual, entries, context);
             rq.add(RenderData::new(book_menu.id(), *book_menu.rect(), UpdateMode::Gui));
@@ -2011,5 +1992,63 @@ impl View for Home {
 
     fn id(&self) -> Id {
         self.id
+    }
+}
+
+/// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Moved,
+/// removed or renamed (the sync knows it by its file name), such a book comes back at the next
+/// sync without its reading state, and is then reported unread, which resets it on the other
+/// e-readers too.
+fn file_entries(path: &Path, synced: bool, settings: &Settings) -> Vec<EntryKind> {
+    let mut entries = Vec::new();
+    let others = settings.libraries.iter().enumerate()
+                         .filter(|(index, _)| *index != settings.selected_library)
+                         .collect::<Vec<_>>();
+    if !others.is_empty() {
+        let copy_to = others.iter().map(|(index, library)| {
+            EntryKind::Command(library.name.clone(), EntryId::CopyTo(path.to_path_buf(), *index))
+        }).collect();
+        entries.push(EntryKind::SubMenu("Copy To".to_string(), copy_to));
+        if !synced {
+            let move_to = others.iter().map(|(index, library)| {
+                EntryKind::Command(library.name.clone(), EntryId::MoveTo(path.to_path_buf(), *index))
+            }).collect();
+            entries.push(EntryKind::SubMenu("Move To".to_string(), move_to));
+        }
+    }
+    if !synced {
+        entries.push(EntryKind::Command("Rename".to_string(), EntryId::Rename(path.to_path_buf())));
+        entries.push(EntryKind::Command("Remove".to_string(), EntryId::Remove(path.to_path_buf())));
+    }
+    entries
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::LibrarySettings;
+
+    fn labels(synced: bool, libraries: usize) -> Vec<String> {
+        let settings = Settings {
+            libraries: vec![LibrarySettings::default(); libraries],
+            selected_library: 0,
+            ..Default::default()
+        };
+        file_entries(Path::new("book.epub"), synced, &settings).into_iter().map(|entry| match entry {
+            EntryKind::Command(label, _) | EntryKind::SubMenu(label, _) => label,
+            other => panic!("unexpected entry {other:?}"),
+        }).collect()
+    }
+
+    #[test]
+    fn a_synced_book_cannot_leave_the_library_from_its_menu() {
+        assert!(labels(true, 1).is_empty());
+        assert_eq!(labels(true, 2), ["Copy To"]);
+    }
+
+    #[test]
+    fn another_book_can_be_moved_renamed_and_removed() {
+        assert_eq!(labels(false, 1), ["Rename", "Remove"]);
+        assert_eq!(labels(false, 2), ["Copy To", "Move To", "Rename", "Remove"]);
     }
 }

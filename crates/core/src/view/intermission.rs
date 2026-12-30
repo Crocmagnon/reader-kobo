@@ -321,7 +321,7 @@ impl View for Intermission {
 }
 
 #[cfg(test)]
-pub(in crate::view) mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use fxhash::FxHashMap;
@@ -590,7 +590,7 @@ pub(in crate::view) mod tests {
         std::fs::remove_file(path).unwrap();
     }
 
-    pub(in crate::view) fn context(library: &Path) -> Context {
+    pub(crate) fn context(library: &Path) -> Context {
         let wifi = WifiManager::new(WifiMode::OnDemand, Duration::from_secs(180), Radio::Off, Instant::now()).0;
         Context::new(Box::new(Pixmap::new(WIDTH as u32, HEIGHT as u32, 1)), None,
                      Library::new(library, LibraryMode::Database).unwrap(), Settings::default(), fonts(),
