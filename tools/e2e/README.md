@@ -101,7 +101,8 @@ another left.
 
 ## Adding a scenario
 
-The full suite must stay under 3 min 30, so that it is run often.
+The full suite should stay under 3 min 30, so that it is run often. This is a goal, not a strict
+limit, and it is measured on the workstation: the CI is slower.
 
 - Extend a scenario that already goes through the situation; add one only for a new path.
 - Wait for a state with a bounded poll. Apart from `pause()`, for the menus,
@@ -111,8 +112,9 @@ The full suite must stay under 3 min 30, so that it is run often.
   not while it draws: `wait_asleep()`, unless a frozen or stopped reader-hub holds the stage.
 - Put a long scenario at the end of `SCENARIOS`: it is handed out first, instead of keeping one
   worker busy after the others are done.
-- Give the full suite's duration before and after in the pull request. Over 3 min 30, first look for
-  what is slow (each scenario's duration is printed), then try other values of `WORKERS`.
+- Give the full suite's duration on the workstation, before and after, in the pull request. Over
+  3 min 30, first look for what is slow (each scenario's duration is printed), then try other
+  values of `WORKERS`.
 
 ## `tools/emu state`
 
