@@ -143,6 +143,9 @@ pub struct Reader {
     state: State,
     info: Info,
     current_page: usize,
+    /// The position found on opening, or received since, which can point within a page. Kept
+    /// apart from the library's, which reading on writes over.
+    exact_position: usize,
     // Kept across rotations and panel changes, see `relayout_position`.
     relayout_anchor: Option<RelayoutAnchor>,
     pages_count: usize,
@@ -373,6 +376,7 @@ impl Reader {
     /// position read, on disk.
     pub fn keep_received(&mut self, offset: usize, context: &mut Context) {
         if let Some(ref mut r) = self.info.reader {
+            self.exact_position = offset;
             r.current_page = offset;
             context.library.sync_reader_info(&self.info.file.path, r);
         }
@@ -457,6 +461,7 @@ impl Reader {
             let mut contrast = Contrast::default();
             let pages_count = doc.pages_count();
             let current_page;
+            let exact_position;
 
             // TODO: use get_or_insert_with?
             if let Some(ref mut r) = info.reader {
@@ -482,6 +487,7 @@ impl Reader {
                 if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(r.current_page), &[], 0)) {
                     super::loading::show(context);
                 }
+                exact_position = r.current_page;
                 current_page = doc.resolve_location(Location::Exact(r.current_page))
                                   .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
 
@@ -521,6 +527,7 @@ impl Reader {
                     super::loading::show(context);
                 }
                 current_page = doc.resolve_location(Location::Exact(0))?;
+                exact_position = current_page;
 
                 info.reader = Some(ReaderInfo {
                     current_page,
@@ -551,6 +558,7 @@ impl Reader {
                 state: State::Idle,
                 info,
                 current_page,
+                exact_position,
                 relayout_anchor: None,
                 pages_count,
                 view_port,
@@ -649,6 +657,7 @@ impl Reader {
             state: State::Idle,
             info,
             current_page,
+            exact_position: current_page,
             relayout_anchor: None,
             pages_count,
             view_port: ViewPort::default(),
@@ -3541,15 +3550,7 @@ impl Reader {
                 r.book_turns = (self.progress_bar.book_turns != context.settings.reader.progress_bar.book_turns)
                     .then_some(self.progress_bar.book_turns);
             }
-            // The library's position, not `r`'s: a received one is only written there.
-            let saved = context.library.paths.get(&self.info.file.path)
-                               .and_then(|fp| context.library.db.get(fp))
-                               .and_then(|info| info.reader.as_ref())
-                               .map(|reader| reader.current_page);
-            r.current_page = match saved {
-                Some(saved) => kept_position(&mut **self.doc.lock().unwrap(), saved, self.current_page),
-                None => self.current_page,
-            };
+            r.current_page = kept_position(&mut **self.doc.lock().unwrap(), self.exact_position, self.current_page);
             r.pages_count = self.pages_count;
             r.finished = self.finished;
             r.dithered = context.fb.dithered();

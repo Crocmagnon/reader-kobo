@@ -797,9 +797,13 @@ fn the_frontlight_window_of_a_book_follows_the_rotation() {
 
 /// The reading state that a start after a crash would find: nothing was closed.
 fn after_a_crash(library: &Path) -> ReaderInfo {
+    after_a_crash_in(library, "book.txt")
+}
+
+fn after_a_crash_in(library: &Path, book: &str) -> ReaderInfo {
     let mut library = Library::new(library, LibraryMode::Database).unwrap();
     library.import(&ImportSettings::default());
-    let info = library.db.values().find(|info| info.file.path == Path::new("book.txt"));
+    let info = library.db.values().find(|info| info.file.path == Path::new(book));
     info.expect("the book is not in the library").reader.clone().unwrap_or_default()
 }
 
@@ -826,6 +830,45 @@ fn the_position_reached_is_saved_every_few_pages() {
         send(Event::Select(EntryId::Quit)),
     ]);
     run(&hardware, steps);
+}
+
+/// A position received from another e-reader can point within a page. The page's start saved in
+/// its place would be sent back to reader-hub as a page turned here.
+#[test]
+fn a_position_within_the_page_opened_is_kept_after_reading_on_and_back() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    // An EPUB: its positions are offsets in the text, as reader-hub's.
+    let epub = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contrib/unicode_test.epub");
+    let size = fs::copy(epub, library.join("book.epub")).unwrap();
+    let file = FileInfo { path: PathBuf::from("book.epub"), kind: "epub".to_string(), size };
+    let book = Info { file, ..Info::default() };
+    let second = Rc::new(Cell::new(0));
+    let found = second.clone();
+    run(&hardware, vec![
+        send(Event::Open(Box::new(book.clone()))),
+        send(Event::Page(CycleDir::Next)),
+        then(move |seen| found.set(seen.page().unwrap())),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+
+    let second = second.get();
+    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    lib.import(&ImportSettings::default());
+    lib.sync_reader_info("book.epub", &ReaderInfo { current_page: second + 1, ..ReaderInfo::default() });
+    lib.flush();
+    // The book reopens at the start.
+    let mut steps = vec![
+        then(move |seen| assert_eq!(seen.page(), Some(second), "not on the second page")),
+    ];
+    steps.extend((0..5).map(|_| send(Event::Page(CycleDir::Next))));
+    steps.push(send(Event::GoTo(second)));
+    steps.extend([
+        then(move |seen| assert_eq!(seen.page(), Some(second), "not back on the second page")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    run(&hardware, steps);
+    assert_eq!(after_a_crash_in(&library, "book.epub").current_page, second + 1, "the position within the page is lost");
 }
 
 #[test]

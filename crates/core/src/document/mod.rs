@@ -80,8 +80,8 @@ pub fn relayout_position(doc: &mut dyn Document, current: usize, pages_count: us
     (new, Some(RelayoutAnchor { page: new, ..anchor }))
 }
 
-/// Position to record for the page at offset `current`: `saved`, the one already recorded,
-/// if it still falls on that page.
+/// Position to record for the page at offset `current`: `saved`, the one found on opening or
+/// received since, if it falls on that page.
 ///
 /// A position received from another device can point within a page, and must not be replaced
 /// by that page's start: it would then be sent back as a page turned here.
