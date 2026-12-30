@@ -22,7 +22,6 @@ cp libs/libfreetype.so dist/libs/libfreetype.so.6
 cp libs/libharfbuzz.so dist/libs/libharfbuzz.so.0
 
 cp libs/libgumbo.so "dist/libs/$(patchelf --print-soname libs/libgumbo.so)"
-cp libs/libdjvulibre.so dist/libs/libdjvulibre.so.21
 cp libs/libmupdf.so dist/libs
 
 cp -R hyphenation-patterns dist

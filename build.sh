@@ -35,7 +35,6 @@ case "$method" in
 		cp thirdparty/harfbuzz/build/src/libharfbuzz.so libs
 
 		cp thirdparty/gumbo/.libs/libgumbo.so libs
-		cp thirdparty/djvulibre/libdjvu/.libs/libdjvulibre.so libs
 		cp thirdparty/mupdf/build/release/libmupdf.so libs
 		;;
 
@@ -48,7 +47,7 @@ case "$method" in
 esac
 
 # Linker names may be absent when reusing previously downloaded libraries.
-for name in z bz2 png16 jpeg openjp2 jbig2dec freetype harfbuzz gumbo djvulibre; do
+for name in z bz2 png16 jpeg openjp2 jbig2dec freetype harfbuzz gumbo; do
 	link="libs/lib${name}.so"
 	[ -e "$link" ] && continue
 	set -- "$link".*

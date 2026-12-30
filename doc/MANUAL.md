@@ -201,8 +201,8 @@ In an EPUB, `ℓ 43.5 / 380` gives your current location to one decimal place
 and the book’s total length rounded to a whole number. One location represents
 2,048 bytes of uncompressed source text, including markup. Locations stay the
 same when you change the font or margins. The table of contents shows the
-starting location of each chapter and subsection on the right. PDF and DjVu
-entries show page numbers.
+starting location of each chapter and subsection on the right. PDF entries show
+page numbers.
 
 The expanded bottom bar shows how many page turns remain in the current
 EPUB chapter. It shows zero on the last screen and leaves the count blank
