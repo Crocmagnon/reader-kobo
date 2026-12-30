@@ -7,8 +7,7 @@ use plato_core::context::Context;
 use plato_core::device::CURRENT_DEVICE;
 use plato_core::framebuffer::Framebuffer;
 use plato_core::frontlight::{Frontlight, LightLevels};
-use plato_core::geom::Axis;
-use plato_core::gesture::{gesture_events, GestureEvent};
+use plato_core::gesture::gesture_events;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus, InputEvent};
 use plato_core::pt;
 use plato_core::rtc::Rtc;
@@ -18,7 +17,6 @@ use plato_core::view::{EntryId, Event, View};
 use plato_core::wifi::{Action, Radio};
 use sdl2::event::Event as SdlEvent;
 use sdl2::keyboard::{Keycode, Mod, Scancode};
-use sdl2::mouse::MouseState;
 use sdl2::render::BlendMode;
 use sdl2::{EventPump, VideoSubsystem};
 use std::env;
@@ -165,24 +163,6 @@ impl EmulatorPlatform {
                     }
                     Scancode::S => {
                         hub.send(Event::Select(EntryId::TakeScreenshot)).ok();
-                    }
-                    Scancode::I | Scancode::O => {
-                        let mouse_state = MouseState::new(&self.event_pump);
-                        let center = pt!(mouse_state.x(), mouse_state.y());
-                        let gesture = if scancode == Scancode::I {
-                            GestureEvent::Spread {
-                                center,
-                                factor: 2.0,
-                                axis: Axis::Diagonal,
-                            }
-                        } else {
-                            GestureEvent::Pinch {
-                                center,
-                                factor: 0.5,
-                                axis: Axis::Diagonal,
-                            }
-                        };
-                        hub.send(Event::Gesture(gesture)).ok();
                     }
                     _ => {
                         if let Some(code) = code_from_key(scancode) {

@@ -60,9 +60,7 @@ use crate::frontlight::Frontlight;
 use crate::geom::{Boundary, CycleDir, LinearDir, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{DeviceEvent, FingerStatus};
-use crate::metadata::{
-    Info, Margin, PageScheme, ScrollMode, SimpleStatus, SortMethod, TextAlign, ZoomMode,
-};
+use crate::metadata::{Info, Margin, PageScheme, SimpleStatus, SortMethod, TextAlign};
 use crate::settings::{ButtonScheme, FirstColumn, LibraryView, RotationLock};
 use crate::wifi::WifiMode;
 use downcast_rs::{impl_downcast, Downcast};
@@ -724,8 +722,6 @@ pub enum EntryId {
     LibraryView(LibraryView),
     ApplyCroppings(usize, PageScheme),
     RemoveCroppings,
-    SetZoomMode(ZoomMode),
-    SetScrollMode(ScrollMode),
     SetPageName,
     RemovePageName,
     HighlightSelection,

@@ -1,5 +1,5 @@
 use crate::device::CURRENT_DEVICE;
-use crate::geom::{elbow, nearest_segment_point, Axis, DiagDir, Dir, Point, Vec2};
+use crate::geom::{elbow, nearest_segment_point, DiagDir, Dir, Point, Vec2};
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
 use crate::unit::mm_to_px;
 use crate::view::Event;
@@ -55,16 +55,6 @@ pub enum GestureEvent {
         starts: [Point; 2],
         ends: [Point; 2],
     },
-    Pinch {
-        axis: Axis,
-        center: Point,
-        factor: f32,
-    },
-    Spread {
-        axis: Axis,
-        center: Point,
-        factor: f32,
-    },
     Rotate {
         center: Point,
         quarter_turns: i8,
@@ -90,18 +80,6 @@ impl fmt::Display for GestureEvent {
             GestureEvent::MultiArrow { dir, .. } => write!(f, "Multiarrow {}", dir),
             GestureEvent::Corner { dir, .. } => write!(f, "Corner {}", dir),
             GestureEvent::MultiCorner { dir, .. } => write!(f, "Multicorner {}", dir),
-            GestureEvent::Pinch {
-                axis,
-                center,
-                factor,
-                ..
-            } => write!(f, "Pinch {} {} {:.2}", axis, center, factor),
-            GestureEvent::Spread {
-                axis,
-                center,
-                factor,
-                ..
-            } => write!(f, "Spread {} {} {:.2}", axis, center, factor),
             GestureEvent::Rotate {
                 center,
                 quarter_turns,
@@ -269,74 +247,6 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                                     ends: [e1, e2],
                                 }))
                                 .ok();
-                            }
-                            (
-                                GestureEvent::Swipe {
-                                    dir: d1,
-                                    start: s1,
-                                    end: e1,
-                                    ..
-                                },
-                                GestureEvent::Swipe {
-                                    dir: d2,
-                                    start: s2,
-                                    end: e2,
-                                    ..
-                                },
-                            ) if d1 == d2.opposite() => {
-                                let center = (s1 + s2) / 2;
-                                let ds = (s2 - s1).length();
-                                let de = (e2 - e1).length();
-                                let factor = de / ds;
-                                if factor < 1.0 {
-                                    ty.send(Event::Gesture(GestureEvent::Pinch {
-                                        axis: d1.axis(),
-                                        center,
-                                        factor,
-                                    }))
-                                    .ok();
-                                } else {
-                                    ty.send(Event::Gesture(GestureEvent::Spread {
-                                        axis: d1.axis(),
-                                        center,
-                                        factor,
-                                    }))
-                                    .ok();
-                                }
-                            }
-                            (
-                                GestureEvent::SlantedSwipe {
-                                    dir: d1,
-                                    start: s1,
-                                    end: e1,
-                                    ..
-                                },
-                                GestureEvent::SlantedSwipe {
-                                    dir: d2,
-                                    start: s2,
-                                    end: e2,
-                                    ..
-                                },
-                            ) if d1 == d2.opposite() => {
-                                let center = (s1 + s2) / 2;
-                                let ds = (s2 - s1).length();
-                                let de = (e2 - e1).length();
-                                let factor = de / ds;
-                                if factor < 1.0 {
-                                    ty.send(Event::Gesture(GestureEvent::Pinch {
-                                        axis: Axis::Diagonal,
-                                        center,
-                                        factor,
-                                    }))
-                                    .ok();
-                                } else {
-                                    ty.send(Event::Gesture(GestureEvent::Spread {
-                                        axis: Axis::Diagonal,
-                                        center,
-                                        factor,
-                                    }))
-                                    .ok();
-                                }
                             }
                             (
                                 GestureEvent::Arrow {

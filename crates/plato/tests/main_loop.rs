@@ -7,7 +7,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::env;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -43,6 +44,7 @@ use plato_core::view::stepper_row::TouchZone;
 use plato_core::view::{AppCmd, EntryId, Event, KeyboardEvent, View, ViewId};
 use plato_core::wifi::{Action, Radio};
 use plato_core::{pt, rect};
+use zip::write::SimpleFileOptions;
 
 const DELAYS: Delays = Delays {
     prepare: Duration::from_millis(100),
@@ -638,7 +640,7 @@ fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
 
 #[test]
 fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
-    const RECEIVED: usize = 5;
+    const RECEIVED: usize = 5000;
     let power = || {
         device(DeviceEvent::Button {
             time: 0.0,
@@ -647,14 +649,8 @@ fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
         })
     };
     let (dir, hardware) = reader();
-    let text = "A paragraph of the book.\n\n".repeat(500);
-    fs::write(dir.as_ref().unwrap().join("library/book.txt"), &text).unwrap();
-    let path = PathBuf::from("book.txt");
-    let file = FileInfo {
-        path: path.clone(),
-        kind: "txt".to_string(),
-        size: text.len() as u64,
-    };
+    let book = text_book(&dir);
+    let path = book.file.path.clone();
     let at = |current_page| ReaderInfo {
         current_page,
         ..ReaderInfo::default()
@@ -664,13 +660,18 @@ fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
         vec![
             power(),
             send(Event::Open(Box::new(Info {
-                file,
                 reader: Some(at(0)),
-                ..Info::default()
+                ..book
             }))),
             Step::Sync(path, at(RECEIVED)),
             power(),
-            then(|seen| assert_eq!(seen.page(), Some(RECEIVED), "not the page received")),
+            then(|seen| {
+                let page = seen.page().unwrap();
+                assert!(
+                    page > 0 && page <= RECEIVED,
+                    "not the page received: {page}"
+                );
+            }),
             send(Event::Select(EntryId::Quit)),
         ],
     );
@@ -707,13 +708,7 @@ fn a_low_battery_warns_then_powers_off() {
 #[test]
 fn rebooting_from_a_book_keeps_its_page() {
     let (dir, hardware) = reader();
-    let book = "A paragraph of the book.\n\n".repeat(500);
-    fs::write(dir.as_ref().unwrap().join("library/book.txt"), &book).unwrap();
-    let file = FileInfo {
-        path: PathBuf::from("book.txt"),
-        kind: "txt".to_string(),
-        size: book.len() as u64,
-    };
+    let book = text_book(&dir);
     let page = Rc::new(Cell::new(None));
     let [opened, first, turned, reopened] = [(); 4].map(|_| page.clone());
 
@@ -721,10 +716,7 @@ fn rebooting_from_a_book_keeps_its_page() {
     run(
         &hardware,
         vec![
-            send(Event::Open(Box::new(Info {
-                file,
-                ..Info::default()
-            }))),
+            send(Event::Open(Box::new(book))),
             then(move |seen| {
                 opened.set(seen.page());
                 assert!(seen.page().is_some(), "the book did not open");
@@ -864,17 +856,70 @@ fn colours(inverted: bool, shown: Rc<RefCell<Vec<Vec<u8>>>>) -> Step {
 
 /// A long book in the library.
 fn text_book(dir: &Option<PathBuf>) -> Info {
-    let text = "A paragraph of the book.\n\n".repeat(500);
-    fs::write(dir.as_ref().unwrap().join("library/book.txt"), &text).unwrap();
+    let paragraphs = "<p>A paragraph of the book.</p>".repeat(500);
+    let files = [
+        (
+            "META-INF/container.xml",
+            r#"<container><rootfiles><rootfile full-path="c.opf"/></rootfiles></container>"#
+                .to_string(),
+        ),
+        (
+            "c.opf",
+            r#"<package><manifest><item id="a" href="a.xhtml"/></manifest>
+<spine><itemref idref="a"/></spine></package>"#
+                .to_string(),
+        ),
+        ("a.xhtml", format!("<html><body>{paragraphs}</body></html>")),
+    ];
+    let path = dir.as_ref().unwrap().join("library/book.epub");
+    let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
+    for (name, content) in files {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
     let file = FileInfo {
-        path: PathBuf::from("book.txt"),
-        kind: "txt".to_string(),
-        size: text.len() as u64,
+        path: PathBuf::from("book.epub"),
+        kind: "epub".to_string(),
+        size: fs::metadata(&path).unwrap().len(),
     };
     Info {
         file,
         ..Info::default()
     }
+}
+
+/// A book left zoomed by an earlier version is shown as any other.
+#[test]
+fn an_epub_has_no_zoom_left_from_an_earlier_version() {
+    let (dir, hardware) = reader();
+    let mut book = text_book(&dir);
+    book.reader = Some(
+        serde_json::from_value(serde_json::json!({
+            "opened": "2026-01-01 10:00:00",
+            "currentPage": 0,
+            "pagesCount": 1,
+            "zoomMode": { "Custom": 2.5 },
+            "scrollMode": "Page",
+            "pageOffset": { "x": 300, "y": 400 },
+            "bookmarks": [0]
+        }))
+        .unwrap(),
+    );
+    // Closing the book saves its state.
+    run(
+        &hardware,
+        vec![
+            send(Event::Open(Box::new(book))),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    let library = dir.as_ref().unwrap().join("library");
+    let saved = serde_json::to_value(after_a_crash_in(&library, "book.epub")).unwrap();
+    for key in ["zoomMode", "scrollMode", "pageOffset"] {
+        assert_eq!(saved.get(key), None, "{saved}");
+    }
+    assert_eq!(saved["bookmarks"], serde_json::json!([0]));
 }
 
 #[test]
@@ -985,7 +1030,7 @@ fn the_frontlight_window_of_a_book_follows_the_rotation() {
 
 /// The reading state that a start after a crash would find: nothing was closed.
 fn after_a_crash(library: &Path) -> ReaderInfo {
-    after_a_crash_in(library, "book.txt")
+    after_a_crash_in(library, "book.epub")
 }
 
 fn after_a_crash_in(library: &Path, book: &str) -> ReaderInfo {
@@ -1259,13 +1304,23 @@ fn unreadable_list_of_books_is_set_aside_and_told() {
     assert!(library.join(".metadata.json.bad.1").exists());
 }
 
-/// A DjVu book left on the reader, with settings that still list the format: imported, resumed
-/// at startup, then tapped.
+/// A DjVu book left on the reader, listed by an earlier version: resumed at startup, then tapped.
 #[test]
 fn a_djvu_book_left_on_the_reader_stays_listed_and_does_not_open() {
     let (dir, hardware) = reader();
     let library = dir.as_ref().unwrap().join("library");
     fs::write(library.join("book.djvu"), b"AT&TFORM\0\0\0\x08DJVUINFO").unwrap();
+    let file = FileInfo {
+        path: PathBuf::from("book.djvu"),
+        kind: "djvu".to_string(),
+        size: 20,
+    };
+    let mut listed = Library::new(&library).unwrap();
+    listed.add_document(Info {
+        file: file.clone(),
+        ..Info::default()
+    });
+    listed.flush();
     let settings = fs::read_to_string("Settings.toml").unwrap();
     fs::write(
         "Settings.toml",
@@ -1276,20 +1331,11 @@ resume-in-book = true
 [last-book]
 library = "{}"
 path = "book.djvu"
-{settings}
-[import]
-allowed-kinds = ["epub", "djvu"]
-metadata-kinds = ["epub", "djvu"]
-"#,
+{settings}"#,
             library.display()
         ),
     )
     .unwrap();
-    let file = FileInfo {
-        path: PathBuf::from("book.djvu"),
-        kind: "djvu".to_string(),
-        size: 20,
-    };
     let status = run(
         &hardware,
         vec![

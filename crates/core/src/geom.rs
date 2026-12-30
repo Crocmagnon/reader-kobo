@@ -22,13 +22,6 @@ impl Dir {
             Dir::West => Dir::East,
         }
     }
-
-    pub fn axis(self) -> Axis {
-        match self {
-            Dir::North | Dir::South => Axis::Vertical,
-            Dir::East | Dir::West => Axis::Horizontal,
-        }
-    }
 }
 
 impl fmt::Display for Dir {
@@ -68,23 +61,6 @@ impl fmt::Display for DiagDir {
             DiagDir::NorthEast => write!(f, "northeast"),
             DiagDir::SouthEast => write!(f, "southeast"),
             DiagDir::SouthWest => write!(f, "southwest"),
-        }
-    }
-}
-
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-pub enum Axis {
-    Horizontal,
-    Vertical,
-    Diagonal,
-}
-
-impl fmt::Display for Axis {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Axis::Horizontal => write!(f, "horizontal"),
-            Axis::Vertical => write!(f, "vertical"),
-            Axis::Diagonal => write!(f, "diagonal"),
         }
     }
 }

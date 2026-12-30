@@ -203,7 +203,6 @@ pub struct ImportSettings {
     pub startup_trigger: bool,
     pub sync_metadata: bool,
     pub metadata_kinds: FxHashSet<String>,
-    pub allowed_kinds: FxHashSet<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -303,7 +302,6 @@ pub struct ReaderSettings {
     #[serde(alias = "chapter-page-count-extra-files")]
     pub chapter_endpoint_lookahead_files: usize,
     pub idle_pagination: bool,
-    pub continuous_fit_to_width: bool,
     pub ignore_document_css: bool,
     pub dithered_kinds: FxHashSet<String>,
     pub paragraph_breaker: ParagraphBreakerSettings,
@@ -438,7 +436,6 @@ impl Default for ReaderSettings {
             line_height: DEFAULT_LINE_HEIGHT,
             chapter_endpoint_lookahead_files: 3,
             idle_pagination: true,
-            continuous_fit_to_width: true,
             ignore_document_css: false,
             dithered_kinds: ["cbz", "png", "jpg", "jpeg"]
                 .iter()
@@ -458,10 +455,6 @@ impl Default for ImportSettings {
             startup_trigger: true,
             sync_metadata: true,
             metadata_kinds: ["epub", "pdf"].iter().map(|k| k.to_string()).collect(),
-            allowed_kinds: ["pdf", "epub", "fb2", "txt", "xps", "oxps", "mobi", "cbz"]
-                .iter()
-                .map(|k| k.to_string())
-                .collect(),
         }
     }
 }
@@ -689,6 +682,31 @@ mod tests {
         );
         let saved = toml::to_string(&settings).unwrap();
         for key in ["themes", "css-styles", "line-height-gradient"] {
+            assert!(!saved.contains(key), "{saved}");
+        }
+    }
+
+    #[test]
+    fn allowed_kinds_of_an_earlier_version_load_and_are_forgotten() {
+        let dir = crate::reader_hub::test_support::TempDir::new("settings-allowed-kinds");
+        let path = dir.join("Settings.toml");
+        std::fs::write(
+            &path,
+            "auto-suspend = 12.0\n\n\
+             [reader]\nfont-size = 14.0\ncontinuous-fit-to-width = false\n\n\
+             [import]\nstartup-trigger = false\nallowed-kinds = [\"pdf\", \"cbz\", \"epub\"]\n",
+        )
+        .unwrap();
+        let (settings, message) = load_settings(&path).unwrap();
+        assert_eq!(message, None);
+        assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
+        assert_eq!(
+            (settings.auto_suspend, settings.reader.font_size),
+            (12.0, 14.0)
+        );
+        assert!(!settings.import.startup_trigger);
+        let saved = toml::to_string(&settings).unwrap();
+        for key in ["allowed-kinds", "continuous-fit-to-width"] {
             assert!(!saved.contains(key), "{saved}");
         }
     }

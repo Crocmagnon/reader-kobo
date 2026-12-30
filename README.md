@@ -83,8 +83,8 @@ The settings are read from `Settings.toml`: edit it when reader-kobo is not runn
 
 ## Inherited from Plato
 
-- Formats: PDF, CBZ, FB2, MOBI, XPS and TXT via [MuPDF](https://mupdf.com/index.html); EPUB through a built-in renderer.
-- Reader: margin cropping, continuous fit-to-width zoom, rotation, contrast, annotations, highlights and bookmarks, dictionaries, one layout for all books, page scrubber, cover view in the library.
+- Books: EPUB only, through a built-in renderer.
+- Reader: rotation, contrast, annotations, highlights and bookmarks, dictionaries, one layout for all books, page scrubber, cover view in the library.
 
 ## Documentation
 
