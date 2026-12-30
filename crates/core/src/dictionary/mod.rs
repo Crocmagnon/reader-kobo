@@ -80,14 +80,6 @@ impl Dictionary {
     pub fn short_name(&mut self) -> Result<String, errors::DictError> {
         self.metadata("short")
     }
-
-    /// Get the URL.
-    ///
-    /// This returns the URL of a dictionary. This corresponds to the
-    /// value passed to the `-u` option of `dictfmt`.
-    pub fn url(&mut self) -> Result<String, errors::DictError> {
-        self.metadata("url")
-    }
 }
 
 /// Load dictionary from given paths

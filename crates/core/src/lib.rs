@@ -24,16 +24,7 @@ pub mod font;
 pub mod context;
 pub mod notices;
 pub mod gesture;
-#[cfg(feature = "page-profiling")]
-pub mod tap_profile;
 
 pub use anyhow;
-pub use fxhash;
 pub use chrono;
-pub use globset;
-pub use walkdir;
-pub use rand_core;
-pub use rand_xoshiro;
-pub use serde;
-pub use serde_json;
 pub use png;

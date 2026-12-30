@@ -15,7 +15,6 @@ pub type HbTag = u32;
 pub type HbScript = libc::c_uint;
 pub type HbBool = libc::c_int;
 
-pub enum HbLanguage {}
 pub enum HbBuffer {}
 pub enum HbFont {}
 
@@ -35,8 +34,6 @@ extern "C" {
     pub fn hb_buffer_get_length(buf: *mut HbBuffer) -> libc::c_uint;
     pub fn hb_buffer_get_glyph_infos(buf: *mut HbBuffer, len: *mut libc::c_uint) -> *mut HbGlyphInfo;
     pub fn hb_buffer_get_glyph_positions(buf: *mut HbBuffer, len: *mut libc::c_uint) -> *mut HbGlyphPosition;
-    pub fn hb_buffer_get_direction(buf: *const HbBuffer) -> HbDirection;
-    pub fn hb_buffer_get_language(buf: *const HbBuffer) -> *const HbLanguage;
     pub fn hb_buffer_get_script(buf: *const HbBuffer) -> HbScript;
 }
 

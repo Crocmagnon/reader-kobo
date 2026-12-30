@@ -45,7 +45,7 @@ These measurements cover different intervals. Layout time, raster time, framebuf
 | Point 7, persistent layout cache | *Crown-Shy* chapter 3 opening-to-first-page-submitted fell from **1.61 s cold to 0.50 s cached**. *Havana* fell from **3.67 s cold to 1.44 s**, then **0.91 s**, on cached reopenings. | Large measured reopening benefit. These intervals end at framebuffer submission, before physical refresh. |
 | Point 8, glyph bitmap cache | On matched Kobo pages, *Less* raster medians were **114 ms cached versus 166 ms uncached**; *Crown-Shy* was **106 ms versus 161 ms**. | About 52–54 ms and 31–34% less raster time per page. Frame-submission intervals changed little, and the user did not perceive a clear difference. |
 
-The initial Mac CPU sample put roughly two-thirds of samples inside `Font::plan` and its callees, motivating point 3. That was a host sample, not a Kobo timing breakdown. Profiling builds and reproduction notes are in [EPUB_LAYOUT_PROFILING.md](EPUB_LAYOUT_PROFILING.md), [PREFETCH_PROFILING.md](PREFETCH_PROFILING.md), and [RASTER_PROFILING.md](RASTER_PROFILING.md).
+The initial Mac CPU sample put roughly two-thirds of samples inside `Font::plan` and its callees, motivating point 3. That was a host sample, not a Kobo timing breakdown. The profiling builds and their reproduction notes have since been removed (#206).
 
 ### Cold opening and the chapter counter
 

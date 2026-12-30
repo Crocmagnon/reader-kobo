@@ -262,12 +262,6 @@ impl PartialEq for ZoomMode {
 
 impl Eq for ZoomMode {}
 
-impl ReaderInfo {
-    pub fn progress(&self) -> f32 {
-        (self.current_page / self.pages_count) as f32
-    }
-}
-
 impl Default for ReaderInfo {
     fn default() -> Self {
         ReaderInfo {
@@ -429,14 +423,6 @@ impl Info {
         }
 
         &self.title[start..]
-    }
-
-    pub fn label(&self) -> String {
-        if !self.author.is_empty() {
-            format!("{} · {}", self.title(), self.author)
-        } else {
-            self.title()
-        }
     }
 }
 

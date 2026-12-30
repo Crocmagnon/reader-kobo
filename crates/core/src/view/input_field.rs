@@ -158,26 +158,6 @@ impl InputField {
         }
     }
 
-    fn extremum_move(&mut self, dir: LinearDir) {
-        match dir {
-            LinearDir::Backward => self.cursor = 0,
-            LinearDir::Forward => self.cursor = self.text.len(),
-        }
-    }
-
-    fn extremum_delete(&mut self, dir: LinearDir) {
-        match dir {
-            LinearDir::Backward => {
-                self.text.drain(0..self.cursor);
-                self.cursor = 0;
-            },
-            LinearDir::Forward => {
-                let len = self.text.len();
-                self.text.drain(self.cursor..len);
-            },
-        }
-    }
-
     fn index_from_position(&self, position: Point, fonts: &mut Fonts) -> usize {
         if self.text.is_empty() {
             return 0;
@@ -241,14 +221,12 @@ impl View for InputField {
                         match target {
                             TextKind::Char => self.char_move(dir),
                             TextKind::Word => self.word_move(dir),
-                            TextKind::Extremum => self.extremum_move(dir),
                         }
                     },
                     KeyboardEvent::Delete { target, dir } => {
                         match target {
                             TextKind::Char => self.char_delete(dir),
                             TextKind::Word => self.word_delete(dir),
-                            TextKind::Extremum => self.extremum_delete(dir),
                         }
                     },
                     KeyboardEvent::Submit => {

@@ -181,8 +181,6 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                 }
             },
             DeviceEvent::Finger { status: FingerStatus::Up, position, id, .. } => {
-                #[cfg(feature = "page-profiling")]
-                let released = std::time::Instant::now();
                 let mut ct = contacts.lock().unwrap();
                 let mut sg = segments.lock().unwrap();
                 if let Some(mut ts) = ct.remove(&id) {
@@ -195,12 +193,6 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                     let len = sg.len();
                     if len == 1 {
                         let gesture = interpret_segment(&sg.pop().unwrap(), tap_jitter);
-                        #[cfg(feature = "page-profiling")]
-                        let event = match gesture {
-                            GestureEvent::Tap(point) => Event::ProfileTap(point, released),
-                            _ => Event::Gesture(gesture),
-                        };
-                        #[cfg(not(feature = "page-profiling"))]
                         let event = Event::Gesture(gesture);
                         ty.send(event).ok();
                     } else if len == 2 {

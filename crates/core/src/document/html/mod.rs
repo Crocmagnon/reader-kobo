@@ -117,11 +117,6 @@ impl HtmlDocument {
         self.pages.clear();
     }
 
-    pub fn set_font_size(&mut self, font_size: f32) {
-        self.engine.set_font_size(font_size);
-        self.pages.clear();
-    }
-
     pub fn set_viewer_stylesheet<P: AsRef<Path>>(&mut self, path: P) {
         self.viewer_stylesheet = path.as_ref().to_path_buf();
         self.pages.clear();
@@ -259,23 +254,11 @@ impl HtmlDocument {
         pages
     }
 
-    pub fn categories(&self) -> Option<String> {
-        None
-    }
-
-    pub fn description(&self) -> Option<String> {
-        self.metadata("description")
-    }
-
     pub fn language(&self) -> Option<String> {
         self.content.root()
             .find("html")
             .and_then(|html| html.attribute("xml:lang"))
             .map(String::from)
-    }
-
-    pub fn year(&self) -> Option<String> {
-        self.metadata("date").map(|s| s.chars().take(4).collect())
     }
 }
 

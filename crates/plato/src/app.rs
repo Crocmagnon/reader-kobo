@@ -340,12 +340,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
         }
         platform.next_event(&rx, view.as_ref(), sleep.stage(), &mut context)
     }) {
-        #[cfg(feature = "page-profiling")]
-        let (evt, _tap) = if let Event::ProfileTap(point, released) = evt {
-            (Event::Gesture(GestureEvent::Tap(point)), Some(plato_core::tap_profile::Tap::begin(released)))
-        } else {
-            (evt, None)
-        };
         reader_hub::on_app_event(&evt, view.as_mut(), &tx, &mut rq, &mut context);
         match evt {
             Event::Device(de) => {
@@ -967,8 +961,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
             },
         }
 
-        #[cfg(feature = "page-profiling")]
-        plato_core::tap_profile::point("event handled");
         reader_hub::show_question(view.as_mut(), &mut rq, &mut context);
         notification::update(view.as_mut(), &tx, &mut rq, &mut context);
         process_render_queue(view.as_ref(), &mut rq, &mut context, &mut updating);

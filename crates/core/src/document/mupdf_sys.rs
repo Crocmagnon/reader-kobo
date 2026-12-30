@@ -2,37 +2,15 @@
 
 use std::mem;
 
-pub const FZ_MAX_COLORS: usize = 32;
 pub const FZ_VERSION: &str = "1.27.0";
 
 pub const FZ_META_INFO_AUTHOR: &str = "info:Author";
 pub const FZ_META_INFO_TITLE: &str = "info:Title";
 
-pub const FZ_TEXT_PRESERVE_LIGATURES: libc::c_int = 1;
-pub const FZ_TEXT_PRESERVE_WHITESPACE: libc::c_int = 2;
 pub const FZ_TEXT_PRESERVE_IMAGES: libc::c_int = 4;
-pub const FZ_TEXT_INHIBIT_SPACES: libc::c_int = 8;
-pub const FZ_TEXT_DEHYPHENATE: libc::c_int = 16;
-pub const FZ_TEXT_PRESERVE_SPANS: libc::c_int = 32;
-pub const FZ_TEXT_CLIP: libc::c_int = 64;
-pub const FZ_TEXT_CLIP_RECT: libc::c_int = 1<<17;
-pub const FZ_TEXT_COLLECT_STRUCTURE: libc::c_int = 256;
-pub const FZ_TEXT_COLLECT_VECTORS: libc::c_int = 1024;
-pub const FZ_TEXT_ACCURATE_BBOXES: libc::c_int = 512;
-pub const FZ_TEXT_ACCURATE_ASCENDERS: libc::c_int = 1<<18;
-pub const FZ_TEXT_ACCURATE_SIDE_BEARINGS: libc::c_int = 1<<19;
-pub const FZ_TEXT_IGNORE_ACTUALTEXT: libc::c_int = 2048;
-pub const FZ_TEXT_SEGMENT: libc::c_int = 4096;
-pub const FZ_TEXT_PARAGRAPH_BREAK: libc::c_int = 8192;
-pub const FZ_TEXT_TABLE_HUNT: libc::c_int = 16384;
-pub const FZ_TEXT_USE_CID_FOR_UNKNOWN_UNICODE: libc::c_int = 128;
-pub const FZ_TEXT_USE_GID_FOR_UNKNOWN_UNICODE: libc::c_int = 65536;
 
 pub const FZ_PAGE_BLOCK_TEXT: libc::c_int = 0;
 pub const FZ_PAGE_BLOCK_IMAGE: libc::c_int = 1;
-pub const FZ_PAGE_BLOCK_STRUCT: libc::c_int = 2;
-pub const FZ_PAGE_BLOCK_VECTOR: libc::c_int = 3;
-pub const FZ_PAGE_BLOCK_GRID: libc::c_int = 4;
 
 pub const CACHE_SIZE: libc::size_t = 32 * 1024 * 1024;
 
@@ -41,12 +19,10 @@ pub enum FzDocument {}
 pub enum FzStream {}
 pub enum FzPool {}
 pub enum FzPage {}
-pub enum FzDevice {}
 pub enum FzFont {}
 pub enum FzColorspace {}
 pub enum FzAllocContext {}
 pub enum FzLocksContext {}
-pub enum FzCookie {}
 pub enum FzStoreDropFn {}
 pub enum FzStoreDroppableFn {}
 pub enum FzLinkSetRectFn {}
@@ -75,7 +51,6 @@ extern "C" {
     pub fn mp_count_pages(ctx: *mut FzContext, doc: *mut FzDocument) -> libc::c_int;
     pub fn mp_page_number_from_location(ctx: *mut FzContext, doc: *mut FzDocument, loc: FzLocation) -> libc::c_int;
     pub fn fz_lookup_metadata(ctx: *mut FzContext, doc: *mut FzDocument, key: *const libc::c_char, buf: *mut libc::c_char, size: libc::c_int) -> libc::c_int;
-    pub fn fz_needs_password(ctx: *mut FzContext, doc: *mut FzDocument) -> libc::c_int;
     pub fn fz_is_document_reflowable(ctx: *mut FzContext, doc: *mut FzDocument) -> libc::c_int;
     pub fn fz_layout_document(ctx: *mut FzContext, doc: *mut FzDocument, w: libc::c_float, h: libc::c_float, em: libc::c_float);
     pub fn mp_load_outline(ctx: *mut FzContext, doc: *mut FzDocument) -> *mut FzOutline;
@@ -84,24 +59,17 @@ extern "C" {
     pub fn fz_device_gray(ctx: *mut FzContext) -> *mut FzColorspace;
     pub fn fz_scale(sx: libc::c_float, sy: libc::c_float) -> FzMatrix;
     pub fn mp_new_pixmap_from_page(ctx: *mut FzContext, page: *mut FzPage, mat: FzMatrix, cs: *mut FzColorspace, alpha: libc::c_int) -> *mut FzPixmap;
-    pub fn fz_set_pixmap_resolution(ctx: *mut FzContext, pix: *mut FzPixmap, xres: libc::c_int, yres: libc::c_int);
     pub fn fz_drop_pixmap(ctx: *mut FzContext, pixmap: *mut FzPixmap);
     pub fn mp_load_page(ctx: *mut FzContext, doc: *mut FzDocument, page_idx: libc::c_int) -> *mut FzPage;
     pub fn fz_drop_page(ctx: *mut FzContext, page: *mut FzPage);
     pub fn mp_bound_page(ctx: *mut FzContext, page: *mut FzPage) -> FzRect;
-    pub fn fz_run_page(ctx: *mut FzContext, page: *mut FzPage, dev: *mut FzDevice, mat: FzMatrix, cookie: *mut FzCookie);
     pub fn mp_load_links(ctx: *mut FzContext, page: *mut FzPage) -> *mut FzLink;
     pub fn fz_drop_link(ctx: *mut FzContext, link: *mut FzLink);
     pub fn fz_resolve_link_dest(ctx: *mut FzContext, doc: *mut FzDocument, uri: *const libc::c_char) -> FzLinkDest;
     pub fn mp_new_stext_page_from_page(ctx: *mut FzContext, page: *mut FzPage, options: *const FzTextOptions) -> *mut FzTextPage;
     pub fn fz_drop_stext_page(ctx: *mut FzContext, tp: *mut FzTextPage);
-    pub fn fz_new_bbox_device(ctx: *mut FzContext, rect: *mut FzRect) -> *mut FzDevice;
-    pub fn fz_close_device(ctx: *mut FzContext, dev: *mut FzDevice);
-    pub fn fz_drop_device(ctx: *mut FzContext, dev: *mut FzDevice);
     pub fn fz_union_rect(a: FzRect, b: FzRect) -> FzRect;
     pub fn fz_rect_from_quad(q: FzQuad) -> FzRect;
-    pub fn fz_runetochar(buf: *mut u8, rune: libc::c_int) -> libc::c_int;
-    pub static fz_identity: FzMatrix;
 }
 
 #[repr(C)]

@@ -63,16 +63,6 @@ lookahead waits for queue capacity while foreground submissions remain
 nonblocking. Deleting, moving or renaming a book in reader-kobo removes its old
 cache directory.
 
-The main Kobo binary built with `prefetch-profiling` logs `open-start`,
-`open-ready`, `layout-cache-miss`, `layout-cache-hit`, `layout-cache-built`, and
-`layout-cache-written` as `PREFETCH_PROFILE` lines in `.adds/reader-kobo/info.log`.
-For a cold opening, `layout-cache-built layout_ms` records full pagination.
-On the next opening with the same settings, `layout-cache-hit read_ms` records
-cache lookup and decompression. `open-ready open_ms` includes the rest of
-reader construction. The existing deferred-build log provides a reference for
-render queue and framebuffer submission timings, but it does not time the
-earlier book-opening work from the tap.
-
 ## Background EPUB pagination
 
 The reader setting `idle-pagination` defaults to true. When a matching

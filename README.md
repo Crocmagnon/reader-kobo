@@ -90,4 +90,4 @@ The settings are read from `Settings.toml`: edit it when reader-kobo is not runn
 ## Documentation
 
 - [User manual](doc/MANUAL.md), [navigation](doc/NAVIGATION.md), [library](doc/LIBRARY.md), [CSS tweaks](doc/CSS_TWEAKS.md).
-- Development: [build guide](doc/BUILD.md); [installing a build and reading the logs over SSH](doc/SSH.md); profiling of [EPUB layout](notes/EPUB_LAYOUT_PROFILING.md), [prefetch](notes/PREFETCH_PROFILING.md), [glyph rasterization](notes/RASTER_PROFILING.md) and [tap-to-display timing](doc/PAGE_PROFILING.md); the [EPUB layout cache](notes/LAYOUT_CACHE.md) and [line spacing](notes/SPACING.md) notes.
+- Development: [build guide](doc/BUILD.md); [installing a build and reading the logs over SSH](doc/SSH.md); the [EPUB layout cache](notes/LAYOUT_CACHE.md) and [line spacing](notes/SPACING.md) notes.

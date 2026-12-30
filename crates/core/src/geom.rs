@@ -206,7 +206,6 @@ pub enum CornerSpec {
     North(i32),
     East(i32),
     South(i32),
-    West(i32),
     Detailed {
         north_west: i32,
         north_east: i32,
@@ -569,10 +568,6 @@ impl Rectangle {
         }
     }
 
-    pub fn diag2(&self) -> u32 {
-        self.min.dist2(self.max)
-    }
-
     pub fn includes(&self, pt: Point) -> bool {
         self.min.x <= pt.x && pt.x < self.max.x &&
         self.min.y <= pt.y && pt.y < self.max.y
@@ -606,30 +601,6 @@ impl Rectangle {
             (self.min.x - rect.max.x) <= dmin
         } else {
             false
-        }
-    }
-
-    pub fn touches(&self, rect: &Rectangle) -> bool {
-        ((self.min.x == rect.max.x || self.max.x == rect.min.x ||
-          self.min.x == rect.min.x || self.max.x == rect.max.x) &&
-         (self.max.y >= rect.min.y && self.min.y <= rect.max.y)) ||
-        ((self.min.y == rect.max.y || self.max.y == rect.min.y ||
-          self.min.y == rect.min.y || self.max.y == rect.max.y) &&
-         (self.max.x >= rect.min.x && self.min.x <= rect.max.x))
-    }
-
-    pub fn merge(&mut self, pt: Point) {
-        if pt.x < self.min.x {
-            self.min.x = pt.x;
-        }
-        if pt.x >= self.max.x {
-            self.max.x = pt.x + 1;
-        }
-        if pt.y < self.min.y {
-            self.min.y = pt.y;
-        }
-        if pt.y >= self.max.y {
-            self.max.y = pt.y + 1;
         }
     }
 
@@ -674,25 +645,8 @@ impl Rectangle {
     }
 
     #[inline]
-    pub fn ratio(&self) -> f32 {
-        self.width() as f32 / self.height() as f32
-    }
-
-    #[inline]
-    pub fn area(&self) -> u32 {
-        self.width() * self.height()
-    }
-
-    #[inline]
     pub fn center(&self) -> Point {
         (self.min + self.max) / 2
-    }
-
-    pub fn grow(&mut self, edges: &Edge) {
-        self.min.x -= edges.left;
-        self.min.y -= edges.top;
-        self.max.x += edges.right;
-        self.max.y += edges.bottom;
     }
 
     pub fn shrink(&mut self, edges: &Edge) {
@@ -1132,10 +1086,6 @@ pub struct Boundary {
 }
 
 impl Boundary {
-    pub fn new(min: Vec2, max: Vec2) -> Boundary {
-        Boundary { min, max }
-    }
-
     pub fn to_rect(&self) -> Rectangle {
         Rectangle {
             min: Point::new(self.min.x.floor() as i32, self.min.y.floor() as i32),

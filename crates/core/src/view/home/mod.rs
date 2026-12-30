@@ -1317,10 +1317,6 @@ impl View for Home {
                 }
                 true
             },
-            Event::Show(ViewId::Keyboard) => {
-                self.toggle_keyboard(true, true, None, hub, rq, context);
-                true
-            },
             Event::Toggle(ViewId::GoToPage) => {
                 self.toggle_go_to_page(None, hub, rq, context);
                 true

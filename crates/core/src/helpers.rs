@@ -136,14 +136,6 @@ pub fn save_json<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> wher
        .with_context(|| format!("can't write to file {}", path.as_ref().display()))
 }
 
-pub fn load_toml<T, P: AsRef<Path>>(path: P) -> Result<T, Error> where for<'a> T: Deserialize<'a> {
-    let s = fs::read_to_string(path.as_ref())
-               .with_context(|| format!("can't read file {}", path.as_ref().display()))?;
-    toml::from_str(&s)
-         .with_context(|| format!("cen't parse TOML from {}", path.as_ref().display()))
-         .map_err(Into::into)
-}
-
 pub fn save_toml<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> where T: Serialize {
     let s = toml::to_string(data)
                  .context("can't convert to TOML format")?;

@@ -102,14 +102,11 @@ pub const WHITE: Color = GRAY15;
 
 pub const TEXT_NORMAL: [Color; 3] = [WHITE, BLACK, GRAY08];
 pub const TEXT_BUMP_SMALL: [Color; 3] = [GRAY14, BLACK, GRAY07];
-pub const TEXT_BUMP_LARGE: [Color; 3] = [GRAY11, BLACK, BLACK];
 
-pub const TEXT_INVERTED_SOFT: [Color; 3] = [GRAY05, WHITE, WHITE];
 pub const TEXT_INVERTED_HARD: [Color; 3] = [BLACK, WHITE, GRAY06];
 
 pub const SEPARATOR_NORMAL: Color = GRAY10;
 
 pub const KEYBOARD_BG: Color = GRAY12;
 pub const BATTERY_FILL: Color = GRAY12;
-pub const READING_PROGRESS: Color = GRAY07;
 

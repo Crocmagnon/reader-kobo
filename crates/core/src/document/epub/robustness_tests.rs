@@ -192,7 +192,7 @@ impl Random {
 
 fn exercise(doc: &mut EpubDocument) {
     (doc.title(), doc.author(), doc.year(), doc.publisher(), doc.language());
-    (doc.series(), doc.categories(), doc.description(), doc.preview_pixmap(60.0, 80.0, 1));
+    (doc.series(), doc.categories(), doc.preview_pixmap(60.0, 80.0, 1));
     read(doc, 8);
     let toc = doc.toc().unwrap_or_default();
     if let Some(offset) = doc.resolve_location(Location::Exact(0)) {

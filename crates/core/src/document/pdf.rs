@@ -154,10 +154,6 @@ impl PdfDocument {
             vec
         }
     }
-
-    pub fn is_protected(&self) -> bool {
-        unsafe { fz_needs_password(self.ctx.0, self.doc) == 1 }
-    }
 }
 
 impl Document for PdfDocument {
@@ -506,36 +502,11 @@ impl<'a> PdfPage<'a> {
         }
     }
 
-    pub fn boundary_box(&self) -> Option<Boundary> {
-        unsafe {
-            let mut rect = FzRect::default();
-            let dev = fz_new_bbox_device(self.ctx.0, &mut rect);
-            if dev.is_null() {
-                None
-            } else {
-                fz_run_page(self.ctx.0, self.page, dev, fz_identity, ptr::null_mut());
-                fz_close_device(self.ctx.0, dev);
-                fz_drop_device(self.ctx.0, dev);
-                Some(rect.into())
-            }
-        }
-    }
-
     pub fn dims(&self) -> (f32, f32) {
         unsafe {
             let bounds = mp_bound_page(self.ctx.0, self.page);
             ((bounds.x1 - bounds.x0) as f32, (bounds.y1 - bounds.y0) as f32)
         }
-    }
-
-    pub fn width(&self) -> f32 {
-        let (width, _) = self.dims();
-        width
-    }
-
-    pub fn height(&self) -> f32 {
-        let (_, height) = self.dims();
-        height
     }
 }
 

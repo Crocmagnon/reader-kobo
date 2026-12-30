@@ -87,7 +87,6 @@ pub const BORDER_RADIUS_LARGE: f32 = 12.0;
 // On the *Aura ONE*, the height is exactly `2 * sb + 10 * bb`.
 pub const SMALL_BAR_HEIGHT: f32 = 111.0; // luu 121.0;
 pub const BIG_BAR_HEIGHT: f32 = 165.0; // 163.0;
-pub const MENU_HEIGHT: f32 = 121.0;
 
 pub const CLOSE_IGNITION_DELAY: Duration = Duration::from_millis(150);
 
@@ -301,12 +300,8 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
         }
         let uncovered = if mode == UpdateMode::Full && ids.is_empty() { bgs.clone() } else { Vec::new() };
 
-        #[cfg(feature = "page-profiling")]
-        let profile = crate::tap_profile::stage("view drawing");
         render(view, wait, &ids, &mut rects, &mut bgs,
                context.fb.as_mut(), &mut context.fonts, updating);
-        #[cfg(feature = "page-profiling")]
-        drop(profile);
 
         if !uncovered.is_empty() {
             rects = uncovering_updates(&uncovered, &rects, context.fb.inverted());
@@ -338,27 +333,7 @@ fn uncovering_updates(uncovered: &[Rectangle], drawn: &[Rectangle], inverted: bo
 }
 
 fn submit_update(fb: &mut dyn Framebuffer, rect: &Rectangle, mode: UpdateMode) -> anyhow::Result<u32> {
-    #[cfg(feature = "page-profiling")]
-    if crate::tap_profile::is_page_turn() {
-        crate::tap_profile::point(match mode {
-            UpdateMode::Partial => "partial panel submit start",
-            UpdateMode::Full => "full panel submit start",
-            _ => "GUI panel submit start",
-        });
-    }
     let submitted = fb.update(rect, mode);
-    #[cfg(feature = "prefetch-profiling")]
-    if submitted.is_ok() {
-        tracing::info!(target: "plato_prefetch", stage = "frame-submitted", mode = ?mode, rect = ?rect);
-    }
-    #[cfg(feature = "page-profiling")]
-    if submitted.is_ok() && crate::tap_profile::is_page_turn() {
-        crate::tap_profile::point(match mode {
-            UpdateMode::Partial => "partial panel submitted",
-            UpdateMode::Full => "full panel submitted",
-            _ => "GUI panel submitted",
-        });
-    }
     submitted
 }
 
@@ -383,8 +358,6 @@ fn protected_refresh(fb: &mut dyn Framebuffer, light: &mut dyn Frontlight, rect:
     // Also restore on submission or wait failure, unless the panel already settled.
     restore();
     match result {
-        #[cfg(feature = "page-profiling")]
-        Ok(_) if crate::tap_profile::is_page_turn() => crate::tap_profile::point("full display complete"),
         Ok(_) => (),
         Err(error) => eprintln!("Can't update {rect}: {error:#}."),
     }
@@ -430,8 +403,6 @@ pub fn wait_for_all(updating: &mut Vec<UpdateData>, context: &mut Context) {
 pub enum Event {
     Device(DeviceEvent),
     Gesture(GestureEvent),
-    #[cfg(feature = "page-profiling")]
-    ProfileTap(crate::geom::Point, Instant),
     Keyboard(KeyboardEvent),
     Key(KeyKind),
     Open(Box<Info>),
@@ -457,7 +428,6 @@ pub enum Event {
     ResultsPage(CycleDir),
     GoTo(usize),
     GoToLocation(Location),
-    ResultsGoTo(usize),
     CropMargins(Box<Margin>),
     Chapter(CycleDir),
     SelectDirectory(PathBuf),
@@ -484,8 +454,6 @@ pub enum Event {
     Show(ViewId),
     Close(ViewId),
     CloseSub(ViewId),
-    Search(String),
-    SearchResult(usize, Vec<Boundary>),
     SearchHit(Id, crate::view::reader::search_results::Hit, Vec<Boundary>),
     SearchFinished(Id),
     ShowSearchResults,
@@ -494,12 +462,9 @@ pub enum Event {
     CloseListSearch,
     OpenSearchHit(usize),
     ReaderHub(crate::reader_hub::worker::Notice),
-    EndOfSearch,
-    Finished,
     ClockTick,
     BatteryTick,
     ToggleFrontlight,
-    Load(PathBuf),
     CheckBattery,
     /// Time to read the radio's state and apply the idle rule.
     WifiPoll,
@@ -516,7 +481,6 @@ pub enum Event {
     Cancel,
     Reseed,
     Back,
-    Quit,
     WakeUp,
 }
 
@@ -532,8 +496,6 @@ pub enum AppCmd {
 
 #[derive(Debug, Copy, Clone, Hash, Eq, PartialEq)]
 pub enum ViewId {
-    Home,
-    Reader,
     SortMenu,
     MainMenu,
     TitleMenu,
@@ -546,13 +508,11 @@ pub enum ViewId {
     InputHistoryMenu,
     KeyboardLayoutMenu,
     Frontlight,
-    Dictionary,
     TextAlignMenu,
     FontFamilyMenu,
     MarginWidthMenu,
     ContrastExponentMenu,
     ContrastGrayMenu,
-    DirectoryMenu,
     BookMenu,
     LibraryMenu,
     PageMenu,
@@ -581,13 +541,11 @@ pub enum ViewId {
     SearchBar,
     AddressBar,
     AddressBarInput,
-    Keyboard,
     AboutDialog,
     UpdateDialog,
     PositionDialog,
     ShareDialog,
     MarginCropper,
-    TopBottomBars,
     TableOfContents,
     SubMenu(u8),
     Scrubber,
@@ -654,7 +612,6 @@ pub enum KeyboardEvent {
 pub enum TextKind {
     Char,
     Word,
-    Extremum,
 }
 
 #[derive(Debug, Clone)]
@@ -690,7 +647,6 @@ pub enum EntryId {
     Remove(PathBuf),
     CopyTo(PathBuf, usize),
     MoveTo(PathBuf, usize),
-    AddDirectory(PathBuf),
     SelectDirectory(PathBuf),
     SetStatus(PathBuf, SimpleStatus),
     SearchAuthor(String),

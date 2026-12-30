@@ -259,10 +259,6 @@ impl<'a> NodeRef<'a> {
         self.node.first_child.map(|id| self.tree.get(id))
     }
 
-    pub fn last_child(&self) -> Option<Self> {
-        self.node.last_child.map(|id| self.tree.get(id))
-    }
-
     pub fn ancestors(&self) -> Ancestors<'a> {
         Ancestors {
             next: self.parent(),

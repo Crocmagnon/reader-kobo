@@ -3,7 +3,7 @@
 use std::mem;
 use std::fs::File;
 use std::os::unix::io::AsRawFd;
-use anyhow::{Error, Context};
+use anyhow::Error;
 use nix::{ioctl_read_bad, ioctl_write_ptr_bad};
 
 ioctl_read_bad!(read_variable_screen_info, FBIOGET_VSCREENINFO, VarScreenInfo);
