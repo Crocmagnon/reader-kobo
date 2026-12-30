@@ -1,5 +1,5 @@
 use std::fs::{self, File};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
 use std::str::FromStr;
 use std::time::{SystemTime, Duration};
 use std::path::{PathBuf, Path};
@@ -26,15 +26,15 @@ pub const LAYOUT_CACHE_DIRNAME: &str = ".layout-cache";
 pub const THUMBNAIL_PREVIEWS_DIRNAME: &str = ".thumbnail-cache";
 
 /// Libraries are loaded from many places, the sync's included: the main loop asks here.
-static LIST_SET_ASIDE: AtomicBool = AtomicBool::new(false);
+static LIST_SET_ASIDE: Mutex<Option<String>> = Mutex::new(None);
 
-/// Whether a list of books was set aside as unreadable since the last call.
-pub fn take_list_set_aside() -> bool {
-    LIST_SET_ASIDE.swap(false, Ordering::Relaxed)
+/// The new name of the last list of books set aside as unreadable since the last call.
+pub fn take_list_set_aside() -> Option<String> {
+    LIST_SET_ASIDE.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 fn load_reading_state(path: &Path) -> Result<Option<ReaderInfo>, IoError> {
-    load_or_set_aside(path, on_trial(), |bytes| serde_json::from_slice(bytes))
+    load_or_set_aside(path, on_trial(), |bytes| serde_json::from_slice(bytes)).map(Result::ok)
 }
 
 pub struct Library {
@@ -75,9 +75,10 @@ impl Library {
         let mut db;
         if mode == LibraryMode::Database {
             match load_or_set_aside(&path, on_trial(), |bytes| serde_json::from_slice::<IndexMap<Fp, Info, FxBuildHasher>>(bytes)) {
-                Ok(Some(v)) => db = v,
-                Ok(None) => {
-                    LIST_SET_ASIDE.store(true, Ordering::Relaxed);
+                Ok(Ok(v)) => db = v,
+                Ok(Err(bad)) => {
+                    let name = bad.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    *LIST_SET_ASIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
                     db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
                 },
                 Err(e) if e.kind() == ErrorKind::NotFound => {

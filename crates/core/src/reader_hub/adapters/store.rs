@@ -14,7 +14,7 @@ pub struct JsonFileStore {
 
 impl StateStore for JsonFileStore {
     /// The default state when the file is missing or unreadable; an unreadable file is kept
-    /// aside as `<name>.bad`, not overwritten by the next save.
+    /// aside as `<name>.bad` (or the next free name), not overwritten by the next save.
     fn load(&self) -> ClientState {
         let parse = |bytes: &[u8]| {
             eprintln!("reader-hub: state loaded, {} bytes", bytes.len());

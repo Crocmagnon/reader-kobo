@@ -137,8 +137,8 @@ pub fn update(view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mu
         context.notices.clear();
         return;
     }
-    if take_list_set_aside() {
-        context.notices.push("Liste des livres illisible, gardée dans .metadata.json.bad".to_string());
+    if let Some(name) = take_list_set_aside() {
+        context.notices.push(format!("Liste des livres illisible, gardée dans {name}"));
     }
     if context.notices.advance(Instant::now()) {
         let hub = hub.clone();

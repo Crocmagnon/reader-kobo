@@ -98,30 +98,35 @@ pub fn write_atomic<P: AsRef<Path>>(path: P, bytes: &[u8]) -> io::Result<()> {
     })
 }
 
-/// Loads `path` with `parse`. A content that `parse` refuses is moved to `<name>.bad`, for the
-/// next save not to write over it: `None`. An error means the file is still in place and must
-/// not be replaced. With `keep`, refused content is such an error.
-pub fn load_or_set_aside<T, E: fmt::Display>(path: &Path, keep: bool, parse: impl FnOnce(&[u8]) -> Result<T, E>) -> io::Result<Option<T>> {
+/// Loads `path` with `parse`. A content that `parse` refuses is moved aside, for the next save
+/// not to write over it: the inner error holds its new path. An outer error means the file is
+/// still in place and must not be replaced. With `keep`, refused content is such an error.
+pub fn load_or_set_aside<T, E: fmt::Display>(path: &Path, keep: bool, parse: impl FnOnce(&[u8]) -> Result<T, E>) -> io::Result<Result<T, PathBuf>> {
     let bytes = fs::read(path)?;
     match parse(&bytes) {
-        Ok(value) => Ok(Some(value)),
+        Ok(value) => Ok(Ok(value)),
         Err(e) if keep => {
             let message = format!("unreadable content, kept in place while an update is on trial: {e:#}");
             Err(io::Error::new(io::ErrorKind::InvalidData, message))
         },
         Err(e) => {
             eprintln!("Unreadable file {} ({e:#}).", path.display());
-            set_aside(path)?;
-            Ok(None)
+            set_aside(path).map(Err)
         },
     }
 }
 
-pub fn set_aside(path: &Path) -> io::Result<()> {
-    let bad = sibling(path, ".bad");
+/// Moves `path` to the first of `<name>.bad`, `<name>.bad.1`… that is free, and returns it.
+pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
+    let mut bad = sibling(path, ".bad");
+    let mut n = 0;
+    while bad.exists() {
+        n += 1;
+        bad = sibling(path, &format!(".bad.{n}"));
+    }
     fs::rename(path, &bad)?;
     eprintln!("Moved {} to {}.", path.display(), bad.display());
-    Ok(())
+    Ok(bad)
 }
 
 pub fn save_json<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> where T: Serialize {
