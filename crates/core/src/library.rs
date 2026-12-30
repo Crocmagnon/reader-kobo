@@ -884,18 +884,21 @@ impl Library {
         }
 
         let mut fps = FxHashSet::default();
-        for entry in WalkDir::new(&self.home).min_depth(1).into_iter().filter_map(|e| e.ok()) {
-            if entry.file_type().is_dir() {
-                continue;
-            }
-            let fp = entry.metadata().map_err(IoError::from)
-                          .and_then(|md| md.fingerprint(self.fat32_epoch));
+        for entry in WalkDir::new(&self.home).min_depth(1) {
+            let fp = entry.map_err(IoError::from).and_then(|entry| {
+                if entry.file_type().is_dir() {
+                    return Ok(None);
+                }
+                entry.metadata().map_err(IoError::from)
+                     .and_then(|md| md.fingerprint(self.fat32_epoch))
+                     .map(Some)
+            });
             match fp {
-                Ok(fp) => { fps.insert(fp); },
+                Ok(fp) => fps.extend(fp),
                 Err(e) if e.kind() == ErrorKind::NotFound => (),
                 // Without the fingerprint of a book still there, its state would look orphaned.
                 Err(e) => {
-                    eprintln!("Can't clean up, {}: {e}.", entry.path().display());
+                    eprintln!("Can't clean up: {e}.");
                     return;
                 },
             }
@@ -1690,14 +1693,17 @@ mod tests {
             let states = || fs::read_dir(home.join(READING_STATES_DIRNAME)).unwrap().count();
             assert_eq!(states(), 1);
 
-            fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(0o400)).unwrap();
-            assert!(lib.list(home.join("sub"), None, false).0.len() <= 1);
-            lib.import(&ImportSettings::default());
-            lib.clean_up();
-            fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
+            // Listable but not examinable, then not even listable.
+            for permissions in [0o400, 0o000] {
+                fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(permissions)).unwrap();
+                assert!(lib.list(home.join("sub"), None, false).0.len() <= 1);
+                lib.import(&ImportSettings::default());
+                lib.clean_up();
+                fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
 
-            assert_eq!(states(), 1);
-            assert_eq!(lib.db.len(), usize::from(mode == LibraryMode::Database));
+                assert_eq!(states(), 1, "{permissions:o}");
+                assert_eq!(lib.db.len(), usize::from(mode == LibraryMode::Database));
+            }
         }
     }
 
