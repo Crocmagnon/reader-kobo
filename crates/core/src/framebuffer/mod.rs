@@ -1,5 +1,3 @@
-#[cfg(all(target_arch = "arm", target_env = "musl"))]
-pub mod voyage;
 mod linuxfb_sys;
 mod ion_sys;
 mod mxcfb_sys;
@@ -42,15 +40,12 @@ pub trait Framebuffer {
     fn wait(&self, token: u32) -> Result<i32, Error>;
     // Do any potentially blocking preparation while the page is still lit.
     fn prepare_protected_refresh(&mut self) -> Result<(), Error> {
-        self.wait_for_pending_updates()
+        Ok(())
     }
     // A backend with an unreliable completion signal may relight early, but must
     // still finish its wait before the caller draws into the framebuffer again.
     fn wait_for_protected_refresh(&self, token: u32, _on_deadline: &mut dyn FnMut()) -> Result<i32, Error> {
         self.wait(token)
-    }
-    fn wait_for_pending_updates(&self) -> Result<(), Error> {
-        Ok(())
     }
     fn save(&self, path: &str) -> Result<(), Error>;
     /// Whether its memory holds, at the start, what the screen shows.

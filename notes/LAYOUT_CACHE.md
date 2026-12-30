@@ -24,13 +24,12 @@ reader-kobo releases need no marker, thanks to the version in the key. To clear
 the caches by hand (after changing fonts, or between two local builds), put an
 empty `INVALIDATE_LAYOUT_CACHE` at the root of the USB drive. To ship one with a
 package, create an empty `INVALIDATE_LAYOUT_CACHE`
-at the repository root before running `./dist.sh` or
-`tools/kindle-build/package-reader.sh`. Both scripts include it beside the
+at the repository root before running `./dist.sh`, which includes it beside the
 executable. Remove the source marker after packaging. For a Kobo bundle,
 regenerate `dist` first because `bundle.sh` reuses it when present.
 
 At launch, including after USB sharing, reader-kobo checks the executable directory
-and the USB volume root (`/mnt/onboard` on Kobo or `/mnt/us` on Voyage).
+and the USB volume root (`/mnt/onboard`).
 A marker clears `.layout-cache` in each configured library before a book
 can resume. Absent libraries are skipped. If cleanup fails, reader-kobo logs the
 error and keeps the marker for a retry. After successful cleanup it removes
@@ -108,8 +107,7 @@ book or changing the layout allows a new pass to reuse completed files.
 
 Setting `idle-pagination = false` selects the separate bounded chapter worker
 instead. Only this mode applies `chapter-endpoint-lookahead-files` or cancels
-lookahead on navigation. The Voyage releases the lookahead document after
-each count. Neither mode gates pagination on free memory.
+lookahead on navigation. Neither mode gates pagination on free memory.
 
 A complete pass publishes a layout-specific `.counts` file by atomic rename.
 It contains the layout key ID, a 32-bit page count per spine, a fingerprint

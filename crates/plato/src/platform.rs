@@ -1,13 +1,9 @@
 use std::sync::mpsc::{Receiver, Sender};
 use plato_core::anyhow::Error;
 use plato_core::context::Context;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::battery::Battery;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::framebuffer::Framebuffer;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::frontlight::{Frontlight, LightLevels};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::input::InputEvent;
 use plato_core::rtc::Rtc;
 use plato_core::sleep::{Delays, Stage};
@@ -17,15 +13,11 @@ use plato_core::wifi::{Action, Radio};
 
 /// What the main loop asks of the hardware.
 pub trait Platform {
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn framebuffer(&mut self) -> Result<Box<dyn Framebuffer>, Error>;
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn battery(&mut self) -> Result<Box<dyn Battery>, Error>;
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn frontlight(&mut self, levels: LightLevels) -> Result<Box<dyn Frontlight>, Error>;
     /// Starts the touch screen, the buttons and USB, which arrive on `hub`. Returns the queue of
     /// raw events, if there is one.
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn start_inputs(&mut self, context: &Context, hub: &Sender<Event>) -> Option<Sender<InputEvent>>;
 
     /// `None`: the machine has no ssh server.

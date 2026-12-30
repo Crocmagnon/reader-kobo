@@ -34,9 +34,6 @@ pub fn draw_timer(fb: &mut dyn Framebuffer) -> Rectangle {
 }
 
 pub fn show(context: &mut Context) {
-    if let Err(error) = context.fb.wait_for_pending_updates() {
-        eprintln!("Loading indicator wait: {error:#}");
-    }
     let rect = draw_timer(context.fb.as_mut());
     match context.fb.update(&rect, UpdateMode::Gui) {
         Ok(token) => { context.fb.wait(token).ok(); },

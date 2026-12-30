@@ -14,9 +14,6 @@ use crate::frontlight::LightLevels;
 use crate::wifi::WifiMode;
 
 pub const SETTINGS_PATH: &str = "Settings.toml";
-#[cfg(all(target_arch = "arm", target_env = "musl"))]
-pub const DEFAULT_FONT_PATH: &str = "fonts";
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 pub const DEFAULT_FONT_PATH: &str = "/mnt/onboard/fonts";
 pub const INTERNAL_CARD_ROOT: &str = "/mnt/onboard";
 pub const EXTERNAL_CARD_ROOT: &str = "/mnt/sd";
@@ -564,13 +561,6 @@ impl Default for Settings {
             resume_in_book: false,
             last_book: None,
             selected_library: 0,
-            #[cfg(all(target_arch = "arm", target_env = "musl"))]
-            libraries: vec![LibrarySettings {
-                name: "Books".into(),
-                path: PathBuf::from("books"),
-                ..Default::default()
-            }],
-            #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
             libraries: vec![
                 LibrarySettings {
                     name: "On Board".to_string(),

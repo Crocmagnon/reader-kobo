@@ -10,39 +10,29 @@ use plato_core::sleep::Stage;
 use plato_core::ssh::{self, Ssh};
 use plato_core::anyhow::{Error, Context as ResultExt};
 use plato_core::chrono::Local;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::framebuffer::{Framebuffer, KoboFramebuffer1, KoboFramebuffer2};
 use plato_core::view::{View, Event};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::input::{InputEvent, usb_events, raw_events, device_events};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::gesture::gesture_events;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::frontlight::{Frontlight, LightLevels, StandardFrontlight, NaturalFrontlight, PremixedFrontlight};
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::battery::{Battery, KoboBattery};
 use plato_core::device::CURRENT_DEVICE;
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 use plato_core::device::FrontlightKind;
 use plato_core::rtc::Rtc;
 use plato_core::context::Context;
 use plato_app::platform::Platform;
 
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 const FB_DEVICE: &str = "/dev/fb0";
 const RTC_DEVICE: &str = "/dev/rtc0";
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 const TOUCH_INPUTS: [&str; 5] = ["/dev/input/by-path/platform-2-0010-event",
                                  "/dev/input/by-path/platform-1-0038-event",
                                  "/dev/input/by-path/platform-1-0010-event",
                                  "/dev/input/by-path/platform-0-0010-event",
                                  "/dev/input/event1"];
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 const BUTTON_INPUTS: [&str; 4] = ["/dev/input/by-path/platform-gpio-keys-event",
                                   "/dev/input/by-path/platform-ntx_event0-event",
                                   "/dev/input/by-path/platform-mxckpd-event",
                                   "/dev/input/event0"];
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 const POWER_INPUTS: [&str; 3] = ["/dev/input/by-path/platform-bd71828-pwrkey.6.auto-event",
                                  "/dev/input/by-path/platform-bd71828-pwrkey.4.auto-event",
                                  "/dev/input/by-path/platform-bd71828-pwrkey-event"];
@@ -198,7 +188,6 @@ impl Ssh for KoboSsh {
 pub struct Kobo;
 
 impl Platform for Kobo {
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn framebuffer(&mut self) -> Result<Box<dyn Framebuffer>, Error> {
         let fb: Box<dyn Framebuffer> = if CURRENT_DEVICE.mark() != 8 {
             Box::new(KoboFramebuffer1::new(FB_DEVICE).context("can't create framebuffer")?)
@@ -208,12 +197,10 @@ impl Platform for Kobo {
         Ok(fb)
     }
 
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn battery(&mut self) -> Result<Box<dyn Battery>, Error> {
         Ok(Box::new(KoboBattery::new().context("can't create battery")?) as Box<dyn Battery>)
     }
 
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn frontlight(&mut self, levels: LightLevels) -> Result<Box<dyn Frontlight>, Error> {
         let frontlight = match CURRENT_DEVICE.frontlight_kind() {
             FrontlightKind::Standard => Box::new(StandardFrontlight::new(levels.intensity)
@@ -226,7 +213,6 @@ impl Platform for Kobo {
         Ok(frontlight)
     }
 
-    #[cfg(not(all(target_arch = "arm", target_env = "musl")))]
     fn start_inputs(&mut self, context: &Context, hub: &Sender<Event>) -> Option<Sender<InputEvent>> {
         let (raw_sender, touch_screen) = {
             let mut paths = Vec::new();
@@ -274,8 +260,7 @@ impl Platform for Kobo {
     }
 
     fn ssh(&mut self) -> Option<Box<dyn Ssh>> {
-        // Never on the Voyage, whatever a jailbreak put there.
-        (!cfg!(all(target_arch = "arm", target_env = "musl")) && Path::new("/usr/sbin/sshd").exists())
+        Path::new("/usr/sbin/sshd").exists()
             .then(|| Box::new(KoboSsh) as Box<dyn Ssh>)
     }
 

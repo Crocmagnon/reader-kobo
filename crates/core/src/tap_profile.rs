@@ -8,10 +8,6 @@ thread_local! {
 }
 static NEXT_TAP: AtomicUsize = AtomicUsize::new(1);
 
-// Preserve the existing device-specific trace labels with one shared profiler.
-#[cfg(all(target_arch = "arm", target_env = "musl"))]
-pub const LABEL: &str = "Voyage";
-#[cfg(not(all(target_arch = "arm", target_env = "musl")))]
 pub const LABEL: &str = "Kobo profile";
 
 pub struct Tap;

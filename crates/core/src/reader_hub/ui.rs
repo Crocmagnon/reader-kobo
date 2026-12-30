@@ -480,7 +480,6 @@ pub fn opened(context: &mut Context, path: &Path) {
 pub fn reader_closed(context: &mut Context) {
     if let Some(s) = context.reader_hub.as_mut() {
         s.open.lock().unwrap().take();
-        // Its `ManualDone` is lost if it came while the Voyage slept.
         s.reader_sync = false;
         s.pending = None;
         s.shown = None;
@@ -645,8 +644,8 @@ pub(crate) fn position_label(title: &str, offset: usize, pages_count: usize, syn
     if title.is_empty() {
         return place;
     }
-    // A longer line would be cut at its end, losing the page and the percentage, on a screen as
-    // narrow as the Voyage's.
+    // A longer line would be cut at its end, losing the page and the percentage, on a narrow
+    // screen.
     let mut short: String = title.chars().take(TITLE_CHARS).collect();
     if short.len() < title.len() {
         short.push('…');

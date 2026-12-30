@@ -1,7 +1,7 @@
 use crate::wifi::WifiMode;
 use std::sync::mpsc;
 use chrono::Local;
-use crate::device::{CURRENT_DEVICE, Device, Model};
+use crate::device::{CURRENT_DEVICE, Device};
 use crate::settings::{ButtonScheme, RotationLock};
 use crate::framebuffer::UpdateMode;
 use crate::geom::{Point, Rectangle};
@@ -97,12 +97,9 @@ fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
     system.extend([EntryKind::Command("Touch Events".to_string(), EntryId::Launch(AppCmd::TouchEvents)),
                    EntryKind::Command("Rotation Values".to_string(), EntryId::Launch(AppCmd::RotationValues))]);
 
-    let mut quit = Vec::new();
-    if device.model != Model::KindleVoyage {
-        quit.extend([EntryKind::Command("Restart".to_string(), EntryId::Restart),
-                     EntryKind::Command("Reboot".to_string(), EntryId::Reboot)]);
-    }
-    quit.push(EntryKind::Command("Quit".to_string(), EntryId::Quit));
+    let quit = vec![EntryKind::Command("Restart".to_string(), EntryId::Restart),
+                    EntryKind::Command("Reboot".to_string(), EntryId::Reboot),
+                    EntryKind::Command("Quit".to_string(), EntryId::Quit)];
 
     entries.extend([EntryKind::Separator,
                     EntryKind::Command("USB Connect".to_string(), EntryId::ConnectUsb),
@@ -200,7 +197,7 @@ pub fn toggle_clock_menu(view: &mut dyn View, rect: Rectangle, enable: Option<bo
         if let Some(false) = enable {
             return;
         }
-        let text = super::wall_clock::now().format(&context.settings.date_format).to_string();
+        let text = Local::now().format(&context.settings.date_format).to_string();
         let entries = vec![EntryKind::Message(text, None)];
         let clock_menu = Menu::new(rect, ViewId::ClockMenu, MenuKind::DropDown, entries, context);
         rq.add(RenderData::new(clock_menu.id(), *clock_menu.rect(), UpdateMode::Gui));
@@ -352,11 +349,4 @@ mod tests {
         assert_eq!(menu, format!("Rotation[{ROTATE}], -, USB Connect, System[{SYSTEM}], {QUIT}"));
     }
 
-    #[test]
-    fn a_kindle_voyage_only_quits() {
-        let library = TempDir::new("main-menu-voyage");
-        let context = context(&library);
-        let menu = outline(&main_menu_entries(&Device::new("kindle-voyage", ""), &context));
-        assert!(menu.ends_with("Quit[Quit]"), "{menu}");
-    }
 }

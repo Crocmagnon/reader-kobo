@@ -206,9 +206,7 @@ pub fn render(view: &dyn View, wait: bool, ids: &FxHashMap<Id, Vec<Rectangle>>, 
             if wait {
                 updating.retain(|update| {
                     let overlaps = render_rect.overlaps(&update.rect);
-                    // Voyage draws into a shadow buffer and fences mapped-memory writes in update().
-                    if overlaps && !update.has_completed()
-                        && !cfg!(all(target_arch = "arm", target_env = "musl")) {
+                    if overlaps && !update.has_completed() {
                         fb.wait(update.token)
                           .map_err(|e| eprintln!("render {}, {}: {:#}",
                                                  update.token, update.rect, e))
@@ -303,17 +301,12 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
         }
         let uncovered = if mode == UpdateMode::Full && ids.is_empty() { bgs.clone() } else { Vec::new() };
 
-        #[cfg(all(target_arch = "arm", target_env = "musl", feature = "page-profiling"))]
-        let drawing = Instant::now();
         #[cfg(feature = "page-profiling")]
         let profile = crate::tap_profile::stage("view drawing");
         render(view, wait, &ids, &mut rects, &mut bgs,
                context.fb.as_mut(), &mut context.fonts, updating);
         #[cfg(feature = "page-profiling")]
         drop(profile);
-        #[cfg(all(target_arch = "arm", target_env = "musl", feature = "page-profiling"))]
-        eprintln!("Voyage drawing: mode={mode:?} regions={} draw_ms={:.2}",
-                  rects.len(), drawing.elapsed().as_secs_f64() * 1000.0);
 
         if !uncovered.is_empty() {
             rects = uncovering_updates(&uncovered, &rects, context.fb.inverted());
@@ -423,7 +416,7 @@ mod uncovering_tests {
 #[inline]
 pub fn wait_for_all(updating: &mut Vec<UpdateData>, context: &mut Context) {
     for update in updating.drain(..) {
-        if update.has_completed() && !cfg!(all(target_arch = "arm", target_env = "musl")) {
+        if update.has_completed() {
             continue;
         }
         context.fb.wait(update.token)
@@ -519,7 +512,6 @@ pub enum Event {
     Suspend,
     Share,
     PrepareShare,
-    VoyageConnectUsb { reopen: bool },
     Validate,
     Cancel,
     Reseed,

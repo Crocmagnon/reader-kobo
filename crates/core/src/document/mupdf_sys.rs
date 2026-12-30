@@ -59,7 +59,7 @@ pub enum FzGridInfo {}
 pub enum FzPoolArray {}
 pub enum FzImage {}
 
-#[cfg_attr(not(all(target_arch = "arm", target_env = "musl")), link(name="mupdf"))]
+#[link(name="mupdf")]
 #[link(name="mupdf_wrapper", kind="static")]
 extern "C" {
     pub fn fz_new_context_imp(alloc_ctx: *const FzAllocContext, locks_ctx: *const FzLocksContext, cache_size: libc::size_t, version: *const libc::c_char) -> *mut FzContext;
