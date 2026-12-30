@@ -112,12 +112,10 @@ impl ToolBar {
         children.push(Box::new(separator) as Box<dyn View>);
 
         // Start of second row.
-        let crop_icon = Icon::new(
-            "crop",
+        children.push(Box::new(Filler::new(
             rect![rect.min.x, rect.max.y - side, rect.min.x + side, rect.max.y],
-            Event::Show(ViewId::MarginCropper),
-        );
-        children.push(Box::new(crop_icon) as Box<dyn View>);
+            WHITE,
+        )) as Box<dyn View>);
 
         let remaining_width = rect.width() as i32 - 3 * side;
         let margin_label_width = (2 * side).min(remaining_width);

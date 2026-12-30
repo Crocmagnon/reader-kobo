@@ -9,7 +9,6 @@ mod chapter_label;
 mod footnote_popup;
 mod layout_panel;
 pub mod layout_setting;
-mod margin_cropper;
 mod pagination;
 mod results_bar;
 mod results_label;
@@ -21,7 +20,6 @@ mod tool_bar;
 use self::bottom_bar::BottomBar;
 use self::layout_panel::LayoutPanel;
 use self::layout_setting::{LayoutSetting, Stepper};
-use self::margin_cropper::{MarginCropper, BUTTON_DIAMETER};
 use self::results_bar::ResultsBar;
 use self::scrubber::Scrubber;
 use self::tool_bar::ToolBar;
@@ -46,10 +44,8 @@ use crate::gesture::GestureEvent;
 use crate::helpers::save_toml;
 use crate::helpers::{first_n_words, trim_non_alphanumeric, AsciiExtension};
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
-use crate::metadata::{make_query, CroppingMargins, Margin};
-use crate::metadata::{
-    Annotation, FileInfo, Info, PageScheme, ReaderInfo, ScrollMode, TextAlign, ZoomMode,
-};
+use crate::metadata::make_query;
+use crate::metadata::{Annotation, FileInfo, Info, ReaderInfo, ScrollMode, TextAlign, ZoomMode};
 use crate::metadata::{DEFAULT_CONTRAST_EXPONENT, DEFAULT_CONTRAST_GRAY};
 use crate::reader_hub;
 use crate::reader_hub::domain::types::Choice;
@@ -224,7 +220,7 @@ struct Selection {
 #[derive(Debug)]
 struct Resource {
     pixmap: Pixmap,
-    frame: Rectangle, // The pixmap's rectangle minus the cropping margins.
+    frame: Rectangle, // The pixmap's rectangle.
     scale: f32,
 }
 
@@ -282,7 +278,6 @@ impl Default for Contrast {
 
 fn scaling_factor(
     rect: &Rectangle,
-    cropping_margin: &Margin,
     screen_margin_width: i32,
     dims: (f32, f32),
     zoom_mode: ZoomMode,
@@ -293,34 +288,16 @@ fn scaling_factor(
 
     let (page_width, page_height) = dims;
     let surface_width = (rect.width() as i32 - 2 * screen_margin_width) as f32;
-    let frame_width = (1.0 - (cropping_margin.left + cropping_margin.right)) * page_width;
-    let width_ratio = surface_width / frame_width;
+    let width_ratio = surface_width / page_width;
     match zoom_mode {
         ZoomMode::FitToPage => {
             let surface_height = (rect.height() as i32 - 2 * screen_margin_width) as f32;
-            let frame_height = (1.0 - (cropping_margin.top + cropping_margin.bottom)) * page_height;
-            let height_ratio = surface_height / frame_height;
+            let height_ratio = surface_height / page_height;
             width_ratio.min(height_ratio)
         }
         ZoomMode::FitToWidth => width_ratio,
         ZoomMode::Custom(_) => unreachable!(),
     }
-}
-
-fn build_pixmap(rect: &Rectangle, doc: &mut dyn Document, location: usize) -> (Pixmap, usize) {
-    let scale = scaling_factor(
-        rect,
-        &Margin::default(),
-        0,
-        doc.dims(location).unwrap(),
-        ZoomMode::FitToPage,
-    );
-    doc.pixmap(
-        Location::Exact(location),
-        scale,
-        CURRENT_DEVICE.color_samples(),
-    )
-    .unwrap()
 }
 
 fn find_cut(
@@ -725,18 +702,10 @@ impl Reader {
         }
 
         let mut doc = self.doc.lock().unwrap();
-        let cropping_margin = self
-            .info
-            .reader
-            .as_ref()
-            .and_then(|r| r.cropping_margins.as_ref().map(|c| c.margin(location)))
-            .cloned()
-            .unwrap_or_default();
         let dims = doc.dims(location).unwrap_or((3.0, 4.0));
         let screen_margin_width = self.view_port.margin_width;
         let scale = scaling_factor(
             &self.rect,
-            &cropping_margin,
             screen_margin_width,
             dims,
             self.view_port.zoom_mode,
@@ -746,12 +715,7 @@ impl Reader {
             scale,
             CURRENT_DEVICE.color_samples(),
         ) {
-            let frame = rect![
-                (cropping_margin.left * pixmap.width as f32).ceil() as i32,
-                (cropping_margin.top * pixmap.height as f32).ceil() as i32,
-                ((1.0 - cropping_margin.right) * pixmap.width as f32).floor() as i32,
-                ((1.0 - cropping_margin.bottom) * pixmap.height as f32).floor() as i32
-            ];
+            let frame = pixmap.rect();
             self.cache.insert(
                 location,
                 Resource {
@@ -2830,57 +2794,6 @@ impl Reader {
         }
     }
 
-    fn toggle_margin_cropper(
-        &mut self,
-        enable: bool,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate::<MarginCropper>(self) {
-            if enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if !enable {
-                return;
-            }
-
-            self.toggle_bars(Some(false), hub, rq, context);
-
-            let dpi = CURRENT_DEVICE.dpi;
-            let padding = scale_by_dpi(BUTTON_DIAMETER / 2.0, dpi) as i32;
-            let pixmap_rect = rect![self.rect.min + pt!(padding), self.rect.max - pt!(padding)];
-
-            let margin = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| {
-                    r.cropping_margins
-                        .as_ref()
-                        .map(|c| c.margin(self.current_page))
-                })
-                .cloned()
-                .unwrap_or_default();
-
-            let mut doc = self.doc.lock().unwrap();
-            let (pixmap, _) = build_pixmap(&pixmap_rect, doc.as_mut(), self.current_page);
-
-            let margin_cropper = MarginCropper::new(self.rect, pixmap, &margin, context);
-            rq.add(RenderData::new(
-                margin_cropper.id(),
-                *margin_cropper.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(margin_cropper) as Box<dyn View>);
-        }
-    }
-
     fn toggle_edit_note(
         &mut self,
         text: Option<String>,
@@ -3722,75 +3635,6 @@ impl Reader {
         }
     }
 
-    fn toggle_margin_cropper_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::MarginCropperMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let current_page = self.current_page;
-            let is_split = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| r.cropping_margins.as_ref().map(CroppingMargins::is_split));
-
-            let mut entries = vec![
-                EntryKind::RadioButton(
-                    "Any".to_string(),
-                    EntryId::ApplyCroppings(current_page, PageScheme::Any),
-                    is_split.is_some() && !is_split.unwrap(),
-                ),
-                EntryKind::RadioButton(
-                    "Even/Odd".to_string(),
-                    EntryId::ApplyCroppings(current_page, PageScheme::EvenOdd),
-                    is_split.is_some() && is_split.unwrap(),
-                ),
-            ];
-
-            let is_applied = self
-                .info
-                .reader
-                .as_ref()
-                .map(|r| r.cropping_margins.is_some())
-                .unwrap_or(false);
-            if is_applied {
-                entries.extend_from_slice(&[
-                    EntryKind::Separator,
-                    EntryKind::Command("Remove".to_string(), EntryId::RemoveCroppings),
-                ]);
-            }
-
-            let margin_cropper_menu = Menu::new(
-                rect,
-                ViewId::MarginCropperMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                margin_cropper_menu.id(),
-                *margin_cropper_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(margin_cropper_menu) as Box<dyn View>);
-        }
-    }
-
     fn toggle_search_menu(
         &mut self,
         rect: Rectangle,
@@ -3926,53 +3770,6 @@ impl Reader {
             context.fb.rect(),
             UpdateMode::Full,
         ));
-    }
-
-    fn crop_margins(
-        &mut self,
-        index: usize,
-        margin: &Margin,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if self.view_port.zoom_mode != ZoomMode::FitToPage {
-            let Resource { pixmap, frame, .. } = self.cache.get(&index).unwrap();
-            let offset = frame.min + self.view_port.page_offset;
-            let x_ratio = offset.x as f32 / pixmap.width as f32;
-            let y_ratio = offset.y as f32 / pixmap.height as f32;
-            let dims = {
-                let doc = self.doc.lock().unwrap();
-                doc.dims(index).unwrap()
-            };
-            let scale = scaling_factor(
-                &self.rect,
-                margin,
-                self.view_port.margin_width,
-                dims,
-                self.view_port.zoom_mode,
-            );
-            if x_ratio >= margin.left && x_ratio <= (1.0 - margin.right) {
-                self.view_port.page_offset.x = (scale * (x_ratio - margin.left) * dims.0) as i32;
-            } else {
-                self.view_port.page_offset.x = 0;
-            }
-            if y_ratio >= margin.top && y_ratio <= (1.0 - margin.bottom) {
-                self.view_port.page_offset.y = (scale * (y_ratio - margin.top) * dims.1) as i32;
-            } else {
-                self.view_port.page_offset.y = 0;
-            }
-        }
-        if let Some(r) = self.info.reader.as_mut() {
-            if r.cropping_margins.is_none() {
-                r.cropping_margins = Some(CroppingMargins::Any(Margin::default()));
-            }
-            for c in r.cropping_margins.iter_mut() {
-                *c.margin_mut(index) = margin.clone();
-            }
-        }
-        self.cache.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
     }
 
     fn toc(&self) -> Option<Vec<TocEntry>> {
@@ -5375,11 +5172,6 @@ impl Reader {
                 self.go_to_results_neighbor(dir, hub, rq, context);
                 true
             }
-            Event::CropMargins(ref margin) => {
-                let current_page = self.current_page;
-                self.crop_margins(current_page, margin.as_ref(), hub, rq, context);
-                true
-            }
             Event::Toggle(ViewId::Scrubber) => {
                 self.toggle_page_slider(rq);
                 true
@@ -5445,10 +5237,6 @@ impl Reader {
             }
             Event::ToggleNear(ViewId::ClockMenu, rect) => {
                 toggle_clock_menu(self, rect, None, rq, context);
-                true
-            }
-            Event::ToggleNear(ViewId::MarginCropperMenu, rect) => {
-                self.toggle_margin_cropper_menu(rect, None, rq, context);
                 true
             }
             Event::ToggleNear(ViewId::SearchMenu, rect) => {
@@ -5590,14 +5378,6 @@ impl Reader {
             }
             Event::Show(ViewId::SearchBar) => {
                 self.toggle_search_bar(true, hub, rq, context);
-                true
-            }
-            Event::Show(ViewId::MarginCropper) => {
-                self.toggle_margin_cropper(true, hub, rq, context);
-                true
-            }
-            Event::Close(ViewId::MarginCropper) => {
-                self.toggle_margin_cropper(false, hub, rq, context);
                 true
             }
             Event::ShowSearchResults => {
@@ -5874,23 +5654,6 @@ impl Reader {
                     }
                 };
                 context.notices.push(msg);
-                true
-            }
-            Event::Select(EntryId::ApplyCroppings(index, scheme)) => {
-                self.info.reader.as_mut().map(|r| {
-                    if r.cropping_margins.is_none() {
-                        r.cropping_margins = Some(CroppingMargins::Any(Margin::default()));
-                    }
-                    r.cropping_margins.as_mut().map(|c| c.apply(index, scheme))
-                });
-                true
-            }
-            Event::Select(EntryId::RemoveCroppings) => {
-                if let Some(r) = self.info.reader.as_mut() {
-                    r.cropping_margins = None;
-                }
-                self.cache.clear();
-                self.update(Some(UpdateMode::Partial), hub, rq, context);
                 true
             }
             Event::Select(EntryId::SearchDirection(dir)) => {

@@ -60,7 +60,7 @@ use crate::frontlight::Frontlight;
 use crate::geom::{Boundary, CycleDir, LinearDir, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{DeviceEvent, FingerStatus};
-use crate::metadata::{Info, Margin, PageScheme, SimpleStatus, SortMethod, TextAlign};
+use crate::metadata::{Info, SimpleStatus, SortMethod, TextAlign};
 use crate::settings::{ButtonScheme, FirstColumn, LibraryView, RotationLock};
 use crate::wifi::WifiMode;
 use downcast_rs::{impl_downcast, Downcast};
@@ -513,7 +513,6 @@ pub enum Event {
     ResultsPage(CycleDir),
     GoTo(usize),
     GoToLocation(Location),
-    CropMargins(Box<Margin>),
     Chapter(CycleDir),
     SelectDirectory(PathBuf),
     ToggleSelectDirectory(PathBuf),
@@ -598,7 +597,6 @@ pub enum ViewId {
     BookMenu,
     LibraryMenu,
     PageMenu,
-    MarginCropperMenu,
     SearchMenu,
     QrCode,
     FootnotePopup,
@@ -625,7 +623,6 @@ pub enum ViewId {
     UpdateDialog,
     PositionDialog,
     ShareDialog,
-    MarginCropper,
     TableOfContents,
     SubMenu(u8),
     Scrubber,
@@ -720,8 +717,6 @@ pub enum EntryId {
     SearchAuthor(String),
     FirstColumn(FirstColumn),
     LibraryView(LibraryView),
-    ApplyCroppings(usize, PageScheme),
-    RemoveCroppings,
     SetPageName,
     RemovePageName,
     HighlightSelection,

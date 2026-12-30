@@ -49,7 +49,6 @@ lazy_static! {
             "bullet",
             "arrow-left",
             "arrow-right",
-            "crop",
             "toc",
             "aa",
             "page-number",
@@ -174,9 +173,6 @@ impl View for Icon {
                     Event::Page(dir) => bus.push_back(Event::Chapter(dir)),
                     Event::Show(ViewId::Frontlight) => {
                         hub.send(Event::ToggleFrontlight).ok();
-                    }
-                    Event::Show(ViewId::MarginCropper) => {
-                        bus.push_back(Event::ToggleNear(ViewId::MarginCropperMenu, self.rect));
                     }
                     _ => (),
                 }
