@@ -29,6 +29,8 @@ cp -R icons dist
 cp -R resources dist
 cp -R fonts dist
 cp -R css dist
+mkdir dist/fallback-fonts
+cp crates/core/fallback-fonts/COPYING dist/fallback-fonts/
 find dist/css -name '*-user.css' ! -name epub-user.css -delete
 find dist/keyboard-layouts -name '*-user.json' -delete
 find dist/hyphenation-patterns -name '*.bounds' -delete
