@@ -1,9 +1,7 @@
-pub mod djvu;
 pub mod pdf;
 pub mod epub;
 pub mod html;
 
-mod djvulibre_sys;
 mod mupdf_sys;
 
 use std::env;
@@ -22,7 +20,6 @@ use fxhash::FxHashMap;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 use serde::{Serialize, Deserialize};
-use self::djvu::DjvuOpener;
 use self::pdf::PdfOpener;
 use self::epub::EpubDocument;
 use self::html::HtmlDocument;
@@ -304,8 +301,6 @@ pub fn guess_kind<P: AsRef<Path>>(path: P) -> Result<&'static str, Error> {
         }
     } else if &magic == b"%PDF" {
         return Ok("pdf");
-    } else if &magic == b"AT&T" {
-        return Ok("djvu");
     }
 
     Err(format_err!("Unknown file type"))
@@ -349,12 +344,6 @@ pub fn open<P: AsRef<Path>>(path: P) -> Option<Box<dyn Document>> {
                 HtmlDocument::new(&path)
                              .map_err(|e| eprintln!("{}: {:#}.", path.as_ref().display(), e))
                              .map(|d| Box::new(d) as Box<dyn Document>).ok()
-            },
-            "djvu" | "djv" => {
-                DjvuOpener::new().and_then(|o| {
-                    o.open(path)
-                     .map(|d| Box::new(d) as Box<dyn Document>)
-                })
             },
             _ => {
                 PdfOpener::new().and_then(|mut o| {

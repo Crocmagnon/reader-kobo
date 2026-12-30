@@ -908,6 +908,37 @@ fn unreadable_list_of_books_is_set_aside_and_told() {
     assert!(library.join(".metadata.json.bad.1").exists());
 }
 
+/// A DjVu book left on the reader, with settings that still list the format: imported, resumed
+/// at startup, then tapped.
+#[test]
+fn a_djvu_book_left_on_the_reader_stays_listed_and_does_not_open() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    fs::write(library.join("book.djvu"), b"AT&TFORM\0\0\0\x08DJVUINFO").unwrap();
+    let settings = fs::read_to_string("Settings.toml").unwrap();
+    fs::write("Settings.toml", format!(r#"
+resume-in-book = true
+
+[last-book]
+library = "{}"
+path = "book.djvu"
+{settings}
+[import]
+allowed-kinds = ["epub", "djvu"]
+metadata-kinds = ["epub", "djvu"]
+"#, library.display())).unwrap();
+    let file = FileInfo { path: PathBuf::from("book.djvu"), kind: "djvu".to_string(), size: 20 };
+    let status = run(&hardware, vec![
+        then(|seen| assert!(seen.view.is::<Home>(), "resumed in a DjVu book")),
+        send(Event::Open(Box::new(Info { file, ..Info::default() }))),
+        then(|seen| assert!(seen.view.is::<Home>(), "opened a DjVu book")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    assert!(status == ExitStatus::Quit);
+    assert!(!PathBuf::from("Settings.toml.bad").exists());
+    assert!(fs::read_to_string(library.join(".metadata.json")).unwrap().contains("book.djvu"));
+}
+
 /// As the supervisor leaves a version it just switched to.
 fn start_trial() {
     fs::write(".update", "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n").unwrap();
