@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::io;
 use std::sync::Mutex;
 use std::str::FromStr;
 use std::time::{SystemTime, Duration};
@@ -33,8 +34,20 @@ pub fn take_list_set_aside() -> Option<String> {
     LIST_SET_ASIDE.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
-fn load_reading_state(path: &Path) -> Result<Option<ReaderInfo>, IoError> {
-    load_or_set_aside(path, on_trial(), |bytes| serde_json::from_slice(bytes)).map(Result::ok)
+/// An unreadable state stays in place, to tell across restarts that the book is not new: `flush`
+/// sets it aside before writing another one.
+fn load_reading_state(path: &Path) -> Result<ReaderInfo, IoError> {
+    serde_json::from_slice(&fs::read(path)?).map_err(|e| IoError::new(ErrorKind::InvalidData, e))
+}
+
+/// A power cut between the two renames of `flush` leaves the new state as `<fp>.json.new` only.
+fn recover_reading_state(new: &Path) {
+    let current = new.with_extension("");
+    if new.extension() == Some("new".as_ref()) && !current.exists() && load_reading_state(new).is_ok() {
+        if let Err(e) = fs::rename(new, &current) {
+            eprintln!("Can't take back reading state {}: {e}.", new.display());
+        }
+    }
 }
 
 pub struct Library {
@@ -101,12 +114,16 @@ impl Library {
         }
 
         for entry in fs::read_dir(&path)? {
+            recover_reading_state(&entry?.path());
+        }
+
+        for entry in fs::read_dir(&path)? {
             let entry = entry?;
             let path = entry.path();
             if let Some(fp) = path.file_stem().and_then(|v| v.to_str())
                                   .and_then(|v| Fp::from_str(v).ok()) {
                 match load_reading_state(&path) {
-                    Ok(Some(reader_info)) => if mode == LibraryMode::Database {
+                    Ok(reader_info) => if mode == LibraryMode::Database {
                         if let Some(info) = db.get_mut(&fp) {
                             info.reader = Some(reader_info);
                         } else {
@@ -115,7 +132,6 @@ impl Library {
                     } else {
                         reading_states.insert(fp, reader_info);
                     },
-                    Ok(None) => (),
                     Err(e) => {
                         eprintln!("Can't read reading state {}: {e}.", path.display());
                         unread_states.insert(fp);
@@ -565,7 +581,7 @@ impl Library {
     fn saved_reading_state(&mut self, fp: Fp) -> Option<ReaderInfo> {
         let path = self.reading_state_path(fp);
         match load_reading_state(&path) {
-            Ok(reader_info) => reader_info,
+            Ok(reader_info) => Some(reader_info),
             Err(e) => {
                 if e.kind() != ErrorKind::NotFound {
                     eprintln!("Can't read reading state {}: {e}.", path.display());
@@ -573,6 +589,57 @@ impl Library {
                 }
                 None
             },
+        }
+    }
+
+    /// An unread state may hold what nothing else does: it is set aside, not erased.
+    fn erase_reading_state(&mut self, fp: Fp) -> io::Result<()> {
+        let path = self.reading_state_path(fp);
+        if path.exists() {
+            if self.unread_states.contains(&fp) {
+                set_aside(&path)?;
+            } else {
+                fs::remove_file(path)?;
+            }
+        }
+        // Left by a failed write: it would be taken back at the next load.
+        fs::remove_file(self.reading_state_path(fp).with_extension("json.new")).ok();
+        self.unread_states.remove(&fp);
+        Ok(())
+    }
+
+    /// Whether the reading state of the book at `path` still has to be written.
+    pub fn has_unsaved_state<P: AsRef<Path>>(&self, path: P) -> bool {
+        self.paths.get(path.as_ref()).is_some_and(|fp| self.modified_reading_states.contains(fp))
+    }
+
+    pub fn has_unread_states(&self) -> bool {
+        !self.unread_states.is_empty()
+    }
+
+    /// Whether the book at `path` looks new only because its reading state can't be read.
+    pub fn state_lost<P: AsRef<Path>>(&self, path: P) -> bool {
+        self.paths.get(path.as_ref()).is_some_and(|fp| {
+            self.unread_states.contains(fp) && self.db.get(fp).is_some_and(|info| info.reader.is_none())
+        })
+    }
+
+    /// Before the book at `from` gives way to the one at `to`: its unreadable state moves along,
+    /// or aside if `to` has one of its own, instead of being erased with it.
+    pub fn hand_over_unread_state<P: AsRef<Path>>(&mut self, from: P, to: P) {
+        let (Some(&from), Some(&to)) = (self.paths.get(from.as_ref()), self.paths.get(to.as_ref())) else { return };
+        if !self.unread_states.contains(&from) {
+            return;
+        }
+        let path = self.reading_state_path(from);
+        let free = self.db.get(&to).is_some_and(|info| info.reader.is_none()) && !self.reading_state_path(to).exists();
+        let moved = if free {
+            fs::rename(&path, self.reading_state_path(to)).map(|()| self.rekey_unread(from, to))
+        } else {
+            set_aside(&path).map(drop)
+        };
+        if let Err(e) = moved {
+            eprintln!("Can't keep the unread reading state {from}: {e}.");
         }
     }
 
@@ -620,10 +687,7 @@ impl Library {
             }
         }
 
-        let rsp = self.reading_state_path(fp);
-        if rsp.exists() {
-            fs::remove_file(rsp)?;
-        }
+        self.erase_reading_state(fp)?;
 
         let tpp = self.thumbnail_preview_path(fp);
         if tpp.exists() {
@@ -640,7 +704,6 @@ impl Library {
         }
 
         self.modified_reading_states.remove(&fp);
-        self.unread_states.remove(&fp);
 
         Ok(())
     }
@@ -928,8 +991,7 @@ impl Library {
                     if let Some(info) = self.db.get_mut(&fp) {
                         info.reader = None;
                     }
-                    fs::remove_file(self.reading_state_path(fp)).ok();
-                    self.unread_states.remove(&fp);
+                    self.erase_reading_state(fp).ok();
                     self.modified_reading_states.remove(&fp);
                 },
                 SimpleStatus::Reading | SimpleStatus::Finished => {
@@ -945,8 +1007,7 @@ impl Library {
             match status {
                 SimpleStatus::New => {
                     self.reading_states.remove(&fp);
-                    fs::remove_file(self.reading_state_path(fp)).ok();
-                    self.unread_states.remove(&fp);
+                    self.erase_reading_state(fp).ok();
                     self.modified_reading_states.remove(&fp);
                 },
                 SimpleStatus::Reading | SimpleStatus::Finished => {
@@ -1022,6 +1083,13 @@ impl Library {
                 if on_trial() {
                     return true;
                 }
+                // Written before the unread one moves: after a failed write or a power cut it is
+                // still there, and the book does not look new.
+                let new = path.with_extension("json.new");
+                if let Err(e) = save_json(reader_info, &new) {
+                    eprintln!("Can't save reading state: {:#}.", e);
+                    return true;
+                }
                 if let Err(e) = set_aside(&path) {
                     if e.kind() != ErrorKind::NotFound {
                         eprintln!("Can't set aside the unread reading state {fp}: {e}.");
@@ -1029,6 +1097,9 @@ impl Library {
                     }
                 }
                 self.unread_states.remove(fp);
+                return fs::rename(&new, &path)
+                          .map_err(|e| eprintln!("Can't save reading state: {e}."))
+                          .is_err();
             }
             save_json(reader_info, path)
                      .map_err(|e| eprintln!("Can't save reading state: {:#}.", e))
@@ -1330,6 +1401,124 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         fs::read_to_string(path).unwrap()
+    }
+
+    /// However often it is loaded, an unreadable state is set aside once, by the first save.
+    #[test]
+    fn unreadable_reading_state_is_kept_once_over_several_loads() {
+        let (home, mut lib) = library("state-bad-loads", &["a"]);
+        lib.has_db_changed = true;
+        lib.flush();
+        fs::write(state_file(&home, ""), "{").unwrap();
+        let bad = || {
+            fs::read_dir(home.join(READING_STATES_DIRNAME)).unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains(".bad"))
+                .count()
+        };
+        for _ in 0..3 {
+            lib = Library::new(&home, LibraryMode::Database).unwrap();
+            assert!(lib.state_lost("a"));
+            lib.flush();
+        }
+        assert_eq!((fs::read_to_string(state_file(&home, "")).unwrap().as_str(), bad()), ("{", 0));
+        lib.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        for _ in 0..2 {
+            lib = Library::new(&home, LibraryMode::Database).unwrap();
+        }
+        assert!(!lib.state_lost("a"));
+        assert_eq!((fs::read_to_string(state_file(&home, ".bad")).unwrap().as_str(), bad()), ("{", 1));
+    }
+
+    /// The book it gives way to has a state of its own, read or not: neither is written over.
+    #[test]
+    fn an_unreadable_state_given_way_to_another_state_is_set_aside() {
+        for theirs in ["{their", "read"] {
+            let (home, mut lib) = library("state-handed", &["a", "b"]);
+            lib.has_db_changed = true;
+            lib.flush();
+            let b = FP.replace('1', "2");
+            let other = home.join(READING_STATES_DIRNAME).join(format!("{b}.json"));
+            fs::write(state_file(&home, ""), "{mine").unwrap();
+            if theirs == "read" {
+                save_json(&ReaderInfo::default(), &other).unwrap();
+            } else {
+                fs::write(&other, theirs).unwrap();
+            }
+            let before = fs::read_to_string(&other).unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            lib.hand_over_unread_state("a", "b");
+            assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), "{mine", "{theirs}");
+            assert_eq!(fs::read_to_string(&other).unwrap(), before, "{theirs}");
+        }
+    }
+
+    /// A new state that cannot be written leaves the unreadable one, and the book lost, not new.
+    #[test]
+    fn unreadable_state_stays_until_the_new_one_is_written() {
+        let (home, mut lib) = library("state-unwritable", &["a"]);
+        lib.has_db_changed = true;
+        lib.flush();
+        fs::write(state_file(&home, ""), "{").unwrap();
+        // Directories in the way of the writes.
+        for suffix in [".tmp", ".new"] {
+            fs::create_dir(state_file(&home, suffix)).unwrap();
+        }
+        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        lib.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        assert!(Library::new(&home, LibraryMode::Database).unwrap().state_lost("a"));
+        for suffix in [".tmp", ".new"] {
+            fs::remove_dir(state_file(&home, suffix)).unwrap();
+        }
+        lib.flush();
+        assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), "{");
+        assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), Some(7));
+    }
+
+    #[test]
+    fn a_state_written_but_not_yet_renamed_is_taken_back_at_load() {
+        let state = serde_json::to_string(&ReaderInfo { current_page: 7, .. Default::default() }).unwrap();
+        let old = serde_json::to_string(&ReaderInfo { current_page: 3, .. Default::default() }).unwrap();
+        // (`<fp>.json`, `<fp>.json.new`, the page loaded)
+        for (current, new, page) in [
+            (None, state.as_str(), Some(7)),
+            (None, "{", None),
+            (Some(old.as_str()), state.as_str(), Some(3)),
+        ] {
+            let (home, mut lib) = library("state-renaming", &["a"]);
+            lib.has_db_changed = true;
+            lib.flush();
+            if let Some(current) = current {
+                fs::write(state_file(&home, ""), current).unwrap();
+            }
+            fs::write(state_file(&home, ".new"), new).unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            assert_eq!(page_of(&lib), page, "{current:?} {new}");
+            // Nor does it come back once the book is marked new.
+            lib.set_status("a", SimpleStatus::New);
+            assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), None, "{current:?} {new}");
+        }
+    }
+
+    #[test]
+    fn an_erased_unreadable_state_is_kept_aside() {
+        for remove in [false, true] {
+            let (home, mut lib) = library("state-erased-kept", &["a"]);
+            lib.has_db_changed = true;
+            lib.flush();
+            fs::write(state_file(&home, ""), "{").unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            if remove {
+                lib.remove("a").unwrap();
+            } else {
+                lib.set_status("a", SimpleStatus::New);
+                assert!(!lib.state_lost("a"));
+            }
+            assert!(!state_file(&home, "").exists(), "removed: {remove}");
+            let kept = fs::read_to_string(state_file(&home, ".bad")).ok();
+            assert_eq!(kept.as_deref(), Some("{"), "removed: {remove}");
+        }
     }
 
     /// The reading goes on being saved, the unread file kept aside.

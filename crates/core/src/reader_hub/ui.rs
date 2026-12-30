@@ -242,6 +242,19 @@ impl Session {
         self.sleeps
     }
 
+    /// A book the reply just put back in the list may have an unreadable state, and be opened
+    /// before the next sync reads the library: the worker must not record it meanwhile.
+    fn tell_lost(&self, library: &Library) {
+        let Some(m) = &self.manifest else { return };
+        if !library.has_unread_states() {
+            return;
+        }
+        let docs: Vec<_> = plato::local_docs(library, m).into_iter().filter(|d| d.lost).collect();
+        if !docs.is_empty() {
+            self.tx.send(Command::Snapshot { docs, applied: self.applied }).ok();
+        }
+    }
+
     fn update_selected(&self, library: &Library, may_ask_wifi: bool) {
         snapshot(self, library);
         self.tx.send(Command::Update { install: None, may_ask_wifi }).ok();
@@ -563,6 +576,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
                 context.library.flush();
                 s.applied = plan.number;
                 applied();
+                s.tell_lost(&context.library);
                 return true;
             }
             match Library::new(&s.library_path, LibraryMode::Database) {
@@ -571,6 +585,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
                     library.flush();
                     s.applied = plan.number;
                     applied();
+                    s.tell_lost(&library);
                 }
                 Err(e) => eprintln!("reader-hub: can't load the library: {:#}", e),
             }
@@ -645,7 +660,7 @@ const TITLE_CHARS: usize = 17;
 mod tests {
     use super::*;
     use crate::metadata::ReaderInfo;
-    use crate::reader_hub::domain::types::LocalStatus;
+    use crate::reader_hub::domain::types::{LocalStatus, NativePlan};
     use crate::library::METADATA_FILENAME;
     use crate::wifi::WifiMode;
     use std::sync::mpsc;
@@ -754,6 +769,33 @@ mod tests {
         fs::create_dir(dir.join(METADATA_FILENAME)).unwrap();
         s.light_sync(&other, true);
         assert_eq!(rx.try_recv(), Ok(Command::Sleep { seq: 2, may_ask_wifi: true }));
+    }
+
+    /// The list lost too: the reply puts the book back after the sync read the library, and it
+    /// can be opened before the next one.
+    #[test]
+    fn a_book_put_back_with_a_lost_state_is_told_to_the_worker_at_once() {
+        let dir = crate::reader_hub::test_support::TempDir::new("put-back-lost");
+        let manifest = crate::reader_hub::test_support::manifest();
+        let info = plato::info_from_manifest_document(&manifest.documents[0]);
+        fs::write(dir.join(&info.file.path), "book").unwrap();
+        let mut library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        library.add_document(Info { reader: Some(ReaderInfo::default()), ..info });
+        library.flush();
+        let states = dir.join(crate::library::READING_STATES_DIRNAME);
+        for entry in fs::read_dir(states).unwrap() {
+            fs::write(entry.unwrap().path(), "{").unwrap();
+        }
+        fs::write(dir.join(METADATA_FILENAME), "{").unwrap();
+        let mut context = crate::view::intermission::tests::context(&dir);
+        let (tx, rx) = mpsc::channel();
+        context.reader_hub = Some(synced_session(tx, &context.library));
+        let plan = NativePlan { number: 3, ..NativePlan::default() };
+        on_notice(&mut context, &Notice::Applied(plan, manifest.clone()));
+        let Ok(Command::Snapshot { docs, applied }) = rx.try_recv() else { panic!("no snapshot") };
+        assert_eq!(applied, 3);
+        let told: Vec<_> = docs.iter().map(|d| (d.id.as_str(), d.lost)).collect();
+        assert_eq!(told, [(manifest.documents[0].id.as_str(), true)]);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use super::domain::file_name;
 use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, record_local, record_save};
 use super::domain::types::{
-    Batch, Candidate, Choice, ClientState, LocalDoc, LocalStatus, NativeDoc, NativePlan, Position,
+    Batch, Candidate, Choice, ClientState, LocalDoc, LocalSnapshot, LocalStatus, NativeDoc, NativePlan, Position,
     Reply, SaveRequest, SyncOutcome, SyncResult, Update,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
@@ -440,6 +440,25 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                         eprintln!("reader-hub: {} not recorded: read before the last reply was applied", d.id);
                     }
                     !behind
+                });
+                // A lost state is not an unread. Forgetting what was adopted makes the next
+                // reply a first sight of the document, applied whole. When reader-hub has
+                // nothing to give back, only what was recorded here is forgotten: unread, at the
+                // start (any other position makes it "reading" there, so an adopted "unread"
+                // further on only awaits the book closing), and nothing of it left to send.
+                docs.retain(|d| {
+                    let unsent = self.state.queue.iter().any(|u| u.document_id == d.id);
+                    let known = self.state.docs.get_mut(&d.id).filter(|_| d.lost && !unsent);
+                    if let Some(k) = known.filter(|k| {
+                        k.adopted.as_ref().is_some_and(|a| {
+                            a.status == "unread" && a.position.spine == 0 && a.position.fraction == 0.0
+                        })
+                    }) {
+                        k.local = LocalSnapshot { status: LocalStatus::New, position: None };
+                    } else if d.lost && self.state.docs.remove(&d.id).is_some() {
+                        eprintln!("reader-hub: {}: reading state unreadable, taken back from reader-hub", d.id);
+                    }
+                    !d.lost
                 });
                 let docs: Vec<LocalDoc> = docs.iter().map(|d| self.local_doc(d)).collect();
                 record_local(&mut self.state, &docs);
@@ -1092,10 +1111,10 @@ impl Positions {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::library::Library;
-    use crate::metadata::ReaderInfo;
+    use crate::library::{Library, METADATA_FILENAME, READING_STATES_DIRNAME};
+    use crate::metadata::{ReaderInfo, SimpleStatus};
     use crate::reader_hub::adapters::plato;
-    use crate::settings::LibraryMode;
+    use crate::settings::{ImportSettings, LibraryMode};
     use crate::reader_hub::domain::fixtures::*;
     use crate::reader_hub::adapters::package::tests::{good_files, package};
     use crate::reader_hub::domain::ports::{Downloaded, HubError};
@@ -1310,6 +1329,7 @@ mod tests {
             version: "v1".into(),
             status,
             offset,
+            lost: false,
         }]
     }
 
@@ -2534,7 +2554,7 @@ mod tests {
             let mut state = r.store.lock().unwrap().clone();
             r.finish();
             let d = state.docs.get_mut("d").unwrap();
-            d.local = crate::reader_hub::domain::types::LocalSnapshot { status: local, position: None };
+            d.local = LocalSnapshot { status: local, position: None };
             d.adopted.as_mut().unwrap().status = status.into();
             let r = rig(&format!("{name}-after"), state, WIFI_WAIT, FakeHub::default());
             fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
@@ -2548,6 +2568,200 @@ mod tests {
                 let sent = p.sync(&r, newer.clone(), true);
                 assert!(sent.updates.is_empty(), "{name}: {:?}", sent.updates);
             }
+        }
+    }
+
+    impl Plato {
+        /// The reading state file of "d".
+        fn state_file(&self) -> PathBuf {
+            let fp = self.lib.paths[&self.path()];
+            self.lib.home.join(READING_STATES_DIRNAME).join(format!("{fp}.json"))
+        }
+
+        /// reader-kobo starting again on what is on disk.
+        fn restart(&mut self) {
+            self.lib = Library::new(self.lib.home.clone(), LibraryMode::Database).unwrap();
+        }
+    }
+
+    /// Nothing to take back: the book is then read and synced like any other.
+    #[test]
+    fn an_unreadable_state_of_a_book_unread_at_the_hub_does_not_stay_lost() {
+        let (r, mut p) = Plato::rig("lost-unread-then-read", FakeHub::default());
+        p.lib.flush();
+        fs::write(p.state_file(), "{").unwrap();
+        p.restart();
+        let mut m = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+        (m.documents[0].state.status, m.documents[0].state.cycle) = ("unread".into(), 2);
+        for _ in 0..2 {
+            assert!(p.sync(&r, m.clone(), false).updates.is_empty());
+            p.lib.flush();
+            // What the interface tells after applying a reply.
+            let mut docs = plato::local_docs(&p.lib, &p.manifest);
+            docs.retain(|d| d.lost);
+            r.send(Command::Snapshot { docs, applied: p.applied });
+        }
+        p.read(&pos(0.5));
+        let sent = p.sync(&r, m, false);
+        assert_eq!(positions(&sent), [Some(position_in(&p.v1, offset_of(&pos(0.5))))]);
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
+    }
+
+    /// The list lost too, the book comes back with the reply: forgetting the adopted unread
+    /// would leave the reading known before, and the book, looking new, would send an unread.
+    #[test]
+    fn an_unread_at_the_hub_is_not_sent_back_after_a_lost_list_and_state() {
+        let (r, mut p) = Plato::rig("lost-list-unread", FakeHub::default());
+        let mut unread = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+        unread.documents[0].state.status = "unread".into();
+        p.lib.flush();
+        fs::write(p.state_file(), "{").unwrap();
+        fs::write(p.lib.home.join(METADATA_FILENAME), "{").unwrap();
+        p.restart();
+        assert!(p.sync(&r, unread, false).updates.is_empty());
+        p.lib.flush();
+        // Another e-reader reads it.
+        let read = listed(&p.v1, 4, "other", position_in(&p.v1, offset_of(&pos(0.5))));
+        for _ in 0..2 {
+            let sent = p.sync(&r, read.clone(), false);
+            assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+            p.lib.flush();
+        }
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
+    }
+
+    /// The adopted "unread" is no proof that reader-hub has nothing of the book: it holds our
+    /// position once the book was synced open, or is about to get it from the queue.
+    #[test]
+    fn a_first_read_that_reader_hub_has_or_is_due_is_taken_back() {
+        for synced_open in [true, false] {
+            let (r, mut p) = Plato::rig(&format!("lost-first-read-{synced_open}"), FakeHub::default());
+            let mut unread = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+            (unread.documents[0].state.status, unread.documents[0].state.cycle) = ("unread".into(), 2);
+            assert!(p.sync(&r, unread, false).updates.is_empty());
+            p.read(&pos(0.5));
+            if synced_open {
+                open_d(&r);
+            }
+            r.send(p.snapshot());
+            let end = Instant::now() + Duration::from_secs(5);
+            let sent = loop {
+                if let Some(u) = r.store.lock().unwrap().queue.last().cloned() {
+                    break u;
+                }
+                assert!(Instant::now() < end, "nothing queued");
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            // What reader-hub answers once it has that position.
+            let mut mine = listed(&p.v1, 4, &sent.id, sent.position.unwrap());
+            mine.documents[0].state.cycle = 2;
+            if synced_open {
+                p.sync(&r, mine.clone(), true);
+            }
+            p.lib.flush();
+            fs::write(p.state_file(), "{").unwrap();
+            p.restart();
+            for n in 0..3 {
+                let batch = p.sync(&r, mine.clone(), false);
+                // A position still queued goes out once; nothing else does.
+                let due = usize::from(!synced_open && n == 0);
+                assert_eq!(batch.updates.len(), due, "open: {synced_open}: {:?}", batch.updates);
+                p.lib.flush();
+            }
+            let page = p.reader().map(|r| r.current_page);
+            assert_eq!(page, Some(offset_of(&pos(0.5))), "open: {synced_open}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_reading_state_is_not_an_unread_and_takes_back_the_known_one() {
+        use std::os::unix::fs::PermissionsExt;
+        for (name, status, denied) in
+            [("lost-content", "reading", false), ("lost-denied", "reading", true), ("lost-finished", "read", false)]
+        {
+            let (r, mut p) = Plato::rig(name, FakeHub::default());
+            let mut known = listed(&p.v1, 3, "w0", position_in(&p.v1, offset_of(&pos(0.1))));
+            known.documents[0].state.status = status.into();
+            assert!(p.sync(&r, known.clone(), false).updates.is_empty());
+            p.lib.flush();
+            let file = p.state_file();
+            fs::write(&file, "{").unwrap();
+            if denied {
+                fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+            }
+            // Twice, for a stop before anything was told of it.
+            p.restart();
+            p.restart();
+
+            let sent = p.sync(&r, known.clone(), false);
+            assert!(sent.updates.is_empty(), "{name}: {:?}", sent.updates);
+            let reader = p.reader().expect("the state reader-hub knows");
+            assert_eq!(reader.current_page, offset_of(&pos(0.1)), "{name}");
+            assert_eq!(reader.finished, status == "read", "{name}");
+            p.lib.flush();
+            assert!(p.sync(&r, known.clone(), false).updates.is_empty(), "{name}");
+            let bad = PathBuf::from(format!("{}.bad", file.display()));
+            fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).unwrap();
+            assert_eq!(fs::read_to_string(bad).unwrap(), "{", "{name}");
+            p.restart();
+            assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.1)), "{name}");
+
+            // « Mark as New » by the reader is still told.
+            let path = p.path();
+            p.lib.set_status(path, SimpleStatus::New);
+            let sent = p.sync(&r, known, false);
+            let kinds: Vec<_> = sent.updates.iter().map(|u| u.kind.clone()).collect();
+            assert_eq!(kinds, [Kind::MarkUnread], "{name}");
+        }
+    }
+
+    /// reader-hub says unread: nothing comes back, and the book is still not told unread.
+    #[test]
+    fn an_unreadable_state_of_a_book_unread_elsewhere_stays_untold() {
+        let (r, mut p) = Plato::rig("lost-unread", FakeHub::default());
+        p.lib.flush();
+        fs::write(p.state_file(), "").unwrap();
+        p.restart();
+        let unread = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+        let mut unread_elsewhere = unread.clone();
+        unread_elsewhere.documents[0].state.status = "unread".into();
+        unread_elsewhere.documents[0].state.cycle = 2;
+        for _ in 0..2 {
+            assert!(p.sync(&r, unread_elsewhere.clone(), false).updates.is_empty());
+        }
+        assert!(p.reader().is_none());
+    }
+
+    /// The list set aside, then a new version of a book whose state is unreadable: the new one
+    /// is not told unread, and takes back what reader-hub knows.
+    #[test]
+    fn a_lost_state_follows_its_book_to_a_new_version_after_a_lost_list() {
+        for by_import in [false, true] {
+            let (r, mut p) = Plato::rig(if by_import { "lost-both-import" } else { "lost-both" }, FakeHub::default());
+            p.lib.flush();
+            fs::write(p.state_file(), "{").unwrap();
+            fs::write(p.lib.home.join(METADATA_FILENAME), "{").unwrap();
+            let v2 = "000000000002";
+            let new = p.lib.home.join(file_name("d", v2));
+            fs::copy(ARTICLE, &new).unwrap();
+            fs::File::options().write(true).open(&new).unwrap()
+                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(400_000_000)).unwrap();
+            p.restart();
+            if by_import {
+                p.lib.import(&ImportSettings::default());
+            }
+            let read = offset_of(&pos(0.1));
+            let reply = listed(v2, 3, "w0", position_in(v2, read));
+            for pass in 0..3 {
+                let sent = p.sync(&r, reply.clone(), false);
+                assert!(sent.updates.is_empty(), "by import: {by_import}, pass {pass}: {:?}", sent.updates);
+                p.lib.flush();
+                p.restart();
+            }
+            assert_eq!(p.path(), PathBuf::from(file_name("d", v2)), "by import: {by_import}");
+            assert_eq!(p.reader().expect("the state reader-hub knows").current_page, read);
+            let bad = PathBuf::from(format!("{}.bad", p.state_file().display()));
+            assert_eq!(fs::read_to_string(bad).unwrap(), "{", "by import: {by_import}");
         }
     }
 

@@ -196,6 +196,8 @@ pub struct NativeDoc {
     pub version: String,
     pub status: LocalStatus,
     pub offset: Option<usize>,
+    /// Its reading state can't be read: `status` and `offset` say nothing.
+    pub lost: bool,
 }
 
 /// A `Plan` as Plato applies it, its positions converted to native ones.
