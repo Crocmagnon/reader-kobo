@@ -1,11 +1,11 @@
+use super::notification::{banner_height, draw, line_thickness, Band};
+use super::turn::{turned, Turn};
+use super::{Bus, Event, Hub, Id, RenderQueue, View, ID_FEEDER};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
 use crate::font::Fonts;
 use crate::framebuffer::{Framebuffer, Pixmap};
 use crate::geom::{Dir, Rectangle};
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue};
-use super::notification::{Band, banner_height, draw, line_thickness};
-use super::turn::{Turn, turned};
 
 /// The banner along the bottom of the sleep screen.
 pub struct SleepStatus {
@@ -49,7 +49,14 @@ fn banner_rect(screen: Rectangle, turn: Turn, thickness: i32) -> Rectangle {
 }
 
 impl View for SleepStatus {
-    fn handle_event(&mut self, _evt: &Event, _hub: &Hub, _bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        _evt: &Event,
+        _hub: &Hub,
+        _bus: &mut Bus,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         false
     }
 
@@ -60,7 +67,14 @@ impl View for SleepStatus {
         }
         // Drawn upright, then turned as a whole: the text can only be drawn upright.
         let mut banner = Pixmap::new(width, height, CURRENT_DEVICE.color_samples());
-        draw(&mut banner, rect![0, 0, width as i32, height as i32], Band::Bottom, line_thickness(), &self.text, fonts);
+        draw(
+            &mut banner,
+            rect![0, 0, width as i32, height as i32],
+            Band::Bottom,
+            line_thickness(),
+            &self.text,
+            fonts,
+        );
 
         fb.draw_pixmap(&turned(&banner, self.turn), self.rect.min);
     }
@@ -94,7 +108,12 @@ mod tests {
     #[test]
     fn the_banner_lies_along_the_bottom_of_what_it_is_turned_for() {
         // One black pixel at the bottom of an upright 3×3 image.
-        let mark = Pixmap { width: 3, height: 3, samples: 1, data: vec![255, 255, 255, 255, 255, 255, 255, 0, 255] };
+        let mark = Pixmap {
+            width: 3,
+            height: 3,
+            samples: 1,
+            data: vec![255, 255, 255, 255, 255, 255, 255, 0, 255],
+        };
         for product in ["monza", "storm", "frost"] {
             let device = Device::new(product, "");
             for from in 0..4 {
@@ -113,7 +132,11 @@ mod tests {
                         3 => rect![0, 0, 63, h],
                         i => panic!("mark at {i}"),
                     };
-                    assert_eq!(banner_rect(screen, turn, 63), expected, "{product} {to} on {from}");
+                    assert_eq!(
+                        banner_rect(screen, turn, 63),
+                        expected,
+                        "{product} {to} on {from}"
+                    );
                     if to == from {
                         assert_eq!(expected, rect![0, h - 63, w, h]);
                     }

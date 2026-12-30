@@ -58,7 +58,10 @@ fn a_big_index_stays_compact_in_memory() {
     let baseline = LIVE.load(SeqCst);
     PEAK.store(baseline, SeqCst);
     let mut dictionary = load_dictionary_from_file(&content_path, &index_path).unwrap();
-    assert_eq!(dictionary.lookup("portemot 000005", false).unwrap()[0][0], "Porte-Mot 000005");
+    assert_eq!(
+        dictionary.lookup("portemot 000005", false).unwrap()[0][0],
+        "Porte-Mot 000005"
+    );
     let peak = (PEAK.load(SeqCst) - baseline) / WORDS;
     let retained = (LIVE.load(SeqCst) - baseline) / WORDS;
 

@@ -53,7 +53,13 @@ pub fn turned(pixmap: &Pixmap, turn: Turn) -> Pixmap {
     let (w, h) = (pixmap.width as i32, pixmap.height as i32);
     let (tw, th) = if turn.swaps() { (h, w) } else { (w, h) };
     let mut result = Pixmap::new(tw as u32, th as u32, pixmap.samples);
-    let offset = |coeffs: [i32; 2], extent: i32| if coeffs[0] + coeffs[1] < 0 { extent - 1 } else { 0 };
+    let offset = |coeffs: [i32; 2], extent: i32| {
+        if coeffs[0] + coeffs[1] < 0 {
+            extent - 1
+        } else {
+            0
+        }
+    };
     let (ox, oy) = (offset(m[0], tw), offset(m[1], th));
     let s = pixmap.samples;
     for y in 0..h {
@@ -80,13 +86,40 @@ mod tests {
         for product in ["monza", "storm", "frost"] {
             let device = Device::new(product, "");
             for from in 0..4 {
-                assert_eq!(Turn::between(&device, from, from), IDENTITY, "{} {}", product, from);
+                assert_eq!(
+                    Turn::between(&device, from, from),
+                    IDENTITY,
+                    "{} {}",
+                    product,
+                    from
+                );
                 for to in 0..4 {
                     let Turn(m) = Turn::between(&device, to, from);
-                    assert_eq!(m[0][0] * m[1][1] - m[0][1] * m[1][0], 1, "{} {} → {}", product, from, to);
-                    assert_eq!(Turn::between(&device, to, from).swaps(), (to - from) % 2 != 0, "{} {} → {}", product, from, to);
+                    assert_eq!(
+                        m[0][0] * m[1][1] - m[0][1] * m[1][0],
+                        1,
+                        "{} {} → {}",
+                        product,
+                        from,
+                        to
+                    );
+                    assert_eq!(
+                        Turn::between(&device, to, from).swaps(),
+                        (to - from) % 2 != 0,
+                        "{} {} → {}",
+                        product,
+                        from,
+                        to
+                    );
                     let Turn(back) = Turn::between(&device, from, to);
-                    assert_eq!(back, [[m[0][0], m[1][0]], [m[0][1], m[1][1]]], "{} {} → {}", product, from, to);
+                    assert_eq!(
+                        back,
+                        [[m[0][0], m[1][0]], [m[0][1], m[1][1]]],
+                        "{} {} → {}",
+                        product,
+                        from,
+                        to
+                    );
                 }
             }
         }
@@ -95,7 +128,12 @@ mod tests {
     #[test]
     fn turning_a_pixmap_moves_its_pixels() {
         // 2×1 grey pixmap: [10, 20].
-        let pixmap = Pixmap { width: 2, height: 1, samples: 1, data: vec![10, 20] };
+        let pixmap = Pixmap {
+            width: 2,
+            height: 1,
+            samples: 1,
+            data: vec![10, 20],
+        };
         let quarter = Turn([[0, -1], [1, 0]]);
         let p = turned(&pixmap, quarter);
         assert_eq!((p.width, p.height), (1, 2));

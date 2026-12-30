@@ -1,6 +1,6 @@
-use std::num::NonZeroUsize;
-use fxhash::{FxHashMap, FxHashSet};
 use crate::helpers::decode_entities;
+use fxhash::{FxHashMap, FxHashSet};
+use std::num::NonZeroUsize;
 
 pub type Attributes = FxHashMap<String, String>;
 pub const WRAPPER_TAG_NAME: &str = "anonymous";
@@ -24,29 +24,70 @@ pub struct ElementData {
 
 impl ElementData {
     fn is_block(&self) -> bool {
-        matches!(self.name.as_str(),
-                 "address" | "article" | "aside" | "blockquote" | "body" | "head" |
-                 "details" | "dialog" | "dd" | "div" | "dl" | "dt" | "fieldset" | "figcaption" |
-                 "figure" | "footer" | "form" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" |
-                 "hgroup" | "hr" | "html" | "li" | "main" | "nav" | "ol" | "p" | "pre" | "section" |
-                 "table" | "thead" | "colgroup" | "tbody" | "tfoot" | "tr" | "caption" | "td" | "th" | "ul")
+        matches!(
+            self.name.as_str(),
+            "address"
+                | "article"
+                | "aside"
+                | "blockquote"
+                | "body"
+                | "head"
+                | "details"
+                | "dialog"
+                | "dd"
+                | "div"
+                | "dl"
+                | "dt"
+                | "fieldset"
+                | "figcaption"
+                | "figure"
+                | "footer"
+                | "form"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "header"
+                | "hgroup"
+                | "hr"
+                | "html"
+                | "li"
+                | "main"
+                | "nav"
+                | "ol"
+                | "p"
+                | "pre"
+                | "section"
+                | "table"
+                | "thead"
+                | "colgroup"
+                | "tbody"
+                | "tfoot"
+                | "tr"
+                | "caption"
+                | "td"
+                | "th"
+                | "ul"
+        )
     }
 }
 
 impl NodeData {
     fn text(&self) -> Option<&str> {
         match *self {
-            NodeData::Text(TextData { ref text, .. }) |
-            NodeData::Whitespace(TextData { ref text, .. }) => Some(text),
+            NodeData::Text(TextData { ref text, .. })
+            | NodeData::Whitespace(TextData { ref text, .. }) => Some(text),
             _ => None,
         }
     }
 
     fn offset(&self) -> usize {
         match *self {
-            NodeData::Text(TextData { offset, .. }) |
-            NodeData::Whitespace(TextData { offset, .. }) |
-            NodeData::Element(ElementData { offset, .. }) => offset,
+            NodeData::Text(TextData { offset, .. })
+            | NodeData::Whitespace(TextData { offset, .. })
+            | NodeData::Element(ElementData { offset, .. }) => offset,
             NodeData::Wrapper(offset) => offset,
             NodeData::Root => 0,
         }
@@ -75,7 +116,7 @@ pub fn element(name: &str, offset: usize, attributes: Attributes) -> NodeData {
     let colon = name.find(':');
     NodeData::Element(ElementData {
         offset,
-        name: name[colon.map(|index| index+1).unwrap_or(0)..].to_string(),
+        name: name[colon.map(|index| index + 1).unwrap_or(0)..].to_string(),
         qualified_name: colon.map(|_| name.to_string()),
         attributes,
     })
@@ -165,7 +206,11 @@ impl XmlTree {
     }
 
     pub fn get(&self, id: NodeId) -> NodeRef<'_> {
-        NodeRef { id, node: self.node(id), tree: self }
+        NodeRef {
+            id,
+            node: self.node(id),
+            tree: self,
+        }
     }
 
     pub fn get_mut(&mut self, id: NodeId) -> NodeMut<'_> {
@@ -188,7 +233,11 @@ impl XmlTree {
         let mut ids = Vec::new();
         let mut known_ids = FxHashSet::default();
 
-        for n in self.root().descendants().filter(|n| n.is_inline() && !is_block(*n)) {
+        for n in self
+            .root()
+            .descendants()
+            .filter(|n| n.is_inline() && !is_block(*n))
+        {
             if known_ids.contains(&n.id) {
                 continue;
             }
@@ -216,9 +265,11 @@ impl XmlTree {
 
             if first_id.is_some() || last_id.is_some() {
                 let parent = n.parent().unwrap();
-                ids.push([parent.id,
-                          first_id.unwrap_or_else(|| parent.node.first_child.unwrap()),
-                          last_id.unwrap_or_else(|| parent.node.last_child.unwrap())]);
+                ids.push([
+                    parent.id,
+                    first_id.unwrap_or_else(|| parent.node.first_child.unwrap()),
+                    last_id.unwrap_or_else(|| parent.node.last_child.unwrap()),
+                ]);
             }
         }
 
@@ -232,7 +283,7 @@ impl XmlTree {
 
 impl<'a> NodeRef<'a> {
     pub fn parent(&self) -> Option<Self> {
-        self.node.parent.map(|id|  self.tree.get(id))
+        self.node.parent.map(|id| self.tree.get(id))
     }
 
     pub fn parent_element(&self) -> Option<Self> {
@@ -265,8 +316,9 @@ impl<'a> NodeRef<'a> {
         }
     }
 
-    pub fn ancestor_elements(&self) -> impl Iterator<Item=NodeRef<'a>> {
-        self.ancestors().filter(|n| n.is_element() && !n.is_wrapper())
+    pub fn ancestor_elements(&self) -> impl Iterator<Item = NodeRef<'a>> {
+        self.ancestors()
+            .filter(|n| n.is_element() && !n.is_wrapper())
     }
 
     pub fn previous_siblings(&self) -> PreviousSiblings<'a> {
@@ -281,11 +333,11 @@ impl<'a> NodeRef<'a> {
         }
     }
 
-    pub fn previous_sibling_elements(&self) -> impl Iterator<Item=NodeRef<'a>> {
+    pub fn previous_sibling_elements(&self) -> impl Iterator<Item = NodeRef<'a>> {
         self.previous_siblings().filter(|n| n.is_element())
     }
 
-    pub fn next_sibling_elements(&self) -> impl Iterator<Item=NodeRef<'a>> {
+    pub fn next_sibling_elements(&self) -> impl Iterator<Item = NodeRef<'a>> {
         self.next_siblings().filter(|n| n.is_element())
     }
 
@@ -307,9 +359,10 @@ impl<'a> NodeRef<'a> {
     }
 
     pub fn is_element(&self) -> bool {
-        matches!(self.node.data, NodeData::Element { .. } |
-                                 NodeData::Wrapper(..) |
-                                 NodeData::Root)
+        matches!(
+            self.node.data,
+            NodeData::Element { .. } | NodeData::Wrapper(..) | NodeData::Root
+        )
     }
 
     pub fn is_inline(&self) -> bool {
@@ -361,7 +414,9 @@ impl<'a> NodeRef<'a> {
 
     pub fn tag_qualified_name(&self) -> Option<&'a str> {
         match self.node.data {
-            NodeData::Element(ElementData { ref qualified_name, .. }) => qualified_name.as_deref(),
+            NodeData::Element(ElementData {
+                ref qualified_name, ..
+            }) => qualified_name.as_deref(),
             _ => None,
         }
     }
@@ -378,10 +433,8 @@ impl<'a> NodeRef<'a> {
             .and_then(|a| a.get(name).map(String::as_str))
     }
 
-    pub fn classes(&self) -> impl Iterator<Item=&'a str> {
-        self.attribute("class")
-            .unwrap_or("")
-            .split_whitespace()
+    pub fn classes(&self) -> impl Iterator<Item = &'a str> {
+        self.attribute("class").unwrap_or("").split_whitespace()
     }
 
     pub fn id(&self) -> Option<&str> {
@@ -389,36 +442,41 @@ impl<'a> NodeRef<'a> {
     }
 
     pub fn find(&self, tag_name: &str) -> Option<Self> {
-        self.descendants()
-            .find(|n| n.tag_name() == Some(tag_name))
+        self.descendants().find(|n| n.tag_name() == Some(tag_name))
     }
 
     pub fn find_by_id(&self, id: &str) -> Option<Self> {
-        self.descendants()
-            .find(|n| n.id() == Some(id))
+        self.descendants().find(|n| n.id() == Some(id))
     }
 
     /// Serializes this node and its descendants as XML that `XmlParser` reads back,
     /// leaving out every node `skip` accepts. Text and attribute values are decoded
     /// from their source entities, then escaped again; `text` may rewrite the decoded
     /// content of a text node.
-    pub fn to_xml(&self, skip: &dyn Fn(NodeRef) -> bool,
-                  text: &dyn Fn(NodeRef, &str) -> String) -> String {
+    pub fn to_xml(
+        &self,
+        skip: &dyn Fn(NodeRef) -> bool,
+        text: &dyn Fn(NodeRef, &str) -> String,
+    ) -> String {
         let mut out = String::new();
         self.write_xml(skip, text, &mut out);
         out
     }
 
-    fn write_xml(&self, skip: &dyn Fn(NodeRef) -> bool,
-                 rewrite: &dyn Fn(NodeRef, &str) -> String, out: &mut String) {
+    fn write_xml(
+        &self,
+        skip: &dyn Fn(NodeRef) -> bool,
+        rewrite: &dyn Fn(NodeRef, &str) -> String,
+        out: &mut String,
+    ) {
         if skip(*self) {
             return;
         }
         match self.node.data {
-            NodeData::Text(TextData { ref text, .. }) |
-            NodeData::Whitespace(TextData { ref text, .. }) => {
+            NodeData::Text(TextData { ref text, .. })
+            | NodeData::Whitespace(TextData { ref text, .. }) => {
                 escape_xml(&rewrite(*self, &decode_entities(text)), false, out);
-            },
+            }
             NodeData::Element(ref data) => {
                 let name = data.qualified_name.as_deref().unwrap_or(&data.name);
                 out.push('<');
@@ -441,12 +499,12 @@ impl<'a> NodeRef<'a> {
                 } else {
                     out.push_str("/>");
                 }
-            },
+            }
             NodeData::Root | NodeData::Wrapper(..) => {
                 for child in self.children() {
                     child.write_xml(skip, rewrite, out);
                 }
-            },
+            }
         }
     }
 }
@@ -598,12 +656,15 @@ impl<'a> Iterator for Descendants<'a> {
     fn next(&mut self) -> Option<Self::Item> {
         let node = self.next.take();
         if let Some(node) = node {
-            self.next = node.first_child()
-                            .or_else(|| node.next_sibling())
-                            .or_else(|| node.ancestors()
-                                            .take_while(|n| n.id != self.root_id)
-                                            .find(|n| n.node.next_sibling.is_some())
-                                            .and_then(|n| n.next_sibling()));
+            self.next = node
+                .first_child()
+                .or_else(|| node.next_sibling())
+                .or_else(|| {
+                    node.ancestors()
+                        .take_while(|n| n.id != self.root_id)
+                        .find(|n| n.node.next_sibling.is_some())
+                        .and_then(|n| n.next_sibling())
+                });
         }
         node
     }

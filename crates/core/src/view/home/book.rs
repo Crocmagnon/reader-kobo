@@ -1,19 +1,21 @@
-use std::path::PathBuf;
-use crate::device::CURRENT_DEVICE;
-use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, THICKNESS_SMALL};
-use crate::font::{MD_AUTHOR, MD_AUTHOR_SMALL, MD_KIND, MD_SIZE, MD_TITLE, MD_TITLE_SMALL, MD_YEAR};
+use super::preview;
 use crate::color::{BLACK, GRAY02, GRAY08, GRAY10};
-use crate::color::{TEXT_NORMAL, TEXT_INVERTED_HARD};
+use crate::color::{TEXT_INVERTED_HARD, TEXT_NORMAL};
+use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
+use crate::document::HumanSize;
+use crate::font::{font_from_style, Fonts};
+use crate::font::{
+    MD_AUTHOR, MD_AUTHOR_SMALL, MD_KIND, MD_SIZE, MD_TITLE, MD_TITLE_SMALL, MD_YEAR,
+};
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::geom::{halves, BorderSpec, CornerSpec, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::metadata::{Info, Status};
 use crate::settings::FirstColumn;
 use crate::unit::scale_by_dpi;
-use crate::document::HumanSize;
-use super::preview;
-use crate::font::{Fonts, font_from_style};
-use crate::geom::{Rectangle, CornerSpec, BorderSpec, halves};
-use crate::context::Context;
+use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER, THICKNESS_SMALL};
+use std::path::PathBuf;
 
 const PROGRESS_HEIGHT: f32 = 10.0; // size of reading progress bars
 const PROGRESS_GAP: f32 = 16.0; // space between a progress bar and its percentage
@@ -33,9 +35,16 @@ pub struct Book {
 }
 
 impl Book {
-    pub fn new(rect: Rectangle, info: Info, index: usize,
-               first_column: FirstColumn, cover_view: bool, preview_path: Option<PathBuf>,
-               cover_image_gamma: f32, cover_image_cache_size: usize) -> Book {
+    pub fn new(
+        rect: Rectangle,
+        info: Info,
+        index: usize,
+        first_column: FirstColumn,
+        cover_view: bool,
+        preview_path: Option<PathBuf>,
+        cover_image_gamma: f32,
+        cover_image_cache_size: usize,
+    ) -> Book {
         Book {
             id: ID_FEEDER.next(),
             rect,
@@ -53,19 +62,28 @@ impl Book {
 }
 
 impl View for Book {
-    fn handle_event(&mut self, evt: &Event, hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        hub: &Hub,
+        bus: &mut Bus,
+        rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         match *evt {
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
                 self.active = true;
                 rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
                 hub.send(Event::Open(Box::new(self.info.clone()))).ok();
                 true
-            },
-            Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => {
+            }
+            Event::Gesture(GestureEvent::HoldFingerShort(center, ..))
+                if self.rect.includes(center) =>
+            {
                 let pt = pt!(center.x, self.rect.center().y);
                 bus.push_back(Event::ToggleBookMenu(Rectangle::from_point(pt), self.index));
                 true
-            },
+            }
             Event::RefreshBookPreview(ref path, ref preview_path) => {
                 if self.info.file.path == *path {
                     self.preview_path = preview_path.clone();
@@ -74,7 +92,7 @@ impl View for Book {
                 } else {
                     false
                 }
-            },
+            }
             Event::Invalid(ref path) => {
                 if self.info.file.path == *path {
                     self.active = false;
@@ -83,7 +101,7 @@ impl View for Book {
                 } else {
                     false
                 }
-            },
+            }
             _ => false,
         }
     }
@@ -112,7 +130,9 @@ impl View for Book {
                 file_info.path.file_name()
             } else {
                 file_info.path.file_stem()
-            }).map(|v| v.to_string_lossy().into_owned()).unwrap_or_default();
+            })
+            .map(|v| v.to_string_lossy().into_owned())
+            .unwrap_or_default();
             (filename, "")
         };
 
@@ -130,12 +150,18 @@ impl View for Book {
 
             if let Some(preview_path) = self.preview_path.as_ref() {
                 let cover_width = 3 * cover_height / 4;
-                if let Some(pixmap) = preview::load(preview_path, cover_width, cover_height,
-                    CURRENT_DEVICE.color_samples(), self.cover_image_gamma, inverted_preview, self.cover_image_cache_size) {
+                if let Some(pixmap) = preview::load(
+                    preview_path,
+                    cover_width,
+                    cover_height,
+                    CURRENT_DEVICE.color_samples(),
+                    self.cover_image_gamma,
+                    inverted_preview,
+                    self.cover_image_cache_size,
+                ) {
                     let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
                     let dy = (cover_height - pixmap.height as i32) / 2;
-                    let pt = pt!(self.rect.min.x + dx,
-                                 self.rect.min.y + dy + x_height / 2);
+                    let pt = pt!(self.rect.min.x + dx, self.rect.min.y + dy + x_height / 2);
                     fb.draw_pixmap(&pixmap, pt);
                     if invert_after_draw {
                         fb.invert_region(&(pixmap.rect() + pt));
@@ -153,7 +179,7 @@ impl View for Book {
                         pt!(x, self.rect.min.y + size),
                     ];
                     fb.draw_triangle(&points, BLACK);
-                },
+                }
                 Status::Finished => {
                     let rect = rect![
                         self.rect.max.x - (self.rect.width() as i32) / 4,
@@ -162,7 +188,7 @@ impl View for Book {
                         self.rect.min.y + cover_height + padding
                     ];
                     fb.draw_rectangle(&rect, GRAY10);
-                },
+                }
                 _ => {}
             }
 
@@ -230,17 +256,31 @@ impl View for Book {
                     let curr_size = ((progress * pages_size as f32) as i32).max(2);
 
                     fb.draw_rounded_rectangle_with_border(
-                        &rect![pt!(progress_x, progress_y),
-                               pt!(progress_x + pages_size, progress_y + progress_height)],
+                        &rect![
+                            pt!(progress_x, progress_y),
+                            pt!(progress_x + pages_size, progress_y + progress_height)
+                        ],
                         &CornerSpec::Uniform(2),
-                        &BorderSpec { thickness: 0, color: GRAY10 },
-                        &|x, _| if x < progress_x + curr_size { GRAY02 } else { GRAY10 });
+                        &BorderSpec {
+                            thickness: 0,
+                            color: GRAY10,
+                        },
+                        &|x, _| {
+                            if x < progress_x + curr_size {
+                                GRAY02
+                            } else {
+                                GRAY10
+                            }
+                        },
+                    );
 
                     // Progress percentage
                     let font = font_from_style(fonts, &MD_SIZE, dpi);
                     let plan = font.plan(&format!("{:.0}%", progress * 100.0), None, None);
-                    let pt = pt!(progress_x + pages_size + scale_by_dpi(PROGRESS_GAP, dpi) as i32,
-                                 progress_y + x_height / 2);
+                    let pt = pt!(
+                        progress_x + pages_size + scale_by_dpi(PROGRESS_GAP, dpi) as i32,
+                        progress_y + x_height / 2
+                    );
                     font.render(fb, scheme[1], &plan, pt);
                 }
             }
@@ -252,8 +292,11 @@ impl View for Book {
         let (x_height, padding, baseline) = {
             let font = font_from_style(fonts, &MD_TITLE, dpi);
             let x_height = font.x_heights.0 as i32;
-            (x_height, font.em() as i32, (self.rect.height() as i32 - 2 * x_height) / 3
-                + scale_by_dpi(6.0, dpi) as i32)
+            (
+                x_height,
+                font.em() as i32,
+                (self.rect.height() as i32 - 2 * x_height) / 3 + scale_by_dpi(6.0, dpi) as i32,
+            )
         };
 
         let (small_half_padding, _big_half_padding) = halves(padding);
@@ -268,12 +311,21 @@ impl View for Book {
         if let Some(preview_path) = self.preview_path.as_ref() {
             let th = self.rect.height() as i32 - x_height;
             let tw = 3 * th / 4;
-            if let Some(pixmap) = preview::load(preview_path, tw, th,
-                CURRENT_DEVICE.color_samples(), 1.0, inverted_preview, self.cover_image_cache_size) {
+            if let Some(pixmap) = preview::load(
+                preview_path,
+                tw,
+                th,
+                CURRENT_DEVICE.color_samples(),
+                1.0,
+                inverted_preview,
+                self.cover_image_cache_size,
+            ) {
                 let dx = (tw - pixmap.width as i32) / 2;
                 let dy = (th - pixmap.height as i32) / 2;
-                let pt = pt!(self.rect.min.x + padding + dx,
-                             self.rect.min.y + x_height / 2 + dy);
+                let pt = pt!(
+                    self.rect.min.x + padding + dx,
+                    self.rect.min.y + x_height / 2 + dy
+                );
                 fb.draw_pixmap(&pixmap, pt);
                 if invert_after_draw {
                     fb.invert_region(&(pixmap.rect() + pt));
@@ -308,8 +360,7 @@ impl View for Book {
                         font.trim_left(&mut plan2);
                         font.crop_right(&mut plan2, max_width);
                         author_x += plan2.width + padding;
-                        let pt = pt!(start_x,
-                                     self.rect.max.y - baseline - x_height / 2);
+                        let pt = pt!(start_x, self.rect.max.y - baseline - x_height / 2);
                         font.render(fb, scheme[1], &plan2, pt);
                         title_lines += 1;
                     } else {
@@ -340,7 +391,7 @@ impl View for Book {
             let dy = if title_lines == 1 {
                 scale_by_dpi(3.5, dpi) as i32
             } else {
-                - scale_by_dpi(1.0, dpi) as i32
+                -scale_by_dpi(1.0, dpi) as i32
             };
             let pt = pt!(author_x, self.rect.max.y - baseline - x_height / 2 + dy);
             font.render(fb, scheme[1], &plan, pt);
@@ -362,12 +413,16 @@ impl View for Book {
                     color = GRAY08;
                 };
                 let center = pt!(center_x, self.rect.min.y + self.rect.height() as i32 / 2);
-                fb.draw_rounded_rectangle_with_border(&rect![center - pt!(small_radius, small_radius),
-                                                             center + pt!(big_radius, big_radius)],
-                                                      &CornerSpec::Uniform(small_radius),
-                                                      &BorderSpec { thickness, color },
-                                                      &color);
-            },
+                fb.draw_rounded_rectangle_with_border(
+                    &rect![
+                        center - pt!(small_radius, small_radius),
+                        center + pt!(big_radius, big_radius)
+                    ],
+                    &CornerSpec::Uniform(small_radius),
+                    &BorderSpec { thickness, color },
+                    &color,
+                );
+            }
             // draw progress bar and percentage
             Status::Reading(progress) => {
                 if self.info.reader.is_some() {
@@ -377,19 +432,27 @@ impl View for Book {
                     let curr_size = start_x + ((progress * pages_size as f32) as i32).max(2);
                     let start_y = self.rect.max.y - progress_height - x_height / 2;
                     fb.draw_rounded_rectangle_with_border(
-                            &rect![pt!(start_x, start_y),
-                                   pt!(start_x + pages_size, start_y + progress_height)],
-                            &CornerSpec::Uniform(2),
-                            &BorderSpec { thickness: 0, color: GRAY10 },
-                            &|x, _| if x < curr_size { GRAY02 } else { GRAY10 });
+                        &rect![
+                            pt!(start_x, start_y),
+                            pt!(start_x + pages_size, start_y + progress_height)
+                        ],
+                        &CornerSpec::Uniform(2),
+                        &BorderSpec {
+                            thickness: 0,
+                            color: GRAY10,
+                        },
+                        &|x, _| if x < curr_size { GRAY02 } else { GRAY10 },
+                    );
 
                     let font = font_from_style(fonts, &MD_SIZE, dpi);
                     let plan = font.plan(&format!("{:.0}%", progress * 100.0), None, None);
-                    let pt = pt!(start_x + pages_size.min(width) + scale_by_dpi(PROGRESS_GAP, dpi) as i32, //self.rect.max.x - padding - plan.width,
-                                 start_y + x_height / 2);
+                    let pt = pt!(
+                        start_x + pages_size.min(width) + scale_by_dpi(PROGRESS_GAP, dpi) as i32, //self.rect.max.x - padding - plan.width,
+                        start_y + x_height / 2
+                    );
                     font.render(fb, scheme[1], &plan, pt);
                 }
-            },
+            }
         }
 
         // year
@@ -399,8 +462,10 @@ impl View for Book {
         if !year_is_blank {
             let font = font_from_style(fonts, &MD_YEAR, dpi);
             let plan = font.plan(&self.info.year, None, None);
-            let pt = pt!(self.rect.max.x - padding - plan.width,
-                         self.rect.min.y + 6 * x_height / 3);
+            let pt = pt!(
+                self.rect.max.x - padding - plan.width,
+                self.rect.min.y + 6 * x_height / 3
+            );
             font.render(fb, scheme[1], &plan, pt);
         }
         // File kind
@@ -409,8 +474,10 @@ impl View for Book {
             let mut plan = font.plan(&kind, None, None);
             let letter_spacing = scale_by_dpi(3.0, dpi) as i32;
             plan.space_out(letter_spacing);
-            let pt = pt!(self.rect.max.x - padding - plan.width,
-                         self.rect.min.y + (if year_is_blank {8} else {12}) * x_height / 3);
+            let pt = pt!(
+                self.rect.max.x - padding - plan.width,
+                self.rect.min.y + (if year_is_blank { 8 } else { 12 }) * x_height / 3
+            );
             font.render(fb, scheme[1], &plan, pt);
         }
 
@@ -419,8 +486,10 @@ impl View for Book {
             let size = file_info.size.human_size();
             let font = font_from_style(fonts, &MD_SIZE, dpi);
             let plan = font.plan(&size, None, None);
-            let pt = pt!(self.rect.max.x - padding - plan.width,
-                         self.rect.min.y + (if year_is_blank {13} else {17}) * x_height / 3);
+            let pt = pt!(
+                self.rect.max.x - padding - plan.width,
+                self.rect.min.y + (if year_is_blank { 13 } else { 17 }) * x_height / 3
+            );
             font.render(fb, scheme[1], &plan, pt);
         }
     }

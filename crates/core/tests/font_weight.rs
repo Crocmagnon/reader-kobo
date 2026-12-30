@@ -1,5 +1,5 @@
-use plato_core::document::{Document, Location};
 use plato_core::document::html::HtmlDocument;
+use plato_core::document::{Document, Location};
 use plato_core::settings::ReaderSettings;
 
 #[test]
@@ -40,7 +40,11 @@ fn weight_changes_ink_without_changing_layout() {
         for weight in [0.0, f32::NAN, f32::INFINITY] {
             doc.set_font_weight(weight);
             let (page, _) = doc.pixmap(Location::Exact(0), 1.0, 1).unwrap();
-            assert_eq!(page.data(), original.data(), "neutral weight must preserve pixels");
+            assert_eq!(
+                page.data(),
+                original.data(),
+                "neutral weight must preserve pixels"
+            );
         }
     }
 }
@@ -52,7 +56,8 @@ fn book_and_theme_weight_round_trip() {
     let mut book = ReaderInfo::default();
     assert_eq!(book.font_weight, None);
     book.font_weight = Some(-1.5);
-    let restored: ReaderInfo = serde_json::from_str(&serde_json::to_string(&book).unwrap()).unwrap();
+    let restored: ReaderInfo =
+        serde_json::from_str(&serde_json::to_string(&book).unwrap()).unwrap();
     assert_eq!(restored.font_weight, Some(-1.5));
     let old: Theme = toml::from_str("name = 'Old'\nfont-size = 11.0").unwrap();
     assert_eq!(old.font_weight, None);

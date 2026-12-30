@@ -309,7 +309,9 @@ impl From<Manifest> for Reply {
                 .map(|s| domain::SaveResult {
                     id: s.id,
                     error: (!s.ok).then(|| {
-                        s.error.filter(|e| !e.is_empty()).unwrap_or_else(|| "erreur inconnue".into())
+                        s.error
+                            .filter(|e| !e.is_empty())
+                            .unwrap_or_else(|| "erreur inconnue".into())
                     }),
                 })
                 .collect(),
@@ -459,10 +461,7 @@ mod tests {
             Err(HubError::Incomplete)
         );
         let bad_count = FIXTURE.replace("\"count\":2", "\"count\":3");
-        assert_eq!(
-            parse_reply(bad_count.as_bytes()),
-            Err(HubError::Incomplete)
-        );
+        assert_eq!(parse_reply(bad_count.as_bytes()), Err(HubError::Incomplete));
         let half = &FIXTURE.as_bytes()[..FIXTURE.len() / 2];
         assert_eq!(parse_reply(half), Err(HubError::Incomplete));
     }
@@ -591,7 +590,10 @@ mod tests {
                 std::thread::spawn(move || {
                     let mut reader = BufReader::new(stream.unwrap());
                     while read_request(&mut reader).is_some() {
-                        let ok = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{FIXTURE}", FIXTURE.len());
+                        let ok = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{FIXTURE}",
+                            FIXTURE.len()
+                        );
                         reader.get_mut().write_all(ok.as_bytes()).unwrap();
                     }
                 });

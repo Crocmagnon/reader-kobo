@@ -12,11 +12,19 @@ use std::path::{Path, PathBuf};
 pub fn info_from_manifest_document(doc: &ServerDoc) -> Info {
     let mut info = Info {
         title: doc.title.clone(),
-        author: if doc.authors.is_empty() { doc.site.clone() } else { doc.authors.join(", ") },
+        author: if doc.authors.is_empty() {
+            doc.site.clone()
+        } else {
+            doc.authors.join(", ")
+        },
         language: doc.lang.clone(),
         identifier: doc.id.clone(),
         series: doc.series.clone(),
-        number: if doc.series_index == 0.0 { String::new() } else { format!("{}", doc.series_index) },
+        number: if doc.series_index == 0.0 {
+            String::new()
+        } else {
+            format!("{}", doc.series_index)
+        },
         ..Info::default()
     };
     if let Ok(added) = chrono::DateTime::parse_from_rfc3339(&doc.added_at) {
@@ -35,7 +43,13 @@ pub fn native_doc(doc: &ServerDoc, reader: Option<&ReaderInfo>) -> NativeDoc {
         Some(r) if r.finished => (LocalStatus::Finished, None),
         Some(r) => (LocalStatus::Reading, Some(r.current_page)),
     };
-    NativeDoc { id: doc.id.clone(), version: doc.file.clone(), status, offset, lost: false }
+    NativeDoc {
+        id: doc.id.clone(),
+        version: doc.file.clone(),
+        status,
+        offset,
+        lost: false,
+    }
 }
 
 /// The library's entries for the manifest's documents. A new version is not in while the old
@@ -67,13 +81,25 @@ pub fn local_docs(lib: &Library, manifest: &Reply) -> Vec<NativeDoc> {
                     // The current version's own lost state is newer than what an old one holds.
                     // Then a state, read or lost, over none: a version listed without one has
                     // not taken over the old one's yet.
-                    (lost && is_current(info), opened.is_some(), lost, is_current(info), opened)
+                    (
+                        lost && is_current(info),
+                        opened.is_some(),
+                        lost,
+                        is_current(info),
+                        opened,
+                    )
                 })?;
             let lost = lib.state_lost(&info.file.path);
-            let mut doc = NativeDoc { lost, ..native_doc(d, info.reader.as_ref()) };
+            let mut doc = NativeDoc {
+                lost,
+                ..native_doc(d, info.reader.as_ref())
+            };
             if !is_current(info) {
                 let name = info.file.path.to_str()?;
-                doc.version = name.strip_prefix(&format!("{}-", d.id))?.strip_suffix(".epub")?.to_string();
+                doc.version = name
+                    .strip_prefix(&format!("{}-", d.id))?
+                    .strip_suffix(".epub")?
+                    .to_string();
             }
             Some(doc)
         })
@@ -103,7 +129,13 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
     let ours: Vec<(String, PathBuf, Option<ReaderInfo>)> = lib
         .db
         .values()
-        .filter_map(|info| Some((hub_id(info)?.to_string(), info.file.path.clone(), info.reader.clone())))
+        .filter_map(|info| {
+            Some((
+                hub_id(info)?.to_string(),
+                info.file.path.clone(),
+                info.reader.clone(),
+            ))
+        })
         .collect();
     let current: BTreeMap<&str, String> = manifest
         .documents
@@ -123,11 +155,36 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
             .max_by_key(|r| r.opened);
         if let Some(old) = fp.and_then(|fp| lib.db.get_mut(&fp)) {
             let unread = old.reader.is_none();
-            if (&old.title, &old.author, &old.language, &old.identifier, &old.series, &old.number)
-                != (&info.title, &info.author, &info.language, &info.identifier, &info.series, &info.number)
-            {
-                (old.title, old.author, old.language, old.identifier, old.series, old.number) =
-                    (info.title, info.author, info.language, info.identifier, info.series, info.number);
+            if (
+                &old.title,
+                &old.author,
+                &old.language,
+                &old.identifier,
+                &old.series,
+                &old.number,
+            ) != (
+                &info.title,
+                &info.author,
+                &info.language,
+                &info.identifier,
+                &info.series,
+                &info.number,
+            ) {
+                (
+                    old.title,
+                    old.author,
+                    old.language,
+                    old.identifier,
+                    old.series,
+                    old.number,
+                ) = (
+                    info.title,
+                    info.author,
+                    info.language,
+                    info.identifier,
+                    info.series,
+                    info.number,
+                );
                 lib.has_db_changed = true;
             }
             // Imported before this ran: the old version, about to go, hands its state over.
@@ -175,7 +232,9 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         if open == Some(id.as_str()) {
             continue;
         }
-        let Some(path) = current.get(id.as_str()) else { continue };
+        let Some(path) = current.get(id.as_str()) else {
+            continue;
+        };
         // A new document has no reading state to hold a position.
         let Some(mut reader) = entry(lib, path).and_then(|info| info.reader.clone()) else {
             continue;
@@ -191,12 +250,23 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
 /// Makes ours the files of older versions that a rebuilt list lost, or holds under the EPUB's
 /// own identifier: the new version takes over their reading state, and they are removed.
 fn claim_old_versions(lib: &mut Library, manifest: &Reply) {
-    let Ok(entries) = fs::read_dir(&lib.home) else { return };
-    let names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+    let Ok(entries) = fs::read_dir(&lib.home) else {
+        return;
+    };
+    let names: Vec<String> = entries
+        .filter_map(|e| e.ok()?.file_name().into_string().ok())
+        .collect();
     for d in &manifest.documents {
         let current = file_name(&d.id, &d.file);
-        for name in names.iter().filter(|n| **n != current && is_version_of(n, &d.id)) {
-            match lib.paths.get(Path::new(name)).and_then(|fp| lib.db.get_mut(fp)) {
+        for name in names
+            .iter()
+            .filter(|n| **n != current && is_version_of(n, &d.id))
+        {
+            match lib
+                .paths
+                .get(Path::new(name))
+                .and_then(|fp| lib.db.get_mut(fp))
+            {
                 Some(info) if info.identifier != d.id => {
                     info.identifier = d.id.clone();
                     lib.has_db_changed = true;
@@ -223,16 +293,23 @@ fn is_version_of(name: &str, id: &str) -> bool {
 /// A reader-hub document leaving Finished restarts from the beginning, as its new reading
 /// cycle does on the server.
 pub fn rewind_if_finished(lib: &mut Library, path: &Path) {
-    let Some(fp) = lib.paths.get(path).copied() else { return };
+    let Some(fp) = lib.paths.get(path).copied() else {
+        return;
+    };
     let info = lib.db.get_mut(&fp).filter(|info| is_ours(info));
-    if let Some(r) = info.and_then(|info| info.reader.as_mut()).filter(|r| r.finished) {
+    if let Some(r) = info
+        .and_then(|info| info.reader.as_mut())
+        .filter(|r| r.finished)
+    {
         r.current_page = 0;
     }
 }
 
 /// Sets the status of the manifest's document `id`, if the library holds it.
 pub fn set_status(lib: &mut Library, manifest: &Reply, id: &str, status: LocalStatus) {
-    let Some(d) = manifest.documents.iter().find(|d| d.id == id) else { return };
+    let Some(d) = manifest.documents.iter().find(|d| d.id == id) else {
+        return;
+    };
     let path = file_name(&d.id, &d.file);
     if entry(lib, &path).is_none() {
         return;
@@ -252,7 +329,11 @@ pub fn virtual_dirs(manifest: &Reply) -> VirtualDirs {
     // A lone collection keeps its name whatever the order: reserve them before the groups'.
     let mut top = HashSet::new();
     let mut lone = VecDeque::new();
-    for l in manifest.libraries.iter().filter(|l| !manifest.groups.iter().any(|g| g.id == l.group)) {
+    for l in manifest
+        .libraries
+        .iter()
+        .filter(|l| !manifest.groups.iter().any(|g| g.id == l.group))
+    {
         lone.push_back(unique(safe(&l.name), &mut top));
     }
     // Group ID → (its directory, the names taken in it), from its first library on.
@@ -273,10 +354,17 @@ pub fn virtual_dirs(manifest: &Reply) -> VirtualDirs {
             let mut docs: Vec<_> = manifest
                 .documents
                 .iter()
-                .filter_map(|d| d.ranks.get(&l.id).map(|&rank| (rank, file_name(&d.id, &d.file))))
+                .filter_map(|d| {
+                    d.ranks
+                        .get(&l.id)
+                        .map(|&rank| (rank, file_name(&d.id, &d.file)))
+                })
                 .collect();
             docs.sort();
-            (dir, docs.into_iter().map(|(_, p)| PathBuf::from(p)).collect())
+            (
+                dir,
+                docs.into_iter().map(|(_, p)| PathBuf::from(p)).collect(),
+            )
         })
         .collect();
     VirtualDirs { order }
@@ -297,7 +385,10 @@ fn unique(name: String, taken: &mut HashSet<String>) -> String {
     if taken.insert(name.clone()) {
         return name;
     }
-    (2..).map(|n| format!("{name} ({n})")).find(|c| taken.insert(c.clone())).unwrap()
+    (2..)
+        .map(|n| format!("{name} ({n})"))
+        .find(|c| taken.insert(c.clone()))
+        .unwrap()
 }
 
 fn entry<'a>(lib: &'a Library, path: &str) -> Option<&'a Info> {
@@ -313,7 +404,9 @@ fn hub_id(info: &Info) -> Option<&str> {
         return None;
     }
     let name = info.file.path.to_str()?.strip_suffix(".epub")?;
-    let listed = name.strip_prefix(info.identifier.as_str()).is_some_and(|rest| rest.starts_with('-'));
+    let listed = name
+        .strip_prefix(info.identifier.as_str())
+        .is_some_and(|rest| rest.starts_with('-'));
     if listed && !info.identifier.is_empty() {
         return Some(&info.identifier);
     }
@@ -368,7 +461,13 @@ mod tests {
     /// The fixture's manifest with these groups (id, name) and libraries (id, name, group).
     fn with_libraries(groups: &[(&str, &str)], libraries: &[(&str, &str, &str)]) -> Reply {
         let mut m = manifest();
-        m.groups = groups.iter().map(|(id, name)| GroupDef { id: id.to_string(), name: name.to_string() }).collect();
+        m.groups = groups
+            .iter()
+            .map(|(id, name)| GroupDef {
+                id: id.to_string(),
+                name: name.to_string(),
+            })
+            .collect();
         m.libraries = libraries
             .iter()
             .map(|(id, name, group)| LibraryDef {
@@ -394,7 +493,14 @@ mod tests {
 
     #[test]
     fn virtual_dirs_nest_grouped_collections() {
-        let m = with_libraries(&[("g", "Auteurs")], &[("readeck", "Readeck", ""), ("g:A", "A", "g"), ("g:B", "B", "g")]);
+        let m = with_libraries(
+            &[("g", "Auteurs")],
+            &[
+                ("readeck", "Readeck", ""),
+                ("g:A", "A", "g"),
+                ("g:B", "B", "g"),
+            ],
+        );
         assert_eq!(dir_paths(&m), paths(&["Readeck", "Auteurs/A", "Auteurs/B"]));
         assert_eq!(virtual_dirs(&m).order[1].1, paths(&["d1-v1.epub"]));
     }
@@ -403,14 +509,25 @@ mod tests {
     fn virtual_dirs_keep_manifest_order() {
         let m = with_libraries(
             &[("g", "Auteurs")],
-            &[("z", "Zeta", ""), ("g:B", "B", "g"), ("a", "Alpha", ""), ("g:A", "A", "g")],
+            &[
+                ("z", "Zeta", ""),
+                ("g:B", "B", "g"),
+                ("a", "Alpha", ""),
+                ("g:A", "A", "g"),
+            ],
         );
-        assert_eq!(dir_paths(&m), paths(&["Zeta", "Auteurs/B", "Alpha", "Auteurs/A"]));
+        assert_eq!(
+            dir_paths(&m),
+            paths(&["Zeta", "Auteurs/B", "Alpha", "Auteurs/A"])
+        );
     }
 
     #[test]
     fn virtual_dirs_lone_collection_keeps_its_name() {
-        let m = with_libraries(&[("v", "Veille")], &[("v:go", "go", "v"), ("veille", "Veille", "")]);
+        let m = with_libraries(
+            &[("v", "Veille")],
+            &[("v:go", "go", "v"), ("veille", "Veille", "")],
+        );
         assert_eq!(dir_paths(&m), paths(&["Veille (2)/go", "Veille"]));
     }
 
@@ -418,9 +535,24 @@ mod tests {
     fn virtual_dirs_names_are_safe_and_unique() {
         let m = with_libraries(
             &[("v", "Veille")],
-            &[("veille", "Veille", ""), ("v:ci/cd", "ci/cd", "v"), ("v:ci/cd2", "ci/cd", "v"), ("v:.", ".", "v"), ("v:..", "..", "v")],
+            &[
+                ("veille", "Veille", ""),
+                ("v:ci/cd", "ci/cd", "v"),
+                ("v:ci/cd2", "ci/cd", "v"),
+                ("v:.", ".", "v"),
+                ("v:..", "..", "v"),
+            ],
         );
-        assert_eq!(dir_paths(&m), paths(&["Veille", "Veille (2)/ci∕cd", "Veille (2)/ci∕cd (2)", "Veille (2)/․", "Veille (2)/‥"]));
+        assert_eq!(
+            dir_paths(&m),
+            paths(&[
+                "Veille",
+                "Veille (2)/ci∕cd",
+                "Veille (2)/ci∕cd (2)",
+                "Veille (2)/․",
+                "Veille (2)/‥"
+            ])
+        );
     }
 
     #[test]
@@ -455,14 +587,26 @@ mod tests {
         assert_eq!((done.status, done.offset), (LocalStatus::Finished, None));
         r.finished = false;
         let reading = super::native_doc(d1, Some(&r));
-        assert_eq!(reading, NativeDoc { id: "d1".into(), version: "v1".into(), status: LocalStatus::Reading, offset: Some(900), lost: false });
+        assert_eq!(
+            reading,
+            NativeDoc {
+                id: "d1".into(),
+                version: "v1".into(),
+                status: LocalStatus::Reading,
+                offset: Some(900),
+                lost: false
+            }
+        );
     }
 
     #[test]
     fn open_document_is_left_as_is() {
         let (_home, mut lib) = library("open");
         let m = manifest();
-        for (n, name) in ["d1-v1.epub", "d2-old.epub", "d2-v2.epub"].iter().enumerate() {
+        for (n, name) in ["d1-v1.epub", "d2-old.epub", "d2-v2.epub"]
+            .iter()
+            .enumerate()
+        {
             copy(&lib, name, n as u64);
         }
         for (id, name) in [("d1", "d1-v1.epub"), ("d2", "d2-old.epub")] {
@@ -495,13 +639,24 @@ mod tests {
             let mut info = Info::default();
             info.identifier = name.split('-').next().unwrap().into();
             info.file.path = name.into();
-            info.reader = Some(ReaderInfo { current_page: 900, finished: *name != "d2-v2.epub", ..Default::default() });
+            info.reader = Some(ReaderInfo {
+                current_page: 900,
+                finished: *name != "d2-v2.epub",
+                ..Default::default()
+            });
             lib.add_document(info);
         }
         for name in ["d1-v1.epub", "d2-v2.epub", "book.epub"] {
             rewind_if_finished(&mut lib, Path::new(name));
         }
-        let page = |name| entry(&lib, name).unwrap().reader.as_ref().unwrap().current_page;
+        let page = |name| {
+            entry(&lib, name)
+                .unwrap()
+                .reader
+                .as_ref()
+                .unwrap()
+                .current_page
+        };
         assert_eq!(page("d1-v1.epub"), 0);
         // Not finished, or not a reader-hub document: untouched.
         assert_eq!(page("d2-v2.epub"), 900);
@@ -511,8 +666,12 @@ mod tests {
     /// Plato fingerprints a file by its size and mtime: makes each copy distinct.
     fn copy(lib: &Library, name: &str, n: u64) {
         fs::copy(ARTICLE, lib.home.join(name)).unwrap();
-        let f = fs::File::options().write(true).open(lib.home.join(name)).unwrap();
-        f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(400_000_000 + n)).unwrap();
+        let f = fs::File::options()
+            .write(true)
+            .open(lib.home.join(name))
+            .unwrap();
+        f.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(400_000_000 + n))
+            .unwrap();
     }
 
     fn library(name: &str) -> (TempDir, Library) {
@@ -527,10 +686,24 @@ mod tests {
         let mut m = manifest();
         m.documents[1].ranks.insert("readeck-unread".into(), 0);
         m.documents[0].ranks.insert("readeck-unread".into(), 1);
-        for (n, name) in ["d1-v1.epub", "d2-v2.epub", "gone-v0.epub", "open-v0.epub", "d2-old.epub", "book.epub"].iter().enumerate() {
+        for (n, name) in [
+            "d1-v1.epub",
+            "d2-v2.epub",
+            "gone-v0.epub",
+            "open-v0.epub",
+            "d2-old.epub",
+            "book.epub",
+        ]
+        .iter()
+        .enumerate()
+        {
             copy(&lib, name, n as u64);
         }
-        for (id, name) in [("gone", "gone-v0.epub"), ("open", "open-v0.epub"), ("d2", "d2-old.epub")] {
+        for (id, name) in [
+            ("gone", "gone-v0.epub"),
+            ("open", "open-v0.epub"),
+            ("d2", "d2-old.epub"),
+        ] {
             let mut info = Info::default();
             info.identifier = id.into();
             info.file.path = name.into();
@@ -579,9 +752,24 @@ mod tests {
 
         let docs = local_docs(&lib, &m);
         assert_eq!(docs.len(), 2);
-        assert_eq!((docs[0].id.as_str(), docs[0].status), ("d1", LocalStatus::Finished));
-        assert_eq!(docs[1], NativeDoc { id: "d2".into(), version: "v2".into(), status: LocalStatus::Reading, offset: Some(500), lost: false });
-        assert_eq!(document_id(&lib, Path::new("d2-v2.epub")).as_deref(), Some("d2"));
+        assert_eq!(
+            (docs[0].id.as_str(), docs[0].status),
+            ("d1", LocalStatus::Finished)
+        );
+        assert_eq!(
+            docs[1],
+            NativeDoc {
+                id: "d2".into(),
+                version: "v2".into(),
+                status: LocalStatus::Reading,
+                offset: Some(500),
+                lost: false
+            }
+        );
+        assert_eq!(
+            document_id(&lib, Path::new("d2-v2.epub")).as_deref(),
+            Some("d2")
+        );
         assert_eq!(document_id(&lib, Path::new("book.epub")), None);
     }
 
@@ -593,7 +781,11 @@ mod tests {
             let m = manifest();
             copy(&lib, "d1-v1.epub", 0);
             let mut info = super::info_from_manifest_document(&m.documents[0]);
-            let note = Annotation { note: "n".into(), text: "t".into(), ..Default::default() };
+            let note = Annotation {
+                note: "n".into(),
+                text: "t".into(),
+                ..Default::default()
+            };
             info.reader = Some(ReaderInfo {
                 current_page: 900,
                 bookmarks: [12].into(),
@@ -616,7 +808,11 @@ mod tests {
             apply(&mut lib, &NativePlan::default(), &m, None);
             let docs: Vec<LocalDoc> = local_docs(&lib, &m)
                 .into_iter()
-                .map(|d| LocalDoc { id: d.id, status: d.status, position: None })
+                .map(|d| LocalDoc {
+                    id: d.id,
+                    status: d.status,
+                    position: None,
+                })
                 .collect();
             record_local(&mut state, &docs);
             let queued: Vec<&Kind> = state.queue.iter().map(|u| &u.kind).collect();
@@ -625,7 +821,10 @@ mod tests {
             let lib = Library::new(&home, LibraryMode::Database).unwrap();
             let r = entry(&lib, "d1-v1.epub").unwrap().reader.clone().unwrap();
             assert_eq!((r.current_page, r.bookmarks.len()), (900, 1));
-            assert_eq!((&*r.annotations[0].note, &*r.annotations[0].text), ("n", "t"));
+            assert_eq!(
+                (&*r.annotations[0].note, &*r.annotations[0].text),
+                ("n", "t")
+            );
         }
     }
 
@@ -641,8 +840,15 @@ mod tests {
             m.documents[0].file = "000000000001".into();
             copy(&lib, OLD, 0);
             let mut info = super::info_from_manifest_document(&m.documents[0]);
-            let note = Annotation { note: "n".into(), ..Default::default() };
-            info.reader = Some(ReaderInfo { current_page: 900, annotations: vec![note], ..Default::default() });
+            let note = Annotation {
+                note: "n".into(),
+                ..Default::default()
+            };
+            info.reader = Some(ReaderInfo {
+                current_page: 900,
+                annotations: vec![note],
+                ..Default::default()
+            });
             lib.add_document(info);
             lib.flush();
             let held = |v: &str| BTreeMap::from([("d1".to_string(), v.to_string())]);
@@ -661,14 +867,25 @@ mod tests {
             apply(&mut lib, &NativePlan::default(), &m, None);
             let docs: Vec<LocalDoc> = local_docs(&lib, &m)
                 .into_iter()
-                .map(|d| LocalDoc { id: d.id, status: d.status, position: None })
+                .map(|d| LocalDoc {
+                    id: d.id,
+                    status: d.status,
+                    position: None,
+                })
                 .collect();
             record_local(&mut state, &docs);
             let queued: Vec<&Kind> = state.queue.iter().map(|u| &u.kind).collect();
             assert!(queued.is_empty(), "by import: {by_import}: {queued:?}");
-            let r = entry(&lib, NEW).unwrap().reader.clone().expect("no reading state");
+            let r = entry(&lib, NEW)
+                .unwrap()
+                .reader
+                .clone()
+                .expect("no reading state");
             assert_eq!((r.current_page, &*r.annotations[0].note), (900, "n"));
-            assert!(entry(&lib, OLD).is_none() && !lib.home.join(OLD).exists(), "by import: {by_import}");
+            assert!(
+                entry(&lib, OLD).is_none() && !lib.home.join(OLD).exists(),
+                "by import: {by_import}"
+            );
         }
     }
 
@@ -677,7 +894,12 @@ mod tests {
     fn only_a_version_of_the_document_is_taken_for_an_old_one() {
         let (_home, mut lib) = library("claim-others");
         let m = manifest();
-        let others = ["d1-test.epub", "d1-x-000000000001.epub", "d1-0000000000012.epub", "d10-000000000001.epub"];
+        let others = [
+            "d1-test.epub",
+            "d1-x-000000000001.epub",
+            "d1-0000000000012.epub",
+            "d10-000000000001.epub",
+        ];
         for (n, name) in others.iter().enumerate() {
             copy(&lib, name, n as u64);
         }
@@ -706,12 +928,21 @@ mod tests {
         let (home, mut lib) = library("reimported-open");
         copy(&lib, &old, 0);
         lib.import(&ImportSettings::default());
-        lib.sync_reader_info(&old, &ReaderInfo { current_page: 900, ..Default::default() });
+        lib.sync_reader_info(
+            &old,
+            &ReaderInfo {
+                current_page: 900,
+                ..Default::default()
+            },
+        );
         lib.flush();
         fs::write(home.join(METADATA_FILENAME), "{").unwrap();
         let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
         lib.import(&ImportSettings::default());
-        assert!(is_ours(entry(&lib, &old).unwrap()), "its menu would offer to remove it");
+        assert!(
+            is_ours(entry(&lib, &old).unwrap()),
+            "its menu would offer to remove it"
+        );
         let open = document_id(&lib, Path::new(&old));
         assert_eq!(open.as_deref(), Some(HUB_ID));
 
@@ -719,10 +950,24 @@ mod tests {
         copy(&lib, &new, 1);
         apply(&mut lib, &NativePlan::default(), &m, open.as_deref());
         assert!(lib.home.join(&old).exists(), "removed while open");
-        lib.sync_reader_info(&old, &ReaderInfo { current_page: 950, ..Default::default() });
+        lib.sync_reader_info(
+            &old,
+            &ReaderInfo {
+                current_page: 950,
+                ..Default::default()
+            },
+        );
         assert_eq!(local_docs(&lib, &m)[0].offset, Some(950));
         apply(&mut lib, &NativePlan::default(), &m, None);
-        assert_eq!(entry(&lib, &new).unwrap().reader.as_ref().unwrap().current_page, 950);
+        assert_eq!(
+            entry(&lib, &new)
+                .unwrap()
+                .reader
+                .as_ref()
+                .unwrap()
+                .current_page,
+            950
+        );
         assert!(!lib.home.join(&old).exists());
     }
 
@@ -736,10 +981,19 @@ mod tests {
         let m = hub_manifest("000000000001");
         copy(&lib, &old, 0);
         let mut info = super::info_from_manifest_document(&m.documents[0]);
-        info.reader = Some(ReaderInfo { current_page: 900, ..Default::default() });
+        info.reader = Some(ReaderInfo {
+            current_page: 900,
+            ..Default::default()
+        });
         lib.add_document(info);
         let mut state = ClientState::default();
-        adopt(&mut state, &[], m, &BTreeMap::from([(HUB_ID.to_string(), "000000000001".to_string())]), &[]);
+        adopt(
+            &mut state,
+            &[],
+            m,
+            &BTreeMap::from([(HUB_ID.to_string(), "000000000001".to_string())]),
+            &[],
+        );
         state.docs.get_mut(HUB_ID).unwrap().local.status = LocalStatus::Reading;
         copy(&lib, &new, 1);
         lib.import(&ImportSettings::default());
@@ -747,16 +1001,38 @@ mod tests {
         let m = hub_manifest("000000000002");
         let docs: Vec<LocalDoc> = local_docs(&lib, &m)
             .into_iter()
-            .map(|d| LocalDoc { id: d.id, status: d.status, position: None })
+            .map(|d| LocalDoc {
+                id: d.id,
+                status: d.status,
+                position: None,
+            })
             .collect();
         record_local(&mut state, &docs);
         let queued: Vec<&Kind> = state.queue.iter().map(|u| &u.kind).collect();
         assert!(queued.is_empty(), "{queued:?}");
         apply(&mut lib, &NativePlan::default(), &m, Some(HUB_ID));
-        lib.sync_reader_info(&old, &ReaderInfo { current_page: 950, ..Default::default() });
-        assert_eq!(local_docs(&lib, &m)[0].offset, Some(950), "what is read while open");
+        lib.sync_reader_info(
+            &old,
+            &ReaderInfo {
+                current_page: 950,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            local_docs(&lib, &m)[0].offset,
+            Some(950),
+            "what is read while open"
+        );
         apply(&mut lib, &NativePlan::default(), &m, None);
-        assert_eq!(entry(&lib, &new).unwrap().reader.as_ref().expect("state lost").current_page, 950);
+        assert_eq!(
+            entry(&lib, &new)
+                .unwrap()
+                .reader
+                .as_ref()
+                .expect("state lost")
+                .current_page,
+            950
+        );
         assert!(!lib.home.join(&old).exists());
     }
 
@@ -774,7 +1050,11 @@ mod tests {
                 add_version(&mut lib, version, page);
             }
             let doc = &local_docs(&lib, &hub_manifest("000000000003"))[0];
-            assert_eq!((doc.status, doc.offset), (LocalStatus::Reading, Some(900)), "reversed: {reversed}");
+            assert_eq!(
+                (doc.status, doc.offset),
+                (LocalStatus::Reading, Some(900)),
+                "reversed: {reversed}"
+            );
             assert_eq!(doc.version, "000000000001");
         }
     }
@@ -803,7 +1083,11 @@ mod tests {
             }
             lib.flush();
             let fp = lib.paths[Path::new(&file_name(HUB_ID, versions[unreadable].0))];
-            fs::write(home.join(READING_STATES_DIRNAME).join(format!("{fp}.json")), "{").unwrap();
+            fs::write(
+                home.join(READING_STATES_DIRNAME).join(format!("{fp}.json")),
+                "{",
+            )
+            .unwrap();
             let lib = Library::new(&home, LibraryMode::Database).unwrap();
             assert!(local_docs(&lib, &hub_manifest(v2))[0].lost, "case {n}");
         }
@@ -814,7 +1098,10 @@ mod tests {
         let name = file_name(HUB_ID, version);
         copy(lib, &name, version.parse().unwrap());
         let mut info = super::info_from_manifest_document(&hub_manifest(version).documents[0]);
-        info.reader = page.map(|current_page| ReaderInfo { current_page, ..Default::default() });
+        info.reader = page.map(|current_page| ReaderInfo {
+            current_page,
+            ..Default::default()
+        });
         lib.add_document(info);
     }
 
@@ -840,7 +1127,12 @@ mod tests {
                     mode(0o500);
                 }
                 // Nothing flushes after: the power is cut.
-                apply(&mut lib, &NativePlan::default(), &hub_manifest("000000000002"), None);
+                apply(
+                    &mut lib,
+                    &NativePlan::default(),
+                    &hub_manifest("000000000002"),
+                    None,
+                );
                 mode(0o700);
                 let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
                 lib.import(&ImportSettings::default());

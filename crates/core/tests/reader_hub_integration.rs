@@ -16,10 +16,10 @@
 
 use plato_core::document::epub::EpubDocument;
 use plato_core::reader_hub::adapters::epub::{to_native, to_protocol};
+use plato_core::reader_hub::domain::file_name;
 use plato_core::reader_hub::domain::types::{
     LocalStatus, NativeDoc, NativePlan as Plan, Position, Reply,
 };
-use plato_core::reader_hub::domain::file_name;
 use plato_core::reader_hub::worker::{spawn, Command, Notice, StatusLine};
 use plato_core::settings::ReaderHubSettings;
 use serde_json::Value;
@@ -140,14 +140,29 @@ impl Device {
         };
         let (notices, rx) = mpsc::channel();
         // Updates go beside it: never next to the real installation.
-        let tx = spawn(settings, dir.join("reader-kobo"), Default::default(), move |n| {
-            let _ = notices.send(n);
-        });
-        Device { dir, tx, rx, applied: Cell::new(0) }
+        let tx = spawn(
+            settings,
+            dir.join("reader-kobo"),
+            Default::default(),
+            move |n| {
+                let _ = notices.send(n);
+            },
+        );
+        Device {
+            dir,
+            tx,
+            rx,
+            applied: Cell::new(0),
+        }
     }
 
     fn sync(&self) -> (Plan, Reply) {
-        self.tx.send(Command::Sync { manual: true, may_ask_wifi: true }).unwrap();
+        self.tx
+            .send(Command::Sync {
+                manual: true,
+                may_ask_wifi: true,
+            })
+            .unwrap();
         loop {
             match self
                 .rx
@@ -199,7 +214,12 @@ impl Device {
             offset,
             lost: false,
         };
-        self.tx.send(Command::Snapshot { docs: vec![doc], applied: self.applied.get() }).unwrap();
+        self.tx
+            .send(Command::Snapshot {
+                docs: vec![doc],
+                applied: self.applied.get(),
+            })
+            .unwrap();
     }
 
     /// Adds a bookmark and syncs until it reaches the device: (bookmark ID, document ID, file).

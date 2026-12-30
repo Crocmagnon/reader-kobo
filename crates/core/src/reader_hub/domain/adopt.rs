@@ -31,13 +31,17 @@ pub fn candidate(
     held: &BTreeMap<String, String>,
     open: Option<&str>,
 ) -> Option<Candidate> {
-    let doc = reply.documents.iter().find(|d| Some(d.id.as_str()) == open)?;
+    let doc = reply
+        .documents
+        .iter()
+        .find(|d| Some(d.id.as_str()) == open)?;
     let d = state.docs.get(&doc.id)?;
     let adopted = d.adopted.as_ref()?;
     let s = &doc.state;
-    let unsent = state.queue.iter().any(|u| {
-        u.document_id == doc.id && u.kind == Kind::SetPosition && !sent.contains(&u.id)
-    });
+    let unsent = state
+        .queue
+        .iter()
+        .any(|u| u.document_id == doc.id && u.kind == Kind::SetPosition && !sent.contains(&u.id));
     let foreign = s.cycle == adopted.cycle
         && d.pending_cycle_token.is_none()
         && s.position_rev > adopted.position_rev
@@ -312,7 +316,10 @@ mod tests {
         assert_eq!(s.docs["d"].local, reading().docs["d"].local);
 
         let plan = adopt(&mut s, &[], m, &held(), &[]);
-        assert_eq!(plan.apply_status, vec![("d".to_string(), LocalStatus::Finished)]);
+        assert_eq!(
+            plan.apply_status,
+            vec![("d".to_string(), LocalStatus::Finished)]
+        );
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.7))]);
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().cycle, 2);
     }
@@ -354,13 +361,7 @@ mod tests {
         let mut foreign = server_state(1, "reading", 0.7, 4, "other");
         foreign.position.approximate = false;
         foreign.position.format = 2;
-        adopt(
-            &mut s,
-            &[],
-            manifest(vec![doc("d", foreign)]),
-            &held(),
-            &[],
-        );
+        adopt(&mut s, &[], manifest(vec![doc("d", foreign)]), &held(), &[]);
         let m = manifest(vec![doc("d", server_state(1, "reading", 0.05, 1, "old"))]);
         adopt(&mut s, &[], m, &held(), &[]);
         let p = s.queue[0].position.as_ref().unwrap();
@@ -409,7 +410,10 @@ mod tests {
         assert_eq!(s.docs["d"].adopted, None);
 
         let plan = adopt(&mut s, &[], m, &held(), &[]);
-        assert_eq!(plan.apply_status, vec![("d".to_string(), LocalStatus::Reading)]);
+        assert_eq!(
+            plan.apply_status,
+            vec![("d".to_string(), LocalStatus::Reading)]
+        );
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.6))]);
         // Plato now holds what was planned: nothing to send back.
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.6)));
@@ -428,7 +432,10 @@ mod tests {
 
         let held = BTreeMap::from([("d".to_string(), "v2".to_string())]);
         let plan = adopt(&mut s, &[], manifest(vec![d]), &held, &[]);
-        assert_eq!(plan.apply_status, vec![("d".to_string(), LocalStatus::Finished)]);
+        assert_eq!(
+            plan.apply_status,
+            vec![("d".to_string(), LocalStatus::Finished)]
+        );
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.7))]);
     }
 
@@ -446,7 +453,10 @@ mod tests {
             downloads(&m, &held, &[]),
             vec![("old".into(), "v1".into()), ("new".into(), "v1".into())]
         );
-        assert_eq!(downloads(&m, &held, &["old"]), vec![("new".into(), "v1".into())]);
+        assert_eq!(
+            downloads(&m, &held, &["old"]),
+            vec![("new".into(), "v1".into())]
+        );
 
         let mut s = ClientState::default();
         adopt(&mut s, &[], m.clone(), &held, &[]);
@@ -455,7 +465,10 @@ mod tests {
 
     /// The server's reply carrying another device's write at revision 4.
     fn foreign(fraction: f64) -> Reply {
-        manifest(vec![doc("d", server_state(1, "reading", fraction, 4, "other"))])
+        manifest(vec![doc(
+            "d",
+            server_state(1, "reading", fraction, 4, "other"),
+        )])
     }
 
     fn found(s: &ClientState, reply: &Reply) -> Option<Candidate> {
@@ -488,7 +501,11 @@ mod tests {
         assert_eq!(found(&s, &at(3, "other")), None, "same revision");
         assert_eq!(found(&s, &at(4, "mine")), None, "own write");
         assert_eq!(found(&s, &at(2, "other")), None, "lower revision");
-        assert_eq!(candidate(&s, &[], &foreign(0.5), &held(), None), None, "closed");
+        assert_eq!(
+            candidate(&s, &[], &foreign(0.5), &held(), None),
+            None,
+            "closed"
+        );
         s.docs.get_mut("d").unwrap().adopted = None;
         assert_eq!(found(&s, &foreign(0.5)), None, "never adopted");
     }
@@ -599,7 +616,11 @@ mod tests {
         record_local(&mut s, &e);
         let c = candidate(&s, &ids(&s), &foreign(0.5), &held(), Some("d")).unwrap();
         assert!(answer(&mut s, &c, Choice::Go));
-        let left: Vec<_> = s.queue.iter().map(|u| (u.document_id.as_str(), u.kind.clone())).collect();
+        let left: Vec<_> = s
+            .queue
+            .iter()
+            .map(|u| (u.document_id.as_str(), u.kind.clone()))
+            .collect();
         assert_eq!(left, [("d", Kind::MarkRead), ("e", Kind::SetPosition)]);
     }
 

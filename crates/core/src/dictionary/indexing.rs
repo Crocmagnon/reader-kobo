@@ -18,14 +18,14 @@
 //! The sum makes up the index.
 
 use std::fs::File;
-use std::path::Path;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 
 use levenshtein::levenshtein;
 
-use super::Metadata;
 use super::errors::DictError;
 use super::errors::DictError::*;
+use super::Metadata;
 
 /// The index is partially loaded if `state` isn't `None`.
 pub struct Index<R: BufRead> {
@@ -83,7 +83,13 @@ impl Record {
 
 impl Entries {
     /// Returns `None`, and adds nothing, if a value doesn't fit in 32 bits.
-    fn push(&mut self, headword: &str, offset: u64, size: u64, original: Option<&str>) -> Option<()> {
+    fn push(
+        &mut self,
+        headword: &str,
+        offset: u64,
+        size: u64,
+        original: Option<&str>,
+    ) -> Option<()> {
         let offset = u32::try_from(offset).ok()?;
         let size = u32::try_from(size).ok()?;
         let length = headword.len() + original.map_or(0, str::len);
@@ -112,15 +118,23 @@ impl Entries {
 
     /// Adds an entry as written in the index, or with its headword normalized according to
     /// `normalization`.
-    fn add(&mut self, headword: &str, offset: u64, size: u64, original: Option<&str>,
-           normalization: Option<&Metadata>, line_number: usize) -> Result<(), DictError> {
+    fn add(
+        &mut self,
+        headword: &str,
+        offset: u64,
+        size: u64,
+        original: Option<&str>,
+        normalization: Option<&Metadata>,
+        line_number: usize,
+    ) -> Result<(), DictError> {
         let normalized = normalization.map(|metadata| normalize(headword, metadata));
         let (headword, original) = match normalized.as_deref() {
             Some(normalized) if normalized != headword => (normalized, Some(headword)),
             _ => (headword, original),
         };
-        self.push(headword, offset, size, original)
-            .ok_or_else(|| InvalidFileFormat(format!("line {}: the index is too big", line_number), None))
+        self.push(headword, offset, size, original).ok_or_else(|| {
+            InvalidFileFormat(format!("line {}: the index is too big", line_number), None)
+        })
     }
 
     fn len(&self) -> usize {
@@ -140,7 +154,9 @@ impl Entries {
         let text = &self.text;
         // A stable sort would allocate half as much as the records again.
         self.records.sort_unstable_by(|a, b| {
-            a.headword(text).cmp(b.headword(text)).then(a.start.cmp(&b.start))
+            a.headword(text)
+                .cmp(b.headword(text))
+                .then(a.start.cmp(&b.start))
         });
     }
 
@@ -159,9 +175,10 @@ fn normalize(headword: &str, metadata: &Metadata) -> String {
     let mut headword = if metadata.all_chars {
         headword.to_string()
     } else {
-        headword.chars()
-             .filter(|c| c.is_alphanumeric() || c.is_whitespace())
-             .collect()
+        headword
+            .chars()
+            .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+            .collect()
     };
 
     if !metadata.case_sensitive {
@@ -178,8 +195,14 @@ impl<R: BufRead> Index<R> {
 
         for i in 0..self.entries.len() {
             let entry = self.entries.get(i);
-            entries.add(&entry.headword, entry.offset, entry.size, entry.original.as_deref(),
-                        normalization, i)?;
+            entries.add(
+                &entry.headword,
+                entry.offset,
+                entry.size,
+                entry.original.as_deref(),
+                normalization,
+                i,
+            )?;
         }
 
         read_entries(&mut br, false, normalization, &mut entries)?;
@@ -197,14 +220,18 @@ impl<R: BufRead> IndexReader for Index<R> {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, metadata: &Metadata) -> Vec<Entry> {
         if let Some(br) = self.state.take() {
             let start = std::time::Instant::now();
-            let has_dictfmt = (0..self.entries.len())
-                                  .any(|i| self.entries.headword(i).contains("dictfmt"));
+            let has_dictfmt =
+                (0..self.entries.len()).any(|i| self.entries.headword(i).contains("dictfmt"));
             match self.load_all(br, (!has_dictfmt).then_some(metadata)) {
                 Ok(entries) => {
                     self.entries = entries;
-                    eprintln!("Dictionary index loaded: {} entries in {:.1} s (normalized: {}).",
-                              self.entries.len(), start.elapsed().as_secs_f32(), !has_dictfmt);
-                },
+                    eprintln!(
+                        "Dictionary index loaded: {} entries in {:.1} s (normalized: {}).",
+                        self.entries.len(),
+                        start.elapsed().as_secs_f32(),
+                        !has_dictfmt
+                    );
+                }
                 Err(e) => eprintln!("Can't load dictionary index: {:#}.", e),
             }
         }
@@ -214,16 +241,20 @@ impl<R: BufRead> IndexReader for Index<R> {
     fn find(&self, headword: &str, fuzzy: bool) -> Vec<Entry> {
         let Entries { text, records } = &self.entries;
         if fuzzy {
-            records.iter()
-                   .filter(|record| levenshtein(headword, record.headword(text)) <= 1)
-                   .map(|record| record.to_entry(text))
-                   .collect()
+            records
+                .iter()
+                .filter(|record| levenshtein(headword, record.headword(text)) <= 1)
+                .map(|record| record.to_entry(text))
+                .collect()
         } else {
             if let Ok(i) = records.binary_search_by(|record| record.headword(text).cmp(headword)) {
                 let same = |record: &&Record| record.headword(text) == headword;
                 let first = i - records[..i].iter().rev().take_while(same).count();
                 let end = i + records[i..].iter().take_while(same).count();
-                records[first..end].iter().map(|record| record.to_entry(text)).collect()
+                records[first..end]
+                    .iter()
+                    .map(|record| record.to_entry(text))
+                    .collect()
             } else {
                 Vec::new()
             }
@@ -236,9 +267,9 @@ impl<R: BufRead> IndexReader for Index<R> {
 #[inline]
 fn get_base(input: char) -> Option<u64> {
     match input {
-        'A' ..= 'Z' => Some((input as u64) - 65), // 'A' should become 0
-        'a' ..= 'z' => Some((input as u64) - 71), // 'a' should become 26, ...
-        '0' ..= '9' => Some((input as u64) + 4), // 0 should become 52
+        'A'..='Z' => Some((input as u64) - 65), // 'A' should become 0
+        'a'..='z' => Some((input as u64) - 71), // 'a' should become 26, ...
+        '0'..='9' => Some((input as u64) + 4),  // 0 should become 52
         '+' => Some(62),
         '/' => Some(63),
         _ => None,
@@ -282,8 +313,12 @@ fn parse_line(line: &str, line_number: usize) -> Result<(&str, u64, u64, Option<
 
 /// Append the entries of `br` to `entries`, normalized according to `normalization`.
 /// When `lazy` is `true`, the loop stops once all the metadata entries are parsed.
-fn read_entries<B: BufRead>(br: &mut B, lazy: bool, normalization: Option<&Metadata>,
-                            entries: &mut Entries) -> Result<(), DictError> {
+fn read_entries<B: BufRead>(
+    br: &mut B,
+    lazy: bool,
+    normalization: Option<&Metadata>,
+    entries: &mut Entries,
+) -> Result<(), DictError> {
     let mut info = false;
     let mut line_number = 0;
     let mut line = String::new();
@@ -297,9 +332,13 @@ fn read_entries<B: BufRead>(br: &mut B, lazy: bool, normalization: Option<&Metad
         entries.add(headword, offset, size, original, normalization, line_number)?;
 
         if lazy {
-            if !info && (headword.starts_with("00-database-") || headword.starts_with("00database")) {
+            if !info && (headword.starts_with("00-database-") || headword.starts_with("00database"))
+            {
                 info = true;
-            } else if info && !headword.starts_with("00-database-") && !headword.starts_with("00database") {
+            } else if info
+                && !headword.starts_with("00-database-")
+                && !headword.starts_with("00database")
+            {
                 break;
             }
         }
@@ -316,17 +355,16 @@ pub fn parse_index<B: BufRead>(mut br: B, lazy: bool) -> Result<Index<B>, DictEr
     let mut entries = Entries::default();
     read_entries(&mut br, lazy, None, &mut entries)?;
 
-    let state = if lazy {
-        Some(br)
-    } else {
-        None
-    };
+    let state = if lazy { Some(br) } else { None };
 
     Ok(Index { entries, state })
 }
 
 /// Parse the index for a dictionary from a given path.
-pub fn parse_index_from_file<P: AsRef<Path>>(path: P, lazy: bool) -> Result<Index<BufReader<File>>, DictError> {
+pub fn parse_index_from_file<P: AsRef<Path>>(
+    path: P,
+    lazy: bool,
+) -> Result<Index<BufReader<File>>, DictError> {
     let file = File::open(path)?;
     let reader = BufReader::new(file);
     parse_index(reader, lazy)
@@ -347,7 +385,7 @@ mod tests {
         entries.push("baz", 8, 4, None).unwrap();
         entries.push("foo", 12, 4, None).unwrap();
 
-        let index: Index<Empty> = Index{
+        let index: Index<Empty> = Index {
             entries,
             state: None,
         };
@@ -376,10 +414,24 @@ mod tests {
         assert_eq!(index.entries.get(0).headword, "00-database-allchars");
         assert_eq!(index.entries.get(index.entries.len() - 1).headword, "bar");
 
-        let r = index.load_and_find("bar", false, &Metadata{ all_chars: true, case_sensitive: false });
+        let r = index.load_and_find(
+            "bar",
+            false,
+            &Metadata {
+                all_chars: true,
+                case_sensitive: false,
+            },
+        );
         assert!(!r.is_empty());
 
-        let r = index.load_and_find("foo", false, &Metadata{ all_chars: true, case_sensitive: false });
+        let r = index.load_and_find(
+            "foo",
+            false,
+            &Metadata {
+                all_chars: true,
+                case_sensitive: false,
+            },
+        );
         assert!(!r.is_empty());
     }
 
@@ -390,7 +442,10 @@ mod tests {
 
         let index = r.unwrap();
         assert_eq!(index.entries.get(0).headword, "00-database-allchars");
-        assert_eq!(index.entries.get(index.entries.len() - 1).headword, "あいおい");
+        assert_eq!(
+            index.entries.get(index.entries.len() - 1).headword,
+            "あいおい"
+        );
     }
 
     #[test]
@@ -441,23 +496,51 @@ portemonnaie\tK\tL
 Zèbre\tM\tN
 ";
         let mut index = parse_index(std::io::Cursor::new(index), true).unwrap();
-        let metadata = Metadata { all_chars: false, case_sensitive: false };
+        let metadata = Metadata {
+            all_chars: false,
+            case_sensitive: false,
+        };
 
         let r = index.load_and_find("maison", false, &metadata);
-        let found: Vec<_> = r.iter().map(|e| (e.original.as_deref(), e.offset)).collect();
-        assert_eq!(found, vec![(Some("Maison"), decode_number("E").unwrap()),
-                               (None, decode_number("G").unwrap())]);
+        let found: Vec<_> = r
+            .iter()
+            .map(|e| (e.original.as_deref(), e.offset))
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                (Some("Maison"), decode_number("E").unwrap()),
+                (None, decode_number("G").unwrap())
+            ]
+        );
 
         let r = index.load_and_find("portemonnaie", false, &metadata);
-        assert_eq!(r.iter().map(|e| e.original.as_deref()).collect::<Vec<_>>(),
-                   vec![Some("porte-monnaie"), None]);
+        assert_eq!(
+            r.iter().map(|e| e.original.as_deref()).collect::<Vec<_>>(),
+            vec![Some("porte-monnaie"), None]
+        );
 
-        let headwords: Vec<_> = (0..index.entries.len()).map(|i| index.entries.headword(i)).collect();
-        assert_eq!(headwords, vec!["00databaseshort", "maison", "maison", "portemonnaie",
-                                   "portemonnaie", "zèbre", "été"]);
+        let headwords: Vec<_> = (0..index.entries.len())
+            .map(|i| index.entries.headword(i))
+            .collect();
+        assert_eq!(
+            headwords,
+            vec![
+                "00databaseshort",
+                "maison",
+                "maison",
+                "portemonnaie",
+                "portemonnaie",
+                "zèbre",
+                "été"
+            ]
+        );
     }
 
-    const WORDS_ONLY: Metadata = Metadata { all_chars: false, case_sensitive: false };
+    const WORDS_ONLY: Metadata = Metadata {
+        all_chars: false,
+        case_sensitive: false,
+    };
 
     fn offsets(entries: &[Entry]) -> Vec<u64> {
         entries.iter().map(|e| e.offset).collect()
@@ -482,7 +565,10 @@ Zèbre\tM\tN
         }
         let mut index = parse_index(std::io::Cursor::new(lines), true).unwrap();
 
-        assert_eq!(offsets(&index.load_and_find("word", false, &WORDS_ONLY)), words);
+        assert_eq!(
+            offsets(&index.load_and_find("word", false, &WORDS_ONLY)),
+            words
+        );
         assert_eq!(offsets(&index.find("", false)), empty);
     }
 
@@ -497,10 +583,21 @@ Alpha\tE\tF
         let mut index = parse_index(std::io::Cursor::new(lines), true).unwrap();
         index.load_and_find("zeta", false, &WORDS_ONLY);
 
-        let entries: Vec<_> = (0..index.entries.len()).map(|i| index.entries.get(i)).collect();
-        assert_eq!(entries.iter().map(|e| (e.headword.as_str(), e.original.as_deref())).collect::<Vec<_>>(),
-                   vec![("00databasedictfmt1130", None), ("00databaseshort", None),
-                        ("zeta", Some("Zeta!")), ("Alpha", None)]);
+        let entries: Vec<_> = (0..index.entries.len())
+            .map(|i| index.entries.get(i))
+            .collect();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| (e.headword.as_str(), e.original.as_deref()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("00databasedictfmt1130", None),
+                ("00databaseshort", None),
+                ("zeta", Some("Zeta!")),
+                ("Alpha", None)
+            ]
+        );
     }
 
     #[test]

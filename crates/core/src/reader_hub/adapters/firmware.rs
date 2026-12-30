@@ -41,7 +41,12 @@ impl HttpFirmware {
 
     /// `timeout` bounds the wait for the reply's head, then each read of its body: a 25 MB
     /// package takes longer than that as a whole.
-    pub(crate) fn with_timeout(url: &str, token: &str, timeout: Duration, retry_pause: Duration) -> Self {
+    pub(crate) fn with_timeout(
+        url: &str,
+        token: &str,
+        timeout: Duration,
+        retry_pause: Duration,
+    ) -> Self {
         // No idle connections kept, as for the sync: the radio goes off in between.
         let client = Client::builder()
             .user_agent(crate::reader_hub::user_agent())
@@ -60,12 +65,20 @@ impl HttpFirmware {
 
     fn get(&self, path: &str) -> Result<reqwest::blocking::RequestBuilder, UpdateError> {
         let client = self.client.as_ref().ok_or(UpdateError::Unreachable)?;
-        Ok(client.get(format!("{}{path}", self.url)).bearer_auth(&self.token))
+        Ok(client
+            .get(format!("{}{path}", self.url))
+            .bearer_auth(&self.token))
     }
 }
 
 fn sent(r: reqwest::Result<Response>) -> Result<Response, UpdateError> {
-    r.map_err(|e| if e.is_connect() { UpdateError::NoNetwork } else { UpdateError::Unreachable })
+    r.map_err(|e| {
+        if e.is_connect() {
+            UpdateError::NoNetwork
+        } else {
+            UpdateError::Unreachable
+        }
+    })
 }
 
 /// The error of a status other than the one expected.
@@ -96,7 +109,10 @@ struct Partial<'a> {
 
 impl Partial<'_> {
     fn restart(&mut self) -> Result<(), UpdateError> {
-        self.file.set_len(0).and_then(|_| self.file.rewind()).map_err(|_| UpdateError::Local)?;
+        self.file
+            .set_len(0)
+            .and_then(|_| self.file.rewind())
+            .map_err(|_| UpdateError::Local)?;
         self.hasher = Sha256::new();
         self.written = 0;
         Ok(())
@@ -114,7 +130,9 @@ impl Partial<'_> {
             if self.written + n as u64 > limit {
                 return Err(UpdateError::Corrupt);
             }
-            self.file.write_all(&buf[..n]).map_err(|_| UpdateError::Local)?;
+            self.file
+                .write_all(&buf[..n])
+                .map_err(|_| UpdateError::Local)?;
             self.hasher.update(&buf[..n]);
             self.written += n as u64;
             (self.progress)(self.written);
@@ -133,15 +151,22 @@ impl HttpFirmware {
         }
         let mut r = match sent(req.send()) {
             Ok(r) => r,
-            Err(e @ (UpdateError::NoNetwork | UpdateError::Unreachable)) if from > 0 => return Ok(Attempt::Cut(e)),
+            Err(e @ (UpdateError::NoNetwork | UpdateError::Unreachable)) if from > 0 => {
+                return Ok(Attempt::Cut(e))
+            }
             Err(e) => return Err(e),
         };
         match r.status().as_u16() {
             200 => partial.restart()?,
             206 => {
                 let start = r.headers().get(CONTENT_RANGE).and_then(|v| v.to_str().ok());
-                if start.and_then(|v| v.strip_prefix(&format!("bytes {from}-"))).is_none() {
-                    eprintln!("reader-hub: update: unexpected range {start:?} from {from}, restarting");
+                if start
+                    .and_then(|v| v.strip_prefix(&format!("bytes {from}-")))
+                    .is_none()
+                {
+                    eprintln!(
+                        "reader-hub: update: unexpected range {start:?} from {from}, restarting"
+                    );
                     partial.restart()?;
                     return Ok(Attempt::Cut(UpdateError::Unreachable));
                 }
@@ -154,7 +179,10 @@ impl HttpFirmware {
 
 impl Firmware for HttpFirmware {
     fn latest(&self) -> Result<Option<Offer>, UpdateError> {
-        let r = sent(self.get(&format!("/api/v1/firmware/latest?board={BOARD}"))?.send())?;
+        let r = sent(
+            self.get(&format!("/api/v1/firmware/latest?board={BOARD}"))?
+                .send(),
+        )?;
         match r.status().as_u16() {
             200 => {}
             404 => return Ok(None),
@@ -166,14 +194,27 @@ impl Firmware for HttpFirmware {
             .filter(|o| o.board == BOARD)
             .and_then(|o| Offer::new(&o.version, o.size, &o.sha256));
         if offer.is_none() {
-            eprintln!("reader-hub: update: unexpected offer {:?}", String::from_utf8_lossy(&body));
+            eprintln!(
+                "reader-hub: update: unexpected offer {:?}",
+                String::from_utf8_lossy(&body)
+            );
         }
         offer.map(Some).ok_or(UpdateError::Unreachable)
     }
 
-    fn download(&self, offer: &Offer, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<Downloaded, UpdateError> {
+    fn download(
+        &self,
+        offer: &Offer,
+        dest: &Path,
+        progress: &mut dyn FnMut(u64),
+    ) -> Result<Downloaded, UpdateError> {
         let file = File::create(dest).map_err(|_| UpdateError::Local)?;
-        let mut partial = Partial { file, hasher: Sha256::new(), written: 0, progress };
+        let mut partial = Partial {
+            file,
+            hasher: Sha256::new(),
+            written: 0,
+            progress,
+        };
         let mut attempt = 1;
         loop {
             match self.attempt(offer, &mut partial)? {
@@ -182,15 +223,26 @@ impl Firmware for HttpFirmware {
                 Attempt::Cut(_) if partial.written == offer.size() => break,
                 Attempt::Cut(e) if attempt == ATTEMPTS => return Err(e),
                 Attempt::Cut(e) => {
-                    eprintln!("reader-hub: update: download cut at {} bytes ({e:?}), resuming", partial.written);
+                    eprintln!(
+                        "reader-hub: update: download cut at {} bytes ({e:?}), resuming",
+                        partial.written
+                    );
                     attempt += 1;
                     std::thread::sleep(self.retry_pause);
                 }
             }
         }
         partial.file.sync_all().map_err(|_| UpdateError::Local)?;
-        let sha256 = partial.hasher.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        Ok(Downloaded { size: partial.written, sha256 })
+        let sha256 = partial
+            .hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        Ok(Downloaded {
+            size: partial.written,
+            sha256,
+        })
     }
 }
 
@@ -217,7 +269,10 @@ mod tests {
         let offer = HttpFirmware::new(&url, "tok").latest().unwrap().unwrap();
         assert_eq!(offer, Offer::new("2026.12.2", 10, SHA).unwrap());
         let req = req.recv().unwrap().to_ascii_lowercase();
-        assert!(req.starts_with("get /api/v1/firmware/latest?board=kobo http/1.1\r\n"), "{req}");
+        assert!(
+            req.starts_with("get /api/v1/firmware/latest?board=kobo http/1.1\r\n"),
+            "{req}"
+        );
         assert!(req.contains("authorization: bearer tok\r\n"), "{req}");
         assert!(req.contains("user-agent: reader-kobo/"), "{req}");
 
@@ -230,7 +285,11 @@ mod tests {
             "not json".to_string(),
         ] {
             let (url, _req) = serve(http("200 OK", &bad));
-            assert_eq!(HttpFirmware::new(&url, "t").latest(), Err(UpdateError::Unreachable), "{bad}");
+            assert_eq!(
+                HttpFirmware::new(&url, "t").latest(),
+                Err(UpdateError::Unreachable),
+                "{bad}"
+            );
         }
     }
 
@@ -252,7 +311,10 @@ mod tests {
         let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", closed.local_addr().unwrap());
         drop(closed);
-        assert_eq!(HttpFirmware::new(&url, "t").latest(), Err(UpdateError::NoNetwork));
+        assert_eq!(
+            HttpFirmware::new(&url, "t").latest(),
+            Err(UpdateError::NoNetwork)
+        );
     }
 
     fn digits_offer() -> Offer {
@@ -265,30 +327,49 @@ mod tests {
         let dest = dir.join("package.zip");
         let (url, req) = serve(http("200 OK", "0123456789"));
         let mut seen = vec![];
-        let got = HttpFirmware::new(&url, "tok").download(&digits_offer(), &dest, &mut |n| seen.push(n)).unwrap();
-        assert_eq!(got, Downloaded { size: 10, sha256: DIGITS_SHA.into() });
+        let got = HttpFirmware::new(&url, "tok")
+            .download(&digits_offer(), &dest, &mut |n| seen.push(n))
+            .unwrap();
+        assert_eq!(
+            got,
+            Downloaded {
+                size: 10,
+                sha256: DIGITS_SHA.into()
+            }
+        );
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "0123456789");
         assert_eq!(seen.last(), Some(&10));
         let req = req.recv().unwrap();
-        assert!(req.starts_with(&format!("GET /api/v1/firmware/{DIGITS_SHA} HTTP/1.1\r\n")), "{req}");
+        assert!(
+            req.starts_with(&format!("GET /api/v1/firmware/{DIGITS_SHA} HTTP/1.1\r\n")),
+            "{req}"
+        );
     }
 
     fn cut(body: &str, length: usize) -> Vec<u8> {
-        format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}").into_bytes()
+        format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}")
+            .into_bytes()
     }
 
     #[test]
     fn download_resumes_with_range() {
         let dir = TempDir::new("fw-resume");
         let dest = dir.join("package.zip");
-        let rest = "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\n\
+        let rest =
+            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\n\
                     Connection: close\r\n\r\n456789";
         let (url, req) = serve_each(vec![cut("0123", 10), rest.as_bytes().to_vec()]);
-        let got = firmware(&url).download(&digits_offer(), &dest, &mut |_| {}).unwrap();
+        let got = firmware(&url)
+            .download(&digits_offer(), &dest, &mut |_| {})
+            .unwrap();
         assert_eq!(got.sha256, DIGITS_SHA);
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "0123456789");
         assert!(!req.recv().unwrap().to_ascii_lowercase().contains("range:"));
-        assert!(req.recv().unwrap().to_ascii_lowercase().contains("range: bytes=4-\r\n"));
+        assert!(req
+            .recv()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("range: bytes=4-\r\n"));
     }
 
     #[test]
@@ -296,11 +377,23 @@ mod tests {
         let dir = TempDir::new("fw-restart");
         let dest = dir.join("package.zip");
         let (url, req) = serve_each(vec![cut("0123", 10), http("200 OK", "0123456789")]);
-        let got = firmware(&url).download(&digits_offer(), &dest, &mut |_| {}).unwrap();
-        assert_eq!(got, Downloaded { size: 10, sha256: DIGITS_SHA.into() });
+        let got = firmware(&url)
+            .download(&digits_offer(), &dest, &mut |_| {})
+            .unwrap();
+        assert_eq!(
+            got,
+            Downloaded {
+                size: 10,
+                sha256: DIGITS_SHA.into()
+            }
+        );
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "0123456789");
         req.recv().unwrap();
-        assert!(req.recv().unwrap().to_ascii_lowercase().contains("range: bytes=4-\r\n"));
+        assert!(req
+            .recv()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("range: bytes=4-\r\n"));
     }
 
     #[test]
@@ -308,8 +401,16 @@ mod tests {
         let dir = TempDir::new("fw-cut-at-end");
         let dest = dir.join("package.zip");
         let (url, _req) = serve(cut("0123456789", 11));
-        let got = firmware(&url).download(&digits_offer(), &dest, &mut |_| {}).unwrap();
-        assert_eq!(got, Downloaded { size: 10, sha256: DIGITS_SHA.into() });
+        let got = firmware(&url)
+            .download(&digits_offer(), &dest, &mut |_| {})
+            .unwrap();
+        assert_eq!(
+            got,
+            Downloaded {
+                size: 10,
+                sha256: DIGITS_SHA.into()
+            }
+        );
     }
 
     #[test]
@@ -366,7 +467,11 @@ mod tests {
         let dir = TempDir::new("fw-slow");
         let dest = dir.join("package.zip");
         let head = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n";
-        let url = trickle(head, vec!["01", "23", "45", "67", "89"], Duration::from_millis(100));
+        let url = trickle(
+            head,
+            vec!["01", "23", "45", "67", "89"],
+            Duration::from_millis(100),
+        );
         // 500 ms in all, never 200 ms without a byte.
         let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200), Duration::ZERO);
         let got = fw.download(&digits_offer(), &dest, &mut |_| {}).unwrap();
@@ -389,6 +494,9 @@ mod tests {
             }
         });
         let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200), Duration::ZERO);
-        assert_eq!(fw.download(&digits_offer(), &dest, &mut |_| {}), Err(UpdateError::Unreachable));
+        assert_eq!(
+            fw.download(&digits_offer(), &dest, &mut |_| {}),
+            Err(UpdateError::Unreachable)
+        );
     }
 }

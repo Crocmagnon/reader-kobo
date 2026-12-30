@@ -1,6 +1,6 @@
-use lazy_static::lazy_static;
 use super::image::Pixmap;
 use crate::color::Color;
+use lazy_static::lazy_static;
 
 pub type ColorTransform = fn(u32, u32, Color) -> Color;
 

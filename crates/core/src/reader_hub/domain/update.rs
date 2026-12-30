@@ -11,7 +11,9 @@ pub struct Version([u32; 3]);
 impl Version {
     pub fn parse(s: &str) -> Option<Version> {
         let mut parts = s.split('.').map(|p| {
-            (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).then(|| p.parse().ok()).flatten()
+            (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+                .then(|| p.parse().ok())
+                .flatten()
         });
         let v = [parts.next()??, parts.next()??, parts.next()??];
         parts.next().is_none().then_some(Version(v))
@@ -36,7 +38,10 @@ impl Offer {
     /// None unless the version parses, the size is positive and the SHA-256 is 64 lowercase hex
     /// digits: the SHA-256 goes into the download URL.
     pub fn new(version: &str, size: u64, sha256: &str) -> Option<Offer> {
-        let hex = sha256.len() == 64 && sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        let hex = sha256.len() == 64
+            && sha256
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
         (Version::parse(version).is_some() && size > 0 && hex).then(|| Offer {
             version: version.to_string(),
             size,
@@ -105,7 +110,13 @@ pub struct Manifest(BTreeMap<String, String>);
 
 /// Never copied from the installed directory: rewritten by each version, or copied later by the
 /// supervisor because Plato still writes them as it quits.
-const NOT_COPIED: [&str; 5] = ["MANIFEST", ".update", "Settings.toml", "info.log", "archive.log"];
+const NOT_COPIED: [&str; 5] = [
+    "MANIFEST",
+    ".update",
+    "Settings.toml",
+    "info.log",
+    "archive.log",
+];
 
 impl Manifest {
     /// `sha256sum` output: `<64 hex>  <path>` per line. None if any line is malformed or a path
@@ -117,8 +128,15 @@ impl Manifest {
             let hex = hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit());
             let safe = !path.is_empty()
                 && !path.starts_with('/')
-                && path.split('/').all(|c| !c.is_empty() && c != "." && c != "..");
-            if !hex || !safe || files.insert(path.to_string(), hash.to_ascii_lowercase()).is_some() {
+                && path
+                    .split('/')
+                    .all(|c| !c.is_empty() && c != "." && c != "..");
+            if !hex
+                || !safe
+                || files
+                    .insert(path.to_string(), hash.to_ascii_lowercase())
+                    .is_some()
+            {
                 return None;
             }
         }
@@ -161,7 +179,16 @@ mod tests {
         assert!(v("2026.12.10") > v("2026.12.9"));
         assert!(v("2027.1.0") > v("2026.12.31"));
         assert_eq!(v("2026.12.1"), v("2026.12.1"));
-        for bad in ["dev", "", "2026.12", "2026.12.1.1", "2026.x.1", "2026..1", "-1.2.3", "2026.12.1 "] {
+        for bad in [
+            "dev",
+            "",
+            "2026.12",
+            "2026.12.1.1",
+            "2026.x.1",
+            "2026..1",
+            "-1.2.3",
+            "2026.12.1 ",
+        ] {
             assert_eq!(Version::parse(bad), None, "{bad:?}");
         }
         assert_eq!(Version::installed("dev"), Version([0, 0, 0]));
@@ -192,7 +219,10 @@ mod tests {
     #[test]
     fn manifest_parses_sha256sum_output() {
         let m = Manifest::parse(&format!("{SHA}  plato\n{SHA}  css/epub.css\n")).unwrap();
-        assert_eq!(m.files().map(|(p, _)| p).collect::<Vec<_>>(), ["css/epub.css", "plato"]);
+        assert_eq!(
+            m.files().map(|(p, _)| p).collect::<Vec<_>>(),
+            ["css/epub.css", "plato"]
+        );
         for bad in [
             format!("{SHA} plato"),
             format!("{}  plato", &SHA[1..]),
@@ -208,16 +238,37 @@ mod tests {
     #[test]
     fn user_files_are_those_no_package_ships() {
         let m = |paths: &[&str]| {
-            Manifest::parse(&paths.iter().map(|p| format!("{SHA}  {p}\n")).collect::<String>()).unwrap()
+            Manifest::parse(
+                &paths
+                    .iter()
+                    .map(|p| format!("{SHA}  {p}\n"))
+                    .collect::<String>(),
+            )
+            .unwrap()
         };
         let installed = [
-            "plato", "css/epub.css", "css/epub-user.css", "css/reader-user.css", "dropped.sh",
-            "dictionaries/fr.dict", "Settings.toml", "info.log", "archive.log", "MANIFEST",
-            ".update", ".update-refused", "plato.prev",
+            "plato",
+            "css/epub.css",
+            "css/epub-user.css",
+            "css/reader-user.css",
+            "dropped.sh",
+            "dictionaries/fr.dict",
+            "Settings.toml",
+            "info.log",
+            "archive.log",
+            "MANIFEST",
+            ".update",
+            ".update-refused",
+            "plato.prev",
         ];
         let old = m(&["plato", "css/epub.css", "css/epub-user.css", "dropped.sh"]);
         let new = m(&["plato", "css/epub.css", "css/epub-user.css", "new.sh"]);
-        let expected = ["css/reader-user.css", "dictionaries/fr.dict", ".update-refused", "plato.prev"];
+        let expected = [
+            "css/reader-user.css",
+            "dictionaries/fr.dict",
+            ".update-refused",
+            "plato.prev",
+        ];
         let expected: BTreeSet<String> = expected.iter().map(|s| s.to_string()).collect();
         assert_eq!(user_files(installed, Some(&old), &new), expected);
         // Installed by hand: a file the new package no longer ships stays behind as the user's.
@@ -225,7 +276,12 @@ mod tests {
         by_hand.insert("dropped.sh".into());
         assert_eq!(user_files(installed, None, &new), by_hand);
         // A file the user had where the new package now ships one: the package's wins.
-        let new = m(&["plato", "css/epub.css", "css/epub-user.css", "css/reader-user.css"]);
+        let new = m(&[
+            "plato",
+            "css/epub.css",
+            "css/epub-user.css",
+            "css/reader-user.css",
+        ]);
         assert!(!user_files(installed, Some(&old), &new).contains("css/reader-user.css"));
     }
 }

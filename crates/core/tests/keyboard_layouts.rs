@@ -36,7 +36,10 @@ fn layouts_are_well_formed() {
                 assert_eq!(outs, slots, "{name} row {i}");
             }
         }
-        assert!(max_width(&l) <= english + 1e-4, "{name} is wider than english");
+        assert!(
+            max_width(&l) <= english + 1e-4,
+            "{name} is wider than english"
+        );
     }
 }
 

@@ -19,18 +19,18 @@ use plato_app::app::{self, ExitStatus};
 use plato_app::platform::Platform;
 use plato_core::anyhow::Error;
 use plato_core::battery::{Battery, Status};
-use plato_core::context::Context;
-use plato_core::library::Library;
-use plato_core::settings::{ImportSettings, LibraryMode};
 use plato_core::color::{Color, BLACK};
+use plato_core::context::Context;
+use plato_core::document::TextLocation;
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::geom::{CycleDir, DiagDir, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
+use plato_core::library::Library;
 use plato_core::metadata::{FileInfo, Info, ReaderInfo};
 use plato_core::rtc::Rtc;
-use plato_core::document::TextLocation;
+use plato_core::settings::{ImportSettings, LibraryMode};
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::locate;
@@ -106,11 +106,17 @@ struct TestFrontlight(Hardware);
 
 impl Frontlight for TestFrontlight {
     fn set_intensity(&mut self, intensity: f32) {
-        self.0.light.set(LightLevels { intensity, ..self.0.light.get() });
+        self.0.light.set(LightLevels {
+            intensity,
+            ..self.0.light.get()
+        });
     }
 
     fn set_warmth(&mut self, warmth: f32) {
-        self.0.light.set(LightLevels { warmth, ..self.0.light.get() });
+        self.0.light.set(LightLevels {
+            warmth,
+            ..self.0.light.get()
+        });
     }
 
     fn levels(&self) -> LightLevels {
@@ -132,7 +138,9 @@ impl Seen<'_> {
 
     /// The page of the open book.
     fn page(&self) -> Option<usize> {
-        self.view.downcast_ref::<Reader>().map(|reader| reader.location().1)
+        self.view
+            .downcast_ref::<Reader>()
+            .map(|reader| reader.location().1)
     }
 }
 
@@ -180,36 +188,67 @@ impl BlankScreen {
     fn new(updates: Rc<RefCell<Vec<Update>>>) -> BlankScreen {
         let mut pixmap = Pixmap::new(1264, 1680, 1);
         pixmap.clear(BLACK);
-        BlankScreen { pixmap, updates, inverted: false }
+        BlankScreen {
+            pixmap,
+            updates,
+            inverted: false,
+        }
     }
 }
 
 impl Framebuffer for BlankScreen {
-    fn starts_with_screen_content(&self) -> bool { false }
+    fn starts_with_screen_content(&self) -> bool {
+        false
+    }
     fn update(&mut self, rect: &Rectangle, mode: UpdateMode) -> Result<u32, Error> {
-        let corner = self.pixmap.get_pixel(rect.min.x as u32, rect.min.y as u32).gray();
+        let corner = self
+            .pixmap
+            .get_pixel(rect.min.x as u32, rect.min.y as u32)
+            .gray();
         self.updates.borrow_mut().push((*rect, corner));
         self.pixmap.update(rect, mode)
     }
-    fn wait(&self, token: u32) -> Result<i32, Error> { self.pixmap.wait(token) }
-    fn set_pixel(&mut self, x: u32, y: u32, color: Color) { self.pixmap.set_pixel(x, y, color) }
+    fn wait(&self, token: u32) -> Result<i32, Error> {
+        self.pixmap.wait(token)
+    }
+    fn set_pixel(&mut self, x: u32, y: u32, color: Color) {
+        self.pixmap.set_pixel(x, y, color)
+    }
     fn set_blended_pixel(&mut self, x: u32, y: u32, color: Color, alpha: f32) {
         self.pixmap.set_blended_pixel(x, y, color, alpha)
     }
-    fn invert_region(&mut self, rect: &Rectangle) { self.pixmap.invert_region(rect) }
-    fn shift_region(&mut self, rect: &Rectangle, drift: u8) { self.pixmap.shift_region(rect, drift) }
-    fn save(&self, path: &str) -> Result<(), Error> { self.pixmap.save(path) }
+    fn invert_region(&mut self, rect: &Rectangle) {
+        self.pixmap.invert_region(rect)
+    }
+    fn shift_region(&mut self, rect: &Rectangle, drift: u8) {
+        self.pixmap.shift_region(rect, drift)
+    }
+    fn save(&self, path: &str) -> Result<(), Error> {
+        self.pixmap.save(path)
+    }
     /// Each call is a quarter turn: a test turns it one way, then back.
     fn set_rotation(&mut self, _n: i8) -> Result<(u32, u32), Error> {
         self.pixmap = Pixmap::new(self.pixmap.height, self.pixmap.width, 1);
         Ok((self.pixmap.width, self.pixmap.height))
     }
-    fn set_dithered(&mut self, enable: bool) { self.pixmap.set_dithered(enable) }
-    fn set_inverted(&mut self, enable: bool) { self.inverted = enable }
-    fn dithered(&self) -> bool { self.pixmap.dithered() }
-    fn inverted(&self) -> bool { self.inverted }
-    fn width(&self) -> u32 { self.pixmap.width() }
-    fn height(&self) -> u32 { self.pixmap.height() }
+    fn set_dithered(&mut self, enable: bool) {
+        self.pixmap.set_dithered(enable)
+    }
+    fn set_inverted(&mut self, enable: bool) {
+        self.inverted = enable
+    }
+    fn dithered(&self) -> bool {
+        self.pixmap.dithered()
+    }
+    fn inverted(&self) -> bool {
+        self.inverted
+    }
+    fn width(&self) -> u32 {
+        self.pixmap.width()
+    }
+    fn height(&self) -> u32 {
+        self.pixmap.height()
+    }
 }
 
 struct TestPlatform {
@@ -240,7 +279,11 @@ impl Platform for TestPlatform {
         Ok(Box::new(TestFrontlight(self.hardware.clone())))
     }
 
-    fn start_inputs(&mut self, _context: &Context, _hub: &Sender<Event>) -> Option<Sender<InputEvent>> {
+    fn start_inputs(
+        &mut self,
+        _context: &Context,
+        _hub: &Sender<Event>,
+    ) -> Option<Sender<InputEvent>> {
         None
     }
 
@@ -252,50 +295,65 @@ impl Platform for TestPlatform {
         None
     }
 
-    fn next_event(&mut self, events: &Receiver<Event>, view: &dyn View, stage: Option<Stage>,
-                  context: &mut Context) -> Option<Event> {
+    fn next_event(
+        &mut self,
+        events: &Receiver<Event>,
+        view: &dyn View,
+        stage: Option<Stage>,
+        context: &mut Context,
+    ) -> Option<Event> {
         loop {
             let what = match self.steps.front() {
                 Some(Step::Until(what, _)) => what,
                 _ => "the queue of events to empty",
             };
-            assert!(self.step_started.elapsed() < STEP_LIMIT,
-                    "stuck for {STEP_LIMIT:?} waiting for {what}; sleep stage {stage:?}, calls {:?}",
-                    self.hardware.calls());
+            assert!(
+                self.step_started.elapsed() < STEP_LIMIT,
+                "stuck for {STEP_LIMIT:?} waiting for {what}; sleep stage {stage:?}, calls {:?}",
+                self.hardware.calls()
+            );
             // A step sees the result of all that happened before it.
             if let Ok(event) = events.try_recv() {
                 return Some(event);
             }
-            let seen = Seen { view, stage, context };
+            let seen = Seen {
+                view,
+                stage,
+                context,
+            };
             match self.steps.front_mut() {
                 Some(Step::Send(event)) => {
                     let event = event.clone();
                     self.next_step();
                     return Some(event);
-                },
+                }
                 Some(Step::SendSeen(event)) => {
                     let event = event(&seen);
                     self.next_step();
                     return Some(event);
-                },
-                Some(Step::Until(_, condition)) => if condition(&seen) {
-                    self.next_step();
-                    continue;
-                },
-                Some(Step::Pause(duration)) => if self.step_started.elapsed() >= *duration {
-                    self.next_step();
-                    continue;
-                },
+                }
+                Some(Step::Until(_, condition)) => {
+                    if condition(&seen) {
+                        self.next_step();
+                        continue;
+                    }
+                }
+                Some(Step::Pause(duration)) => {
+                    if self.step_started.elapsed() >= *duration {
+                        self.next_step();
+                        continue;
+                    }
+                }
                 Some(Step::Do(action)) => {
                     action(&seen);
                     self.next_step();
                     continue;
-                },
+                }
                 Some(Step::Sync(path, reader)) => {
                     context.library.sync_reader_info(path, reader);
                     self.next_step();
                     continue;
-                },
+                }
                 None => panic!("the loop goes on after the last step of the scenario"),
             }
             if let Ok(event) = events.recv_timeout(Duration::from_millis(5)) {
@@ -305,7 +363,10 @@ impl Platform for TestPlatform {
     }
 
     fn apply_wifi(&mut self, action: Action, _hub: &Sender<Event>) {
-        self.hardware.calls.borrow_mut().push(Call::ApplyWifi(action));
+        self.hardware
+            .calls
+            .borrow_mut()
+            .push(Call::ApplyWifi(action));
     }
 
     fn wait_for_wifi(&mut self) {
@@ -344,7 +405,11 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
         // Before anything reads `CURRENT_DEVICE`.
         env::set_var("PRODUCT", "monza");
         env::set_var("MODEL_NUMBER", "390");
-        for name in ["PLATO_USB_RESULT", "PLATO_UPDATE_REFUSED", "READER_KOBO_DIR"] {
+        for name in [
+            "PLATO_USB_RESULT",
+            "PLATO_UPDATE_REFUSED",
+            "READER_KOBO_DIR",
+        ] {
             env::remove_var(name);
         }
         let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("main_loop");
@@ -361,7 +426,10 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
     let library = path.join("library");
     fs::remove_dir_all(&library).ok();
     fs::create_dir(&library).unwrap();
-    fs::write("Settings.toml", format!(r#"
+    fs::write(
+        "Settings.toml",
+        format!(
+            r#"
 selected-library = 0
 wifi = "always"
 frontlight = true
@@ -379,7 +447,11 @@ power-off = 3.0
 name = "Test"
 path = "{}"
 mode = "database"
-"#, library.display())).unwrap();
+"#,
+            library.display()
+        ),
+    )
+    .unwrap();
     (dir, Hardware::new())
 }
 
@@ -388,10 +460,18 @@ fn run(hardware: &Hardware, steps: Vec<Step>) -> ExitStatus {
 }
 
 fn run_on(screen: Box<dyn Framebuffer>, hardware: &Hardware, steps: Vec<Step>) -> ExitStatus {
-    let mut platform = TestPlatform { screen: Some(screen), hardware: hardware.clone(), steps: steps.into(), step_started: Instant::now() };
+    let mut platform = TestPlatform {
+        screen: Some(screen),
+        hardware: hardware.clone(),
+        steps: steps.into(),
+        step_started: Instant::now(),
+    };
     let status = app::run(&mut platform).unwrap();
-    assert!(platform.steps.is_empty(), "the loop ended {} steps before the end of the scenario",
-            platform.steps.len());
+    assert!(
+        platform.steps.is_empty(),
+        "the loop ended {} steps before the end of the scenario",
+        platform.steps.len()
+    );
     status
 }
 
@@ -407,39 +487,54 @@ fn closing_the_cover_suspends_and_opening_it_wakes_up() {
     let suspensions = Rc::new(Cell::new(0));
     let before = suspensions.clone();
     let [after, awake_since] = [(); 2].map(|_| hardware.clone());
-    let status = run(&hardware, vec![
-        then(move |_| assert_eq!(lit(&asleep), (40.0, 20.0))),
-        device(DeviceEvent::CoverOn),
-        then(|seen| assert!(seen.sleep_screen(), "no sleep screen over the closed cover")),
-        until("the suspension", move |_| suspended.count(Call::Resume) > 0),
-        then(move |seen| {
-            assert!(seen.sleep_screen());
-            assert_eq!(lit(&awake), (0.0, 0.0), "the light stayed on");
-            let calls = awake.calls();
-            assert!(calls.starts_with(&[
-                Call::ApplyWifi(Action::SwitchOn),
-                Call::ApplyWifi(Action::SwitchOff),
-                Call::WaitForWifi,
-                Call::Suspend,
-                Call::Resume,
-            ]), "{calls:?}");
-        }),
-        device(DeviceEvent::CoverOff),
-        then(move |seen| {
-            assert_eq!(seen.stage, None, "still asleep with the cover open");
-            assert!(!seen.sleep_screen(), "the sleep screen stayed");
-            assert_eq!(lit(&after), (40.0, 20.0), "the light did not come back");
-            assert_eq!(after.calls().last(), Some(&Call::ApplyWifi(Action::SwitchOn)));
-            before.set(after.count(Call::Suspend));
-        }),
-        Step::Pause(SEVERAL_RETRIES),
-        then(move |_| assert_eq!(awake_since.count(Call::Suspend), suspensions.get(), "suspended again after the wake-up")),
-        device(DeviceEvent::CoverOn),
-        then(|seen| assert!(seen.sleep_screen(), "the cover works only once")),
-        device(DeviceEvent::CoverOff),
-        then(|seen| assert_eq!(seen.stage, None, "still asleep after the second opening")),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    let status = run(
+        &hardware,
+        vec![
+            then(move |_| assert_eq!(lit(&asleep), (40.0, 20.0))),
+            device(DeviceEvent::CoverOn),
+            then(|seen| assert!(seen.sleep_screen(), "no sleep screen over the closed cover")),
+            until("the suspension", move |_| suspended.count(Call::Resume) > 0),
+            then(move |seen| {
+                assert!(seen.sleep_screen());
+                assert_eq!(lit(&awake), (0.0, 0.0), "the light stayed on");
+                let calls = awake.calls();
+                assert!(
+                    calls.starts_with(&[
+                        Call::ApplyWifi(Action::SwitchOn),
+                        Call::ApplyWifi(Action::SwitchOff),
+                        Call::WaitForWifi,
+                        Call::Suspend,
+                        Call::Resume,
+                    ]),
+                    "{calls:?}"
+                );
+            }),
+            device(DeviceEvent::CoverOff),
+            then(move |seen| {
+                assert_eq!(seen.stage, None, "still asleep with the cover open");
+                assert!(!seen.sleep_screen(), "the sleep screen stayed");
+                assert_eq!(lit(&after), (40.0, 20.0), "the light did not come back");
+                assert_eq!(
+                    after.calls().last(),
+                    Some(&Call::ApplyWifi(Action::SwitchOn))
+                );
+                before.set(after.count(Call::Suspend));
+            }),
+            Step::Pause(SEVERAL_RETRIES),
+            then(move |_| {
+                assert_eq!(
+                    awake_since.count(Call::Suspend),
+                    suspensions.get(),
+                    "suspended again after the wake-up"
+                )
+            }),
+            device(DeviceEvent::CoverOn),
+            then(|seen| assert!(seen.sleep_screen(), "the cover works only once")),
+            device(DeviceEvent::CoverOff),
+            then(|seen| assert_eq!(seen.stage, None, "still asleep after the second opening")),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
     assert!(status == ExitStatus::Quit);
 }
 
@@ -448,56 +543,96 @@ fn asleep_on_the_charger_it_waits_until_it_runs_on_battery() {
     let (_dir, hardware) = reader();
     hardware.status.set(Status::Charging);
     let [charging, unplugged, suspended] = [(); 3].map(|_| hardware.clone());
-    let status = run(&hardware, vec![
-        device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released }),
-        until("the end of the preparation", |seen| seen.stage == Some(Stage::Suspending)),
-        Step::Pause(SEVERAL_RETRIES),
-        then(move |seen| {
-            assert_eq!(seen.stage, Some(Stage::Suspending));
-            assert!(seen.sleep_screen());
-            assert_eq!(charging.count(Call::Suspend), 0, "suspended while charging");
-            unplugged.status.set(Status::Discharging);
-        }),
-        until("the suspension once on battery", move |_| suspended.count(Call::Suspend) > 0),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    let status = run(
+        &hardware,
+        vec![
+            device(DeviceEvent::Button {
+                time: 0.0,
+                code: ButtonCode::Power,
+                status: ButtonStatus::Released,
+            }),
+            until("the end of the preparation", |seen| {
+                seen.stage == Some(Stage::Suspending)
+            }),
+            Step::Pause(SEVERAL_RETRIES),
+            then(move |seen| {
+                assert_eq!(seen.stage, Some(Stage::Suspending));
+                assert!(seen.sleep_screen());
+                assert_eq!(charging.count(Call::Suspend), 0, "suspended while charging");
+                unplugged.status.set(Status::Discharging);
+            }),
+            until("the suspension once on battery", move |_| {
+                suspended.count(Call::Suspend) > 0
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
     assert!(status == ExitStatus::Quit);
 }
 
 /// The power button pressed just before a view opens is handled first.
 #[test]
 fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
-    let power = || device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released });
+    let power = || {
+        device(DeviceEvent::Button {
+            time: 0.0,
+            code: ButtonCode::Power,
+            status: ButtonStatus::Released,
+        })
+    };
     let text = "A paragraph of the book.";
-    let file = FileInfo { path: PathBuf::from("book.txt"), kind: "txt".to_string(), size: text.len() as u64 };
+    let file = FileInfo {
+        path: PathBuf::from("book.txt"),
+        kind: "txt".to_string(),
+        size: text.len() as u64,
+    };
     for opening in [
         Event::OpenHtml("<p>An article.</p>".to_string(), None),
-        Event::Open(Box::new(Info { file, ..Info::default() })),
+        Event::Open(Box::new(Info {
+            file,
+            ..Info::default()
+        })),
         Event::Select(EntryId::SystemInfo),
-        Event::Select(EntryId::Launch(AppCmd::Dictionary { query: String::new(), language: String::new() })),
+        Event::Select(EntryId::Launch(AppCmd::Dictionary {
+            query: String::new(),
+            language: String::new(),
+        })),
     ] {
         let name = format!("{opening:?}");
         let [under, opened, once] = [(); 3].map(|_| name.clone());
         let (dir, hardware) = reader();
         fs::write(dir.as_ref().unwrap().join("library/book.txt"), text).unwrap();
         let suspended = hardware.clone();
-        let status = run(&hardware, vec![
-            power(),
-            send(opening),
-            then(move |seen| assert!(seen.sleep_screen(), "drawn over the sleep screen: {under}")),
-            until("the suspension", move |_| suspended.count(Call::Resume) > 0),
-            power(),
-            then(move |seen| {
-                assert!(!seen.sleep_screen(), "the sleep screen stayed: {opened}");
-                assert!(!seen.view.is::<Home>(), "not opened at the wake-up: {opened}");
-            }),
-            send(Event::Back),
-            until("the library", |seen| seen.view.is::<Home>()),
-            power(),
-            power(),
-            then(move |seen| assert!(seen.view.is::<Home>(), "opened again at the next wake-up: {once}")),
-            send(Event::Select(EntryId::Quit)),
-        ]);
+        let status = run(
+            &hardware,
+            vec![
+                power(),
+                send(opening),
+                then(move |seen| {
+                    assert!(seen.sleep_screen(), "drawn over the sleep screen: {under}")
+                }),
+                until("the suspension", move |_| suspended.count(Call::Resume) > 0),
+                power(),
+                then(move |seen| {
+                    assert!(!seen.sleep_screen(), "the sleep screen stayed: {opened}");
+                    assert!(
+                        !seen.view.is::<Home>(),
+                        "not opened at the wake-up: {opened}"
+                    );
+                }),
+                send(Event::Back),
+                until("the library", |seen| seen.view.is::<Home>()),
+                power(),
+                power(),
+                then(move |seen| {
+                    assert!(
+                        seen.view.is::<Home>(),
+                        "opened again at the next wake-up: {once}"
+                    )
+                }),
+                send(Event::Select(EntryId::Quit)),
+            ],
+        );
         assert!(status == ExitStatus::Quit);
     }
 }
@@ -505,21 +640,41 @@ fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
 #[test]
 fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
     const RECEIVED: usize = 5;
-    let power = || device(DeviceEvent::Button { time: 0.0, code: ButtonCode::Power, status: ButtonStatus::Released });
+    let power = || {
+        device(DeviceEvent::Button {
+            time: 0.0,
+            code: ButtonCode::Power,
+            status: ButtonStatus::Released,
+        })
+    };
     let (dir, hardware) = reader();
     let text = "A paragraph of the book.\n\n".repeat(500);
     fs::write(dir.as_ref().unwrap().join("library/book.txt"), &text).unwrap();
     let path = PathBuf::from("book.txt");
-    let file = FileInfo { path: path.clone(), kind: "txt".to_string(), size: text.len() as u64 };
-    let at = |current_page| ReaderInfo { current_page, ..ReaderInfo::default() };
-    run(&hardware, vec![
-        power(),
-        send(Event::Open(Box::new(Info { file, reader: Some(at(0)), ..Info::default() }))),
-        Step::Sync(path, at(RECEIVED)),
-        power(),
-        then(|seen| assert_eq!(seen.page(), Some(RECEIVED), "not the page received")),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    let file = FileInfo {
+        path: path.clone(),
+        kind: "txt".to_string(),
+        size: text.len() as u64,
+    };
+    let at = |current_page| ReaderInfo {
+        current_page,
+        ..ReaderInfo::default()
+    };
+    run(
+        &hardware,
+        vec![
+            power(),
+            send(Event::Open(Box::new(Info {
+                file,
+                reader: Some(at(0)),
+                ..Info::default()
+            }))),
+            Step::Sync(path, at(RECEIVED)),
+            power(),
+            then(|seen| assert_eq!(seen.page(), Some(RECEIVED), "not the page received")),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 }
 
 #[test]
@@ -527,19 +682,26 @@ fn a_low_battery_warns_then_powers_off() {
     const WARNING: &str = "The battery capacity is getting low.";
     let (_dir, hardware) = reader();
     let [low, empty] = [(); 2].map(|_| hardware.clone());
-    let status = run(&hardware, vec![
-        send(Event::CheckBattery),
-        then(move |seen| {
-            assert_eq!(seen.context.notices.message(), None, "warned with half a battery");
-            low.capacity.set(8.0);
-        }),
-        send(Event::CheckBattery),
-        then(move |seen| {
-            assert_eq!(seen.context.notices.message(), Some(WARNING));
-            empty.capacity.set(2.0);
-        }),
-        send(Event::CheckBattery),
-    ]);
+    let status = run(
+        &hardware,
+        vec![
+            send(Event::CheckBattery),
+            then(move |seen| {
+                assert_eq!(
+                    seen.context.notices.message(),
+                    None,
+                    "warned with half a battery"
+                );
+                low.capacity.set(8.0);
+            }),
+            send(Event::CheckBattery),
+            then(move |seen| {
+                assert_eq!(seen.context.notices.message(), Some(WARNING));
+                empty.capacity.set(2.0);
+            }),
+            send(Event::CheckBattery),
+        ],
+    );
     assert!(status == ExitStatus::PowerOff);
 }
 
@@ -548,35 +710,57 @@ fn rebooting_from_a_book_keeps_its_page() {
     let (dir, hardware) = reader();
     let book = "A paragraph of the book.\n\n".repeat(500);
     fs::write(dir.as_ref().unwrap().join("library/book.txt"), &book).unwrap();
-    let file = FileInfo { path: PathBuf::from("book.txt"), kind: "txt".to_string(), size: book.len() as u64 };
+    let file = FileInfo {
+        path: PathBuf::from("book.txt"),
+        kind: "txt".to_string(),
+        size: book.len() as u64,
+    };
     let page = Rc::new(Cell::new(None));
     let [opened, first, turned, reopened] = [(); 4].map(|_| page.clone());
 
     // Saves the first page: only the reboot can then save the second one.
-    run(&hardware, vec![
-        send(Event::Open(Box::new(Info { file, ..Info::default() }))),
-        then(move |seen| {
-            opened.set(seen.page());
-            assert!(seen.page().is_some(), "the book did not open");
-        }),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    run(
+        &hardware,
+        vec![
+            send(Event::Open(Box::new(Info {
+                file,
+                ..Info::default()
+            }))),
+            then(move |seen| {
+                opened.set(seen.page());
+                assert!(seen.page().is_some(), "the book did not open");
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 
-    let status = run(&hardware, vec![
-        then(move |seen| assert_eq!(seen.page(), first.get(), "the book did not reopen")),
-        send(Event::Page(CycleDir::Next)),
-        then(move |seen| {
-            assert!(seen.page() > turned.get(), "still on the first page");
-            turned.set(seen.page());
-        }),
-        send(Event::Select(EntryId::Reboot)),
-    ]);
+    let status = run(
+        &hardware,
+        vec![
+            then(move |seen| assert_eq!(seen.page(), first.get(), "the book did not reopen")),
+            send(Event::Page(CycleDir::Next)),
+            then(move |seen| {
+                assert!(seen.page() > turned.get(), "still on the first page");
+                turned.set(seen.page());
+            }),
+            send(Event::Select(EntryId::Reboot)),
+        ],
+    );
     assert!(status == ExitStatus::Reboot);
 
-    run(&hardware, vec![
-        then(move |seen| assert_eq!(seen.page(), reopened.get(), "not the page left at the reboot")),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    run(
+        &hardware,
+        vec![
+            then(move |seen| {
+                assert_eq!(
+                    seen.page(),
+                    reopened.get(),
+                    "not the page left at the reboot"
+                )
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 }
 
 #[test]
@@ -585,59 +769,97 @@ fn a_book_that_reopens_slowly_shows_the_timer_on_white() {
     let library = dir.as_ref().unwrap().join("library");
     let epub = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contrib/unicode_test.epub");
     let size = fs::copy(epub, library.join("book.epub")).unwrap();
-    let file = FileInfo { path: PathBuf::from("book.epub"), kind: "epub".to_string(), size };
-    let in_long_chapter = ReaderInfo { current_page: 20_000, ..ReaderInfo::default() };
+    let file = FileInfo {
+        path: PathBuf::from("book.epub"),
+        kind: "epub".to_string(),
+        size,
+    };
+    let in_long_chapter = ReaderInfo {
+        current_page: 20_000,
+        ..ReaderInfo::default()
+    };
     // With its layout in the cache, the book would open at once, without the timer:
     // a file in place of the cache's directory prevents any write to it.
     fs::write(library.join(".layout-cache"), "").unwrap();
     let in_book = || until("the book", |seen| seen.page().is_some());
-    run(&hardware, vec![
-        send(Event::Open(Box::new(Info { file, reader: Some(in_long_chapter), ..Info::default() }))),
-        in_book(),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    run(
+        &hardware,
+        vec![
+            send(Event::Open(Box::new(Info {
+                file,
+                reader: Some(in_long_chapter),
+                ..Info::default()
+            }))),
+            in_book(),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 
     let updates = Rc::new(RefCell::new(Vec::new()));
-    run_on(Box::new(BlankScreen::new(updates.clone())), &hardware, vec![
-        in_book(),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    run_on(
+        Box::new(BlankScreen::new(updates.clone())),
+        &hardware,
+        vec![in_book(), send(Event::Select(EntryId::Quit))],
+    );
     let center = pt!(1264 / 2, 1680 / 2);
     let timer = rect![center - pt!(84, 84), center + pt!(84, 84)];
     let updates = updates.borrow();
-    let corner = updates.iter().find(|(rect, _)| *rect == timer).map(|(_, corner)| *corner);
-    assert_eq!(corner, Some(255), "none: no timer; 0: on a black square; {updates:?}");
+    let corner = updates
+        .iter()
+        .find(|(rect, _)| *rect == timer)
+        .map(|(_, corner)| *corner);
+    assert_eq!(
+        corner,
+        Some(255),
+        "none: no timer; 0: on a black square; {updates:?}"
+    );
 }
 
 /// The line of the frontlight window that inverts the colours.
 fn invert_row(seen: &Seen) -> Rectangle {
     let window = locate::<FrontlightWindow>(seen.view).expect("the frontlight window is closed");
-    *seen.view.child(window).children().iter()
-         .find(|child| child.is::<TouchZone>())
-         .expect("no line to invert the colours")
-         .rect()
+    *seen
+        .view
+        .child(window)
+        .children()
+        .iter()
+        .find(|child| child.is::<TouchZone>())
+        .expect("no line to invert the colours")
+        .rect()
 }
 
 fn tap_invert_row() -> Step {
     Step::SendSeen(Box::new(|seen| {
         let rect = invert_row(seen);
-        Event::Gesture(GestureEvent::Tap(pt!((rect.min.x + rect.max.x) / 2, (rect.min.y + rect.max.y) / 2)))
+        Event::Gesture(GestureEvent::Tap(pt!(
+            (rect.min.x + rect.max.x) / 2,
+            (rect.min.y + rect.max.y) / 2
+        )))
     }))
 }
 
 /// Checks that the colours are `inverted` and keeps what the line then shows.
 fn colours(inverted: bool, shown: Rc<RefCell<Vec<Vec<u8>>>>) -> Step {
     then(move |seen| {
-        assert_eq!((seen.context.fb.inverted(), seen.context.settings.inverted), (inverted, inverted));
+        assert_eq!(
+            (seen.context.fb.inverted(), seen.context.settings.inverted),
+            (inverted, inverted)
+        );
         let rect = invert_row(seen);
         seen.context.fb.save("screen.png").unwrap();
         let screen = Pixmap::from_png("screen.png").unwrap();
         let stride = screen.data.len() / screen.height as usize;
         let pixel = stride / screen.width as usize;
-        shown.borrow_mut().push((rect.min.y..rect.max.y).flat_map(|y| {
-            let line = y as usize * stride;
-            screen.data[line + rect.min.x as usize * pixel..line + rect.max.x as usize * pixel].to_vec()
-        }).collect());
+        shown.borrow_mut().push(
+            (rect.min.y..rect.max.y)
+                .flat_map(|y| {
+                    let line = y as usize * stride;
+                    screen.data
+                        [line + rect.min.x as usize * pixel..line + rect.max.x as usize * pixel]
+                        .to_vec()
+                })
+                .collect(),
+        );
     })
 }
 
@@ -645,8 +867,15 @@ fn colours(inverted: bool, shown: Rc<RefCell<Vec<Vec<u8>>>>) -> Step {
 fn text_book(dir: &Option<PathBuf>) -> Info {
     let text = "A paragraph of the book.\n\n".repeat(500);
     fs::write(dir.as_ref().unwrap().join("library/book.txt"), &text).unwrap();
-    let file = FileInfo { path: PathBuf::from("book.txt"), kind: "txt".to_string(), size: text.len() as u64 };
-    Info { file, ..Info::default() }
+    let file = FileInfo {
+        path: PathBuf::from("book.txt"),
+        kind: "txt".to_string(),
+        size: text.len() as u64,
+    };
+    Info {
+        file,
+        ..Info::default()
+    }
 }
 
 #[test]
@@ -673,9 +902,17 @@ fn the_frontlight_window_inverts_the_colours_and_shows_it() {
         ]);
         run_on(Box::new(BlankScreen::new(Rc::default())), &hardware, steps);
         let shown = shown.borrow();
-        assert!(shown[0] != shown[1], "the line does not show the inversion (in a book: {in_book})");
-        assert!(shown[2] == shown[0] && shown[3] == shown[1], "the line lies (in a book: {in_book})");
-        assert!(fs::read_to_string("Settings.toml").unwrap().contains("\ninverted = true"));
+        assert!(
+            shown[0] != shown[1],
+            "the line does not show the inversion (in a book: {in_book})"
+        );
+        assert!(
+            shown[2] == shown[0] && shown[3] == shown[1],
+            "the line lies (in a book: {in_book})"
+        );
+        assert!(fs::read_to_string("Settings.toml")
+            .unwrap()
+            .contains("\ninverted = true"));
     }
 }
 
@@ -689,40 +926,62 @@ fn the_corner_gesture_toggles_the_light_whatever_presets_the_settings_hold() {
                               [frontlight-presets.frontlightLevels]\nintensity = {intensity:.1}\nwarmth = 0.0\n");
     }
     fs::write("Settings.toml", settings).unwrap();
-    let corner = || send(Event::Gesture(GestureEvent::Corner { dir: DiagDir::SouthWest, start: pt!(300, 1400), end: pt!(20, 1660) }));
-    run(&hardware, vec![
-        send(Event::Open(Box::new(book))),
-        corner(),
-        then(|seen| assert!(!seen.context.settings.frontlight, "the light stayed on")),
-        corner(),
-        then(|seen| assert!(seen.context.settings.frontlight, "the light stayed off")),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    let corner = || {
+        send(Event::Gesture(GestureEvent::Corner {
+            dir: DiagDir::SouthWest,
+            start: pt!(300, 1400),
+            end: pt!(20, 1660),
+        }))
+    };
+    run(
+        &hardware,
+        vec![
+            send(Event::Open(Box::new(book))),
+            corner(),
+            then(|seen| assert!(!seen.context.settings.frontlight, "the light stayed on")),
+            corner(),
+            then(|seen| assert!(seen.context.settings.frontlight, "the light stayed off")),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 }
 
 #[test]
 fn the_frontlight_window_of_a_book_follows_the_rotation() {
     let (dir, hardware) = reader();
     let book = text_book(&dir);
-    let turn = || Step::SendSeen(Box::new(|seen| {
-        Event::Select(EntryId::Rotate((seen.context.display.rotation + 1) % 4))
-    }));
-    let centered = || then(|seen| {
-        let window = locate::<FrontlightWindow>(seen.view).expect("the frontlight window is closed");
-        let rect = *seen.view.child(window).rect();
-        let width = seen.context.display.dims.0 as i32;
-        assert_eq!(rect.min.x, width - rect.max.x, "{rect} on a screen {width} wide");
-    });
-    run_on(Box::new(BlankScreen::new(Rc::default())), &hardware, vec![
-        send(Event::Open(Box::new(book))),
-        send(Event::Show(ViewId::Frontlight)),
-        centered(),
-        turn(),
-        centered(),
-        turn(),
-        centered(),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    let turn = || {
+        Step::SendSeen(Box::new(|seen| {
+            Event::Select(EntryId::Rotate((seen.context.display.rotation + 1) % 4))
+        }))
+    };
+    let centered = || {
+        then(|seen| {
+            let window =
+                locate::<FrontlightWindow>(seen.view).expect("the frontlight window is closed");
+            let rect = *seen.view.child(window).rect();
+            let width = seen.context.display.dims.0 as i32;
+            assert_eq!(
+                rect.min.x,
+                width - rect.max.x,
+                "{rect} on a screen {width} wide"
+            );
+        })
+    };
+    run_on(
+        Box::new(BlankScreen::new(Rc::default())),
+        &hardware,
+        vec![
+            send(Event::Open(Box::new(book))),
+            send(Event::Show(ViewId::Frontlight)),
+            centered(),
+            turn(),
+            centered(),
+            turn(),
+            centered(),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 }
 
 /// The reading state that a start after a crash would find: nothing was closed.
@@ -733,8 +992,14 @@ fn after_a_crash(library: &Path) -> ReaderInfo {
 fn after_a_crash_in(library: &Path, book: &str) -> ReaderInfo {
     let mut library = Library::new(library, LibraryMode::Database).unwrap();
     library.import(&ImportSettings::default());
-    let info = library.db.values().find(|info| info.file.path == Path::new(book));
-    info.expect("the book is not in the library").reader.clone().unwrap_or_default()
+    let info = library
+        .db
+        .values()
+        .find(|info| info.file.path == Path::new(book));
+    info.expect("the book is not in the library")
+        .reader
+        .clone()
+        .unwrap_or_default()
 }
 
 #[test]
@@ -743,16 +1008,43 @@ fn the_position_reached_is_saved_every_few_pages() {
     let library = dir.as_ref().unwrap().join("library");
     let next = || send(Event::Page(CycleDir::Next));
     let saved = Rc::new(Cell::new(0));
-    let saved_on_disk = |saved: Rc<Cell<usize>>, library: PathBuf| then(move |seen| {
-        assert_eq!(Some(after_a_crash(&library).current_page), seen.page(), "the page shown is not on disk");
-        saved.set(seen.page().unwrap());
-    });
+    let saved_on_disk = |saved: Rc<Cell<usize>>, library: PathBuf| {
+        then(move |seen| {
+            assert_eq!(
+                Some(after_a_crash(&library).current_page),
+                seen.page(),
+                "the page shown is not on disk"
+            );
+            saved.set(seen.page().unwrap());
+        })
+    };
     let [kept, checked] = [(); 2].map(|_| saved.clone());
     let (four, one) = (library.clone(), library.clone());
-    let mut steps = vec![send(Event::Open(Box::new(text_book(&dir)))), next(), next(), next(), next()];
-    steps.push(then(move |_| assert_eq!(after_a_crash(&four).current_page, 0, "saved at every page")));
-    steps.extend([next(), saved_on_disk(saved.clone(), library.clone()), next(), next(), next(), next()]);
-    steps.push(then(move |_| assert_eq!(after_a_crash(&one).current_page, kept.get(), "saved at every page")));
+    let mut steps = vec![
+        send(Event::Open(Box::new(text_book(&dir)))),
+        next(),
+        next(),
+        next(),
+        next(),
+    ];
+    steps.push(then(move |_| {
+        assert_eq!(after_a_crash(&four).current_page, 0, "saved at every page")
+    }));
+    steps.extend([
+        next(),
+        saved_on_disk(saved.clone(), library.clone()),
+        next(),
+        next(),
+        next(),
+        next(),
+    ]);
+    steps.push(then(move |_| {
+        assert_eq!(
+            after_a_crash(&one).current_page,
+            kept.get(),
+            "saved at every page"
+        )
+    }));
     // A jump counts as a page turned.
     steps.extend([
         send(Event::GoTo(0)),
@@ -771,26 +1063,42 @@ fn a_position_within_the_page_opened_is_kept_after_reading_on_and_back() {
     // An EPUB: its positions are offsets in the text, as reader-hub's.
     let epub = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contrib/unicode_test.epub");
     let size = fs::copy(epub, library.join("book.epub")).unwrap();
-    let file = FileInfo { path: PathBuf::from("book.epub"), kind: "epub".to_string(), size };
-    let book = Info { file, ..Info::default() };
+    let file = FileInfo {
+        path: PathBuf::from("book.epub"),
+        kind: "epub".to_string(),
+        size,
+    };
+    let book = Info {
+        file,
+        ..Info::default()
+    };
     let second = Rc::new(Cell::new(0));
     let found = second.clone();
-    run(&hardware, vec![
-        send(Event::Open(Box::new(book.clone()))),
-        send(Event::Page(CycleDir::Next)),
-        then(move |seen| found.set(seen.page().unwrap())),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    run(
+        &hardware,
+        vec![
+            send(Event::Open(Box::new(book.clone()))),
+            send(Event::Page(CycleDir::Next)),
+            then(move |seen| found.set(seen.page().unwrap())),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
 
     let second = second.get();
     let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
     lib.import(&ImportSettings::default());
-    lib.sync_reader_info("book.epub", &ReaderInfo { current_page: second + 1, ..ReaderInfo::default() });
+    lib.sync_reader_info(
+        "book.epub",
+        &ReaderInfo {
+            current_page: second + 1,
+            ..ReaderInfo::default()
+        },
+    );
     lib.flush();
     // The book reopens at the start.
-    let mut steps = vec![
-        then(move |seen| assert_eq!(seen.page(), Some(second), "not on the second page")),
-    ];
+    let mut steps = vec![then(move |seen| {
+        assert_eq!(seen.page(), Some(second), "not on the second page")
+    })];
     steps.extend((0..5).map(|_| send(Event::Page(CycleDir::Next))));
     steps.push(send(Event::GoTo(second)));
     steps.extend([
@@ -798,7 +1106,11 @@ fn a_position_within_the_page_opened_is_kept_after_reading_on_and_back() {
         send(Event::Select(EntryId::Quit)),
     ]);
     run(&hardware, steps);
-    assert_eq!(after_a_crash_in(&library, "book.epub").current_page, second + 1, "the position within the page is lost");
+    assert_eq!(
+        after_a_crash_in(&library, "book.epub").current_page,
+        second + 1,
+        "the position within the page is lost"
+    );
 }
 
 /// The page shown after a change of size starts before the position saved at the sleep: saving
@@ -809,13 +1121,21 @@ fn a_change_of_size_after_a_save_does_not_move_the_position_back() {
     for turns in [1, 6] {
         let (dir, hardware) = reader();
         let library = dir.as_ref().unwrap().join("library");
-        let epub = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contrib/unicode_test.epub");
+        let epub =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../contrib/unicode_test.epub");
         let size = fs::copy(epub, library.join("book.epub")).unwrap();
-        let file = FileInfo { path: PathBuf::from("book.epub"), kind: "epub".to_string(), size };
+        let file = FileInfo {
+            path: PathBuf::from("book.epub"),
+            kind: "epub".to_string(),
+            size,
+        };
         let asleep = Rc::new(Cell::new(0));
         let found = asleep.clone();
         let saved = library.clone();
-        let mut steps = vec![send(Event::Open(Box::new(Info { file, ..Info::default() })))];
+        let mut steps = vec![send(Event::Open(Box::new(Info {
+            file,
+            ..Info::default()
+        })))];
         steps.extend((0..turns).map(|_| send(Event::Page(CycleDir::Next))));
         steps.extend([
             device(DeviceEvent::CoverOn),
@@ -825,7 +1145,11 @@ fn a_change_of_size_after_a_save_does_not_move_the_position_back() {
         steps.extend((0..3).map(|_| send(Event::StepLayout(Stepper::FontSize, false))));
         steps.push(send(Event::Select(EntryId::Quit)));
         run(&hardware, steps);
-        assert_eq!(after_a_crash_in(&library, "book.epub").current_page, asleep.get(), "after {turns} pages");
+        assert_eq!(
+            after_a_crash_in(&library, "book.epub").current_page,
+            asleep.get(),
+            "after {turns} pages"
+        );
     }
 }
 
@@ -839,13 +1163,24 @@ fn highlights_notes_and_bookmarks_are_saved_at_once() {
     };
     let with_highlight = |event: fn([TextLocation; 2]) -> EntryId| {
         let library = library.clone();
-        Step::SendSeen(Box::new(move |_| Event::Select(event(after_a_crash(&library).annotations[0].selection))))
+        Step::SendSeen(Box::new(move |_| {
+            Event::Select(event(after_a_crash(&library).annotations[0].selection))
+        }))
     };
-    let hold = || send(Event::Gesture(GestureEvent::HoldFingerShort(pt!(150, 150), 0)));
+    let hold = || {
+        send(Event::Gesture(GestureEvent::HoldFingerShort(
+            pt!(150, 150),
+            0,
+        )))
+    };
     let corner = || send(Event::Gesture(GestureEvent::Tap(pt!(1250, 10))));
     // Typed on the keyboard: the input field then submits the note as it does for a finger.
-    let note = |text: char| [send(Event::Keyboard(KeyboardEvent::Append(text))),
-                             send(Event::Keyboard(KeyboardEvent::Submit))];
+    let note = |text: char| {
+        [
+            send(Event::Keyboard(KeyboardEvent::Append(text))),
+            send(Event::Keyboard(KeyboardEvent::Submit)),
+        ]
+    };
     let states = library.join(".reading-states");
     let (broken, mended) = (states.clone(), states);
     let mut steps = vec![
@@ -867,7 +1202,9 @@ fn highlights_notes_and_bookmarks_are_saved_at_once() {
     ]);
     steps.extend(note('b'));
     steps.extend([
-        check("the highlight with its note", |r| r.annotations.len() == 1 && r.annotations[0].note == "b"),
+        check("the highlight with its note", |r| {
+            r.annotations.len() == 1 && r.annotations[0].note == "b"
+        }),
         corner(),
         check("the bookmark", |r| r.bookmarks.len() == 1),
         corner(),
@@ -886,7 +1223,9 @@ fn highlights_notes_and_bookmarks_are_saved_at_once() {
     // The next save, here the one of the pages turned, writes what the failed one could not.
     steps.extend((0..5).map(|_| send(Event::Page(CycleDir::Next))));
     steps.extend([
-        check("the bookmark whose write failed", |r| r.bookmarks.len() == 1),
+        check("the bookmark whose write failed", |r| {
+            r.bookmarks.len() == 1
+        }),
         send(Event::Select(EntryId::Quit)),
     ]);
     run(&hardware, steps);
@@ -898,13 +1237,21 @@ fn unreadable_list_of_books_is_set_aside_and_told() {
     let library = dir.as_ref().unwrap().join("library");
     fs::write(library.join(".metadata.json"), "").unwrap();
     fs::write(library.join(".metadata.json.bad"), "older").unwrap();
-    let status = run(&hardware, vec![
-        until("the message", |seen| seen.context.notices.message()
-            == Some("Liste des livres illisible, gardée dans .metadata.json.bad.1")),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+    let status = run(
+        &hardware,
+        vec![
+            until("the message", |seen| {
+                seen.context.notices.message()
+                    == Some("Liste des livres illisible, gardée dans .metadata.json.bad.1")
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
     assert!(status == ExitStatus::Quit);
-    assert_eq!(fs::read_to_string(library.join(".metadata.json.bad")).unwrap(), "older");
+    assert_eq!(
+        fs::read_to_string(library.join(".metadata.json.bad")).unwrap(),
+        "older"
+    );
     assert!(library.join(".metadata.json.bad.1").exists());
 }
 
@@ -916,7 +1263,10 @@ fn a_djvu_book_left_on_the_reader_stays_listed_and_does_not_open() {
     let library = dir.as_ref().unwrap().join("library");
     fs::write(library.join("book.djvu"), b"AT&TFORM\0\0\0\x08DJVUINFO").unwrap();
     let settings = fs::read_to_string("Settings.toml").unwrap();
-    fs::write("Settings.toml", format!(r#"
+    fs::write(
+        "Settings.toml",
+        format!(
+            r#"
 resume-in-book = true
 
 [last-book]
@@ -926,22 +1276,42 @@ path = "book.djvu"
 [import]
 allowed-kinds = ["epub", "djvu"]
 metadata-kinds = ["epub", "djvu"]
-"#, library.display())).unwrap();
-    let file = FileInfo { path: PathBuf::from("book.djvu"), kind: "djvu".to_string(), size: 20 };
-    let status = run(&hardware, vec![
-        then(|seen| assert!(seen.view.is::<Home>(), "resumed in a DjVu book")),
-        send(Event::Open(Box::new(Info { file, ..Info::default() }))),
-        then(|seen| assert!(seen.view.is::<Home>(), "opened a DjVu book")),
-        send(Event::Select(EntryId::Quit)),
-    ]);
+"#,
+            library.display()
+        ),
+    )
+    .unwrap();
+    let file = FileInfo {
+        path: PathBuf::from("book.djvu"),
+        kind: "djvu".to_string(),
+        size: 20,
+    };
+    let status = run(
+        &hardware,
+        vec![
+            then(|seen| assert!(seen.view.is::<Home>(), "resumed in a DjVu book")),
+            send(Event::Open(Box::new(Info {
+                file,
+                ..Info::default()
+            }))),
+            then(|seen| assert!(seen.view.is::<Home>(), "opened a DjVu book")),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
     assert!(status == ExitStatus::Quit);
     assert!(!PathBuf::from("Settings.toml.bad").exists());
-    assert!(fs::read_to_string(library.join(".metadata.json")).unwrap().contains("book.djvu"));
+    assert!(fs::read_to_string(library.join(".metadata.json"))
+        .unwrap()
+        .contains("book.djvu"));
 }
 
 /// As the supervisor leaves a version it just switched to.
 fn start_trial() {
-    fs::write(".update", "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n").unwrap();
+    fs::write(
+        ".update",
+        "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n",
+    )
+    .unwrap();
 }
 
 /// A version on trial that can't read what the previous one wrote must not start on defaults,
@@ -954,13 +1324,28 @@ fn on_trial_unreadable_settings_or_list_fail_the_start() {
         let path = dir.as_ref().unwrap().join(file);
         fs::write(&path, "").unwrap();
         let screen = Box::new(Pixmap::new(1264, 1680, 1));
-        let mut platform = TestPlatform { screen: Some(screen), hardware, steps: [send(Event::Select(EntryId::Quit))].into(), step_started: Instant::now() };
-        let Err(error) = app::run(&mut platform) else { panic!("{file}: started") };
+        let mut platform = TestPlatform {
+            screen: Some(screen),
+            hardware,
+            steps: [send(Event::Select(EntryId::Quit))].into(),
+            step_started: Instant::now(),
+        };
+        let Err(error) = app::run(&mut platform) else {
+            panic!("{file}: started")
+        };
         // The default settings would fail too on this machine, for another reason.
         assert!(format!("{error:#}").contains("on trial"), "{error:#}");
         assert_eq!(fs::read(&path).unwrap(), b"", "{file} was replaced");
-        assert!(!PathBuf::from(format!("{}.bad", path.display())).exists(), "{file} was moved");
-        assert!(fs::read_to_string(".update").unwrap().contains("state=pending"), "{file}: validated");
+        assert!(
+            !PathBuf::from(format!("{}.bad", path.display())).exists(),
+            "{file} was moved"
+        );
+        assert!(
+            fs::read_to_string(".update")
+                .unwrap()
+                .contains("state=pending"),
+            "{file}: validated"
+        );
         fs::remove_file(".update").unwrap();
     }
 }
@@ -987,18 +1372,38 @@ fn a_reading_held_back_by_a_trial_is_saved_once_validated() {
     let states = library.join(".reading-states");
     let state = states.join(format!("{fp}.json"));
     let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
-    lib.db.insert(fp.parse().unwrap(), Info { file: FileInfo { path: "a".into(), ..Default::default() }, ..Default::default() });
+    lib.db.insert(
+        fp.parse().unwrap(),
+        Info {
+            file: FileInfo {
+                path: "a".into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    );
     lib.paths.insert("a".into(), fp.parse().unwrap());
     lib.has_db_changed = true;
     lib.flush();
     fs::write(&state, "{").unwrap();
     start_trial();
     let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
-    lib.sync_reader_info("a", &ReaderInfo { current_page: 7, ..Default::default() });
+    lib.sync_reader_info(
+        "a",
+        &ReaderInfo {
+            current_page: 7,
+            ..Default::default()
+        },
+    );
     lib.flush();
     assert_eq!(fs::read_to_string(&state).unwrap(), "{");
     fs::remove_file(".update").unwrap();
     lib.flush();
-    assert_eq!(fs::read_to_string(states.join(format!("{fp}.json.bad"))).unwrap(), "{");
-    assert!(fs::read_to_string(&state).unwrap().contains("\"currentPage\": 7"));
+    assert_eq!(
+        fs::read_to_string(states.join(format!("{fp}.json.bad"))).unwrap(),
+        "{"
+    );
+    assert!(fs::read_to_string(&state)
+        .unwrap()
+        .contains("\"currentPage\": 7"));
 }

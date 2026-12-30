@@ -36,8 +36,16 @@ impl Notices {
     /// Retires what has expired and shows the next message. `true` when a banner starts or
     /// changes: it is then to be looked at again after its durations.
     pub fn advance(&mut self, now: Instant) -> bool {
-        let duration = if self.waiting.is_empty() { DURATION } else { SHORT_DURATION };
-        if self.message.as_ref().is_some_and(|(_, since)| now.duration_since(*since) >= duration) {
+        let duration = if self.waiting.is_empty() {
+            DURATION
+        } else {
+            SHORT_DURATION
+        };
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|(_, since)| now.duration_since(*since) >= duration)
+        {
             self.message = None;
         }
         let mut started = false;
@@ -49,7 +57,7 @@ impl Notices {
             Some((_, ref mut since @ None)) => {
                 *since = Some(now);
                 started = true;
-            },
+            }
             Some((_, Some(since))) if now.duration_since(since) >= DURATION => self.level = None,
             _ => (),
         }

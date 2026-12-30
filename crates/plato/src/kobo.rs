@@ -1,41 +1,49 @@
-use std::env;
-use std::thread;
-use std::process::{Command, Stdio};
-use std::path::Path;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{LazyLock, Mutex};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use plato_core::wifi::{self, Action, Radio};
+use plato_app::platform::Platform;
+use plato_core::anyhow::{Context as ResultExt, Error};
+use plato_core::battery::{Battery, KoboBattery};
+use plato_core::chrono::Local;
+use plato_core::context::Context;
+use plato_core::device::FrontlightKind;
+use plato_core::device::CURRENT_DEVICE;
+use plato_core::framebuffer::{Framebuffer, KoboFramebuffer1, KoboFramebuffer2};
+use plato_core::frontlight::{
+    Frontlight, LightLevels, NaturalFrontlight, PremixedFrontlight, StandardFrontlight,
+};
+use plato_core::gesture::gesture_events;
+use plato_core::input::{device_events, raw_events, usb_events, InputEvent};
+use plato_core::rtc::Rtc;
 use plato_core::sleep::Stage;
 use plato_core::ssh::{self, Ssh};
-use plato_core::anyhow::{Error, Context as ResultExt};
-use plato_core::chrono::Local;
-use plato_core::framebuffer::{Framebuffer, KoboFramebuffer1, KoboFramebuffer2};
-use plato_core::view::{View, Event};
-use plato_core::input::{InputEvent, usb_events, raw_events, device_events};
-use plato_core::gesture::gesture_events;
-use plato_core::frontlight::{Frontlight, LightLevels, StandardFrontlight, NaturalFrontlight, PremixedFrontlight};
-use plato_core::battery::{Battery, KoboBattery};
-use plato_core::device::CURRENT_DEVICE;
-use plato_core::device::FrontlightKind;
-use plato_core::rtc::Rtc;
-use plato_core::context::Context;
-use plato_app::platform::Platform;
+use plato_core::view::{Event, View};
+use plato_core::wifi::{self, Action, Radio};
+use std::env;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{LazyLock, Mutex};
+use std::thread;
 
 const FB_DEVICE: &str = "/dev/fb0";
 const RTC_DEVICE: &str = "/dev/rtc0";
-const TOUCH_INPUTS: [&str; 5] = ["/dev/input/by-path/platform-2-0010-event",
-                                 "/dev/input/by-path/platform-1-0038-event",
-                                 "/dev/input/by-path/platform-1-0010-event",
-                                 "/dev/input/by-path/platform-0-0010-event",
-                                 "/dev/input/event1"];
-const BUTTON_INPUTS: [&str; 4] = ["/dev/input/by-path/platform-gpio-keys-event",
-                                  "/dev/input/by-path/platform-ntx_event0-event",
-                                  "/dev/input/by-path/platform-mxckpd-event",
-                                  "/dev/input/event0"];
-const POWER_INPUTS: [&str; 3] = ["/dev/input/by-path/platform-bd71828-pwrkey.6.auto-event",
-                                 "/dev/input/by-path/platform-bd71828-pwrkey.4.auto-event",
-                                 "/dev/input/by-path/platform-bd71828-pwrkey-event"];
+const TOUCH_INPUTS: [&str; 5] = [
+    "/dev/input/by-path/platform-2-0010-event",
+    "/dev/input/by-path/platform-1-0038-event",
+    "/dev/input/by-path/platform-1-0010-event",
+    "/dev/input/by-path/platform-0-0010-event",
+    "/dev/input/event1",
+];
+const BUTTON_INPUTS: [&str; 4] = [
+    "/dev/input/by-path/platform-gpio-keys-event",
+    "/dev/input/by-path/platform-ntx_event0-event",
+    "/dev/input/by-path/platform-mxckpd-event",
+    "/dev/input/event0",
+];
+const POWER_INPUTS: [&str; 3] = [
+    "/dev/input/by-path/platform-bd71828-pwrkey.6.auto-event",
+    "/dev/input/by-path/platform-bd71828-pwrkey.4.auto-event",
+    "/dev/input/by-path/platform-bd71828-pwrkey-event",
+];
 
 type Job = Box<dyn FnOnce() + Send>;
 
@@ -52,7 +60,11 @@ static WIFI_SCRIPTS_PENDING: AtomicUsize = AtomicUsize::new(0);
 /// Waits until the Wi-Fi scripts sent so far have run.
 fn wait_for_wifi_scripts() {
     let (done, finished) = mpsc::channel();
-    WIFI_SCRIPTS.send(Box::new(move || { done.send(()).ok(); })).ok();
+    WIFI_SCRIPTS
+        .send(Box::new(move || {
+            done.send(()).ok();
+        }))
+        .ok();
     finished.recv().ok();
 }
 
@@ -60,36 +72,43 @@ fn run_wifi_script(action: Action) {
     match action {
         Action::SwitchOn => {
             Command::new("scripts/wifi-enable.sh").status().ok();
-        },
+        }
         Action::SwitchOff => {
             Command::new("scripts/wifi-disable.sh").status().ok();
-        },
+        }
         Action::Scan => {
             // Fails quietly if the interface is still coming up.
             let interface = env::var("INTERFACE").unwrap_or_default();
             for command in ["scan", "reassociate"] {
-                Command::new("wpa_cli").args(["-i", &interface, command])
-                       .stdout(Stdio::null()).stderr(Stdio::null())
-                       .status().ok();
+                Command::new("wpa_cli")
+                    .args(["-i", &interface, command])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status()
+                    .ok();
             }
-        },
+        }
     }
 }
 
 /// The Kobo's radio: on when its interface is up, connected when it has a default route.
 fn read_radio() -> Radio {
-    let Ok(interface) = env::var("INTERFACE") else { return Radio::Off };
-    let up = std::fs::read_to_string(format!("/sys/class/net/{interface}/flags")).ok()
-                .and_then(|f| i64::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok())
-                .is_some_and(|flags| flags & 1 != 0);
+    let Ok(interface) = env::var("INTERFACE") else {
+        return Radio::Off;
+    };
+    let up = std::fs::read_to_string(format!("/sys/class/net/{interface}/flags"))
+        .ok()
+        .and_then(|f| i64::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok())
+        .is_some_and(|flags| flags & 1 != 0);
     if !up {
         return Radio::Off;
     }
     let routed = std::fs::read_to_string("/proc/net/route")
-                     .is_ok_and(|r| wifi::has_default_route(&r, &interface));
+        .is_ok_and(|r| wifi::has_default_route(&r, &interface));
     if routed {
-        let level = std::fs::read_to_string("/proc/net/wireless").ok()
-                        .and_then(|w| wifi::signal_level(&w, &interface));
+        let level = std::fs::read_to_string("/proc/net/wireless")
+            .ok()
+            .and_then(|w| wifi::signal_level(&w, &interface));
         Radio::Connected(level)
     } else {
         Radio::On
@@ -102,13 +121,26 @@ fn log_signal() {
     thread::spawn(|| {
         let interface = env::var("INTERFACE").unwrap_or_default();
         let wireless = std::fs::read_to_string("/proc/net/wireless").unwrap_or_default();
-        let line = wireless.lines().find(|l| l.trim_start().starts_with(&format!("{interface}:")))
-                           .unwrap_or("none").trim().to_string();
-        let poll = Command::new("wpa_cli").args(["-i", &interface, "signal_poll"]).output()
-                          .map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
-                          .unwrap_or_default();
-        eprintln!("wifi: {} signal: /proc/net/wireless: {line}; signal_poll: {poll}",
-                  Local::now().format("%Y-%m-%d %H:%M:%S"));
+        let line = wireless
+            .lines()
+            .find(|l| l.trim_start().starts_with(&format!("{interface}:")))
+            .unwrap_or("none")
+            .trim()
+            .to_string();
+        let poll = Command::new("wpa_cli")
+            .args(["-i", &interface, "signal_poll"])
+            .output()
+            .map(|o| {
+                String::from_utf8_lossy(&o.stdout)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .unwrap_or_default();
+        eprintln!(
+            "wifi: {} signal: /proc/net/wireless: {line}; signal_poll: {poll}",
+            Local::now().format("%Y-%m-%d %H:%M:%S")
+        );
     });
 }
 
@@ -120,39 +152,64 @@ struct KoboSsh;
 /// Whether an `sshd` process runs, the server or an open session.
 fn sshd_runs() -> bool {
     std::fs::read_dir("/proc").is_ok_and(|entries| {
-        entries.flatten().any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim_end() == "sshd"))
+        entries.flatten().any(|e| {
+            std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim_end() == "sshd")
+        })
     })
 }
 
 /// The keys in root's `authorized_keys`, those the server accepts.
 fn accepted_keys() -> usize {
     let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
-    let home = passwd.lines().find_map(|l| l.strip_prefix("root:")?.split(':').nth(4));
+    let home = passwd
+        .lines()
+        .find_map(|l| l.strip_prefix("root:")?.split(':').nth(4));
     home.and_then(|home| std::fs::read_to_string(Path::new(home).join(".ssh/authorized_keys")).ok())
         .map_or(0, |keys| count_keys(&keys))
 }
 
 fn count_keys(authorized_keys: &str) -> usize {
-    authorized_keys.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).count()
+    authorized_keys
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .count()
 }
 
 /// The message to show; `None` if the script had nothing to say.
 fn run_ssh_script(action: &str) -> Option<String> {
     let _guard = SSH_SCRIPT.lock();
     let mut command = Command::new("/bin/sh");
-    command.args(["scripts/ssh.sh", action]).stdin(Stdio::null());
+    command
+        .args(["scripts/ssh.sh", action])
+        .stdin(Stdio::null());
     let (success, output) = match ssh::close_files_on_exec(&mut command).output() {
-        Ok(o) => (o.status.success(),
-                  format!("{}{}", String::from_utf8_lossy(&o.stderr), String::from_utf8_lossy(&o.stdout))),
+        Ok(o) => (
+            o.status.success(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&o.stderr),
+                String::from_utf8_lossy(&o.stdout)
+            ),
+        ),
         Err(e) => (false, e.to_string()),
     };
     if success && output.trim().is_empty() {
         return None;
     }
-    eprintln!("ssh {action}: {}\n{}", if success { "done" } else { "failed" }, output.trim_end());
+    eprintln!(
+        "ssh {action}: {}\n{}",
+        if success { "done" } else { "failed" },
+        output.trim_end()
+    );
     // The script's last line is its outcome.
-    Some(output.lines().rev().find(|l| !l.trim().is_empty())
-               .map_or_else(|| "SSH : échec, voir info.log".to_string(), str::to_string))
+    Some(
+        output
+            .lines()
+            .rev()
+            .find(|l| !l.trim().is_empty())
+            .map_or_else(|| "SSH : échec, voir info.log".to_string(), str::to_string),
+    )
 }
 
 /// Runs the script beside the main loop, and shows its message.
@@ -167,13 +224,17 @@ fn spawn_ssh_script(action: &'static str, hub: &Sender<Event>) {
 
 impl Ssh for KoboSsh {
     fn status(&self) -> ssh::Status {
-        let address = Command::new("scripts/ip.sh").output().ok()
-                              .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                              .filter(|a| !a.is_empty());
-        ssh::Status { running: sshd_runs(),
-                      enabled: Path::new("/mnt/onboard/.kobo/ssh-enabled").exists(),
-                      address,
-                      keys: accepted_keys() }
+        let address = Command::new("scripts/ip.sh")
+            .output()
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+            .filter(|a| !a.is_empty());
+        ssh::Status {
+            running: sshd_runs(),
+            enabled: Path::new("/mnt/onboard/.kobo/ssh-enabled").exists(),
+            address,
+            keys: accepted_keys(),
+        }
     }
 
     fn set(&self, on: bool, hub: &Sender<Event>) {
@@ -203,17 +264,27 @@ impl Platform for Kobo {
 
     fn frontlight(&mut self, levels: LightLevels) -> Result<Box<dyn Frontlight>, Error> {
         let frontlight = match CURRENT_DEVICE.frontlight_kind() {
-            FrontlightKind::Standard => Box::new(StandardFrontlight::new(levels.intensity)
-                                            .context("can't create standard frontlight")?) as Box<dyn Frontlight>,
-            FrontlightKind::Natural => Box::new(NaturalFrontlight::new(levels.intensity, levels.warmth)
-                                            .context("can't create natural frontlight")?) as Box<dyn Frontlight>,
-            FrontlightKind::Premixed => Box::new(PremixedFrontlight::new(levels.intensity, levels.warmth)
-                                            .context("can't create premixed frontlight")?) as Box<dyn Frontlight>,
+            FrontlightKind::Standard => Box::new(
+                StandardFrontlight::new(levels.intensity)
+                    .context("can't create standard frontlight")?,
+            ) as Box<dyn Frontlight>,
+            FrontlightKind::Natural => Box::new(
+                NaturalFrontlight::new(levels.intensity, levels.warmth)
+                    .context("can't create natural frontlight")?,
+            ) as Box<dyn Frontlight>,
+            FrontlightKind::Premixed => Box::new(
+                PremixedFrontlight::new(levels.intensity, levels.warmth)
+                    .context("can't create premixed frontlight")?,
+            ) as Box<dyn Frontlight>,
         };
         Ok(frontlight)
     }
 
-    fn start_inputs(&mut self, context: &Context, hub: &Sender<Event>) -> Option<Sender<InputEvent>> {
+    fn start_inputs(
+        &mut self,
+        context: &Context,
+        hub: &Sender<Event>,
+    ) -> Option<Sender<InputEvent>> {
         let (raw_sender, touch_screen) = {
             let mut paths = Vec::new();
             for ti in &TOUCH_INPUTS {
@@ -236,8 +307,14 @@ impl Platform for Kobo {
             }
 
             let (sender, raw_receiver) = raw_events(paths);
-            (Some(sender), gesture_events(device_events(raw_receiver, context.display, context.settings.button_scheme)))
-
+            (
+                Some(sender),
+                gesture_events(device_events(
+                    raw_receiver,
+                    context.display,
+                    context.settings.button_scheme,
+                )),
+            )
         };
 
         let tx2 = hub.clone();
@@ -260,7 +337,8 @@ impl Platform for Kobo {
     }
 
     fn ssh(&mut self) -> Option<Box<dyn Ssh>> {
-        Path::new("/usr/sbin/sshd").exists()
+        Path::new("/usr/sbin/sshd")
+            .exists()
             .then(|| Box::new(KoboSsh) as Box<dyn Ssh>)
     }
 
@@ -270,17 +348,24 @@ impl Platform for Kobo {
             .ok()
     }
 
-    fn next_event(&mut self, events: &Receiver<Event>, _view: &dyn View, _stage: Option<Stage>,
-                  _context: &mut Context) -> Option<Event> {
+    fn next_event(
+        &mut self,
+        events: &Receiver<Event>,
+        _view: &dyn View,
+        _stage: Option<Stage>,
+        _context: &mut Context,
+    ) -> Option<Event> {
         events.recv().ok()
     }
 
     fn apply_wifi(&mut self, action: Action, _hub: &Sender<Event>) {
         WIFI_SCRIPTS_PENDING.fetch_add(1, Ordering::SeqCst);
-        WIFI_SCRIPTS.send(Box::new(move || {
-            run_wifi_script(action);
-            WIFI_SCRIPTS_PENDING.fetch_sub(1, Ordering::SeqCst);
-        })).ok();
+        WIFI_SCRIPTS
+            .send(Box::new(move || {
+                run_wifi_script(action);
+                WIFI_SCRIPTS_PENDING.fetch_sub(1, Ordering::SeqCst);
+            }))
+            .ok();
     }
 
     fn wait_for_wifi(&mut self) {
@@ -297,21 +382,18 @@ impl Platform for Kobo {
     }
 
     fn essid(&self) -> String {
-        Command::new("scripts/essid.sh").output()
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
-                .unwrap_or_default()
+        Command::new("scripts/essid.sh")
+            .output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim_end().to_string())
+            .unwrap_or_default()
     }
 
     fn suspend(&mut self) {
-        Command::new("scripts/suspend.sh")
-                .status()
-                .ok();
+        Command::new("scripts/suspend.sh").status().ok();
     }
 
     fn resume(&mut self) {
-        Command::new("scripts/resume.sh")
-                .status()
-                .ok();
+        Command::new("scripts/resume.sh").status().ok();
     }
 }
 
@@ -321,7 +403,10 @@ mod tests {
 
     #[test]
     fn blank_lines_and_comments_are_not_keys() {
-        assert_eq!(count_keys("ssh-ed25519 AAAA fixe\n\n# portable\nssh-ed25519 BBBB portable\n"), 2);
+        assert_eq!(
+            count_keys("ssh-ed25519 AAAA fixe\n\n# portable\nssh-ed25519 BBBB portable\n"),
+            2
+        );
         assert_eq!(count_keys(""), 0);
     }
 }

@@ -1,14 +1,16 @@
+use super::{
+    Bus, Event, Hub, Id, RenderData, RenderQueue, SliderId, View, ID_FEEDER, THICKNESS_SMALL,
+};
+use crate::color::{BLACK, WHITE};
+use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
+use crate::font::{font_from_style, Fonts, SLIDER_VALUE};
+use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
+use crate::geom::{halves, BorderSpec, CornerSpec, Rectangle};
+use crate::input::{DeviceEvent, FingerStatus};
+use crate::unit::scale_by_dpi;
 use std::thread;
 use std::time::{Duration, Instant};
-use crate::device::CURRENT_DEVICE;
-use crate::unit::scale_by_dpi;
-use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
-use crate::input::{DeviceEvent, FingerStatus};
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, SliderId, THICKNESS_SMALL};
-use crate::color::{BLACK, WHITE};
-use crate::font::{Fonts, font_from_style, SLIDER_VALUE};
-use crate::geom::{Rectangle, BorderSpec, CornerSpec, halves};
-use crate::context::Context;
 
 const PROGRESS_HEIGHT: f32 = 7.0;
 const BUTTON_DIAMETER: f32 = 46.0;
@@ -28,7 +30,13 @@ fn snap(value: f32, step: f32, min: f32, max: f32) -> f32 {
 }
 
 fn label(value: f32, step: f32) -> String {
-    let decimals = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
+    let decimals = if step >= 1.0 {
+        0
+    } else if step >= 0.1 {
+        1
+    } else {
+        2
+    };
     format!("{value:.decimals$}")
 }
 
@@ -52,7 +60,14 @@ pub struct Slider {
 }
 
 impl Slider {
-    pub fn new(rect: Rectangle, slider_id: SliderId, value: f32, min_value: f32, max_value: f32, step: f32) -> Slider {
+    pub fn new(
+        rect: Rectangle,
+        slider_id: SliderId,
+        value: f32,
+        min_value: f32,
+        max_value: f32,
+        step: f32,
+    ) -> Slider {
         Slider {
             id: ID_FEEDER.next(),
             rect,
@@ -78,11 +93,15 @@ impl Slider {
     fn value_at(&self, x_hit: i32) -> f32 {
         let button_diameter = scale_by_dpi(BUTTON_DIAMETER, CURRENT_DEVICE.dpi) as i32;
         let track = Self::track(&self.rect);
-        let progress = ((x_hit - track.min.x - button_diameter / 2) as f32 /
-                        (track.width() as i32 - button_diameter) as f32)
-                       .clamp(0.0, 1.0);
-        snap(self.min_value + progress * (self.max_value - self.min_value),
-             self.step, self.min_value, self.max_value)
+        let progress = ((x_hit - track.min.x - button_diameter / 2) as f32
+            / (track.width() as i32 - button_diameter) as f32)
+            .clamp(0.0, 1.0);
+        snap(
+            self.min_value + progress * (self.max_value - self.min_value),
+            self.step,
+            self.min_value,
+            self.max_value,
+        )
     }
 
     /// Takes the value under a finger that moved to `x`, unless it only trembled. The ends are
@@ -112,7 +131,10 @@ impl Slider {
         }
         let wait = REDRAW_INTERVAL.saturating_sub(self.drawn_at.elapsed());
         if wait.is_zero() {
-            self.draw(RenderData::no_wait(self.id, self.rect, UpdateMode::FastMono), rq);
+            self.draw(
+                RenderData::no_wait(self.id, self.rect, UpdateMode::FastMono),
+                rq,
+            );
         } else if self.redraw_after != Some(self.drawn_at) {
             self.redraw_after = Some(self.drawn_at);
             let (hub, id) = (hub.clone(), self.id);
@@ -132,32 +154,49 @@ impl Slider {
         let progress = (self.value - self.min_value) / (self.max_value - self.min_value);
         let (small_radius, big_radius) = halves(button_diameter);
         let track = Self::track(&area);
-        let x_offset = track.min.x + small_radius +
-                       ((track.width() as f32 - button_diameter as f32) * progress) as i32;
+        let x_offset = track.min.x
+            + small_radius
+            + ((track.width() as f32 - button_diameter as f32) * progress) as i32;
 
         fb.draw_rectangle(&area, WHITE);
 
         let (small_mini_radius, big_mini_radius) = halves(progress_height);
         let (small_padding, big_padding) = halves(area.height() as i32 - progress_height);
-        let rect = rect![track.min.x + small_radius - big_mini_radius, track.min.y + small_padding,
-                         track.max.x - big_radius + small_mini_radius, track.max.y - big_padding];
+        let rect = rect![
+            track.min.x + small_radius - big_mini_radius,
+            track.min.y + small_padding,
+            track.max.x - big_radius + small_mini_radius,
+            track.max.y - big_padding
+        ];
 
-        fb.draw_rounded_rectangle_with_border(&rect,
-                                              &CornerSpec::Uniform(small_mini_radius),
-                                              &BorderSpec { thickness: border_thickness,
-                                                            color: BLACK },
-                                              &|x, _| if x < x_offset { BLACK } else { WHITE });
+        fb.draw_rounded_rectangle_with_border(
+            &rect,
+            &CornerSpec::Uniform(small_mini_radius),
+            &BorderSpec {
+                thickness: border_thickness,
+                color: BLACK,
+            },
+            &|x, _| if x < x_offset { BLACK } else { WHITE },
+        );
 
         let (small_padding, big_padding) = halves(area.height() as i32 - button_diameter);
-        let rect = rect![x_offset - small_radius, area.min.y + small_padding,
-                         x_offset + big_radius, area.max.y - big_padding];
+        let rect = rect![
+            x_offset - small_radius,
+            area.min.y + small_padding,
+            x_offset + big_radius,
+            area.max.y - big_padding
+        ];
         let fill_color = if self.active { BLACK } else { WHITE };
 
-        fb.draw_rounded_rectangle_with_border(&rect,
-                                              &CornerSpec::Uniform(small_radius),
-                                              &BorderSpec { thickness: 2 * border_thickness,
-                                                            color: BLACK },
-                                              &fill_color);
+        fb.draw_rounded_rectangle_with_border(
+            &rect,
+            &CornerSpec::Uniform(small_radius),
+            &BorderSpec {
+                thickness: 2 * border_thickness,
+                color: BLACK,
+            },
+            &fill_color,
+        );
 
         let font = font_from_style(fonts, &SLIDER_VALUE, dpi);
         let plan = font.plan(&label(self.value, self.step), None, None);
@@ -181,25 +220,36 @@ impl Slider {
 }
 
 impl View for Slider {
-    fn handle_event(&mut self, evt: &Event, hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        hub: &Hub,
+        bus: &mut Bus,
+        rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         match *evt {
-            Event::Device(DeviceEvent::Finger { status, position, .. }) => {
+            Event::Device(DeviceEvent::Finger {
+                status, position, ..
+            }) => {
                 match status {
-                    FingerStatus::Down if !self.active && Self::track(&self.rect).includes(position) => {
+                    FingerStatus::Down
+                        if !self.active && Self::track(&self.rect).includes(position) =>
+                    {
                         self.active = true;
                         self.value = self.value_at(position.x);
                         self.last_x = position.x;
                         self.draw(RenderData::new(self.id, self.rect, UpdateMode::Gui), rq);
                         bus.push_back(Event::Slider(self.slider_id, self.value, status));
                         true
-                    },
+                    }
                     FingerStatus::Motion if self.active => {
                         if self.follow(position.x) {
                             bus.push_back(Event::Slider(self.slider_id, self.value, status));
                             self.draw_dragged(hub, rq);
                         }
                         true
-                    },
+                    }
                     FingerStatus::Up if self.active => {
                         self.active = false;
                         // The value stays: motions brought it to the finger, which only trembles
@@ -207,16 +257,16 @@ impl View for Slider {
                         self.draw(RenderData::new(self.id, self.rect, UpdateMode::Gui), rq);
                         bus.push_back(Event::Slider(self.slider_id, self.value, status));
                         true
-                    },
+                    }
                     _ => self.active,
                 }
-            },
+            }
             Event::RedrawSlider(id) if id == self.id => {
                 if self.active {
                     self.draw_dragged(hub, rq);
                 }
                 true
-            },
+            }
             _ => false,
         }
     }
@@ -233,7 +283,11 @@ impl View for Slider {
         let rect = image.rect();
         self.draw_at(&mut image, rect, fonts);
         for gray in image.data_mut() {
-            *gray = if *gray < 128 { BLACK.gray() } else { WHITE.gray() };
+            *gray = if *gray < 128 {
+                BLACK.gray()
+            } else {
+                WHITE.gray()
+            };
         }
         fb.draw_pixmap(&image, self.rect.min);
     }
@@ -262,9 +316,9 @@ impl View for Slider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::mpsc::{self, Receiver, Sender};
     use crate::reader_hub::test_support::TempDir;
     use crate::view::intermission::tests::context;
+    use std::sync::mpsc::{self, Receiver, Sender};
 
     #[test]
     fn values_go_by_their_step_and_the_ends_stay_reachable() {
@@ -294,21 +348,46 @@ mod tests {
             let library = TempDir::new(&format!("slider-{}", ID_FEEDER.next()));
             let context = context(&library);
             let width = 1000 + scale_by_dpi(VALUE_WIDTH, CURRENT_DEVICE.dpi) as i32;
-            let slider = Slider::new(rect![0, 0, width, 100], SliderId::LightIntensity, 0.0, 0.0, 100.0, 1.0);
+            let slider = Slider::new(
+                rect![0, 0, width, 100],
+                SliderId::LightIntensity,
+                0.0,
+                0.0,
+                100.0,
+                1.0,
+            );
             let (hub, events) = mpsc::channel();
-            Drag { slider, hub, events, context, _library: library }
+            Drag {
+                slider,
+                hub,
+                events,
+                context,
+                _library: library,
+            }
         }
 
         /// The values sent, and whether the slider asked to be drawn.
         fn send(&mut self, event: Event) -> (Vec<f32>, bool) {
             let (mut bus, mut rq) = (Bus::new(), RenderQueue::new());
-            self.slider.handle_event(&event, &self.hub, &mut bus, &mut rq, &mut self.context);
-            let values = bus.iter().filter_map(|e| match e { Event::Slider(_, v, _) => Some(*v), _ => None }).collect();
+            self.slider
+                .handle_event(&event, &self.hub, &mut bus, &mut rq, &mut self.context);
+            let values = bus
+                .iter()
+                .filter_map(|e| match e {
+                    Event::Slider(_, v, _) => Some(*v),
+                    _ => None,
+                })
+                .collect();
             (values, !rq.is_empty())
         }
 
         fn finger(&mut self, status: FingerStatus, x: i32) -> (Vec<f32>, bool) {
-            self.send(Event::Device(DeviceEvent::Finger { id: 0, status, position: pt!(x, 50), time: 0.0 }))
+            self.send(Event::Device(DeviceEvent::Finger {
+                id: 0,
+                status,
+                position: pt!(x, 50),
+                time: 0.0,
+            }))
         }
     }
 
@@ -323,9 +402,15 @@ mod tests {
         let (values, drawn) = drag.finger(FingerStatus::Motion, 700);
         assert_eq!((values.len(), drawn), (1, false));
         // A finger that stops still gets its value drawn.
-        let due = drag.events.recv_timeout(Duration::from_secs(5)).expect("a redraw to be asked for");
+        let due = drag
+            .events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a redraw to be asked for");
         assert!(drag.send(due).1);
-        assert!(drag.events.recv_timeout(REDRAW_INTERVAL * 2).is_err(), "asked for once");
+        assert!(
+            drag.events.recv_timeout(REDRAW_INTERVAL * 2).is_err(),
+            "asked for once"
+        );
     }
 
     #[test]
@@ -340,13 +425,19 @@ mod tests {
     #[test]
     fn lifting_close_to_where_the_finger_stopped_keeps_the_value_shown() {
         let mut drag = Drag::new();
-        drag.slider.max_value = 1000.0;  // a value per pixel
+        drag.slider.max_value = 1000.0; // a value per pixel
         drag.finger(FingerStatus::Down, 500);
         let shown = drag.finger(FingerStatus::Motion, 700).0[0];
         // The finger stops just inside the tolerance, then trembles past it while lifting.
         let jitter = scale_by_dpi(10.0, CURRENT_DEVICE.dpi) as i32;
-        assert_eq!(drag.finger(FingerStatus::Motion, 700 + jitter - 1).0, Vec::<f32>::new());
-        assert_eq!(drag.finger(FingerStatus::Up, 700 + jitter + 1).0, vec![shown]);
+        assert_eq!(
+            drag.finger(FingerStatus::Motion, 700 + jitter - 1).0,
+            Vec::<f32>::new()
+        );
+        assert_eq!(
+            drag.finger(FingerStatus::Up, 700 + jitter + 1).0,
+            vec![shown]
+        );
     }
 
     #[test]
@@ -354,11 +445,15 @@ mod tests {
         let mut drag = Drag::new();
         drag.finger(FingerStatus::Down, 500);
         drag.finger(FingerStatus::Motion, 600);
-        drag.events.recv_timeout(Duration::from_secs(5)).expect("a redraw, never delivered");
+        drag.events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a redraw, never delivered");
         drag.finger(FingerStatus::Up, 600);
         drag.finger(FingerStatus::Down, 700);
         drag.finger(FingerStatus::Motion, 800);
-        drag.events.recv_timeout(Duration::from_secs(5)).expect("a redraw to be asked for");
+        drag.events
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a redraw to be asked for");
     }
 
     #[test]
@@ -367,8 +462,13 @@ mod tests {
         drag.finger(FingerStatus::Down, 500);
         let rect = *drag.slider.rect();
         let mut screen = Pixmap::new(rect.width(), rect.height(), 1);
-        drag.slider.render(&mut screen, rect, &mut drag.context.fonts);
-        let greys = screen.data().iter().filter(|&&g| g != BLACK.gray() && g != WHITE.gray()).count();
+        drag.slider
+            .render(&mut screen, rect, &mut drag.context.fonts);
+        let greys = screen
+            .data()
+            .iter()
+            .filter(|&&g| g != BLACK.gray() && g != WHITE.gray())
+            .count();
         assert_eq!(greys, 0);
         assert!(screen.data().contains(&BLACK.gray()));
     }

@@ -250,7 +250,10 @@ mod tests {
 
     #[test]
     fn old_state_file_loads() {
-        let state = ClientState { manifest: Some(manifest()), ..ClientState::default() };
+        let state = ClientState {
+            manifest: Some(manifest()),
+            ..ClientState::default()
+        };
         let mut v = serde_json::to_value(&state).unwrap();
         without_group_keys(&mut v["manifest"]);
         v["manifest"].as_object_mut().unwrap().remove("saves");
@@ -260,6 +263,9 @@ mod tests {
         assert!(m.saves.is_empty());
         assert!(m.groups.is_empty());
         assert_eq!(m.libraries.len(), 2);
-        assert!(m.documents.iter().all(|d| d.series.is_empty() && d.series_index == 0.0));
+        assert!(m
+            .documents
+            .iter()
+            .all(|d| d.series.is_empty() && d.series_index == 0.0));
     }
 }

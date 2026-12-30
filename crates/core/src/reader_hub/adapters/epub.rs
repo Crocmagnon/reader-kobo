@@ -17,8 +17,18 @@ pub fn to_protocol(doc: &mut EpubDocument, version: &str, offset: usize) -> Opti
     let (_, source) = doc.spine_source(spine)?;
     let units = text_units(&source);
     let before = units.partition_point(|&b| b < offset - start);
-    let fraction = if units.is_empty() { 0.0 } else { before as f64 / units.len() as f64 };
-    Some(Position { format: 1, file: version.to_string(), spine, fraction, approximate: true })
+    let fraction = if units.is_empty() {
+        0.0
+    } else {
+        before as f64 / units.len() as f64
+    };
+    Some(Position {
+        format: 1,
+        file: version.to_string(),
+        spine,
+        fraction,
+        approximate: true,
+    })
 }
 
 /// None for a position in another format than 1, the only one this client reads.
@@ -28,7 +38,9 @@ pub fn to_native(doc: &mut EpubDocument, pos: &Position) -> Option<usize> {
     }
     let (start, source) = doc.spine_source(pos.spine)?;
     let units = text_units(&source);
-    let Some(last) = units.len().checked_sub(1) else { return Some(start) };
+    let Some(last) = units.len().checked_sub(1) else {
+        return Some(start);
+    };
     let index = (pos.fraction.clamp(0.0, 1.0) * units.len() as f64).round() as usize;
     Some(start + units[index.min(last)])
 }
@@ -58,8 +70,9 @@ fn walk(node: NodeRef, units: &mut Vec<usize>, after_space: &mut bool) {
                 }
                 // The XML parser leaves entities encoded: `&amp;` is one code point.
                 if c == '&' {
-                    let entity = t.text[i..].find(';')
-                                  .filter(|&end| end <= 10 && !t.text[i..i+end].contains(char::is_whitespace));
+                    let entity = t.text[i..].find(';').filter(|&end| {
+                        end <= 10 && !t.text[i..i + end].contains(char::is_whitespace)
+                    });
                     if let Some(end) = entity {
                         chars.nth(end - 1);
                     }
@@ -68,8 +81,8 @@ fn walk(node: NodeRef, units: &mut Vec<usize>, after_space: &mut bool) {
                 *after_space = false;
             }
             return;
-        },
-        _ => {},
+        }
+        _ => {}
     }
     if node.is_block() && !*after_space {
         units.push(node.offset());

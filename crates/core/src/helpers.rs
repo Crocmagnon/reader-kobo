@@ -1,21 +1,21 @@
-use std::char;
-use std::fmt;
-use std::str::FromStr;
-use std::borrow::Cow;
-use std::time::SystemTime;
-use std::num::ParseIntError;
-use std::fs::{self, File, Metadata};
-use std::ffi::OsString;
-use std::io::{self, BufReader, Write};
-use std::path::{Path, PathBuf, Component};
-use fxhash::FxHashMap;
-use std::ops::{Deref, DerefMut};
-use serde::{Serialize, Serializer, Deserialize, Deserializer};
-use serde::de::{self, Visitor};
-use lazy_static::lazy_static;
+use anyhow::{Context, Error};
 use entities::ENTITIES;
+use fxhash::FxHashMap;
+use lazy_static::lazy_static;
+use serde::de::{self, Visitor};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
+use std::char;
+use std::ffi::OsString;
+use std::fmt;
+use std::fs::{self, File, Metadata};
+use std::io::{self, BufReader, Write};
+use std::num::ParseIntError;
+use std::ops::{Deref, DerefMut};
+use std::path::{Component, Path, PathBuf};
+use std::str::FromStr;
+use std::time::SystemTime;
 use walkdir::DirEntry;
-use anyhow::{Error, Context};
 
 lazy_static! {
     pub static ref CHARACTER_ENTITIES: FxHashMap<&'static str, &'static str> = {
@@ -42,14 +42,12 @@ pub fn decode_entities(text: &str) -> Cow<'_, str> {
             if let Some(repl) = CHARACTER_ENTITIES.get(&cursor[..=end_index]) {
                 buf.push_str(repl);
             } else if cursor[1..].starts_with('#') {
-                let radix = if cursor[2..].starts_with('x') {
-                    16
-                } else {
-                    10
-                };
+                let radix = if cursor[2..].starts_with('x') { 16 } else { 10 };
                 let drift_index = 2 + radix as usize / 16;
                 if let Some(ch) = u32::from_str_radix(&cursor[drift_index..end_index], radix)
-                                      .ok().and_then(char::from_u32) {
+                    .ok()
+                    .and_then(char::from_u32)
+                {
                     buf.push(ch);
                 } else {
                     buf.push_str(&cursor[..=end_index]);
@@ -57,7 +55,7 @@ pub fn decode_entities(text: &str) -> Cow<'_, str> {
             } else {
                 buf.push_str(&cursor[..=end_index]);
             }
-            cursor = &cursor[end_index+1..];
+            cursor = &cursor[end_index + 1..];
         } else {
             break;
         }
@@ -67,13 +65,16 @@ pub fn decode_entities(text: &str) -> Cow<'_, str> {
     Cow::Owned(buf)
 }
 
-pub fn load_json<T, P: AsRef<Path>>(path: P) -> Result<T, Error> where for<'a> T: Deserialize<'a> {
+pub fn load_json<T, P: AsRef<Path>>(path: P) -> Result<T, Error>
+where
+    for<'a> T: Deserialize<'a>,
+{
     let file = File::open(path.as_ref())
-                    .with_context(|| format!("can't open file {}", path.as_ref().display()))?;
+        .with_context(|| format!("can't open file {}", path.as_ref().display()))?;
     let reader = BufReader::new(file);
     serde_json::from_reader(reader)
-               .with_context(|| format!("can't parse JSON from {}", path.as_ref().display()))
-               .map_err(Into::into)
+        .with_context(|| format!("can't parse JSON from {}", path.as_ref().display()))
+        .map_err(Into::into)
 }
 
 /// `path` with `suffix` appended to its name.
@@ -101,18 +102,23 @@ pub fn write_atomic<P: AsRef<Path>>(path: P, bytes: &[u8]) -> io::Result<()> {
 /// Loads `path` with `parse`. A content that `parse` refuses is moved aside, for the next save
 /// not to write over it: the inner error holds its new path. An outer error means the file is
 /// still in place and must not be replaced. With `keep`, refused content is such an error.
-pub fn load_or_set_aside<T, E: fmt::Display>(path: &Path, keep: bool, parse: impl FnOnce(&[u8]) -> Result<T, E>) -> io::Result<Result<T, PathBuf>> {
+pub fn load_or_set_aside<T, E: fmt::Display>(
+    path: &Path,
+    keep: bool,
+    parse: impl FnOnce(&[u8]) -> Result<T, E>,
+) -> io::Result<Result<T, PathBuf>> {
     let bytes = fs::read(path)?;
     match parse(&bytes) {
         Ok(value) => Ok(Ok(value)),
         Err(e) if keep => {
-            let message = format!("unreadable content, kept in place while an update is on trial: {e:#}");
+            let message =
+                format!("unreadable content, kept in place while an update is on trial: {e:#}");
             Err(io::Error::new(io::ErrorKind::InvalidData, message))
-        },
+        }
         Err(e) => {
             eprintln!("Unreadable file {} ({e:#}).", path.display());
             set_aside(path).map(Err)
-        },
+        }
     }
 }
 
@@ -129,26 +135,35 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     Ok(bad)
 }
 
-pub fn save_json<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> where T: Serialize {
+pub fn save_json<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error>
+where
+    T: Serialize,
+{
     let bytes = serde_json::to_vec_pretty(data)
-                           .with_context(|| format!("can't serialize to JSON file {}", path.as_ref().display()))?;
+        .with_context(|| format!("can't serialize to JSON file {}", path.as_ref().display()))?;
     write_atomic(path.as_ref(), &bytes)
-       .with_context(|| format!("can't write to file {}", path.as_ref().display()))
+        .with_context(|| format!("can't write to file {}", path.as_ref().display()))
 }
 
-pub fn save_toml<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> where T: Serialize {
-    let s = toml::to_string(data)
-                 .context("can't convert to TOML format")?;
+pub fn save_toml<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error>
+where
+    T: Serialize,
+{
+    let s = toml::to_string(data).context("can't convert to TOML format")?;
     write_atomic(path.as_ref(), s.as_bytes())
-       .with_context(|| format!("can't write to file {}", path.as_ref().display()))
+        .with_context(|| format!("can't write to file {}", path.as_ref().display()))
 }
 
 pub fn trim_non_alphanumeric(text: &str) -> String {
-    text.trim_matches(|c: char| !c.is_alphanumeric()).to_string()
+    text.trim_matches(|c: char| !c.is_alphanumeric())
+        .to_string()
 }
 
 pub fn first_n_words(text: &str, n: usize) -> String {
-    text.split_whitespace().take(n).collect::<Vec<&str>>().join(" ")
+    text.split_whitespace()
+        .take(n)
+        .collect::<Vec<&str>>()
+        .join(" ")
 }
 
 /// unicode safe string slicing
@@ -163,7 +178,9 @@ pub fn safe_slice(text: &str, mut a: usize, mut b: usize) -> &str {
 }
 
 pub fn encode_entities(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 pub trait Fingerprint {
@@ -172,8 +189,10 @@ pub trait Fingerprint {
 
 impl Fingerprint for Metadata {
     fn fingerprint(&self, epoch: SystemTime) -> io::Result<Fp> {
-        let m = self.modified()?.duration_since(epoch)
-                    .map_or_else(|e| e.duration().as_secs(), |v| v.as_secs());
+        let m = self
+            .modified()?
+            .duration_since(epoch)
+            .map_or_else(|e| e.duration().as_secs(), |v| v.as_secs());
         Ok(Fp(m.rotate_left(32) ^ self.len()))
     }
 }
@@ -232,7 +251,7 @@ impl<'de> Visitor<'de> for FpVisitor {
         E: de::Error,
     {
         Self::Value::from_str(value)
-             .map_err(|e| E::custom(format!("can't parse fingerprint: {}", e)))
+            .map_err(|e| E::custom(format!("can't parse fingerprint: {}", e)))
     }
 }
 
@@ -255,7 +274,9 @@ impl Normalize for Path {
 
         for c in self.components() {
             match c {
-                Component::ParentDir => { result.pop(); },
+                Component::ParentDir => {
+                    result.pop();
+                }
                 Component::CurDir => (),
                 _ => result.push(c),
             }
@@ -281,19 +302,24 @@ impl AsciiExtension for char {
 
 pub mod datetime_format {
     use chrono::NaiveDateTime;
-    use serde::{self, Deserialize, Serializer, Deserializer};
+    use serde::{self, Deserialize, Deserializer, Serializer};
 
     pub const FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 
-    pub fn serialize<S>(date: &NaiveDateTime, serializer: S) -> Result<S::Ok, S::Error> where S: Serializer {
+    pub fn serialize<S>(date: &NaiveDateTime, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
         let s = format!("{}", date.format(FORMAT));
         serializer.serialize_str(&s)
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<NaiveDateTime, D::Error> where D: Deserializer<'de> {
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<NaiveDateTime, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
         let s = String::deserialize(deserializer)?;
-        NaiveDateTime::parse_from_str(&s, FORMAT)
-                     .map_err(serde::de::Error::custom)
+        NaiveDateTime::parse_from_str(&s, FORMAT).map_err(serde::de::Error::custom)
     }
 }
 
@@ -304,8 +330,8 @@ pub trait IsHidden {
 impl IsHidden for DirEntry {
     fn is_hidden(&self) -> bool {
         self.file_name()
-             .to_str()
-             .map_or(false, |s| s.starts_with('.'))
+            .to_str()
+            .map_or(false, |s| s.starts_with('.'))
     }
 }
 
@@ -354,10 +380,17 @@ mod tests {
             fs::write(&path, "old").unwrap();
             std::os::unix::fs::symlink("/dev/full", &tmp).unwrap();
             let data = std::collections::BTreeMap::from([("key", "value")]);
-            let saved = if name == "state.json" { save_json(&data, &path) } else { save_toml(&data, &path) };
+            let saved = if name == "state.json" {
+                save_json(&data, &path)
+            } else {
+                save_toml(&data, &path)
+            };
             assert!(saved.is_err(), "{name}: the full disk went unnoticed");
             assert_eq!(fs::read_to_string(&path).unwrap(), "old");
-            assert!(fs::symlink_metadata(&tmp).is_err(), "{name}: the temporary file stayed");
+            assert!(
+                fs::symlink_metadata(&tmp).is_err(),
+                "{name}: the temporary file stayed"
+            );
         }
     }
 }

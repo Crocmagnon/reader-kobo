@@ -1,16 +1,19 @@
+use crate::document::html::engine::Page;
+use crate::helpers::{Fingerprint, Fp};
+use crate::library::{FAT32_EPOCH_FILENAME, LAYOUT_CACHE_DIRNAME};
+use crate::metadata::TextAlign;
+use bincode::Options;
+use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock, mpsc::{self, SyncSender}};
+use std::sync::{
+    mpsc::{self, SyncSender},
+    Arc, OnceLock,
+};
 use std::time::{Duration, UNIX_EPOCH};
-use bincode::Options;
-use serde::{Deserialize, Serialize};
-use crate::document::html::engine::Page;
-use crate::metadata::TextAlign;
-use crate::helpers::{Fingerprint, Fp};
-use crate::library::{FAT32_EPOCH_FILENAME, LAYOUT_CACHE_DIRNAME};
 
 use super::{AnchorOffsets, PageIndex};
 use crate::document::TocEntry;
@@ -40,11 +43,18 @@ impl Reservation {
     pub(super) fn acquire(path: PathBuf, cancel: Option<&AtomicBool>) -> Option<Self> {
         let mut busy = IN_FLIGHT.lock().unwrap();
         loop {
-            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) { return None; }
-            if !busy.contains(&path) { break; }
+            if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
+                return None;
+            }
+            if !busy.contains(&path) {
+                break;
+            }
             cancel?; // Nonblocking foreground submission.
-            // Cancellation does not signal this condition variable.
-            busy = PUBLISHED.wait_timeout(busy, Duration::from_millis(50)).unwrap().0;
+                     // Cancellation does not signal this condition variable.
+            busy = PUBLISHED
+                .wait_timeout(busy, Duration::from_millis(50))
+                .unwrap()
+                .0;
         }
         busy.insert(path.clone());
         Some(Self(path))
@@ -83,13 +93,17 @@ pub(crate) fn finish_library(home: &Path) {
 
 fn queue_metadata(job: WriterJob) {
     if let Err(mpsc::TrySendError::Full(job)) = writer().try_send(job) {
-        std::thread::spawn(move || { writer().send(job).ok(); });
+        std::thread::spawn(move || {
+            writer().send(job).ok();
+        });
     }
 }
 
 fn finish(root: &Path) {
     let mut dirty = DIRTY.lock().unwrap_or_else(|e| e.into_inner());
-    if !dirty.contains(root) { return; }
+    if !dirty.contains(root) {
+        return;
+    }
     if let Ok(free) = available(root) {
         prune(root, budget(free));
         dirty.remove(root);
@@ -106,9 +120,15 @@ pub(super) struct FileStamp {
 impl FileStamp {
     fn read(path: &Path) -> io::Result<Self> {
         let metadata = path.metadata()?;
-        let modified = metadata.modified()?.duration_since(UNIX_EPOCH)
+        let modified = metadata
+            .modified()?
+            .duration_since(UNIX_EPOCH)
             .map_err(|_| io::Error::other("file timestamp predates Unix epoch"))?;
-        Ok(Self { len: metadata.len(), seconds: modified.as_secs(), nanos: modified.subsec_nanos() })
+        Ok(Self {
+            len: metadata.len(),
+            seconds: modified.as_secs(),
+            nanos: modified.subsec_nanos(),
+        })
     }
 }
 
@@ -136,14 +156,26 @@ pub(super) struct LayoutKey {
 
 impl LayoutKey {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(book_path: &Path, book_stamp: FileStamp,
-                      dims: (u32, u32), dpi: u16, font_size: f32, margin: [i32; 4],
-                      text_align: TextAlign, line_height: f32, hyphen_penalty: i32,
-                      stretch_tolerance: f32, ignore_document_css: bool,
-                      extra_css: Option<String>, font_family: Option<(String, String)>) -> io::Result<Self> {
+    pub(super) fn new(
+        book_path: &Path,
+        book_stamp: FileStamp,
+        dims: (u32, u32),
+        dpi: u16,
+        font_size: f32,
+        margin: [i32; 4],
+        text_align: TextAlign,
+        line_height: f32,
+        hyphen_penalty: i32,
+        stretch_tolerance: f32,
+        ignore_document_css: bool,
+        extra_css: Option<String>,
+        font_family: Option<(String, String)>,
+    ) -> io::Result<Self> {
         let mut resources = Vec::new();
         for path in [Path::new("css/epub.css"), Path::new("css/epub-user.css")] {
-            if path.exists() { resources.push((path.as_os_str().as_bytes().to_vec(), FileStamp::read(path)?)); }
+            if path.exists() {
+                resources.push((path.as_os_str().as_bytes().to_vec(), FileStamp::read(path)?));
+            }
         }
         Ok(Self {
             format: CACHE_FORMAT,
@@ -163,31 +195,44 @@ impl LayoutKey {
             ignore_document_css,
             // Use the same parser as the renderer. Whitespace around rules
             // and declarations is immaterial, descendant selectors are not.
-            tweak_rules: bincode::serialize(&super::CssParser::new(
-                extra_css.as_deref().unwrap_or_default()).parse().rules).map_err(io::Error::other)?,
+            tweak_rules: bincode::serialize(
+                &super::CssParser::new(extra_css.as_deref().unwrap_or_default())
+                    .parse()
+                    .rules,
+            )
+            .map_err(io::Error::other)?,
             font_family,
             resources,
         })
     }
 
     fn id(&self) -> u64 {
-        let bytes = bincode::DefaultOptions::new().with_fixint_encoding()
-            .serialize(self).expect("layout cache key must serialize");
+        let bytes = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .serialize(self)
+            .expect("layout cache key must serialize");
         hash_bytes(&bytes)
     }
 }
 
 pub fn book_cache_dir(library_home: &Path, fingerprint: Fp) -> PathBuf {
-    library_home.join(LAYOUT_CACHE_DIRNAME).join(fingerprint.to_string())
+    library_home
+        .join(LAYOUT_CACHE_DIRNAME)
+        .join(fingerprint.to_string())
 }
 
 pub(super) fn legacy_book_cache_dir(library_home: &Path, book_path: &Path) -> PathBuf {
     let hash = hash_bytes(book_path.as_os_str().as_bytes());
-    library_home.join(LAYOUT_CACHE_DIRNAME).join(format!("{hash:016x}"))
+    library_home
+        .join(LAYOUT_CACHE_DIRNAME)
+        .join(format!("{hash:016x}"))
 }
 
 fn path_marker(book_path: &Path) -> String {
-    format!(".path-{:016x}", hash_bytes(book_path.as_os_str().as_bytes()))
+    format!(
+        ".path-{:016x}",
+        hash_bytes(book_path.as_os_str().as_bytes())
+    )
 }
 
 /// Remove every cached version of a book, even if its metadata fingerprint changed.
@@ -196,7 +241,9 @@ pub fn remove_book_cache(library_home: &Path, book_path: &Path) -> io::Result<()
     let legacy = legacy_book_cache_dir(library_home, book_path);
     let marker = path_marker(book_path);
     let path_bytes = book_path.as_os_str().as_bytes();
-    if legacy.exists() { fs::remove_dir_all(legacy)?; }
+    if legacy.exists() {
+        fs::remove_dir_all(legacy)?;
+    }
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
@@ -204,8 +251,9 @@ pub fn remove_book_cache(library_home: &Path, book_path: &Path) -> io::Result<()
     };
     for entry in entries {
         let entry = entry?;
-        if entry.file_type()?.is_dir() &&
-            fs::read(entry.path().join(&marker)).ok().as_deref() == Some(path_bytes) {
+        if entry.file_type()?.is_dir()
+            && fs::read(entry.path().join(&marker)).ok().as_deref() == Some(path_bytes)
+        {
             fs::remove_dir_all(entry.path())?;
         }
     }
@@ -226,7 +274,9 @@ fn toc_hash(toc: &[TocEntry]) -> u64 {
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf29ce484222325_u64;
-    for byte in bytes { hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3); }
+    for byte in bytes {
+        hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+    }
     hash
 }
 
@@ -252,8 +302,15 @@ pub(super) struct PendingWrite {
 
 impl PendingWrite {
     pub(super) fn write(&self) -> io::Result<u64> {
-        self.disk.write(&self.key, self.index, &self.spine_path, self.spine_size,
-                        &self.pages, &self.anchors, &self.content_starts)
+        self.disk.write(
+            &self.key,
+            self.index,
+            &self.spine_path,
+            self.spine_size,
+            &self.pages,
+            &self.anchors,
+            &self.content_starts,
+        )
     }
 }
 
@@ -263,17 +320,23 @@ fn writer() -> &'static SyncSender<WriterJob> {
         std::thread::spawn(move || {
             while let Ok(message) = receiver.recv() {
                 let job = match message {
-                    WriterJob::Finish(root) => { finish(&root); continue; },
+                    WriterJob::Finish(root) => {
+                        finish(&root);
+                        continue;
+                    }
                     WriterJob::Used(disk, id, when, opening) => {
                         if let Err(error) = disk.mark_used(id, when, opening) {
                             eprintln!("Cannot update EPUB cache history: {error}");
                         }
                         continue;
-                    },
+                    }
                     WriterJob::Save(job) => job,
                 };
                 if let Err(error) = job.write() {
-                    eprintln!("Can't save layout cache for {}: {error}", job.disk.book_path.display());
+                    eprintln!(
+                        "Can't save layout cache for {}: {error}",
+                        job.disk.book_path.display()
+                    );
                 }
             }
         });
@@ -290,7 +353,9 @@ pub(super) fn queue_write(mut job: PendingWrite, background: bool) {
     let job = WriterJob::Save(job);
     if background {
         // Chapter lookahead can produce an entire batch at once.
-        if writer().send(job).is_err() { eprintln!("Layout cache writer stopped"); }
+        if writer().send(job).is_err() {
+            eprintln!("Layout cache writer stopped");
+        }
     } else if writer().try_send(job).is_err() {
         eprintln!("Layout cache writer busy; skipped one spine.");
     }
@@ -328,18 +393,26 @@ impl DiskCache {
     pub(super) fn new(library_home: &Path, book_path: &Path) -> io::Result<Self> {
         // Library::new creates this file at the FAT32 epoch; match its
         // fingerprint even when a test opens an EPUB before the library.
-        let epoch = library_home.join(FAT32_EPOCH_FILENAME).metadata()
+        let epoch = library_home
+            .join(FAT32_EPOCH_FILENAME)
+            .metadata()
             .and_then(|metadata| metadata.modified())
             .unwrap_or(UNIX_EPOCH + Duration::from_secs(315_532_800));
         let fingerprint = book_path.metadata()?.fingerprint(epoch)?;
         let directory = book_cache_dir(library_home, fingerprint);
         let legacy = legacy_book_cache_dir(library_home, book_path);
         if legacy.exists() {
-            if directory.exists() { fs::remove_dir_all(&legacy).ok(); }
-            else { fs::rename(&legacy, &directory).ok(); }
+            if directory.exists() {
+                fs::remove_dir_all(&legacy).ok();
+            } else {
+                fs::rename(&legacy, &directory).ok();
+            }
         }
         if directory.exists() && !directory.join(path_marker(book_path)).exists() {
-            fs::write(directory.join(path_marker(book_path)), book_path.as_os_str().as_bytes())?;
+            fs::write(
+                directory.join(path_marker(book_path)),
+                book_path.as_os_str().as_bytes(),
+            )?;
         }
         Ok(Self {
             directory,
@@ -349,7 +422,8 @@ impl DiskCache {
     }
 
     pub(super) fn entry_path(&self, key: &LayoutKey, index: usize) -> PathBuf {
-        self.directory.join(format!("{index}-{:016x}.zst", key.id()))
+        self.directory
+            .join(format!("{index}-{:016x}.zst", key.id()))
     }
 
     // A complete index is independent of individual display-list evictions.
@@ -360,7 +434,12 @@ impl DiskCache {
 
     // Old indexes end after the counts and checksum. New ones insert the
     // effective TOC fingerprint and sorted, zero-based screens before the checksum.
-    pub(super) fn read_counts(&self, key: &LayoutKey, len: usize, toc: &[TocEntry]) -> Option<PageIndex> {
+    pub(super) fn read_counts(
+        &self,
+        key: &LayoutKey,
+        len: usize,
+        toc: &[TocEntry],
+    ) -> Option<PageIndex> {
         let mut file = File::open(self.counts_path(key)).ok()?;
         let bytes = usize::try_from(file.metadata().ok()?.len()).ok()?;
         let end = len.checked_mul(4)?.checked_add(8)?;
@@ -374,39 +453,69 @@ impl DiskCache {
         if body[..8] != key.id().to_le_bytes() || check != hash_bytes(body).to_le_bytes() {
             return None;
         }
-        let decode = |bytes: &[u8]| bytes.chunks_exact(4)
-            .map(|n| u32::from_le_bytes(n.try_into().unwrap()) as usize).collect::<Vec<_>>();
+        let decode = |bytes: &[u8]| {
+            bytes
+                .chunks_exact(4)
+                .map(|n| u32::from_le_bytes(n.try_into().unwrap()) as usize)
+                .collect::<Vec<_>>()
+        };
         let counts = decode(&body[8..end]);
-        if counts.contains(&0) { return None; }
-        let total = counts.iter().copied().try_fold(0usize, usize::checked_add)?;
-        let chapters = if extra > 0 && body[end..end+8] == toc_hash(toc).to_le_bytes() {
-            let starts = decode(&body[end+8..]);
-            if starts.last().is_some_and(|&n| n >= total) || starts.windows(2).any(|w| w[0] >= w[1]) {
+        if counts.contains(&0) {
+            return None;
+        }
+        let total = counts
+            .iter()
+            .copied()
+            .try_fold(0usize, usize::checked_add)?;
+        let chapters = if extra > 0 && body[end..end + 8] == toc_hash(toc).to_le_bytes() {
+            let starts = decode(&body[end + 8..]);
+            if starts.last().is_some_and(|&n| n >= total) || starts.windows(2).any(|w| w[0] >= w[1])
+            {
                 return None;
             }
             Some(starts)
-        } else { None };
+        } else {
+            None
+        };
         Some(PageIndex { counts, chapters })
     }
 
-    pub(super) fn write_counts(&self, key: &LayoutKey, index: &PageIndex, toc: &[TocEntry]) -> io::Result<()> {
+    pub(super) fn write_counts(
+        &self,
+        key: &LayoutKey,
+        index: &PageIndex,
+        toc: &[TocEntry],
+    ) -> io::Result<()> {
         let mut data = key.id().to_le_bytes().to_vec();
         for &count in &index.counts {
-            data.extend_from_slice(&u32::try_from(count).map_err(io::Error::other)?.to_le_bytes());
+            data.extend_from_slice(
+                &u32::try_from(count)
+                    .map_err(io::Error::other)?
+                    .to_le_bytes(),
+            );
         }
         if let Some(starts) = &index.chapters {
             data.extend_from_slice(&toc_hash(toc).to_le_bytes());
             for &screen in starts {
-                data.extend_from_slice(&u32::try_from(screen).map_err(io::Error::other)?.to_le_bytes());
+                data.extend_from_slice(
+                    &u32::try_from(screen)
+                        .map_err(io::Error::other)?
+                        .to_le_bytes(),
+                );
             }
         }
         data.extend_from_slice(&hash_bytes(&data).to_le_bytes());
         let mut dirty = DIRTY.lock().unwrap_or_else(|e| e.into_inner());
         if FileStamp::read(&self.book_path)? != self.book_stamp {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "book changed while open"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "book changed while open",
+            ));
         }
         let seq = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temp = self.directory.join(format!("counts.{}.{seq}.tmp", std::process::id()));
+        let temp = self
+            .directory
+            .join(format!("counts.{}.{seq}.tmp", std::process::id()));
         let result = fs::write(&temp, data).and_then(|_| fs::rename(&temp, self.counts_path(key)));
         if result.is_ok() {
             dirty.insert(self.directory.parent().unwrap().to_owned());
@@ -418,18 +527,31 @@ impl DiskCache {
 
     // On the first pass, other workers may have written some files already.
     // Read only the fixed-int SpineRef prefix through the pages sequence length.
-    pub(super) fn read_count(&self, key: &LayoutKey, index: usize, spine: &super::Chunk) -> Option<usize> {
+    pub(super) fn read_count(
+        &self,
+        key: &LayoutKey,
+        index: usize,
+        spine: &super::Chunk,
+    ) -> Option<usize> {
         let file = File::open(self.entry_path(key, index)).ok()?;
         let decoder = zstd::stream::read::Decoder::new(file).ok()?;
         let (stored, i, path, size, pages): (LayoutKey, usize, String, usize, usize) =
-            bincode::DefaultOptions::new().with_fixint_encoding().with_limit(MAX_DECODED_BYTES)
-                .deserialize_from(decoder).ok()?;
+            bincode::DefaultOptions::new()
+                .with_fixint_encoding()
+                .with_limit(MAX_DECODED_BYTES)
+                .deserialize_from(decoder)
+                .ok()?;
         (stored == *key && i == index && path == spine.path && size == spine.size && pages > 0)
             .then_some(pages)
     }
 
-    pub(super) fn read(&self, key: &LayoutKey, index: usize,
-                       spine_path: &str, spine_size: usize) -> Option<LoadedSpine> {
+    pub(super) fn read(
+        &self,
+        key: &LayoutKey,
+        index: usize,
+        spine_path: &str,
+        spine_size: usize,
+    ) -> Option<LoadedSpine> {
         let path = self.entry_path(key, index);
         let file = File::open(&path).ok()?;
         if file.metadata().ok()?.len() > MAX_SPINE_BYTES {
@@ -438,47 +560,94 @@ impl DiskCache {
         }
         let decoder = match zstd::stream::read::Decoder::new(file) {
             Ok(decoder) => decoder,
-            Err(_) => { fs::remove_file(&path).ok(); return None; },
+            Err(_) => {
+                fs::remove_file(&path).ok();
+                return None;
+            }
         };
-        let options = bincode::DefaultOptions::new().with_fixint_encoding().with_limit(MAX_DECODED_BYTES);
+        let options = bincode::DefaultOptions::new()
+            .with_fixint_encoding()
+            .with_limit(MAX_DECODED_BYTES);
         let entry: SpineOwned = match options.deserialize_from(decoder) {
             Ok(entry) => entry,
-            Err(_) => { fs::remove_file(path).ok(); return None; },
+            Err(_) => {
+                fs::remove_file(path).ok();
+                return None;
+            }
         };
-        if entry.key != *key || entry.index != index || entry.spine_path != spine_path ||
-           entry.spine_size != spine_size || entry.pages.is_empty() || entry.pages.iter().any(Vec::is_empty) {
+        if entry.key != *key
+            || entry.index != index
+            || entry.spine_path != spine_path
+            || entry.spine_size != spine_size
+            || entry.pages.is_empty()
+            || entry.pages.iter().any(Vec::is_empty)
+        {
             fs::remove_file(&path).ok();
             return None;
         }
-        Some(LoadedSpine { pages: entry.pages, anchors: entry.anchors, content_starts: entry.content_starts })
+        Some(LoadedSpine {
+            pages: entry.pages,
+            anchors: entry.anchors,
+            content_starts: entry.content_starts,
+        })
     }
 
-    pub(super) fn write(&self, key: &LayoutKey, index: usize, spine_path: &str,
-                        spine_size: usize, pages: &[Page], anchors: &AnchorOffsets,
-                        content_starts: &std::collections::BTreeSet<String>) -> io::Result<u64> {
+    pub(super) fn write(
+        &self,
+        key: &LayoutKey,
+        index: usize,
+        spine_path: &str,
+        spine_size: usize,
+        pages: &[Page],
+        anchors: &AnchorOffsets,
+        content_starts: &std::collections::BTreeSet<String>,
+    ) -> io::Result<u64> {
         let root = self.directory.parent().unwrap();
         let mut dirty = DIRTY.lock().unwrap_or_else(|e| e.into_inner());
         if FileStamp::read(&self.book_path)? != self.book_stamp {
-            return Err(io::Error::new(io::ErrorKind::InvalidData, "book changed while open"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "book changed while open",
+            ));
         }
         // A foreground miss can race a background build. The first published
         // entry wins, without paying for a second compression and write.
         let path = self.entry_path(key, index);
-        if path.is_file() { return Ok(0); }
+        if path.is_file() {
+            return Ok(0);
+        }
         fs::create_dir_all(&self.directory)?;
         // Leave room for a maximum-sized entry and 8 MiB of other writes.
         if available(root)? < MAX_SPINE_BYTES + 8 * 1024 * 1024 {
             dirty.insert(root.to_owned());
-            return Err(io::Error::new(io::ErrorKind::StorageFull, "low disk space, skipping layout cache write"));
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "low disk space, skipping layout cache write",
+            ));
         }
         self.ensure_marker()?;
         let sequence = TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let temp = self.directory.join(format!("{index}.{}.{}.tmp", std::process::id(), sequence));
+        let temp = self
+            .directory
+            .join(format!("{index}.{}.{}.tmp", std::process::id(), sequence));
         let result = (|| {
-            let file = OpenOptions::new().write(true).create_new(true).open(&temp)?;
+            let file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)?;
             let mut encoder = zstd::stream::Encoder::new(file, 1)?;
-            let entry = SpineRef { key, index, spine_path, spine_size, pages, anchors, content_starts };
-            bincode::DefaultOptions::new().with_fixint_encoding().serialize_into(&mut encoder, &entry)
+            let entry = SpineRef {
+                key,
+                index,
+                spine_path,
+                spine_size,
+                pages,
+                anchors,
+                content_starts,
+            };
+            bincode::DefaultOptions::new()
+                .with_fixint_encoding()
+                .serialize_into(&mut encoder, &entry)
                 .map_err(|error| match *error {
                     bincode::ErrorKind::Io(error) => error,
                     other => io::Error::new(io::ErrorKind::InvalidData, other),
@@ -487,20 +656,31 @@ impl DiskCache {
             let file = encoder.finish()?;
             let bytes = file.metadata()?.len();
             if bytes > MAX_SPINE_BYTES {
-                return Err(io::Error::new(io::ErrorKind::FileTooLarge, "layout cache entry exceeds size limit"));
+                return Err(io::Error::new(
+                    io::ErrorKind::FileTooLarge,
+                    "layout cache entry exceeds size limit",
+                ));
             }
             if FileStamp::read(&self.book_path)? != self.book_stamp {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "book changed while cache was written"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "book changed while cache was written",
+                ));
             }
             fs::rename(&temp, &path)?;
             if FileStamp::read(&self.book_path).ok().as_ref() != Some(&self.book_stamp) {
                 fs::remove_file(&path).ok();
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "book changed after cache was written"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "book changed after cache was written",
+                ));
             }
             dirty.insert(root.to_owned());
             Ok(bytes)
         })();
-        if result.is_err() { fs::remove_file(temp).ok(); }
+        if result.is_err() {
+            fs::remove_file(temp).ok();
+        }
         result
     }
 }
@@ -518,7 +698,8 @@ mod tests {
         let entry = path.clone();
         let (tx, rx) = mpsc::channel();
         let handle = std::thread::spawn(move || {
-            tx.send(Reservation::acquire(entry, Some(&token)).is_none()).unwrap();
+            tx.send(Reservation::acquire(entry, Some(&token)).is_none())
+                .unwrap();
         });
         cancel.store(true, Ordering::Relaxed);
         assert!(rx.recv_timeout(Duration::from_secs(2)).unwrap());
@@ -532,16 +713,37 @@ mod tests {
     fn layout_key_uses_parsed_rules_and_ignores_font_inventory() {
         let dir = std::env::temp_dir().join(format!("plato-font-inventory-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let key = |css: &str| LayoutKey::new(Path::new("test.epub"),
-            FileStamp { len: 42, seconds: 1, nanos: 0 }, (800, 600), 300, 11.0, [2; 4],
-            TextAlign::Justify, 1.2, 20, 2.0, false, Some(css.to_owned()),
-            Some(("Reader".to_owned(), dir.to_string_lossy().into_owned()))).unwrap();
+        let key = |css: &str| {
+            LayoutKey::new(
+                Path::new("test.epub"),
+                FileStamp {
+                    len: 42,
+                    seconds: 1,
+                    nanos: 0,
+                },
+                (800, 600),
+                300,
+                11.0,
+                [2; 4],
+                TextAlign::Justify,
+                1.2,
+                20,
+                2.0,
+                false,
+                Some(css.to_owned()),
+                Some(("Reader".to_owned(), dir.to_string_lossy().into_owned())),
+            )
+            .unwrap()
+        };
         let original = key("\np.note { color: red; }\n");
         fs::write(dir.join("Unrelated.ttf"), b"added").unwrap();
         assert_eq!(original, key("p.note{color:red}"));
         assert_ne!(original, key("p .note { color: red; }"));
         assert_ne!(original, key("p.note { color: blue; }"));
-        assert_ne!(key(r#"p { font-family: "A B" }"#), key(r#"p { font-family: "AB" }"#));
+        assert_ne!(
+            key(r#"p { font-family: "A B" }"#),
+            key(r#"p { font-family: "AB" }"#)
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -552,15 +754,29 @@ mod tests {
         assert_eq!(budget(u64::MAX), 512 * 1024 * 1024);
     }
 
-
     #[test]
     fn key_carries_the_reader_kobo_version() {
         // Plato's crate version never changes across reader-kobo releases: layouts saved by an
         // older OTA version must not be reused.
-        let book = std::env::temp_dir().join(format!("plato-layout-key-{}.epub", std::process::id()));
+        let book =
+            std::env::temp_dir().join(format!("plato-layout-key-{}.epub", std::process::id()));
         fs::write(&book, b"epub").unwrap();
-        let key = LayoutKey::new(&book, FileStamp::read(&book).unwrap(), (600, 800), 300, 11.0,
-                                 [0; 4], TextAlign::Left, 1.2, 0, 1.0, false, None, None).unwrap();
+        let key = LayoutKey::new(
+            &book,
+            FileStamp::read(&book).unwrap(),
+            (600, 800),
+            300,
+            11.0,
+            [0; 4],
+            TextAlign::Left,
+            1.2,
+            0,
+            1.0,
+            false,
+            None,
+            None,
+        )
+        .unwrap();
         fs::remove_file(&book).unwrap();
         assert_eq!(key.engine_version, crate::reader_hub::VERSION);
     }

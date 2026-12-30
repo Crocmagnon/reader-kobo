@@ -1,29 +1,30 @@
-#[macro_use] pub mod geom;
+#[macro_use]
+pub mod geom;
 
-mod unit;
-pub mod color;
-pub mod device;
-pub mod framebuffer;
-pub mod frontlight;
 pub mod battery;
-pub mod input;
-pub mod helpers;
+pub mod color;
+pub mod context;
+pub mod device;
 pub mod dictionary;
 pub mod document;
+pub mod font;
+pub mod framebuffer;
+pub mod frontlight;
+pub mod gesture;
+pub mod helpers;
+pub mod input;
 pub mod library;
-pub mod view;
 pub mod metadata;
+pub mod notices;
+pub mod reader_hub;
 pub mod rtc;
 pub mod settings;
 pub mod sleep;
 pub mod ssh;
+mod unit;
+pub mod view;
 pub mod wifi;
 pub mod wifi_events;
-pub mod reader_hub;
-pub mod font;
-pub mod context;
-pub mod notices;
-pub mod gesture;
 
 pub use anyhow;
 pub use chrono;

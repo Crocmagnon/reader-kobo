@@ -1,13 +1,13 @@
 use crate::color::{BLACK, WHITE};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
-use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
+use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
 use crate::input::{DeviceEvent, FingerStatus};
 use crate::reader_hub::ui as reader_hub;
-use crate::view::{View, Event, EntryId, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
+use crate::view::{Bus, EntryId, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 
 /// How the sync goes, above the bottom bar of a reader-hub book; a tap asks for one.
 pub struct SyncLine {
@@ -24,7 +24,12 @@ pub fn text(context: &Context) -> String {
 
 impl SyncLine {
     pub fn new(rect: Rectangle, text: String) -> SyncLine {
-        SyncLine { id: ID_FEEDER.next(), rect, children: Vec::new(), text }
+        SyncLine {
+            id: ID_FEEDER.next(),
+            rect,
+            children: Vec::new(),
+            text,
+        }
     }
 
     pub fn update(&mut self, text: String, rq: &mut RenderQueue) {
@@ -40,17 +45,33 @@ impl SyncLine {
 }
 
 impl View for SyncLine {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        _hub: &Hub,
+        bus: &mut Bus,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         match *evt {
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
                 bus.push_back(Event::Select(EntryId::ReaderHubSync));
                 true
-            },
-            Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => true,
-            Event::Gesture(GestureEvent::Swipe { start, end, .. }) if self.rect.includes(start) && self.rect.includes(end) => true,
+            }
+            Event::Gesture(GestureEvent::HoldFingerShort(center, ..))
+                if self.rect.includes(center) =>
+            {
+                true
+            }
+            Event::Gesture(GestureEvent::Swipe { start, end, .. })
+                if self.rect.includes(start) && self.rect.includes(end) =>
+            {
+                true
+            }
             // Not the lifts: a slider dragged from above the line waits for its own.
-            Event::Device(DeviceEvent::Finger { status, position, .. })
-                if status != FingerStatus::Up && self.rect.includes(position) => true,
+            Event::Device(DeviceEvent::Finger {
+                status, position, ..
+            }) if status != FingerStatus::Up && self.rect.includes(position) => true,
             _ => false,
         }
     }
@@ -62,7 +83,12 @@ impl View for SyncLine {
         let dx = (self.rect.width() as i32 - plan.width) / 2;
         let dy = (self.rect.height() as i32 - font.x_heights.0 as i32) / 2;
         fb.draw_rectangle(&self.rect, WHITE);
-        font.render(fb, BLACK, &plan, pt!(self.rect.min.x + dx, self.rect.max.y - dy));
+        font.render(
+            fb,
+            BLACK,
+            &plan,
+            pt!(self.rect.min.x + dx, self.rect.max.y - dy),
+        );
     }
 
     fn rect(&self) -> &Rectangle {

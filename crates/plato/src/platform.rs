@@ -1,7 +1,6 @@
-use std::sync::mpsc::{Receiver, Sender};
 use plato_core::anyhow::Error;
-use plato_core::context::Context;
 use plato_core::battery::Battery;
+use plato_core::context::Context;
 use plato_core::framebuffer::Framebuffer;
 use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::input::InputEvent;
@@ -10,6 +9,7 @@ use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::{Event, View};
 use plato_core::wifi::{Action, Radio};
+use std::sync::mpsc::{Receiver, Sender};
 
 /// What the main loop asks of the hardware.
 pub trait Platform {
@@ -18,14 +18,23 @@ pub trait Platform {
     fn frontlight(&mut self, levels: LightLevels) -> Result<Box<dyn Frontlight>, Error>;
     /// Starts the touch screen, the buttons and USB, which arrive on `hub`. Returns the queue of
     /// raw events, if there is one.
-    fn start_inputs(&mut self, context: &Context, hub: &Sender<Event>) -> Option<Sender<InputEvent>>;
+    fn start_inputs(
+        &mut self,
+        context: &Context,
+        hub: &Sender<Event>,
+    ) -> Option<Sender<InputEvent>>;
 
     /// `None`: the machine has no ssh server.
     fn ssh(&mut self) -> Option<Box<dyn Ssh>>;
     fn rtc(&mut self) -> Option<Rtc>;
     /// The next event; `None` if the queue is closed.
-    fn next_event(&mut self, events: &Receiver<Event>, view: &dyn View, stage: Option<Stage>,
-                  context: &mut Context) -> Option<Event>;
+    fn next_event(
+        &mut self,
+        events: &Receiver<Event>,
+        view: &dyn View,
+        stage: Option<Stage>,
+        context: &mut Context,
+    ) -> Option<Event>;
     fn apply_wifi(&mut self, action: Action, hub: &Sender<Event>);
     fn wait_for_wifi(&mut self);
     /// `None`: nothing to read, or not reliable yet.

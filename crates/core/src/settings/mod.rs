@@ -1,17 +1,17 @@
-use std::env;
-use std::ops::Index;
-use std::fmt::{self, Debug};
-use std::path::{Path, PathBuf};
-use std::io::ErrorKind;
-use anyhow::{format_err, Context, Error};
-use crate::helpers::load_or_set_aside;
-use crate::reader_hub::ui::on_trial;
-use std::collections::{BTreeMap, HashMap};
-use fxhash::FxHashSet;
-use serde::{Serialize, Deserialize};
-use crate::metadata::{SortMethod, TextAlign};
 use crate::frontlight::LightLevels;
+use crate::helpers::load_or_set_aside;
+use crate::metadata::{SortMethod, TextAlign};
+use crate::reader_hub::ui::on_trial;
 use crate::wifi::WifiMode;
+use anyhow::{format_err, Context, Error};
+use fxhash::FxHashSet;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::env;
+use std::fmt::{self, Debug};
+use std::io::ErrorKind;
+use std::ops::Index;
+use std::path::{Path, PathBuf};
 
 pub const SETTINGS_PATH: &str = "Settings.toml";
 pub const DEFAULT_FONT_PATH: &str = "/mnt/onboard/fonts";
@@ -186,7 +186,10 @@ pub struct LibrarySettings {
     pub transient: bool,
 }
 
-fn persisted_libraries<S: serde::Serializer>(libraries: &[LibrarySettings], s: S) -> Result<S::Ok, S::Error> {
+fn persisted_libraries<S: serde::Serializer>(
+    libraries: &[LibrarySettings],
+    s: S,
+) -> Result<S::Ok, S::Error> {
     s.collect_seq(libraries.iter().filter(|l| !l.transient))
 }
 
@@ -194,8 +197,9 @@ impl Default for LibrarySettings {
     fn default() -> Self {
         LibrarySettings {
             name: "Unnamed".to_string(),
-            path: env::current_dir().ok()
-                      .unwrap_or_else(|| PathBuf::from("/")),
+            path: env::current_dir()
+                .ok()
+                .unwrap_or_else(|| PathBuf::from("/")),
             mode: LibraryMode::Database,
             sort_method: SortMethod::Status,
             first_column: FirstColumn::TitleAndAuthor,
@@ -324,7 +328,6 @@ pub struct HomeSettings {
     pub max_trash_size: u64,
 }
 
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "kebab-case")]
 pub struct RefreshRateSettings {
@@ -449,7 +452,10 @@ pub enum WestStripAction {
 impl Default for RefreshRateSettings {
     fn default() -> Self {
         RefreshRateSettings {
-            global: RefreshRatePair { regular: 8, inverted: 2 },
+            global: RefreshRatePair {
+                regular: 8,
+                inverted: 2,
+            },
             by_kind: HashMap::new(),
             chapter_start: true,
         }
@@ -515,7 +521,10 @@ impl Default for ReaderSettings {
             idle_pagination: true,
             continuous_fit_to_width: true,
             ignore_document_css: false,
-            dithered_kinds: ["cbz", "png", "jpg", "jpeg"].iter().map(|k| k.to_string()).collect(),
+            dithered_kinds: ["cbz", "png", "jpg", "jpeg"]
+                .iter()
+                .map(|k| k.to_string())
+                .collect(),
             paragraph_breaker: ParagraphBreakerSettings::default(),
             refresh_rate: RefreshRateSettings::default(),
             progress_bar: ProgressBarSettings::default(),
@@ -530,8 +539,10 @@ impl Default for ImportSettings {
             startup_trigger: true,
             sync_metadata: true,
             metadata_kinds: ["epub", "pdf"].iter().map(|k| k.to_string()).collect(),
-            allowed_kinds: ["pdf", "epub", "fb2", "txt",
-                            "xps", "oxps", "mobi", "cbz"].iter().map(|k| k.to_string()).collect(),
+            allowed_kinds: ["pdf", "epub", "fb2", "txt", "xps", "oxps", "mobi", "cbz"]
+                .iter()
+                .map(|k| k.to_string())
+                .collect(),
         }
     }
 }
@@ -660,8 +671,12 @@ mod tests {
     fn frontlight_presets_of_an_earlier_version_load_and_are_forgotten() {
         let settings: Settings = toml::from_str(
             "[[frontlight-presets]]\ntimestamp = 480\n\n\
-             [frontlight-presets.frontlightLevels]\nintensity = 10.0\nwarmth = 0.0\n").unwrap();
-        assert!(!toml::to_string(&settings).unwrap().contains("frontlight-presets"));
+             [frontlight-presets.frontlightLevels]\nintensity = 10.0\nwarmth = 0.0\n",
+        )
+        .unwrap();
+        assert!(!toml::to_string(&settings)
+            .unwrap()
+            .contains("frontlight-presets"));
     }
 
     #[test]
@@ -669,27 +684,42 @@ mod tests {
         let settings: Settings = toml::from_str(
             "[sketch]\nsave-path = \"Drawings\"\nnotify-success = false\n\n\
              [sketch.pen]\nsize = 7\ncolor = { gray = 0 }\n\n\
-             [calculator]\nfont-size = 9.0\nmargin-width = 3\nhistory-size = 10\n").unwrap();
+             [calculator]\nfont-size = 9.0\nmargin-width = 3\nhistory-size = 10\n",
+        )
+        .unwrap();
         let saved = toml::to_string(&settings).unwrap();
-        assert!(!saved.contains("sketch") && !saved.contains("calculator"), "{saved}");
+        assert!(
+            !saved.contains("sketch") && !saved.contains("calculator"),
+            "{saved}"
+        );
     }
 
     #[test]
     fn translate_and_wikipedia_settings_of_an_earlier_version_load_and_are_forgotten() {
         let dir = crate::reader_hub::test_support::TempDir::new("settings-translate");
         let path = dir.join("Settings.toml");
-        std::fs::write(&path,
+        std::fs::write(
+            &path,
             "google-translate-server = \"https://translate.google.fr\"\n\
              wikipedia-languages = [\"fr\", \"en\"]\nlanguages = [\"fr\"]\nauto-suspend = 12.0\n\n\
              [reader]\nfont-size = 14.0\n\n\
-             [dictionary.languages]\n\"WikDict fr-en\" = [\"fr\"]\n").unwrap();
+             [dictionary.languages]\n\"WikDict fr-en\" = [\"fr\"]\n",
+        )
+        .unwrap();
         let (settings, message) = load_settings(&path).unwrap();
         assert_eq!(message, None);
         assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
-        assert_eq!((settings.auto_suspend, settings.reader.font_size), (12.0, 14.0));
+        assert_eq!(
+            (settings.auto_suspend, settings.reader.font_size),
+            (12.0, 14.0)
+        );
         assert_eq!(settings.dictionary.languages["WikDict fr-en"], ["fr"]);
         let saved = toml::to_string(&settings).unwrap();
-        for key in ["google-translate-server", "wikipedia-languages", "\nlanguages = "] {
+        for key in [
+            "google-translate-server",
+            "wikipedia-languages",
+            "\nlanguages = ",
+        ] {
             assert!(!saved.contains(key), "{saved}");
         }
     }
@@ -707,12 +737,23 @@ mod tests {
         let (settings, message) = load_settings(&path).unwrap();
         assert_eq!(message, None);
         assert!(path.exists() && !dir.join("Settings.toml.bad").exists());
-        assert_eq!((settings.auto_suspend, settings.reader.font_size), (12.0, 14.0));
+        assert_eq!(
+            (settings.auto_suspend, settings.reader.font_size),
+            (12.0, 14.0)
+        );
         assert_eq!(settings.libraries.len(), 1);
-        assert_eq!((settings.libraries[0].name.as_str(), settings.libraries[0].sort_method),
-                   ("On Board", SortMethod::Opened));
+        assert_eq!(
+            (
+                settings.libraries[0].name.as_str(),
+                settings.libraries[0].sort_method
+            ),
+            ("On Board", SortMethod::Opened)
+        );
         let saved = toml::to_string(&settings).unwrap();
-        assert!(!saved.contains("hooks") && !saved.contains("external-urls-queue"), "{saved}");
+        assert!(
+            !saved.contains("hooks") && !saved.contains("external-urls-queue"),
+            "{saved}"
+        );
     }
 
     /// The reader has no themes any more: the list is kept for who goes back to Plato.
@@ -724,7 +765,10 @@ mod tests {
         assert!(!saved.contains("line-height-gradient"), "{saved}");
         let reread: Settings = toml::from_str(&saved).unwrap();
         assert_eq!(reread.themes.len(), 1);
-        assert_eq!((reread.themes[0].name.as_str(), reread.themes[0].font_size), ("Mine", Some(14.0)));
+        assert_eq!(
+            (reread.themes[0].name.as_str(), reread.themes[0].font_size),
+            ("Mine", Some(14.0))
+        );
     }
 
     #[test]
@@ -748,7 +792,8 @@ mod tests {
 
     #[test]
     fn sample_settings_parse() {
-        let s: Settings = toml::from_str(include_str!("../../../../contrib/Settings-sample.toml")).unwrap();
+        let s: Settings =
+            toml::from_str(include_str!("../../../../contrib/Settings-sample.toml")).unwrap();
         assert_eq!(s.wifi, WifiMode::OnDemand);
     }
 }
@@ -762,10 +807,16 @@ mod cover_cache_tests {
         let defaults: Settings = toml::from_str("").unwrap();
         assert_eq!(defaults.cover_image_cache_size, 12);
         for size in [0, 4, 32] {
-            let settings: Settings = toml::from_str(&format!("cover-image-cache-size = {size}")).unwrap();
+            let settings: Settings =
+                toml::from_str(&format!("cover-image-cache-size = {size}")).unwrap();
             assert_eq!(settings.cover_image_cache_size, size);
             let saved = toml::to_string(&settings).unwrap();
-            assert_eq!(toml::from_str::<Settings>(&saved).unwrap().cover_image_cache_size, size);
+            assert_eq!(
+                toml::from_str::<Settings>(&saved)
+                    .unwrap()
+                    .cover_image_cache_size,
+                size
+            );
         }
     }
 }
@@ -776,11 +827,19 @@ mod open_new_books_at_toc_tests {
 
     #[test]
     fn defaults_to_disabled_and_can_be_enabled() {
-        assert!(!toml::from_str::<Settings>("").unwrap().open_new_books_at_toc);
+        assert!(
+            !toml::from_str::<Settings>("")
+                .unwrap()
+                .open_new_books_at_toc
+        );
         let settings: Settings = toml::from_str("open-new-books-at-toc = true").unwrap();
         assert!(settings.open_new_books_at_toc);
         let saved = toml::to_string(&settings).unwrap();
-        assert!(toml::from_str::<Settings>(&saved).unwrap().open_new_books_at_toc);
+        assert!(
+            toml::from_str::<Settings>(&saved)
+                .unwrap()
+                .open_new_books_at_toc
+        );
     }
 }
 
@@ -793,13 +852,19 @@ mod chapter_page_count_tests {
         let defaults: ReaderSettings = toml::from_str("").unwrap();
         assert_eq!(defaults.chapter_endpoint_lookahead_files, 3);
         assert!(defaults.idle_pagination);
-        assert!(!toml::from_str::<ReaderSettings>("idle-pagination = false").unwrap().idle_pagination);
+        assert!(
+            !toml::from_str::<ReaderSettings>("idle-pagination = false")
+                .unwrap()
+                .idle_pagination
+        );
         for limit in [0, 1, 4] {
-            let settings: ReaderSettings = toml::from_str(&format!("chapter-endpoint-lookahead-files = {limit}")).unwrap();
+            let settings: ReaderSettings =
+                toml::from_str(&format!("chapter-endpoint-lookahead-files = {limit}")).unwrap();
             let saved = toml::to_string(&settings).unwrap();
             let restored: ReaderSettings = toml::from_str(&saved).unwrap();
             assert_eq!(restored.chapter_endpoint_lookahead_files, limit);
-            let old: ReaderSettings = toml::from_str(&format!("chapter-page-count-extra-files = {limit}")).unwrap();
+            let old: ReaderSettings =
+                toml::from_str(&format!("chapter-page-count-extra-files = {limit}")).unwrap();
             assert_eq!(old.chapter_endpoint_lookahead_files, limit);
             assert!(saved.contains("chapter-endpoint-lookahead-files"));
         }
@@ -822,8 +887,11 @@ pub fn load_settings(path: &Path) -> Result<(Settings, Option<String>), Error> {
         Ok(Ok(settings)) => Ok((settings, None)),
         Ok(Err(bad)) => {
             let name = bad.file_name().unwrap_or_default().to_string_lossy();
-            Ok((Settings::default(), Some(format!("Réglages illisibles, gardés dans {name}"))))
-        },
+            Ok((
+                Settings::default(),
+                Some(format!("Réglages illisibles, gardés dans {name}")),
+            ))
+        }
         Err(e) if e.kind() == ErrorKind::NotFound => Ok((Settings::default(), None)),
         Err(e) => Err(e).context("can't load settings"),
     }
@@ -840,10 +908,19 @@ mod load_tests {
     fn unreadable_settings_are_set_aside() {
         let dir = TempDir::new("settings-bad");
         let path = dir.join("Settings.toml");
-        for content in [&b""[..], b" \n", b"selected-library = ", b"\0\0\0\0", b"\xff\xfe"] {
+        for content in [
+            &b""[..],
+            b" \n",
+            b"selected-library = ",
+            b"\0\0\0\0",
+            b"\xff\xfe",
+        ] {
             fs::write(&path, content).unwrap();
             let (settings, message) = load_settings(&path).unwrap();
-            assert_eq!(settings.libraries.len(), Settings::default().libraries.len());
+            assert_eq!(
+                settings.libraries.len(),
+                Settings::default().libraries.len()
+            );
             assert!(message.is_some(), "nothing to tell for {content:?}");
             assert!(!path.exists());
             assert_eq!(fs::read(dir.join("Settings.toml.bad")).unwrap(), content);
@@ -855,13 +932,23 @@ mod load_tests {
     fn a_file_already_set_aside_is_kept() {
         let dir = TempDir::new("settings-bad-twice");
         let path = dir.join("Settings.toml");
-        for (content, name) in [("first =", "Settings.toml.bad"), ("second =", "Settings.toml.bad.1"), ("third =", "Settings.toml.bad.2")] {
+        for (content, name) in [
+            ("first =", "Settings.toml.bad"),
+            ("second =", "Settings.toml.bad.1"),
+            ("third =", "Settings.toml.bad.2"),
+        ] {
             fs::write(&path, content).unwrap();
             let (_, message) = load_settings(&path).unwrap();
-            assert_eq!(message, Some(format!("Réglages illisibles, gardés dans {name}")));
+            assert_eq!(
+                message,
+                Some(format!("Réglages illisibles, gardés dans {name}"))
+            );
             assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), content);
         }
-        assert_eq!(fs::read_to_string(dir.join("Settings.toml.bad")).unwrap(), "first =");
+        assert_eq!(
+            fs::read_to_string(dir.join("Settings.toml.bad")).unwrap(),
+            "first ="
+        );
     }
 
     #[test]

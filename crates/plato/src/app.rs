@@ -1,45 +1,52 @@
-use std::env;
-use std::thread;
-use std::path::Path;
-use std::sync::mpsc::{self, Receiver, Sender};
-use std::collections::VecDeque;
-use std::time::{Duration, Instant};
-use plato_core::wifi::{Action, Radio, WifiManager};
-use plato_core::wifi_events::{self, RadioWatch};
-use plato_core::sleep::{NetUp, Sleep, Stage};
-use plato_core::anyhow::{Error, Context as ResultExt, format_err};
-use signal_hook::consts::SIGUSR1;
-use signal_hook::iterator::Signals;
+use crate::platform::Platform;
+use plato_core::anyhow::{format_err, Context as ResultExt, Error};
 use plato_core::chrono::Local;
-use plato_core::framebuffer::{Framebuffer, UpdateMode};
-use plato_core::view::{View, Event, EntryId, ViewId, AppCmd, RenderData, RenderQueue, UpdateData};
-use plato_core::view::{handle_event, process_render_queue, wait_for_all};
-use plato_core::view::image_viewer::ImageViewer;
-use plato_core::view::common::{locate, locate_by_id, transfer_notifications, overlapping_rectangle};
-use plato_core::view::common::{toggle_input_history_menu, toggle_keyboard_layout_menu};
-use plato_core::view::frontlight::FrontlightWindow;
-use plato_core::view::menu::Menu;
-use plato_core::view::dictionary::Dictionary as DictionaryApp;
-use plato_core::view::touch_events::TouchEvents;
-use plato_core::view::rotation_values::RotationValues;
+use plato_core::context::Context;
+use plato_core::device::{Orientation, CURRENT_DEVICE};
 use plato_core::document::sys_info_as_html;
-use plato_core::input::{DeviceEvent, PowerSource, ButtonCode, ButtonStatus, VAL_RELEASE, VAL_PRESS};
-use plato_core::input::{display_rotate_event, button_scheme_event};
+use plato_core::font::Fonts;
+use plato_core::framebuffer::{Framebuffer, UpdateMode};
+use plato_core::geom::{DiagDir, Rectangle, Region};
 use plato_core::gesture::GestureEvent;
 use plato_core::helpers::save_toml;
-use plato_core::settings::{load_settings, LastBook, ButtonScheme, SETTINGS_PATH, INTERNAL_CARD_ROOT, RotationLock, IntermKind};
-use plato_core::geom::{Rectangle, DiagDir, Region};
-use plato_core::view::home::Home;
-use plato_core::view::reader::Reader;
-use plato_core::view::dialog::Dialog;
-use plato_core::view::intermission::Intermission;
-use plato_core::view::notification::{self, wifi_connected, Band, Notification};
-use plato_core::device::{CURRENT_DEVICE, Orientation};
+use plato_core::input::{button_scheme_event, display_rotate_event};
+use plato_core::input::{
+    ButtonCode, ButtonStatus, DeviceEvent, PowerSource, VAL_PRESS, VAL_RELEASE,
+};
 use plato_core::library::Library;
-use plato_core::font::Fonts;
-use plato_core::context::Context;
 use plato_core::reader_hub::{ui as reader_hub, worker::Notice};
-use crate::platform::Platform;
+use plato_core::settings::{
+    load_settings, ButtonScheme, IntermKind, LastBook, RotationLock, INTERNAL_CARD_ROOT,
+    SETTINGS_PATH,
+};
+use plato_core::sleep::{NetUp, Sleep, Stage};
+use plato_core::view::common::{
+    locate, locate_by_id, overlapping_rectangle, transfer_notifications,
+};
+use plato_core::view::common::{toggle_input_history_menu, toggle_keyboard_layout_menu};
+use plato_core::view::dialog::Dialog;
+use plato_core::view::dictionary::Dictionary as DictionaryApp;
+use plato_core::view::frontlight::FrontlightWindow;
+use plato_core::view::home::Home;
+use plato_core::view::image_viewer::ImageViewer;
+use plato_core::view::intermission::Intermission;
+use plato_core::view::menu::Menu;
+use plato_core::view::notification::{self, wifi_connected, Band, Notification};
+use plato_core::view::reader::Reader;
+use plato_core::view::rotation_values::RotationValues;
+use plato_core::view::touch_events::TouchEvents;
+use plato_core::view::{handle_event, process_render_queue, wait_for_all};
+use plato_core::view::{AppCmd, EntryId, Event, RenderData, RenderQueue, UpdateData, View, ViewId};
+use plato_core::wifi::{Action, Radio, WifiManager};
+use plato_core::wifi_events::{self, RadioWatch};
+use signal_hook::consts::SIGUSR1;
+use signal_hook::iterator::Signals;
+use std::collections::VecDeque;
+use std::env;
+use std::path::Path;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub const APP_NAME: &str = "Plato";
 
@@ -66,7 +73,10 @@ struct HistoryItem {
 }
 
 /// Also the action to carry out for the Wi-Fi manager's start.
-fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Result<(Context, Option<Action>), Error> {
+fn build_context(
+    platform: &mut dyn Platform,
+    fb: Box<dyn Framebuffer>,
+) -> Result<(Context, Option<Action>), Error> {
     let rtc = platform.rtc();
     let (mut settings, settings_notice) = load_settings(Path::new(SETTINGS_PATH))?;
 
@@ -81,22 +91,32 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
 
     // Run before any book can resume or a layout worker can start, including
     // on the fresh launch after USB sharing.
-    let executable = env::current_exe().ok().or_else(|| env::args_os().next().map(Into::into));
-    if let Err(error) = crate::cache_invalidation::check(executable.as_deref(), Path::new(INTERNAL_CARD_ROOT),
-                                                        &settings.libraries) {
+    let executable = env::current_exe()
+        .ok()
+        .or_else(|| env::args_os().next().map(Into::into));
+    if let Err(error) = crate::cache_invalidation::check(
+        executable.as_deref(),
+        Path::new(INTERNAL_CARD_ROOT),
+        &settings.libraries,
+    ) {
         eprintln!("Can't invalidate layout cache: {error:#}");
     }
 
     let library_settings = &settings.libraries[settings.selected_library];
     let library = Library::new(&library_settings.path, library_settings.mode)?;
 
-    let library = if let Some((index, last)) = settings.last_book.as_ref()
+    let library = if let Some((index, last)) = settings
+        .last_book
+        .as_ref()
         .filter(|_| settings.resume_reading && settings.resume_in_book)
-        .and_then(|last| settings.libraries.iter()
-            .position(|lib| lib.path == last.library)
-            .filter(|&index| index != settings.selected_library)
-            .map(|index| (index, last)))
-    {
+        .and_then(|last| {
+            settings
+                .libraries
+                .iter()
+                .position(|lib| lib.path == last.library)
+                .filter(|&index| index != settings.selected_library)
+                .map(|index| (index, last))
+        }) {
         let target = &settings.libraries[index];
         // A removable library may be unavailable. Keep the selected library
         // unless the previous book is still present and can be resumed.
@@ -123,8 +143,7 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
 
     let radio = platform.read_radio().unwrap_or(Radio::Off);
     let (wifi, action) = WifiManager::from_settings(&settings, radio, Instant::now());
-    let mut context = Context::new(fb, rtc, library, settings,
-                                   fonts, battery, frontlight, wifi);
+    let mut context = Context::new(fb, rtc, library, settings, fonts, battery, frontlight, wifi);
     context.ssh = platform.ssh();
     if let Some(text) = settings_notice {
         context.notices.push(text);
@@ -132,7 +151,13 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
     Ok((context, action))
 }
 
-fn schedule_task(id: TaskId, event: Event, delay: Duration, hub: &Sender<Event>, tasks: &mut Vec<Task>) {
+fn schedule_task(
+    id: TaskId,
+    event: Event,
+    delay: Duration,
+    hub: &Sender<Event>,
+    tasks: &mut Vec<Task>,
+) {
     let (ty, ry) = mpsc::channel();
     let hub2 = hub.clone();
     tasks.retain(|task| task.id != id);
@@ -145,16 +170,40 @@ fn schedule_task(id: TaskId, event: Event, delay: Duration, hub: &Sender<Event>,
     });
 }
 
-fn wake(sleep: &mut Sleep, view: &mut dyn View, platform: &mut dyn Platform, hub: &Sender<Event>, rq: &mut RenderQueue, context: &mut Context) {
+fn wake(
+    sleep: &mut Sleep,
+    view: &mut dyn View,
+    platform: &mut dyn Platform,
+    hub: &Sender<Event>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
     let action = sleep.wake(view, hub, rq, context);
     apply_wifi(action, "wake-up", platform, hub, context);
 }
 
-fn power_off(view: &mut dyn View, history: &mut Vec<HistoryItem>, updating: &mut Vec<UpdateData>, context: &mut Context) {
+fn power_off(
+    view: &mut dyn View,
+    history: &mut Vec<HistoryItem>,
+    updating: &mut Vec<UpdateData>,
+    context: &mut Context,
+) {
     let (tx, _rx) = mpsc::channel();
-    view.handle_event(&Event::Back, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), context);
+    view.handle_event(
+        &Event::Back,
+        &tx,
+        &mut VecDeque::new(),
+        &mut RenderQueue::new(),
+        context,
+    );
     while let Some(mut item) = history.pop() {
-        item.view.handle_event(&Event::Back, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), context);
+        item.view.handle_event(
+            &Event::Back,
+            &tx,
+            &mut VecDeque::new(),
+            &mut RenderQueue::new(),
+            context,
+        );
     }
     let interm = Intermission::new(context.fb.rect(), IntermKind::PowerOff, context);
     wait_for_all(updating, context);
@@ -164,7 +213,13 @@ fn power_off(view: &mut dyn View, history: &mut Vec<HistoryItem>, updating: &mut
 
 /// Carries out what the Wi-Fi manager decided, and logs it with its `reason`. The manager's
 /// state is updated at once; the Kobo's scripts run later, in order, on their own thread.
-fn apply_wifi(action: Option<Action>, reason: &str, platform: &mut dyn Platform, hub: &Sender<Event>, context: &mut Context) {
+fn apply_wifi(
+    action: Option<Action>,
+    reason: &str,
+    platform: &mut dyn Platform,
+    hub: &Sender<Event>,
+    context: &mut Context,
+) {
     let Some(action) = action else { return };
     wifi_events::announce(action, reason, context);
     platform.apply_wifi(action, hub);
@@ -213,28 +268,22 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     let raw_sender = platform.start_inputs(&context, &tx);
 
     let tx4 = tx.clone();
-    thread::spawn(move || {
-        loop {
-            thread::sleep(plato_core::view::wall_clock::until_next_minute());
-            tx4.send(Event::ClockTick).ok();
-        }
+    thread::spawn(move || loop {
+        thread::sleep(plato_core::view::wall_clock::until_next_minute());
+        tx4.send(Event::ClockTick).ok();
     });
 
     let tx5 = tx.clone();
-    thread::spawn(move || {
-        loop {
-            thread::sleep(BATTERY_REFRESH_INTERVAL);
-            tx5.send(Event::BatteryTick).ok();
-        }
+    thread::spawn(move || loop {
+        thread::sleep(BATTERY_REFRESH_INTERVAL);
+        tx5.send(Event::BatteryTick).ok();
     });
 
     if context.settings.auto_suspend > 0.0 {
         let tx6 = tx.clone();
-        thread::spawn(move || {
-            loop {
-                thread::sleep(AUTO_SUSPEND_REFRESH_INTERVAL);
-                tx6.send(Event::MightSuspend).ok();
-            }
+        thread::spawn(move || loop {
+            thread::sleep(AUTO_SUSPEND_REFRESH_INTERVAL);
+            tx6.send(Event::MightSuspend).ok();
         });
     }
 
@@ -260,7 +309,10 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     let mut sleep = Sleep::new(sleep_delays);
     let mut history: Vec<HistoryItem> = Vec::new();
     let startup_book = if context.settings.resume_reading && context.settings.resume_in_book {
-        context.settings.last_book.as_ref()
+        context
+            .settings
+            .last_book
+            .as_ref()
             .filter(|last| last.library == context.library.home)
             .and_then(|last| context.library.resume_book(&last.path))
     } else {
@@ -275,7 +327,8 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
             // The loading timer is sent with what surrounds it in memory.
             context.fb.clear(plato_core::color::WHITE);
         }
-        let mut splash = plato_core::view::filler::Filler::new(context.fb.rect(), plato_core::color::WHITE);
+        let mut splash =
+            plato_core::view::filler::Filler::new(context.fb.rect(), plato_core::color::WHITE);
         let notif = Notification::new("Resume reading...".to_string(), Band::Bottom, &mut context);
         rq.add(RenderData::new(notif.id(), *notif.rect(), UpdateMode::Gui));
         splash.children_mut().push(Box::new(notif));
@@ -283,24 +336,35 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
         wait_for_all(&mut updating, &mut context);
     }
     reader_hub::start(&mut context, &tx);
-    let mut view: Box<dyn View> = Box::new(Home::new(context.fb.rect(), &tx, &mut rq, &mut context)?);
+    let mut view: Box<dyn View> =
+        Box::new(Home::new(context.fb.rect(), &tx, &mut rq, &mut context)?);
     if startup_book.is_some() {
         // Keep the library as the Back destination without drawing it on startup.
         rq.clear();
     }
 
-    println!("\n\n{} is running on {}.", APP_NAME,
-                                            CURRENT_DEVICE.model);
-    println!("The framebuffer resolution is {} by {}.", context.fb.rect().width(),
-                                                        context.fb.rect().height());
+    println!("\n\n{} is running on {}.", APP_NAME, CURRENT_DEVICE.model);
+    println!(
+        "The framebuffer resolution is {} by {}.",
+        context.fb.rect().width(),
+        context.fb.rect().height()
+    );
 
     let mut bus = VecDeque::with_capacity(4);
 
-    schedule_task(TaskId::CheckBattery, Event::CheckBattery,
-                  BATTERY_REFRESH_INTERVAL, &tx, &mut tasks);
+    schedule_task(
+        TaskId::CheckBattery,
+        Event::CheckBattery,
+        BATTERY_REFRESH_INTERVAL,
+        &tx,
+        &mut tasks,
+    );
     tx.send(Event::WakeUp).ok();
     if usb_result == "failed" {
-        tx.send(Event::Notify("Could not start USB sharing. See info.log.".to_string())).ok();
+        tx.send(Event::Notify(
+            "Could not start USB sharing. See info.log.".to_string(),
+        ))
+        .ok();
     }
     if let Some(message) = reader_hub::rolled_back() {
         tx.send(Event::Notify(message)).ok();
@@ -344,38 +408,68 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
         match evt {
             Event::Device(de) => {
                 match de {
-                    DeviceEvent::Button { code: ButtonCode::Power, status: ButtonStatus::Released, .. } => {
+                    DeviceEvent::Button {
+                        code: ButtonCode::Power,
+                        status: ButtonStatus::Released,
+                        ..
+                    } => {
                         if context.shared || context.covered {
                             continue;
                         }
 
                         if sleep.stage().is_some() {
-                            wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context);
+                            wake(
+                                &mut sleep,
+                                view.as_mut(),
+                                platform,
+                                &tx,
+                                &mut rq,
+                                &mut context,
+                            );
                         } else {
-                            sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
-                                              &tx, &mut bus, &mut rq, &mut context);
+                            sleep.fall_asleep(
+                                view.as_mut(),
+                                history.iter_mut().map(|item| &mut item.view),
+                                &tx,
+                                &mut bus,
+                                &mut rq,
+                                &mut context,
+                            );
                         }
-                    },
-                    DeviceEvent::Button { code: ButtonCode::Light, status: ButtonStatus::Pressed, .. } => {
+                    }
+                    DeviceEvent::Button {
+                        code: ButtonCode::Light,
+                        status: ButtonStatus::Pressed,
+                        ..
+                    } => {
                         tx.send(Event::ToggleFrontlight).ok();
-                    },
+                    }
                     DeviceEvent::CoverOn => {
                         if context.covered {
-                           continue;
+                            continue;
                         }
 
                         context.covered = true;
 
-                        if !context.settings.sleep_cover || context.shared || sleep.stage().is_some() {
+                        if !context.settings.sleep_cover
+                            || context.shared
+                            || sleep.stage().is_some()
+                        {
                             continue;
                         }
 
-                        sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
-                                          &tx, &mut bus, &mut rq, &mut context);
-                    },
+                        sleep.fall_asleep(
+                            view.as_mut(),
+                            history.iter_mut().map(|item| &mut item.view),
+                            &tx,
+                            &mut bus,
+                            &mut rq,
+                            &mut context,
+                        );
+                    }
                     DeviceEvent::CoverOff => {
                         if !context.covered {
-                           continue;
+                            continue;
                         }
 
                         context.covered = false;
@@ -385,9 +479,16 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         }
 
                         if sleep.stage().is_some() {
-                            wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context);
+                            wake(
+                                &mut sleep,
+                                view.as_mut(),
+                                platform,
+                                &tx,
+                                &mut rq,
+                                &mut context,
+                            );
                         }
-                    },
+                    }
                     DeviceEvent::NetUp => {
                         if !sleep.hears_net_up(reader_hub::configured(&context)) {
                             continue;
@@ -405,7 +506,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         }
                         let essid = platform.essid();
                         context.notices.push(wifi_connected(&essid));
-                    },
+                    }
                     DeviceEvent::Plug(power_source) => {
                         if context.plugged {
                             continue;
@@ -424,47 +525,72 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                                 if sleep.stage() == Some(Stage::Suspending) {
                                     continue;
                                 }
-                            },
+                            }
                             PowerSource::Host => {
                                 if sleep.stage().is_some() {
-                                    wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context);
+                                    wake(
+                                        &mut sleep,
+                                        view.as_mut(),
+                                        platform,
+                                        &tx,
+                                        &mut rq,
+                                        &mut context,
+                                    );
                                 }
 
                                 if context.settings.auto_share {
                                     tx.send(Event::PrepareShare).ok();
                                 } else {
-                                    let dialog = Dialog::new(ViewId::ShareDialog,
-                                                             Some(Event::PrepareShare),
-                                                             "Share storage via USB?".to_string(),
-                                                             &mut context);
-                                    rq.add(RenderData::new(dialog.id(), *dialog.rect(), UpdateMode::Gui));
+                                    let dialog = Dialog::new(
+                                        ViewId::ShareDialog,
+                                        Some(Event::PrepareShare),
+                                        "Share storage via USB?".to_string(),
+                                        &mut context,
+                                    );
+                                    rq.add(RenderData::new(
+                                        dialog.id(),
+                                        *dialog.rect(),
+                                        UpdateMode::Gui,
+                                    ));
                                     view.children_mut().push(Box::new(dialog) as Box<dyn View>);
                                 }
 
                                 inactive_since = Instant::now();
-                            },
+                            }
                         }
 
                         tx.send(Event::BatteryTick).ok();
-                    },
+                    }
                     DeviceEvent::Unplug(..) => {
                         if !context.plugged {
                             continue;
                         }
 
                         context.plugged = false;
-                        schedule_task(TaskId::CheckBattery, Event::CheckBattery,
-                                      BATTERY_REFRESH_INTERVAL, &tx, &mut tasks);
+                        schedule_task(
+                            TaskId::CheckBattery,
+                            Event::CheckBattery,
+                            BATTERY_REFRESH_INTERVAL,
+                            &tx,
+                            &mut tasks,
+                        );
                         if sleep.stage() == Some(Stage::Suspending) {
                             if suspend_deferred {
                                 tx.send(Event::Suspend).ok();
                             } else if !context.covered {
-                                wake(&mut sleep, view.as_mut(), platform, &tx, &mut rq, &mut context);
+                                wake(
+                                    &mut sleep,
+                                    view.as_mut(),
+                                    platform,
+                                    &tx,
+                                    &mut rq,
+                                    &mut context,
+                                );
                             }
                         } else {
                             tx.send(Event::BatteryTick).ok();
                         }
-                    },
+                    }
                     DeviceEvent::RotateScreen(n) => {
                         if context.shared || sleep.stage().is_some() {
                             continue;
@@ -476,9 +602,12 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
 
                         if let Some(rotation_lock) = context.settings.rotation_lock {
                             let orientation = CURRENT_DEVICE.orientation(n);
-                            if rotation_lock == RotationLock::Current ||
-                               (rotation_lock == RotationLock::Portrait && orientation == Orientation::Landscape) ||
-                               (rotation_lock == RotationLock::Landscape && orientation == Orientation::Portrait) {
+                            if rotation_lock == RotationLock::Current
+                                || (rotation_lock == RotationLock::Portrait
+                                    && orientation == Orientation::Landscape)
+                                || (rotation_lock == RotationLock::Landscape
+                                    && orientation == Orientation::Portrait)
+                            {
                                 continue;
                             }
                         }
@@ -487,24 +616,36 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         // when the book could follow.
                         if locate_by_id(view.as_ref(), ViewId::ImageViewer).is_some() {
                             if view.might_rotate() {
-                                handle_event(view.as_mut(), &Event::Device(DeviceEvent::RotateScreen(n)), &tx, &mut bus, &mut rq, &mut context);
+                                handle_event(
+                                    view.as_mut(),
+                                    &Event::Device(DeviceEvent::RotateScreen(n)),
+                                    &tx,
+                                    &mut bus,
+                                    &mut rq,
+                                    &mut context,
+                                );
                             }
                             continue;
                         }
 
                         tx.send(Event::Select(EntryId::Rotate(n))).ok();
-                    },
+                    }
                     DeviceEvent::UserActivity if context.settings.auto_suspend > 0.0 => {
                         inactive_since = Instant::now();
-                    },
+                    }
                     _ => {
                         handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
                     }
                 }
-            },
+            }
             Event::CheckBattery => {
-                schedule_task(TaskId::CheckBattery, Event::CheckBattery,
-                              BATTERY_REFRESH_INTERVAL, &tx, &mut tasks);
+                schedule_task(
+                    TaskId::CheckBattery,
+                    Event::CheckBattery,
+                    BATTERY_REFRESH_INTERVAL,
+                    &tx,
+                    &mut tasks,
+                );
                 if sleep.stage().is_some() {
                     continue;
                 }
@@ -514,10 +655,12 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         exit_status = ExitStatus::PowerOff;
                         break;
                     } else if v < context.settings.battery.warn {
-                        context.notices.push("The battery capacity is getting low.".to_string());
+                        context
+                            .notices
+                            .push("The battery capacity is getting low.".to_string());
                     }
                 }
-            },
+            }
             Event::PrepareSuspend => {
                 // Sent just before a wake-up: ignored.
                 if sleep.stage() != Some(Stage::Preparing) {
@@ -530,15 +673,16 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 }
                 let action = sleep.prepare(view.as_mut(), &tx, &mut rq, &mut context);
                 apply_wifi(action, "suspend", platform, &tx, &mut context);
-            },
+            }
             Event::ReaderHub(Notice::SleepDone(seq, status)) => {
-                let action = sleep.sync_over(seq, status, view.as_mut(), &tx, &mut rq, &mut context);
+                let action =
+                    sleep.sync_over(seq, status, view.as_mut(), &tx, &mut rq, &mut context);
                 apply_wifi(action, "suspend", platform, &tx, &mut context);
-            },
+            }
             Event::SleepSyncLimit(seq) => {
                 let action = sleep.sync_limit(seq, view.as_mut(), &tx, &mut rq, &mut context);
                 apply_wifi(action, "suspend", platform, &tx, &mut context);
-            },
+            }
             Event::Suspend => {
                 if sleep.stage() != Some(Stage::Suspending) {
                     continue;
@@ -549,8 +693,11 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 let charging = status.as_ref().is_ok_and(|v| v[0].is_wired());
                 if !CURRENT_DEVICE.may_suspend(charging) {
                     if !suspend_deferred {
-                        println!("Not suspending while charging (battery: {:?}); retrying every {}s.",
-                                 status.ok().map(|v| v[0]), sleep_delays.retry.as_secs_f32());
+                        println!(
+                            "Not suspending while charging (battery: {:?}); retrying every {}s.",
+                            status.ok().map(|v| v[0]),
+                            sleep_delays.retry.as_secs_f32()
+                        );
                         suspend_deferred = true;
                     }
                     sleep.retry_suspend(&tx);
@@ -563,14 +710,17 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 if context.settings.auto_power_off > 0.0 {
                     context.rtc.iter().for_each(|rtc| {
                         rtc.set_alarm(context.settings.auto_power_off)
-                           .map_err(|e| eprintln!("Can't set alarm: {:#}.", e))
-                           .ok();
+                            .map_err(|e| eprintln!("Can't set alarm: {:#}.", e))
+                            .ok();
                     });
                 }
                 // The radio switched off at PrepareSuspend must be off before sleeping.
                 platform.wait_for_wifi();
                 let before = Local::now();
-                println!("{}", before.format("Went to sleep on %B %-d, %Y at %H:%M:%S."));
+                println!(
+                    "{}",
+                    before.format("Went to sleep on %B %-d, %Y at %H:%M:%S.")
+                );
                 platform.suspend();
                 let after = Local::now();
                 println!("{}", after.format("Woke up on %B %-d, %Y at %H:%M:%S."));
@@ -579,14 +729,19 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 // If the wake is legitimate, the retry will be cancelled by `wake`.
                 sleep.retry_suspend(&tx);
                 if context.settings.auto_power_off > 0.0 {
-                    let dur = plato_core::chrono::Duration::seconds((86_400.0 * context.settings.auto_power_off) as i64);
-                    if let Some(fired) = context.rtc.as_ref()
-                                                .and_then(|rtc| rtc.alarm()
-                                                                   .map_err(|e| eprintln!("Can't get alarm: {:#}", e))
-                                                                   .map(|rwa| !rwa.enabled() ||
-                                                                              (rwa.year() <= 1970 &&
-                                                                               ((after - before) - dur).num_seconds().abs() < 3))
-                                                                   .ok()) {
+                    let dur = plato_core::chrono::Duration::seconds(
+                        (86_400.0 * context.settings.auto_power_off) as i64,
+                    );
+                    if let Some(fired) = context.rtc.as_ref().and_then(|rtc| {
+                        rtc.alarm()
+                            .map_err(|e| eprintln!("Can't get alarm: {:#}", e))
+                            .map(|rwa| {
+                                !rwa.enabled()
+                                    || (rwa.year() <= 1970
+                                        && ((after - before) - dur).num_seconds().abs() < 3)
+                            })
+                            .ok()
+                    }) {
                         if fired {
                             power_off(view.as_mut(), &mut history, &mut updating, &mut context);
                             exit_status = ExitStatus::PowerOff;
@@ -594,20 +749,22 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         } else {
                             context.rtc.iter().for_each(|rtc| {
                                 rtc.disable_alarm()
-                                   .map_err(|e| eprintln!("Can't disable alarm: {:#}.", e))
-                                   .ok();
+                                    .map_err(|e| eprintln!("Can't disable alarm: {:#}.", e))
+                                    .ok();
                             });
                         }
                     }
                 }
-            },
-            Event::Select(EntryId::ConnectUsb) |
-            Event::PrepareShare => {
+            }
+            Event::Select(EntryId::ConnectUsb) | Event::PrepareShare => {
                 if context.shared {
                     continue;
                 }
                 if env::var_os("PLATO_USB_SUPERVISOR").is_none() {
-                    tx.send(Event::Notify("USB sharing requires the updated Plato launcher.".to_string())).ok();
+                    tx.send(Event::Notify(
+                        "USB sharing requires the updated Plato launcher.".to_string(),
+                    ))
+                    .ok();
                     continue;
                 }
 
@@ -616,11 +773,14 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 sleep = Sleep::new(sleep_delays);
                 view.handle_event(&Event::Back, &tx, &mut bus, &mut rq, &mut context);
                 while let Some(mut item) = history.pop() {
-                    item.view.handle_event(&Event::Back, &tx, &mut bus, &mut rq, &mut context);
+                    item.view
+                        .handle_event(&Event::Back, &tx, &mut bus, &mut rq, &mut context);
                     if item.rotation != context.display.rotation {
                         wait_for_all(&mut updating, &mut context);
                         if let Ok(dims) = context.fb.set_rotation(item.rotation) {
-                            if let Some(sender) = &raw_sender { sender.send(display_rotate_event(item.rotation)).ok(); }
+                            if let Some(sender) = &raw_sender {
+                                sender.send(display_rotate_event(item.rotation)).ok();
+                            }
                             context.display.rotation = item.rotation;
                             context.display.dims = dims;
                         }
@@ -631,46 +791,64 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 apply_wifi(action, "USB sharing", platform, &tx, &mut context);
 
                 let interm = Intermission::new(context.fb.rect(), IntermKind::Share, &context);
-                rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
+                rq.add(RenderData::new(
+                    interm.id(),
+                    *interm.rect(),
+                    UpdateMode::Full,
+                ));
                 view.children_mut().push(Box::new(interm) as Box<dyn View>);
                 tx.send(Event::Share).ok();
-            },
+            }
             Event::Share => {
                 wait_for_all(&mut updating, &mut context);
                 exit_status = ExitStatus::Share;
                 break;
-            },
-            Event::Gesture(ge) => {
-                match ge {
-                    GestureEvent::HoldButtonLong(ButtonCode::Power) => {
-                        power_off(view.as_mut(), &mut history, &mut updating, &mut context);
-                        exit_status = ExitStatus::PowerOff;
-                        break;
-                    },
-                    GestureEvent::MultiTap(mut points) => {
-                        if points[0].x > points[1].x {
-                            points.swap(0, 1);
+            }
+            Event::Gesture(ge) => match ge {
+                GestureEvent::HoldButtonLong(ButtonCode::Power) => {
+                    power_off(view.as_mut(), &mut history, &mut updating, &mut context);
+                    exit_status = ExitStatus::PowerOff;
+                    break;
+                }
+                GestureEvent::MultiTap(mut points) => {
+                    if points[0].x > points[1].x {
+                        points.swap(0, 1);
+                    }
+                    let rect = context.fb.rect();
+                    let r1 = Region::from_point(
+                        points[0],
+                        rect,
+                        context.settings.reader.strip_width,
+                        context.settings.reader.corner_width,
+                    );
+                    let r2 = Region::from_point(
+                        points[1],
+                        rect,
+                        context.settings.reader.strip_width,
+                        context.settings.reader.corner_width,
+                    );
+                    match (r1, r2) {
+                        (
+                            Region::Corner(DiagDir::NorthWest),
+                            Region::Corner(DiagDir::SouthEast),
+                        ) => {
+                            rq.add(RenderData::new(
+                                view.id(),
+                                context.fb.rect(),
+                                UpdateMode::Full,
+                            ));
                         }
-                        let rect = context.fb.rect();
-                        let r1 = Region::from_point(points[0], rect,
-                                                    context.settings.reader.strip_width,
-                                                    context.settings.reader.corner_width);
-                        let r2 = Region::from_point(points[1], rect,
-                                                    context.settings.reader.strip_width,
-                                                    context.settings.reader.corner_width);
-                        match (r1, r2) {
-                            (Region::Corner(DiagDir::NorthWest), Region::Corner(DiagDir::SouthEast)) => {
-                                rq.add(RenderData::new(view.id(), context.fb.rect(), UpdateMode::Full));
-                            },
-                            (Region::Corner(DiagDir::SouthWest), Region::Corner(DiagDir::NorthEast)) => {
-                                tx.send(Event::Select(EntryId::TakeScreenshot)).ok();
-                            },
-                            _ => (),
+                        (
+                            Region::Corner(DiagDir::SouthWest),
+                            Region::Corner(DiagDir::NorthEast),
+                        ) => {
+                            tx.send(Event::Select(EntryId::TakeScreenshot)).ok();
                         }
-                    },
-                    _ => {
-                        handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
-                    },
+                        _ => (),
+                    }
+                }
+                _ => {
+                    handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
                 }
             },
             Event::ToggleFrontlight => {
@@ -679,22 +857,36 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     continue;
                 }
                 context.set_frontlight(!context.settings.frontlight);
-                view.handle_event(&Event::ToggleFrontlight, &tx, &mut bus, &mut rq, &mut context);
-            },
-            Event::Open(_) | Event::OpenHtml(..) |
-            Event::Select(EntryId::SystemInfo | EntryId::Launch(_)) if sleep.stage().is_some() => {
+                view.handle_event(
+                    &Event::ToggleFrontlight,
+                    &tx,
+                    &mut bus,
+                    &mut rq,
+                    &mut context,
+                );
+            }
+            Event::Open(_)
+            | Event::OpenHtml(..)
+            | Event::Select(EntryId::SystemInfo | EntryId::Launch(_))
+                if sleep.stage().is_some() =>
+            {
                 sleep.hold_opening(evt);
-            },
+            }
             Event::Open(info) => {
                 let open_toc = info.reader.is_none() && context.settings.open_new_books_at_toc;
                 let rotation = context.display.rotation;
                 let dithered = context.fb.dithered();
                 if let Some(reader_info) = info.reader.as_ref() {
-                    if let Some(n) = reader_info.rotation.map(|n| CURRENT_DEVICE.from_canonical(n)) {
+                    if let Some(n) = reader_info
+                        .rotation
+                        .map(|n| CURRENT_DEVICE.from_canonical(n))
+                    {
                         if CURRENT_DEVICE.orientation(n) != CURRENT_DEVICE.orientation(rotation) {
                             wait_for_all(&mut updating, &mut context);
                             if let Ok(dims) = context.fb.set_rotation(n) {
-                                if let Some(sender) = &raw_sender { sender.send(display_rotate_event(n)).ok(); }
+                                if let Some(sender) = &raw_sender {
+                                    sender.send(display_rotate_event(n)).ok();
+                                }
                                 context.display.rotation = n;
                                 context.display.dims = dims;
                             }
@@ -702,7 +894,13 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     }
                     context.fb.set_dithered(reader_info.dithered);
                 } else {
-                    context.fb.set_dithered(context.settings.reader.dithered_kinds.contains(&info.file.kind));
+                    context.fb.set_dithered(
+                        context
+                            .settings
+                            .reader
+                            .dithered_kinds
+                            .contains(&info.file.kind),
+                    );
                 }
                 let path = info.file.path.clone();
                 if let Some(mut r) = Reader::new(context.fb.rect(), *info, &tx, &mut context) {
@@ -716,7 +914,12 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     });
                     reader_hub::opened(&mut context, &path);
                     let mut next_view = Box::new(r) as Box<dyn View>;
-                    transfer_notifications(view.as_mut(), next_view.as_mut(), &mut rq, &mut context);
+                    transfer_notifications(
+                        view.as_mut(),
+                        next_view.as_mut(),
+                        &mut rq,
+                        &mut context,
+                    );
                     history.push(HistoryItem {
                         view,
                         rotation,
@@ -726,24 +929,39 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 } else {
                     if context.display.rotation != rotation {
                         if let Ok(dims) = context.fb.set_rotation(rotation) {
-                            if let Some(sender) = &raw_sender { sender.send(display_rotate_event(rotation)).ok(); }
+                            if let Some(sender) = &raw_sender {
+                                sender.send(display_rotate_event(rotation)).ok();
+                            }
                             context.display.rotation = rotation;
                             context.display.dims = dims;
                         }
                     }
                     context.fb.set_dithered(dithered);
                     rq.add(RenderData::new(view.id(), *view.rect(), UpdateMode::Full));
-                    handle_event(view.as_mut(), &Event::Invalid(path), &tx, &mut bus, &mut rq, &mut context);
+                    handle_event(
+                        view.as_mut(),
+                        &Event::Invalid(path),
+                        &tx,
+                        &mut bus,
+                        &mut rq,
+                        &mut context,
+                    );
                 }
-            },
+            }
             Event::Select(EntryId::About) => {
-                let dialog = Dialog::new(ViewId::AboutDialog,
-                                         None,
-                                         plato_core::view::common::about_text(),
-                                         &mut context);
-                rq.add(RenderData::new(dialog.id(), *dialog.rect(), UpdateMode::Gui));
+                let dialog = Dialog::new(
+                    ViewId::AboutDialog,
+                    None,
+                    plato_core::view::common::about_text(),
+                    &mut context,
+                );
+                rq.add(RenderData::new(
+                    dialog.id(),
+                    *dialog.rect(),
+                    UpdateMode::Gui,
+                ));
                 view.children_mut().push(Box::new(dialog) as Box<dyn View>);
-            },
+            }
             Event::Select(EntryId::SystemInfo) => {
                 view.children_mut().retain(|child| !child.is::<Menu>());
                 let html = sys_info_as_html();
@@ -756,10 +974,16 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
-            },
+            }
             Event::OpenHtml(ref html, ref link_uri) => {
                 view.children_mut().retain(|child| !child.is::<Menu>());
-                let r = Reader::from_html(context.fb.rect(), html, link_uri.as_deref(), &tx, &mut context);
+                let r = Reader::from_html(
+                    context.fb.rect(),
+                    html,
+                    link_uri.as_deref(),
+                    &tx,
+                    &mut context,
+                );
                 let mut next_view = Box::new(r) as Box<dyn View>;
                 transfer_notifications(view.as_mut(), next_view.as_mut(), &mut rq, &mut context);
                 history.push(HistoryItem {
@@ -768,19 +992,30 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
-            },
+            }
             Event::Select(EntryId::Launch(app_cmd)) => {
                 view.children_mut().retain(|child| !child.is::<Menu>());
                 let mut next_view: Box<dyn View> = match app_cmd {
-                    AppCmd::Dictionary { ref query, ref language } => Box::new(DictionaryApp::new(context.fb.rect(), query,
-                                                                                                  language, &tx, &mut rq, &mut context)),
+                    AppCmd::Dictionary {
+                        ref query,
+                        ref language,
+                    } => Box::new(DictionaryApp::new(
+                        context.fb.rect(),
+                        query,
+                        language,
+                        &tx,
+                        &mut rq,
+                        &mut context,
+                    )),
 
                     AppCmd::TouchEvents => {
                         Box::new(TouchEvents::new(context.fb.rect(), &mut rq, &mut context))
-                    },
-                    AppCmd::RotationValues => {
-                        Box::new(RotationValues::new(context.fb.rect(), &mut rq, &mut context))
-                    },
+                    }
+                    AppCmd::RotationValues => Box::new(RotationValues::new(
+                        context.fb.rect(),
+                        &mut rq,
+                        &mut context,
+                    )),
                 };
                 transfer_notifications(view.as_mut(), next_view.as_mut(), &mut rq, &mut context);
                 history.push(HistoryItem {
@@ -789,9 +1024,11 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     dithered: context.fb.dithered(),
                 });
                 view = next_view;
-            },
+            }
             Event::Back => {
-                let leaving_book = view.downcast_ref::<Reader>().is_some_and(|r| !r.is_ephemeral());
+                let leaving_book = view
+                    .downcast_ref::<Reader>()
+                    .is_some_and(|r| !r.is_ephemeral());
                 if let Some(item) = history.pop() {
                     view = item.view;
                     if view.is::<Home>() {
@@ -800,10 +1037,14 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     if item.dithered != context.fb.dithered() {
                         context.fb.set_dithered(item.dithered);
                     }
-                    if CURRENT_DEVICE.orientation(item.rotation) != CURRENT_DEVICE.orientation(context.display.rotation) {
+                    if CURRENT_DEVICE.orientation(item.rotation)
+                        != CURRENT_DEVICE.orientation(context.display.rotation)
+                    {
                         wait_for_all(&mut updating, &mut context);
                         if let Ok(dims) = context.fb.set_rotation(item.rotation) {
-                            if let Some(sender) = &raw_sender { sender.send(display_rotate_event(item.rotation)).ok(); }
+                            if let Some(sender) = &raw_sender {
+                                sender.send(display_rotate_event(item.rotation)).ok();
+                            }
                             context.display.rotation = item.rotation;
                             context.display.dims = dims;
                         }
@@ -815,37 +1056,45 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 } else if !view.is::<Home>() {
                     break;
                 }
-            },
+            }
             Event::Show(ViewId::Frontlight) => {
                 if !context.settings.frontlight {
                     context.set_frontlight(true);
-                    view.handle_event(&Event::ToggleFrontlight, &tx, &mut bus, &mut rq, &mut context);
+                    view.handle_event(
+                        &Event::ToggleFrontlight,
+                        &tx,
+                        &mut bus,
+                        &mut rq,
+                        &mut context,
+                    );
                 }
                 let flw = FrontlightWindow::new(&mut context);
                 rq.add(RenderData::new(flw.id(), *flw.rect(), UpdateMode::Gui));
                 view.children_mut().push(Box::new(flw) as Box<dyn View>);
-            },
+            }
             Event::ToggleInputHistoryMenu(id, rect) => {
                 toggle_input_history_menu(view.as_mut(), id, rect, None, &mut rq, &mut context);
-            },
+            }
             Event::ToggleNear(ViewId::KeyboardLayoutMenu, rect) => {
                 toggle_keyboard_layout_menu(view.as_mut(), rect, None, &mut rq, &mut context);
-            },
+            }
             Event::Close(ViewId::Frontlight) => {
                 if let Some(index) = locate::<FrontlightWindow>(view.as_ref()) {
                     let rect = *view.child(index).rect();
                     view.children_mut().remove(index);
                     rq.add(RenderData::uncover(rect));
                 }
-            },
+            }
             Event::Close(id) => {
                 if let Some(index) = locate_by_id(view.as_ref(), id) {
                     // The book takes the orientation the device was turned to while an image
                     // was shown, read only now so that no turn queued before the close is lost;
                     // the rotation redraws the book.
-                    let turned = view.child(index).downcast_ref::<ImageViewer>()
-                                     .map(ImageViewer::rotation)
-                                     .filter(|&n| n != context.display.rotation);
+                    let turned = view
+                        .child(index)
+                        .downcast_ref::<ImageViewer>()
+                        .map(ImageViewer::rotation)
+                        .filter(|&n| n != context.display.rotation);
                     if turned.is_none() {
                         let rect = overlapping_rectangle(view.child(index));
                         rq.add(RenderData::uncover(rect));
@@ -855,61 +1104,85 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         tx.send(Event::Select(EntryId::Rotate(n))).ok();
                     }
                 }
-            },
+            }
             Event::Select(EntryId::ToggleInverted) => {
                 context.fb.toggle_inverted();
                 context.settings.inverted = context.fb.inverted();
-                rq.add(RenderData::new(view.id(), context.fb.rect(), UpdateMode::Full));
-            },
+                rq.add(RenderData::new(
+                    view.id(),
+                    context.fb.rect(),
+                    UpdateMode::Full,
+                ));
+            }
             Event::Select(EntryId::ToggleDithered) => {
                 context.fb.toggle_dithered();
-                rq.add(RenderData::new(view.id(), context.fb.rect(), UpdateMode::Full));
-            },
-            Event::Select(EntryId::Rotate(n)) if n != context.display.rotation && view.might_rotate() => {
+                rq.add(RenderData::new(
+                    view.id(),
+                    context.fb.rect(),
+                    UpdateMode::Full,
+                ));
+            }
+            Event::Select(EntryId::Rotate(n))
+                if n != context.display.rotation && view.might_rotate() =>
+            {
                 wait_for_all(&mut updating, &mut context);
                 if let Ok(dims) = context.fb.set_rotation(n) {
-                    if let Some(sender) = &raw_sender { sender.send(display_rotate_event(n)).ok(); }
+                    if let Some(sender) = &raw_sender {
+                        sender.send(display_rotate_event(n)).ok();
+                    }
                     context.display.rotation = n;
                     let fb_rect = Rectangle::from(dims);
                     if context.display.dims != dims {
                         context.display.dims = dims;
                         view.resize(fb_rect, &tx, &mut rq, &mut context);
                     } else {
-                        rq.add(RenderData::new(view.id(), context.fb.rect(), UpdateMode::Full));
+                        rq.add(RenderData::new(
+                            view.id(),
+                            context.fb.rect(),
+                            UpdateMode::Full,
+                        ));
                     }
                 } else {
                     // A closed image viewer leaves its image on screen for the rotation to redraw.
-                    rq.add(RenderData::new(view.id(), context.fb.rect(), UpdateMode::Full));
+                    rq.add(RenderData::new(
+                        view.id(),
+                        context.fb.rect(),
+                        UpdateMode::Full,
+                    ));
                 }
-            },
+            }
             Event::Select(EntryId::SetRotationLock(rotation_lock)) => {
                 context.settings.rotation_lock = rotation_lock;
-
-            },
+            }
             Event::Select(EntryId::SetButtonScheme(button_scheme)) => {
                 context.settings.button_scheme = button_scheme;
 
                 // Sending a pseudo event into the raw_events channel toggles the inversion in the device_events channel
                 match button_scheme {
                     ButtonScheme::Natural => {
-                        if let Some(sender) = &raw_sender { sender.send(button_scheme_event(VAL_RELEASE)).ok(); }
-                    },
+                        if let Some(sender) = &raw_sender {
+                            sender.send(button_scheme_event(VAL_RELEASE)).ok();
+                        }
+                    }
                     ButtonScheme::Inverted => {
-                        if let Some(sender) = &raw_sender { sender.send(button_scheme_event(VAL_PRESS)).ok(); }
+                        if let Some(sender) = &raw_sender {
+                            sender.send(button_scheme_event(VAL_PRESS)).ok();
+                        }
                     }
                 }
-            },
-            Event::WifiPoll | Event::Select(EntryId::SetWifiMode(..)) |
-            Event::ReaderHub(Notice::WantWifi { .. }) => {
+            }
+            Event::WifiPoll
+            | Event::Select(EntryId::SetWifiMode(..))
+            | Event::ReaderHub(Notice::WantWifi { .. }) => {
                 let read = || platform.read_radio();
                 let (action, reason) = wifi_events::handle(&evt, &mut context, &tx, read);
                 apply_wifi(action, reason, platform, &tx, &mut context);
-            },
+            }
             Event::Select(EntryId::SetSsh(on)) => {
                 if let Some(ssh) = &context.ssh {
                     ssh.set(on, &tx);
                 }
-            },
+            }
             Event::Select(EntryId::TakeScreenshot) => {
                 let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");
                 let msg = match context.fb.save(&name.to_string()) {
@@ -917,13 +1190,19 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     Ok(_) => format!("Saved {}.", name),
                 };
                 context.notices.push(msg);
-            },
+            }
             Event::ReaderHub(..) if !view.is::<Home>() => {
                 if let Some(entry) = history.get_mut(0).filter(|entry| entry.view.is::<Home>()) {
                     let (tx, _rx) = mpsc::channel();
-                    entry.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
+                    entry.view.handle_event(
+                        &evt,
+                        &tx,
+                        &mut VecDeque::new(),
+                        &mut RenderQueue::new(),
+                        &mut context,
+                    );
                 }
-            },
+            }
             Event::Notify(msg) => {
                 // It would draw over the sleep screen.
                 if sleep.stage().is_some() {
@@ -931,20 +1210,32 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     continue;
                 }
                 context.notices.push(msg);
-            },
+            }
             Event::Select(EntryId::Restart | EntryId::Reboot | EntryId::Quit) => {
                 // Save the current position even if another view covers the reader.
-                view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
+                view.handle_event(
+                    &evt,
+                    &tx,
+                    &mut VecDeque::new(),
+                    &mut RenderQueue::new(),
+                    &mut context,
+                );
                 for item in &mut history {
-                    item.view.handle_event(&evt, &tx, &mut VecDeque::new(), &mut RenderQueue::new(), &mut context);
+                    item.view.handle_event(
+                        &evt,
+                        &tx,
+                        &mut VecDeque::new(),
+                        &mut RenderQueue::new(),
+                        &mut context,
+                    );
                 }
                 match evt {
                     Event::Select(EntryId::Restart) => exit_status = ExitStatus::Restart,
                     Event::Select(EntryId::Reboot) => exit_status = ExitStatus::Reboot,
-                    _ => {},
+                    _ => {}
                 }
                 break;
-            },
+            }
             Event::MightSuspend if context.settings.auto_suspend > 0.0 => {
                 if context.shared || sleep.stage().is_some() {
                     inactive_since = Instant::now();
@@ -952,13 +1243,19 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 }
                 let seconds = 60.0 * context.settings.auto_suspend;
                 if inactive_since.elapsed() > Duration::from_secs_f32(seconds) {
-                    sleep.fall_asleep(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
-                                      &tx, &mut bus, &mut rq, &mut context);
+                    sleep.fall_asleep(
+                        view.as_mut(),
+                        history.iter_mut().map(|item| &mut item.view),
+                        &tx,
+                        &mut bus,
+                        &mut rq,
+                        &mut context,
+                    );
                 }
-            },
+            }
             _ => {
                 handle_event(view.as_mut(), &evt, &tx, &mut bus, &mut rq, &mut context);
-            },
+            }
         }
 
         reader_hub::show_question(view.as_mut(), &mut rq, &mut context);
@@ -988,7 +1285,10 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
         wait_for_all(&mut updating, &mut context);
     }
 
-    if matches!(exit_status, ExitStatus::Quit | ExitStatus::Restart) && !CURRENT_DEVICE.has_gyroscope() && context.display.rotation != initial_rotation {
+    if matches!(exit_status, ExitStatus::Quit | ExitStatus::Restart)
+        && !CURRENT_DEVICE.has_gyroscope()
+        && context.display.rotation != initial_rotation
+    {
         context.fb.set_rotation(initial_rotation).ok();
     }
 

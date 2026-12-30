@@ -1,18 +1,18 @@
-use std::thread;
-use crate::device::CURRENT_DEVICE;
-use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
-use crate::geom::{Point, Rectangle, CornerSpec, BorderSpec, small_half, big_half};
-use crate::gesture::GestureEvent;
-use crate::unit::scale_by_dpi;
-use crate::color::{BLACK, WHITE, SEPARATOR_NORMAL};
-use crate::framebuffer::{Framebuffer, UpdateMode};
+use super::common::locate_by_id;
 use super::filler::Filler;
 use super::menu_entry::MenuEntry;
-use super::common::locate_by_id;
-use super::{View, Event, Hub, Bus, RenderQueue, RenderData};
-use super::{EntryKind, ViewId, Id, ID_FEEDER, CLOSE_IGNITION_DELAY};
-use super::{THICKNESS_MEDIUM, THICKNESS_LARGE, BORDER_RADIUS_MEDIUM};
+use super::{Bus, Event, Hub, RenderData, RenderQueue, View};
+use super::{EntryKind, Id, ViewId, CLOSE_IGNITION_DELAY, ID_FEEDER};
+use super::{BORDER_RADIUS_MEDIUM, THICKNESS_LARGE, THICKNESS_MEDIUM};
+use crate::color::{BLACK, SEPARATOR_NORMAL, WHITE};
 use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
+use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::geom::{big_half, small_half, BorderSpec, CornerSpec, Point, Rectangle};
+use crate::gesture::GestureEvent;
+use crate::unit::scale_by_dpi;
+use std::thread;
 
 pub struct Menu {
     id: Id,
@@ -35,7 +35,7 @@ pub enum MenuKind {
 
 // TOP MENU       C
 //    ───         B
-//  ↓  A       ↑  A            
+//  ↓  A       ↑  A
 //     B         ───
 //     C     BOTTOM MENU
 
@@ -45,9 +45,16 @@ struct MenuColumn {
     width: i32,
 }
 
-fn menu_columns(text_widths: &[i32], entries: &[EntryKind], max_rows: usize,
-                max_width: i32, padding: i32, border: i32, divider: i32,
-                more_width: i32) -> Vec<MenuColumn> {
+fn menu_columns(
+    text_widths: &[i32],
+    entries: &[EntryKind],
+    max_rows: usize,
+    max_width: i32,
+    padding: i32,
+    border: i32,
+    divider: i32,
+    more_width: i32,
+) -> Vec<MenuColumn> {
     let mut columns = Vec::new();
     let mut start = 0;
     let mut used_width = 2 * border;
@@ -93,15 +100,25 @@ fn menu_columns(text_widths: &[i32], entries: &[EntryKind], max_rows: usize,
             column_entries.pop();
         }
         let width = (padding + text_width.max(more_width)).min(remaining);
-        columns.push(MenuColumn { entries: column_entries, count, width });
+        columns.push(MenuColumn {
+            entries: column_entries,
+            count,
+            width,
+        });
         used_width += gap + width;
         start = end;
     }
     columns
 }
 
-fn available_rows(anchor: i32, dir: i32, screen_height: i32, edge_padding: i32,
-                  border_space: i32, entry_height: i32) -> usize {
+fn available_rows(
+    anchor: i32,
+    dir: i32,
+    screen_height: i32,
+    edge_padding: i32,
+    border_space: i32,
+    entry_height: i32,
+) -> usize {
     let space = if dir.is_positive() {
         screen_height - edge_padding - anchor
     } else {
@@ -121,7 +138,13 @@ fn append_overflow(columns: &mut [MenuColumn], remaining: &[EntryKind]) {
 }
 
 impl Menu {
-    pub fn new(target: Rectangle, view_id: ViewId, kind: MenuKind, entries: Vec<EntryKind>, context: &mut Context) -> Menu {
+    pub fn new(
+        target: Rectangle,
+        view_id: ViewId,
+        kind: MenuKind,
+        entries: Vec<EntryKind>,
+        context: &mut Context,
+    ) -> Menu {
         let id = ID_FEEDER.next();
         let mut children = Vec::new();
         let dpi = CURRENT_DEVICE.dpi;
@@ -163,7 +186,14 @@ impl Menu {
             2 * border_thickness
         };
 
-        let rows_available = available_rows(y_start, dir, height as i32, edge_padding, border_space, entry_height);
+        let rows_available = available_rows(
+            y_start,
+            dir,
+            height as i32,
+            edge_padding,
+            border_space,
+            entry_height,
+        );
         let total_entries = entries.iter().filter(|entry| !entry.is_separator()).count();
 
         // A More submenu must have room for an item and another More row,
@@ -183,14 +213,24 @@ impl Menu {
         let max_width = 9 * width as i32 / 10;
         let divider = thickness;
         let more_width = font.plan("More", None, None).width;
-        let widths: Vec<_> = entries.iter()
+        let widths: Vec<_> = entries
+            .iter()
             .map(|entry| font.plan(entry.text(), None, None).width)
             .collect();
-        let columns = menu_columns(&widths, &entries, max_rows, max_width, padding,
-                                border_thickness, divider, more_width);
+        let columns = menu_columns(
+            &widths,
+            &entries,
+            max_rows,
+            max_width,
+            padding,
+            border_thickness,
+            divider,
+            more_width,
+        );
 
         let menu_width = (columns.iter().map(|column| column.width).sum::<i32>()
-            + divider * columns.len().saturating_sub(1) as i32 + 2 * border_thickness)
+            + divider * columns.len().saturating_sub(1) as i32
+            + 2 * border_thickness)
             .max((padding + more_width + 2 * border_thickness).min(max_width));
         let (mut x_min, mut x_max) = if kind == MenuKind::SubMenu {
             let west_space = target.min.x;
@@ -201,7 +241,10 @@ impl Menu {
                 (target.max.x, target.max.x + menu_width)
             }
         } else {
-            (center.x - small_half(menu_width), center.x + big_half(menu_width))
+            (
+                center.x - small_half(menu_width),
+                center.x + big_half(menu_width),
+            )
         };
 
         if x_min < 0 {
@@ -230,8 +273,12 @@ impl Menu {
 
             for (i, entry) in column.entries.iter().enumerate() {
                 if entry.is_separator() {
-                    let rect = rect![left, y_pos - small_half(thickness),
-                                     right, y_pos + big_half(thickness)];
+                    let rect = rect![
+                        left,
+                        y_pos - small_half(thickness),
+                        right,
+                        y_pos + big_half(thickness)
+                    ];
                     children.push(Box::new(Filler::new(rect, SEPARATOR_NORMAL)) as Box<dyn View>);
                     continue;
                 }
@@ -251,7 +298,11 @@ impl Menu {
                         rect.max.y -= small_half(thickness);
                     }
                 }
-                if column.entries.get(i + 1).is_some_and(EntryKind::is_separator) {
+                if column
+                    .entries
+                    .get(i + 1)
+                    .is_some_and(EntryKind::is_separator)
+                {
                     if dir.is_positive() {
                         rect.max.y -= small_half(thickness);
                     } else {
@@ -269,14 +320,18 @@ impl Menu {
                 let west = column_index == 0;
                 let east = column_index + 1 == columns.len();
                 let radius = |rounded| if rounded { border_radius } else { 0 };
-                let corner_spec = ((west || east) && (top || bottom)).then(|| CornerSpec::Detailed {
-                    north_west: radius(top && west),
-                    north_east: radius(top && east),
-                    south_east: radius(bottom && east),
-                    south_west: radius(bottom && west),
-                });
+                let corner_spec =
+                    ((west || east) && (top || bottom)).then(|| CornerSpec::Detailed {
+                        north_west: radius(top && west),
+                        north_east: radius(top && east),
+                        south_east: radius(bottom && east),
+                        south_west: radius(bottom && west),
+                    });
 
-                children.push(Box::new(MenuEntry::new(rect, entry.clone(), anchor, corner_spec)) as Box<dyn View>);
+                children.push(
+                    Box::new(MenuEntry::new(rect, entry.clone(), anchor, corner_spec))
+                        as Box<dyn View>,
+                );
                 row_number += 1;
                 y_pos += dir * entry_height;
             }
@@ -296,8 +351,7 @@ impl Menu {
             (y_start - menu_height, y_start + triangle_space)
         };
 
-        let rect = rect![x_min, y_min,
-                         x_max, y_max];
+        let rect = rect![x_min, y_min, x_max, y_max];
 
         Menu {
             id,
@@ -319,12 +373,25 @@ impl Menu {
 }
 
 impl View for Menu {
-    fn handle_event(&mut self, evt: &Event, hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        hub: &Hub,
+        bus: &mut Bus,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> bool {
         match *evt {
             Event::Select(ref entry_id) if self.root => {
-                self.handle_event(&Event::PropagateSelect(entry_id.clone()), hub, bus, rq, context);
+                self.handle_event(
+                    &Event::PropagateSelect(entry_id.clone()),
+                    hub,
+                    bus,
+                    rq,
+                    context,
+                );
                 false
-            },
+            }
             Event::PropagateSelect(..) => {
                 for c in &mut self.children {
                     if c.handle_event(evt, hub, bus, rq, context) {
@@ -332,7 +399,7 @@ impl View for Menu {
                     }
                 }
                 true
-            },
+            }
             Event::Validate if self.root => {
                 let hub2 = hub.clone();
                 let view_id = self.view_id;
@@ -341,7 +408,7 @@ impl View for Menu {
                     hub2.send(Event::Close(view_id)).ok();
                 });
                 true
-            },
+            }
             Event::Gesture(GestureEvent::Tap(center)) if !self.rect.includes(center) => {
                 if self.root {
                     bus.push_back(Event::Close(self.view_id));
@@ -349,23 +416,33 @@ impl View for Menu {
                     bus.push_back(Event::CloseSub(self.view_id));
                 }
                 self.root
-            },
-            Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if !self.rect.includes(center) => self.root,
+            }
+            Event::Gesture(GestureEvent::HoldFingerShort(center, ..))
+                if !self.rect.includes(center) =>
+            {
+                self.root
+            }
             Event::SubMenu(rect, ref entries, kind) => {
-                let menu = Menu::new(rect, ViewId::SubMenu(self.sub_id),
-                                     kind, entries.clone(), context).root(false);
+                let menu = Menu::new(
+                    rect,
+                    ViewId::SubMenu(self.sub_id),
+                    kind,
+                    entries.clone(),
+                    context,
+                )
+                .root(false);
                 rq.add(RenderData::new(menu.id(), *menu.rect(), UpdateMode::Gui));
                 self.children.push(Box::new(menu) as Box<dyn View>);
                 self.sub_id = self.sub_id.wrapping_add(1);
                 true
-            },
+            }
             Event::CloseSub(id) => {
                 if let Some(index) = locate_by_id(self, id) {
                     rq.add(RenderData::uncover(*self.children[index].rect()));
                     self.children.remove(index);
                 }
                 true
-            },
+            }
             Event::Gesture(..) => true,
             _ => false,
         }
@@ -397,11 +474,15 @@ impl View for Menu {
                 rect.max.y -= triangle_space
             }
 
-            fb.draw_rounded_rectangle_with_border(&rect,
-                                                  &corners,
-                                                  &BorderSpec { thickness: border_thickness,
-                                                                color: BLACK },
-                                                  &WHITE);
+            fb.draw_rounded_rectangle_with_border(
+                &rect,
+                &corners,
+                &BorderSpec {
+                    thickness: border_thickness,
+                    color: BLACK,
+                },
+                &WHITE,
+            );
 
             let y_b = if self.dir.is_positive() {
                 self.rect.min.y
@@ -410,8 +491,11 @@ impl View for Menu {
             };
 
             let side = triangle_space + border_thickness as i32;
-            let x_b = self.center.x.max(rect.min.x + 2 * side)
-                                   .min(rect.max.x - 2 * side);
+            let x_b = self
+                .center
+                .x
+                .max(rect.min.x + 2 * side)
+                .min(rect.max.x - 2 * side);
 
             let mut b = pt!(x_b, y_b);
             let mut a = b + pt!(-side, self.dir * side);
@@ -426,11 +510,15 @@ impl View for Menu {
 
             fb.draw_triangle(&[a, b, c], WHITE);
         } else {
-            fb.draw_rounded_rectangle_with_border(&self.rect,
-                                                  &corners,
-                                                  &BorderSpec { thickness: border_thickness,
-                                                                color: BLACK },
-                                                  &WHITE);
+            fb.draw_rounded_rectangle_with_border(
+                &self.rect,
+                &corners,
+                &BorderSpec {
+                    thickness: border_thickness,
+                    color: BLACK,
+                },
+                &WHITE,
+            );
         }
     }
 
@@ -471,15 +559,36 @@ mod tests {
     fn a_closed_submenu_is_wiped_from_the_screen() {
         let library = crate::reader_hub::test_support::TempDir::new("closed-submenu");
         let mut context = crate::view::intermission::tests::context(&library);
-        let entries = vec![EntryKind::Command("Item".into(), super::super::EntryId::Quit)];
+        let entries = vec![EntryKind::Command(
+            "Item".into(),
+            super::super::EntryId::Quit,
+        )];
         let target = rect![100, 100, 200, 200];
-        let mut menu = Menu::new(target, ViewId::MainMenu, MenuKind::DropDown, entries.clone(), &mut context);
+        let mut menu = Menu::new(
+            target,
+            ViewId::MainMenu,
+            MenuKind::DropDown,
+            entries.clone(),
+            &mut context,
+        );
         let (hub, _events) = std::sync::mpsc::channel();
         let (mut bus, mut rq) = (Bus::new(), RenderQueue::new());
-        menu.handle_event(&Event::SubMenu(target, entries, MenuKind::SubMenu), &hub, &mut bus, &mut rq, &mut context);
+        menu.handle_event(
+            &Event::SubMenu(target, entries, MenuKind::SubMenu),
+            &hub,
+            &mut bus,
+            &mut rq,
+            &mut context,
+        );
         let rect = *menu.children.last().unwrap().rect();
         rq.clear();
-        menu.handle_event(&Event::CloseSub(ViewId::SubMenu(0)), &hub, &mut bus, &mut rq, &mut context);
+        menu.handle_event(
+            &Event::CloseSub(ViewId::SubMenu(0)),
+            &hub,
+            &mut bus,
+            &mut rq,
+            &mut context,
+        );
         assert_eq!(rq.get(&(UpdateMode::Full, true)), Some(&vec![(None, rect)]));
     }
 
@@ -505,8 +614,14 @@ mod tests {
         let columns = menu_columns(&widths, &entries, 5, 900, 150, 2, 2, 90);
         assert_eq!(columns.len(), 2);
         assert!(columns.iter().all(|c| c.count == 5));
-        assert!(!columns.iter().flat_map(|c| &c.entries).any(|e| matches!(e, EntryKind::More(_))));
+        assert!(!columns
+            .iter()
+            .flat_map(|c| &c.entries)
+            .any(|e| matches!(e, EntryKind::More(_))));
         let columns = menu_columns(&widths, &entries, 4, 900, 150, 2, 2, 90);
-        assert!(columns.iter().flat_map(|c| &c.entries).any(|e| matches!(e, EntryKind::More(_))));
+        assert!(columns
+            .iter()
+            .flat_map(|c| &c.entries)
+            .any(|e| matches!(e, EntryKind::More(_))));
     }
 }

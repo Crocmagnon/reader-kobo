@@ -1,13 +1,13 @@
 use crate::color::{TEXT_INVERTED_HARD, TEXT_NORMAL};
+use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
+use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
-use crate::view::icon::ICONS_PIXMAPS;
+use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
 use crate::input::{DeviceEvent, FingerStatus};
-use crate::geom::Rectangle;
-use crate::font::{Fonts, font_from_style, NORMAL_STYLE};
-use crate::context::Context;
+use crate::view::icon::ICONS_PIXMAPS;
+use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 
 /// An icon and its value, touched and inverted as one.
 #[derive(Debug)]
@@ -43,22 +43,29 @@ impl LabeledIcon {
 }
 
 impl View for LabeledIcon {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        _hub: &Hub,
+        bus: &mut Bus,
+        rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         match *evt {
-            Event::Device(DeviceEvent::Finger { status, position, .. }) => {
-                match status {
-                    FingerStatus::Down if self.rect.includes(position) => {
-                        self.active = true;
-                        rq.add(RenderData::new(self.id, self.rect, UpdateMode::Fast));
-                        true
-                    },
-                    FingerStatus::Up if self.active => {
-                        self.active = false;
-                        rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
-                        true
-                    },
-                    _ => false,
+            Event::Device(DeviceEvent::Finger {
+                status, position, ..
+            }) => match status {
+                FingerStatus::Down if self.rect.includes(position) => {
+                    self.active = true;
+                    rq.add(RenderData::new(self.id, self.rect, UpdateMode::Fast));
+                    true
                 }
+                FingerStatus::Up if self.active => {
+                    self.active = false;
+                    rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
+                    true
+                }
+                _ => false,
             },
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
                 if let Event::Show(view_id) = self.event {
@@ -67,26 +74,42 @@ impl View for LabeledIcon {
                     bus.push_back(self.event.clone());
                 }
                 true
-            },
-            Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => true,
+            }
+            Event::Gesture(GestureEvent::HoldFingerShort(center, ..))
+                if self.rect.includes(center) =>
+            {
+                true
+            }
             _ => false,
         }
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
-        let scheme = if self.active { TEXT_INVERTED_HARD } else { TEXT_NORMAL };
+        let scheme = if self.active {
+            TEXT_INVERTED_HARD
+        } else {
+            TEXT_NORMAL
+        };
         fb.draw_rectangle(&self.rect, scheme[0]);
 
         let side = self.rect.height() as i32;
         let pixmap = &ICONS_PIXMAPS[self.name];
-        let offset = pt!((side - pixmap.width as i32) / 2, (side - pixmap.height as i32) / 2);
+        let offset = pt!(
+            (side - pixmap.width as i32) / 2,
+            (side - pixmap.height as i32) / 2
+        );
         fb.draw_blended_pixmap(pixmap, self.rect.min + offset, scheme[1]);
 
         let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
         let max_width = self.rect.width() as i32 - side - font.em() as i32;
         let plan = font.plan(&self.text, Some(max_width), None);
         let dy = (side - font.x_heights.0 as i32) / 2;
-        font.render(fb, scheme[1], &plan, pt!(self.rect.min.x + side, self.rect.max.y - dy));
+        font.render(
+            fb,
+            scheme[1],
+            &plan,
+            pt!(self.rect.min.x + side, self.rect.max.y - dy),
+        );
     }
 
     fn rect(&self) -> &Rectangle {
@@ -97,7 +120,13 @@ impl View for LabeledIcon {
         &mut self.rect
     }
 
-    fn resize(&mut self, rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, _context: &mut Context) {
+    fn resize(
+        &mut self,
+        rect: Rectangle,
+        _hub: &Hub,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) {
         if let Event::ToggleNear(_, ref mut event_rect) = self.event {
             *event_rect = rect;
         }
@@ -121,8 +150,8 @@ impl View for LabeledIcon {
 mod tests {
     use super::*;
     use crate::reader_hub::test_support::TempDir;
-    use crate::view::ViewId;
     use crate::view::intermission::tests::context;
+    use crate::view::ViewId;
 
     #[test]
     fn a_menu_opens_where_the_icon_was_moved() {
@@ -131,11 +160,18 @@ mod tests {
         let library = TempDir::new("labeled-icon");
         let mut context = context(&library);
         let (old, new) = (rect![0, 0, 300, 100], rect![500, 700, 800, 800]);
-        let mut icon = LabeledIcon::new("margin", old, Event::ToggleNear(ViewId::MarginWidthMenu, old),
-                                        "8".to_string());
+        let mut icon = LabeledIcon::new(
+            "margin",
+            old,
+            Event::ToggleNear(ViewId::MarginWidthMenu, old),
+            "8".to_string(),
+        );
         icon.resize(new, &hub, &mut rq, &mut context);
         let tap = Event::Gesture(GestureEvent::Tap(pt!(600, 750)));
         crate::view::handle_event(&mut icon, &tap, &hub, &mut bus, &mut rq, &mut context);
-        assert!(matches!(bus.front(), Some(Event::ToggleNear(_, rect)) if *rect == new), "{bus:?}");
+        assert!(
+            matches!(bus.front(), Some(Event::ToggleNear(_, rect)) if *rect == new),
+            "{bus:?}"
+        );
     }
 }

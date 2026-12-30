@@ -1,17 +1,20 @@
-use std::thread;
-use std::time::Instant;
-use crate::library::take_list_set_aside;
-use crate::device::CURRENT_DEVICE;
-use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::geom::Rectangle;
-use crate::font::{Font, Fonts, RenderPlan, font_from_style, NORMAL_STYLE};
-use crate::color::{BLACK, WHITE, TEXT_NORMAL};
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, SMALL_BAR_HEIGHT, THICKNESS_LARGE};
 use super::common::locate;
 use super::intermission::Intermission;
+use super::{
+    Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER, SMALL_BAR_HEIGHT,
+    THICKNESS_LARGE,
+};
+use crate::color::{BLACK, TEXT_NORMAL, WHITE};
+use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
+use crate::font::{font_from_style, Font, Fonts, RenderPlan, NORMAL_STYLE};
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::geom::Rectangle;
+use crate::library::take_list_set_aside;
 use crate::notices::{DURATION, SHORT_DURATION};
 use crate::unit::scale_by_dpi;
-use crate::context::Context;
+use std::thread;
+use std::time::Instant;
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum Band {
@@ -32,7 +35,9 @@ pub struct Notification {
 
 /// Three x-heights, black line included.
 pub(super) fn banner_height(fonts: &mut Fonts) -> i32 {
-    3 * font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi).x_heights.0 as i32
+    3 * font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi)
+        .x_heights
+        .0 as i32
 }
 
 pub(super) fn line_thickness() -> i32 {
@@ -40,17 +45,24 @@ pub(super) fn line_thickness() -> i32 {
 }
 
 /// The centred text of a banner, and its black line on the side of the page.
-pub(super) fn draw(fb: &mut dyn Framebuffer, rect: Rectangle, edge: Band, thickness: i32, text: &str, fonts: &mut Fonts) {
+pub(super) fn draw(
+    fb: &mut dyn Framebuffer,
+    rect: Rectangle,
+    edge: Band,
+    thickness: i32,
+    text: &str,
+    fonts: &mut Fonts,
+) {
     let (mut line, mut paper) = (rect, rect);
     match edge {
         Band::Top => {
             line.min.y = line.max.y - thickness;
             paper.max.y = line.min.y;
-        },
+        }
         Band::Bottom => {
             line.max.y = line.min.y + thickness;
             paper.min.y = line.max.y;
-        },
+        }
     }
     fb.draw_rectangle(&paper, WHITE);
     fb.draw_rectangle(&line, BLACK);
@@ -59,7 +71,12 @@ pub(super) fn draw(fb: &mut dyn Framebuffer, rect: Rectangle, edge: Band, thickn
     let plan = text_plan(font, text, rect.width() as i32);
     let dx = (paper.width() as i32 - plan.width) / 2;
     let dy = (paper.height() as i32 - font.x_heights.0 as i32) / 2;
-    font.render(fb, TEXT_NORMAL[1], &plan, pt!(paper.min.x + dx, paper.max.y - dy));
+    font.render(
+        fb,
+        TEXT_NORMAL[1],
+        &plan,
+        pt!(paper.min.x + dx, paper.max.y - dy),
+    );
 }
 
 fn banner_rect((width, height): (u32, u32), banner_height: i32, edge: Band) -> Rectangle {
@@ -73,9 +90,17 @@ fn banner_rect((width, height): (u32, u32), banner_height: i32, edge: Band) -> R
 /// The bar of `view` along that edge, and whether it has a black line of its own beside it. The
 /// topmost child across the edge decides: a bar, told by its shape as each view has its own type
 /// of bar, or a taller view that may draw a bar itself.
-fn bar_rect(view: &dyn View, (width, height): (u32, u32), max_height: i32, edge: Band) -> Option<(Rectangle, bool)> {
+fn bar_rect(
+    view: &dyn View,
+    (width, height): (u32, u32),
+    max_height: i32,
+    edge: Band,
+) -> Option<(Rectangle, bool)> {
     let (width, height) = (width as i32, height as i32);
-    let child = view.children().iter().rev()
+    let child = view
+        .children()
+        .iter()
+        .rev()
         .filter(|child| !child.is::<Notification>())
         .find(|child| {
             let rect = child.rect();
@@ -105,7 +130,11 @@ pub fn wifi_connected(essid: &str) -> String {
 }
 
 fn layout(edge: Band, context: &mut Context) -> Rectangle {
-    banner_rect(context.display.dims, banner_height(&mut context.fonts), edge)
+    banner_rect(
+        context.display.dims,
+        banner_height(&mut context.fonts),
+        edge,
+    )
 }
 
 impl Notification {
@@ -138,7 +167,9 @@ pub fn update(view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mu
         return;
     }
     if let Some(name) = take_list_set_aside() {
-        context.notices.push(format!("Liste des livres illisible, gardée dans {name}"));
+        context
+            .notices
+            .push(format!("Liste des livres illisible, gardée dans {name}"));
     }
     if context.notices.advance(Instant::now()) {
         let hub = hub.clone();
@@ -156,13 +187,23 @@ pub fn update(view: &mut dyn View, hub: &Hub, rq: &mut RenderQueue, context: &mu
     sync(view, Band::Top, level, rq, context);
 }
 
-fn sync(view: &mut dyn View, edge: Band, text: Option<String>, rq: &mut RenderQueue, context: &mut Context) {
-    let shown = view.children().iter().enumerate()
-                    .find_map(|(index, child)| {
-                        child.downcast_ref::<Notification>()
-                             .filter(|n| n.edge == edge)
-                             .map(|n| (index, n.rect, Some(n.text.as_str()) == text.as_deref()))
-                    });
+fn sync(
+    view: &mut dyn View,
+    edge: Band,
+    text: Option<String>,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) {
+    let shown = view
+        .children()
+        .iter()
+        .enumerate()
+        .find_map(|(index, child)| {
+            child
+                .downcast_ref::<Notification>()
+                .filter(|n| n.edge == edge)
+                .map(|n| (index, n.rect, Some(n.text.as_str()) == text.as_deref()))
+        });
     let Some(text) = text else {
         if let Some((index, rect, _)) = shown {
             view.children_mut().remove(index);
@@ -197,11 +238,19 @@ fn sync(view: &mut dyn View, edge: Band, text: Option<String>, rq: &mut RenderQu
 /// Before a sleep screen: empties the queue and takes the banners down.
 pub fn dismiss(view: &mut dyn View, context: &mut Context) {
     context.notices.clear();
-    view.children_mut().retain(|child| !child.is::<Notification>());
+    view.children_mut()
+        .retain(|child| !child.is::<Notification>());
 }
 
 impl View for Notification {
-    fn handle_event(&mut self, _evt: &Event, _hub: &Hub, _bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        _evt: &Event,
+        _hub: &Hub,
+        _bus: &mut Bus,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         false
     }
 
@@ -210,7 +259,13 @@ impl View for Notification {
         draw(fb, self.rect, self.edge, line, &self.text, fonts);
     }
 
-    fn resize(&mut self, _rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, context: &mut Context) {
+    fn resize(
+        &mut self,
+        _rect: Rectangle,
+        _hub: &Hub,
+        _rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
         self.rect = layout(self.edge, context);
         self.has_line = true;
     }
@@ -244,10 +299,22 @@ mod tests {
 
     #[test]
     fn banners_span_an_edge_in_both_orientations() {
-        assert_eq!(banner_rect((1264, 1680), 63, Band::Bottom), rect![0, 1617, 1264, 1680]);
-        assert_eq!(banner_rect((1264, 1680), 63, Band::Top), rect![0, 0, 1264, 63]);
-        assert_eq!(banner_rect((1680, 1264), 63, Band::Bottom), rect![0, 1201, 1680, 1264]);
-        assert_eq!(banner_rect((1680, 1264), 63, Band::Top), rect![0, 0, 1680, 63]);
+        assert_eq!(
+            banner_rect((1264, 1680), 63, Band::Bottom),
+            rect![0, 1617, 1264, 1680]
+        );
+        assert_eq!(
+            banner_rect((1264, 1680), 63, Band::Top),
+            rect![0, 0, 1264, 63]
+        );
+        assert_eq!(
+            banner_rect((1680, 1264), 63, Band::Bottom),
+            rect![0, 1201, 1680, 1264]
+        );
+        assert_eq!(
+            banner_rect((1680, 1264), 63, Band::Top),
+            rect![0, 0, 1680, 63]
+        );
     }
 
     #[test]
@@ -257,7 +324,12 @@ mod tests {
         let some_bar = |rect| Some((rect, true));
         let mut view = Filler::new(full, WHITE);
         let find = |view: &Filler, edge| bar_rect(view, dims, 111, edge);
-        for rect in [full, rect![0, 1200, 1264, 1680], rect![0, 1600, 600, 1680], rect![0, 1568, 1264, 1570]] {
+        for rect in [
+            full,
+            rect![0, 1200, 1264, 1680],
+            rect![0, 1600, 600, 1680],
+            rect![0, 1568, 1264, 1570],
+        ] {
             view.children_mut().push(Box::new(Filler::new(rect, WHITE)));
         }
         assert_eq!(find(&view, Band::Top), None);
@@ -282,7 +354,10 @@ mod tests {
 
     #[test]
     fn a_long_text_is_cut_inside_the_banner() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts/NotoSans-Regular.ttf");
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fonts/NotoSans-Regular.ttf"
+        );
         let mut font = FontOpener::new().unwrap().open(path).unwrap();
         font.set_size(NORMAL_STYLE.size, 300);
         let short = text_plan(&mut font, "Wi-Fi", 1264);

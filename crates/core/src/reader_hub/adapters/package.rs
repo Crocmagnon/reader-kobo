@@ -42,7 +42,10 @@ pub struct Dirs {
 
 impl Dirs {
     pub fn beside(installed: PathBuf) -> Dirs {
-        let parent = installed.parent().map(Path::to_path_buf).unwrap_or_default();
+        let parent = installed
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
         Dirs {
             update: parent.join(UPDATE_DIR),
             new: parent.join(NEW_DIR),
@@ -66,7 +69,10 @@ impl Dirs {
     /// files reach the disk before `.update` does.
     pub fn mark_ready(&self, version: &str, from: &str) -> io::Result<()> {
         sync();
-        fs::write(self.new.join(UPDATE), format!("version={version}\nfrom={from}\n{PENDING}\n"))?;
+        fs::write(
+            self.new.join(UPDATE),
+            format!("version={version}\nfrom={from}\n{PENDING}\n"),
+        )?;
         sync();
         Ok(())
     }
@@ -92,7 +98,10 @@ impl Dirs {
         if let Some(trial) = Trial::of(&self.installed) {
             trial.validate();
             if Trial::of(&self.installed).is_some() {
-                return Err(io::Error::other(format!("{} is still on trial", trial.version())));
+                return Err(io::Error::other(format!(
+                    "{} is still on trial",
+                    trial.version()
+                )));
             }
         }
         for dir in [&self.update, &self.new, &self.prev, &self.bad] {
@@ -119,8 +128,14 @@ impl Trial {
     pub fn of(installed: &Path) -> Option<Trial> {
         let path = installed.join(UPDATE);
         let text = fs::read_to_string(&path).ok()?;
-        let version = text.lines().find_map(|l| l.strip_prefix("version=")).unwrap_or("?").to_string();
-        text.lines().any(|l| l == PENDING).then_some(Trial { path, version })
+        let version = text
+            .lines()
+            .find_map(|l| l.strip_prefix("version="))
+            .unwrap_or("?")
+            .to_string();
+        text.lines()
+            .any(|l| l == PENDING)
+            .then_some(Trial { path, version })
     }
 
     pub fn version(&self) -> &str {
@@ -152,13 +167,19 @@ pub fn sync() {
 fn sha256_of(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
     io::copy(&mut File::open(path)?, &mut hasher)?;
-    Ok(hasher.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
 }
 
 /// 32-bit little-endian ELF for ARM (`e_machine` 40).
 fn is_arm_elf(path: &Path) -> bool {
     let mut head = [0u8; 20];
-    File::open(path).and_then(|mut f| io::Read::read_exact(&mut f, &mut head)).is_ok()
+    File::open(path)
+        .and_then(|mut f| io::Read::read_exact(&mut f, &mut head))
+        .is_ok()
         && head[..4] == *b"\x7fELF"
         && head[4] == 1
         && head[5] == 1
@@ -204,7 +225,9 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<Manifest, UpdateError> {
         .map_err(|e| corrupt(format!("not a zip: {e}")))?;
     fs::create_dir_all(dest).map_err(local)?;
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i).map_err(|e| corrupt(format!("entry {i}: {e}")))?;
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| corrupt(format!("entry {i}: {e}")))?;
         let Some(rel) = entry.enclosed_name() else {
             return Err(corrupt(format!("unsafe path {:?}", entry.name())));
         };
@@ -223,9 +246,12 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<Manifest, UpdateError> {
         io::copy(&mut entry, &mut out).map_err(|e| corrupt(format!("{}: {e}", rel.display())))?;
     }
 
-    let manifest = read_manifest(dest).ok_or_else(|| corrupt("MANIFEST missing or malformed".into()))?;
+    let manifest =
+        read_manifest(dest).ok_or_else(|| corrupt("MANIFEST missing or malformed".into()))?;
     if let Some(own) = [UPDATE, REFUSED].into_iter().find(|f| manifest.contains(f)) {
-        return Err(corrupt(format!("ships {own}, which only the device writes")));
+        return Err(corrupt(format!(
+            "ships {own}, which only the device writes"
+        )));
     }
     let mut unpacked = files_under(dest).map_err(local)?;
     unpacked.remove(MANIFEST);
@@ -233,7 +259,9 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<Manifest, UpdateError> {
     if unpacked != listed {
         let extra: Vec<_> = unpacked.difference(&listed).collect();
         let missing: Vec<_> = listed.difference(&unpacked).collect();
-        return Err(corrupt(format!("files not in MANIFEST {extra:?}, missing {missing:?}")));
+        return Err(corrupt(format!(
+            "files not in MANIFEST {extra:?}, missing {missing:?}"
+        )));
     }
     for (rel, sha) in manifest.files() {
         if sha256_of(&dest.join(rel)).map_err(local)? != sha {
@@ -247,10 +275,17 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<Manifest, UpdateError> {
 }
 
 /// Copies the user's files of `installed` (see `user_files`) into `new`; their count.
-pub fn carry_user_files(installed: &Path, new: &Path, new_manifest: &Manifest) -> io::Result<usize> {
+pub fn carry_user_files(
+    installed: &Path,
+    new: &Path,
+    new_manifest: &Manifest,
+) -> io::Result<usize> {
     let old = read_manifest(installed);
     if old.is_none() {
-        eprintln!("reader-hub: update: no readable MANIFEST in {}, installed by hand", installed.display());
+        eprintln!(
+            "reader-hub: update: no readable MANIFEST in {}, installed by hand",
+            installed.display()
+        );
     }
     let files = files_under(installed)?;
     let carried = user_files(files.iter().map(String::as_str), old.as_ref(), new_manifest);
@@ -274,12 +309,18 @@ pub(crate) mod tests {
     pub(crate) const ARM_ELF: &[u8] = b"\x7fELF\x01\x01\x01\0\0\0\0\0\0\0\0\0\x02\0\x28\0";
 
     fn sha(bytes: &[u8]) -> String {
-        Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect()
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     /// A package as `dist.sh` makes it: `files` plus their MANIFEST, or `manifest` if given.
     pub(crate) fn package(path: &Path, files: &[(&str, &[u8])], manifest: Option<&str>) {
-        let listed: String = files.iter().map(|(p, b)| format!("{}  {p}\n", sha(b))).collect();
+        let listed: String = files
+            .iter()
+            .map(|(p, b)| format!("{}  {p}\n", sha(b)))
+            .collect();
         let mut zip = zip::ZipWriter::new(File::create(path).unwrap());
         let opts = zip::write::SimpleFileOptions::default();
         for (p, b) in files {
@@ -287,12 +328,17 @@ pub(crate) mod tests {
             zip.write_all(b).unwrap();
         }
         zip.start_file(MANIFEST, opts).unwrap();
-        zip.write_all(manifest.unwrap_or(&listed).as_bytes()).unwrap();
+        zip.write_all(manifest.unwrap_or(&listed).as_bytes())
+            .unwrap();
         zip.finish().unwrap();
     }
 
     pub(crate) fn good_files() -> Vec<(&'static str, &'static [u8])> {
-        vec![("plato", ARM_ELF), ("css/epub.css", b"p {}"), ("plato.sh", b"#! /bin/sh")]
+        vec![
+            ("plato", ARM_ELF),
+            ("css/epub.css", b"p {}"),
+            ("plato.sh", b"#! /bin/sh"),
+        ]
     }
 
     #[test]
@@ -309,7 +355,10 @@ pub(crate) mod tests {
         let dir = TempDir::new("pkg-bad");
         let zip = dir.join("p.zip");
         let manifest_of = |files: &[(&str, &[u8])]| -> String {
-            files.iter().map(|(p, b)| format!("{}  {p}\n", sha(b))).collect()
+            files
+                .iter()
+                .map(|(p, b)| format!("{}  {p}\n", sha(b)))
+                .collect()
         };
 
         let mut tampered = good_files();
@@ -356,13 +405,26 @@ pub(crate) mod tests {
         write("dictionaries/fr/fr.dict", "dict");
         write("Settings.toml", "settings");
         write("info.log", "log");
-        write(MANIFEST, &format!("{}  plato\n{}  css/epub.css\n", sha(b"old binary"), sha(b"old")));
+        write(
+            MANIFEST,
+            &format!(
+                "{}  plato\n{}  css/epub.css\n",
+                sha(b"old binary"),
+                sha(b"old")
+            ),
+        );
         package(&dir.join("p.zip"), &good_files(), None);
         let new = dir.join("reader-kobo.new");
         let m = unpack(&dir.join("p.zip"), &new).unwrap();
         assert_eq!(carry_user_files(&installed, &new, &m).unwrap(), 2);
-        assert_eq!(fs::read_to_string(new.join("css/reader-user.css")).unwrap(), "mine");
-        assert_eq!(fs::read_to_string(new.join("dictionaries/fr/fr.dict")).unwrap(), "dict");
+        assert_eq!(
+            fs::read_to_string(new.join("css/reader-user.css")).unwrap(),
+            "mine"
+        );
+        assert_eq!(
+            fs::read_to_string(new.join("dictionaries/fr/fr.dict")).unwrap(),
+            "dict"
+        );
         assert_eq!(fs::read(new.join("css/epub.css")).unwrap(), b"p {}");
         assert!(!new.join("Settings.toml").exists() && !new.join("info.log").exists());
     }
@@ -390,7 +452,13 @@ pub(crate) mod tests {
         let dir = TempDir::new("pkg-prepare");
         let dirs = Dirs::beside(dir.join("reader-kobo"));
         assert_eq!(dirs.new, dir.join("reader-kobo.new"));
-        for d in ["reader-kobo", "reader-kobo.new", "reader-kobo.update", "reader-kobo.prev", "reader-kobo.bad"] {
+        for d in [
+            "reader-kobo",
+            "reader-kobo.new",
+            "reader-kobo.update",
+            "reader-kobo.prev",
+            "reader-kobo.bad",
+        ] {
             fs::create_dir_all(dir.join(d)).unwrap();
             fs::write(dir.join(d).join("f"), "").unwrap();
         }
@@ -408,7 +476,11 @@ pub(crate) mod tests {
         fs::create_dir_all(&dirs.prev).unwrap();
         fs::create_dir_all(&dirs.installed).unwrap();
         fs::write(dirs.installed.join("plato.sh"), "").unwrap();
-        fs::write(dirs.installed.join(".update"), "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n").unwrap();
+        fs::write(
+            dirs.installed.join(".update"),
+            "version=2099.1.1\nfrom=2026.12.1\nstate=pending\n",
+        )
+        .unwrap();
         dirs.prepare().unwrap();
         assert_eq!(Trial::of(&dirs.installed), None);
         assert!(!dirs.prev.exists());

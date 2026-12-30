@@ -58,7 +58,8 @@ mod tests {
 
         let mut s = ClientState::default();
         s.tokens.insert("t".into(), 1);
-        s.pending_links.insert("https://a.example/".into(), "s".into());
+        s.pending_links
+            .insert("https://a.example/".into(), "s".into());
         s.last_sync = Some(SyncOutcome {
             at: "2026-11-29T10:00:00+01:00".into(),
             result: SyncResult::Offline,

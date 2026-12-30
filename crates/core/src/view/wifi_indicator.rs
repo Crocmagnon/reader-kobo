@@ -1,12 +1,12 @@
+use super::icon::ICONS_PIXMAPS;
+use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
+use crate::color::{BLACK, WHITE};
+use crate::context::Context;
+use crate::font::Fonts;
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::Rectangle;
-use crate::color::{BLACK, WHITE};
 use crate::gesture::GestureEvent;
 use crate::wifi::Radio;
-use crate::font::Fonts;
-use crate::context::Context;
-use super::{View, ViewId, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
-use super::icon::ICONS_PIXMAPS;
 
 /// The radio's state in the top bar, like Nickel's: a grey fan crossed out when off, a grey fan
 /// while searching, the signal level in black once connected.
@@ -45,16 +45,23 @@ impl WifiIndicator {
 }
 
 impl View for WifiIndicator {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        _hub: &Hub,
+        bus: &mut Bus,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> bool {
         match *evt {
             Event::WifiChanged => {
                 self.update(rq, context);
                 true
-            },
+            }
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
                 bus.push_back(Event::ToggleNear(ViewId::WifiMenu, self.rect));
                 true
-            },
+            }
             _ => false,
         }
     }

@@ -1,23 +1,23 @@
-use std::thread;
-use std::sync::Mutex;
-use std::path::PathBuf;
-use lazy_static::lazy_static;
 use super::book::Book;
-use crate::device::CURRENT_DEVICE;
-use crate::view::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData};
-use crate::view::BIG_BAR_HEIGHT;
-use crate::view::filler::Filler;
-use crate::document::open;
-use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::settings::{FirstColumn, LibraryView};
-use crate::geom::{Rectangle, Dir, CycleDir};
 use crate::color::WHITE;
-use crate::gesture::GestureEvent;
-use crate::unit::scale_by_dpi;
-use crate::metadata::Info;
-use crate::geom::divide;
-use crate::font::Fonts;
 use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
+use crate::document::open;
+use crate::font::Fonts;
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::geom::divide;
+use crate::geom::{CycleDir, Dir, Rectangle};
+use crate::gesture::GestureEvent;
+use crate::metadata::Info;
+use crate::settings::{FirstColumn, LibraryView};
+use crate::unit::scale_by_dpi;
+use crate::view::filler::Filler;
+use crate::view::BIG_BAR_HEIGHT;
+use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
+use lazy_static::lazy_static;
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::thread;
 
 lazy_static! {
     static ref EXCLUSIVE_ACCESS: Mutex<u8> = Mutex::new(0);
@@ -81,7 +81,12 @@ impl Shelf {
         self.max_cols = (self.rect.width() as i32 / cover_width) as usize;
     }
 
-    pub fn preview_path(&mut self, path: &PathBuf, hub: &Hub, context: &Context) -> Option<PathBuf> {
+    pub fn preview_path(
+        &mut self,
+        path: &PathBuf,
+        hub: &Hub,
+        context: &Context,
+    ) -> Option<PathBuf> {
         if self.library_view != LibraryView::TextOnly {
             let dpi = CURRENT_DEVICE.dpi;
             let big_height = scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32;
@@ -97,13 +102,19 @@ impl Shelf {
                     // This is a hack to circumvent a segfault (EXC_BAD_ACCESS)
                     // triggered by loading multiple jp2 pixmaps in parallel.
                     let _guard = EXCLUSIVE_ACCESS.lock().unwrap();
-                    open(full_path).and_then(|mut doc| {
-                        doc.preview_pixmap(tw as f32, th as f32, CURRENT_DEVICE.color_samples())
-                    }).map(|pixmap| {
-                        if pixmap.save(&thumb_path2).is_ok() {
-                            hub2.send(Event::RefreshBookPreview(path, Some(PathBuf::from(thumb_path2)))).ok();
-                        }
-                    })
+                    open(full_path)
+                        .and_then(|mut doc| {
+                            doc.preview_pixmap(tw as f32, th as f32, CURRENT_DEVICE.color_samples())
+                        })
+                        .map(|pixmap| {
+                            if pixmap.save(&thumb_path2).is_ok() {
+                                hub2.send(Event::RefreshBookPreview(
+                                    path,
+                                    Some(PathBuf::from(thumb_path2)),
+                                ))
+                                .ok();
+                            }
+                        })
                 });
                 Some(PathBuf::default())
             } else {
@@ -114,16 +125,26 @@ impl Shelf {
         }
     }
 
-    pub fn update(&mut self, metadata: &[Info], hub: &Hub, rq: &mut RenderQueue, context: &Context) {
+    pub fn update(
+        &mut self,
+        metadata: &[Info],
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &Context,
+    ) {
         self.children.clear();
         let max_items = self.max_items();
         // clear screen if not all slots are filled
         if metadata.len() < max_items {
-            let filler = Filler::new(rect![self.rect.min.x,
-                                           self.rect.min.y,
-                                           self.rect.max.x,
-                                           self.rect.max.y],
-                                     WHITE);
+            let filler = Filler::new(
+                rect![
+                    self.rect.min.x,
+                    self.rect.min.y,
+                    self.rect.max.x,
+                    self.rect.max.y
+                ],
+                WHITE,
+            );
             self.children.push(Box::new(filler) as Box<dyn View>);
         }
 
@@ -140,15 +161,16 @@ impl Shelf {
                 let y_min = self.rect.min.y + (row as i32) * row_height;
 
                 let preview_path = self.preview_path(&info.file.path, hub, context);
-                let book = Book::new(rect![x_min, y_min,
-                                           x_min + col_width, y_min + row_height],
-                                     info.clone(),
-                                     index,
-                                     self.first_column,
-                                     true,
-                                     preview_path,
-                                     context.settings.cover_image_gamma,
-                                     context.settings.cover_image_cache_size);
+                let book = Book::new(
+                    rect![x_min, y_min, x_min + col_width, y_min + row_height],
+                    info.clone(),
+                    index,
+                    self.first_column,
+                    true,
+                    preview_path,
+                    context.settings.cover_image_gamma,
+                    context.settings.cover_image_cache_size,
+                );
                 self.children.push(Box::new(book) as Box<dyn View>);
             }
         } else {
@@ -161,15 +183,16 @@ impl Shelf {
                 let y_max = y_pos + book_heights[index];
 
                 let preview_path = self.preview_path(&info.file.path, hub, context);
-                let book = Book::new(rect![self.rect.min.x, y_min,
-                                           self.rect.max.x, y_max],
-                                     info.clone(),
-                                     index,
-                                     self.first_column,
-                                     false,
-                                     preview_path,
-                                     1.0,
-                                     context.settings.cover_image_cache_size);
+                let book = Book::new(
+                    rect![self.rect.min.x, y_min, self.rect.max.x, y_max],
+                    info.clone(),
+                    index,
+                    self.first_column,
+                    false,
+                    preview_path,
+                    1.0,
+                    context.settings.cover_image_cache_size,
+                );
                 self.children.push(Box::new(book) as Box<dyn View>);
 
                 y_pos += book_heights[index];
@@ -181,27 +204,33 @@ impl Shelf {
 }
 
 impl View for Shelf {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        _hub: &Hub,
+        bus: &mut Bus,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         match *evt {
             Event::Gesture(GestureEvent::Swipe { dir, start, .. }) if self.rect.includes(start) => {
                 match dir {
                     Dir::West => {
                         bus.push_back(Event::Page(CycleDir::Next));
                         true
-                    },
+                    }
                     Dir::East => {
                         bus.push_back(Event::Page(CycleDir::Previous));
                         true
-                    },
+                    }
                     _ => false,
                 }
-            },
+            }
             _ => false,
         }
     }
 
-    fn render(&self, _fb: &mut dyn Framebuffer, _rect: Rectangle, _fonts: &mut Fonts) {
-    }
+    fn render(&self, _fb: &mut dyn Framebuffer, _rect: Rectangle, _fonts: &mut Fonts) {}
 
     fn rect(&self) -> &Rectangle {
         &self.rect

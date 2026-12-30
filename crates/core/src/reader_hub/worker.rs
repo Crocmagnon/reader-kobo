@@ -10,8 +10,8 @@ use super::domain::file_name;
 use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, record_local, record_save};
 use super::domain::types::{
-    Batch, Candidate, Choice, ClientState, LocalDoc, LocalSnapshot, LocalStatus, NativeDoc, NativePlan, Position,
-    Reply, SaveRequest, SyncOutcome, SyncResult, Update,
+    Batch, Candidate, Choice, ClientState, LocalDoc, LocalSnapshot, LocalStatus, NativeDoc,
+    NativePlan, Position, Reply, SaveRequest, SyncOutcome, SyncResult, Update,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
 use crate::document::epub::EpubDocument;
@@ -78,7 +78,10 @@ pub enum Command {
     Save(String),
     /// Asked from the menu: a sync, then a check for an update of reader-kobo (`install`: None),
     /// or the installation of `install`. `may_ask_wifi` as in `Sync`.
-    Update { install: Option<Offer>, may_ask_wifi: bool },
+    Update {
+        install: Option<Offer>,
+        may_ask_wifi: bool,
+    },
     /// The reader's answer to a `Notice::Proposed`.
     Answer(Proposal, Choice),
     /// A `Notice::Proposed` on the displayed page, adopted without asking.
@@ -102,7 +105,10 @@ pub enum Notice {
     Status(StatusLine),
     /// The sync needs the network (`on`) or no longer does. Always in pairs; `manual` is the
     /// sync's trigger.
-    WantWifi { on: bool, manual: bool },
+    WantWifi {
+        on: bool,
+        manual: bool,
+    },
     /// A reply was adopted: Plato applies the plan and refreshes from the manifest.
     Applied(NativePlan, Reply),
     Update(UpdateNotice),
@@ -136,7 +142,10 @@ pub enum StatusLine {
     /// Waiting for the Wi-Fi the sync asked for; same seconds as `Syncing`.
     Connecting(Option<u64>),
     /// Files fetched in this pass, failures included, out of `total`.
-    Downloading { done: usize, total: usize },
+    Downloading {
+        done: usize,
+        total: usize,
+    },
     /// Local time, like "19 h 26".
     SyncedAt(String),
     /// Updates still queued.
@@ -198,7 +207,16 @@ pub fn spawn(
     let (url, token) = (settings.url.clone(), settings.token.clone());
     let hub = move || HttpHub::new(&settings.url, &settings.token);
     let firmware = move || HttpFirmware::new(&url, &token);
-    spawn_with(hub, firmware, store, dir, Dirs::beside(installed), open, Timing::default(), notices)
+    spawn_with(
+        hub,
+        firmware,
+        store,
+        dir,
+        Dirs::beside(installed),
+        open,
+        Timing::default(),
+        notices,
+    )
 }
 
 /// `hub` and `firmware` are built on the worker thread.
@@ -221,7 +239,13 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
         let mut w = Worker {
             state: store.load(),
             hub: hub(),
-            updates: Updates { firmware: firmware(), dirs, last_check: None, asked: None, restarting: false },
+            updates: Updates {
+                firmware: firmware(),
+                dirs,
+                last_check: None,
+                asked: None,
+                restarting: false,
+            },
             store,
             positions: Positions {
                 dir: dir.clone(),
@@ -310,10 +334,16 @@ struct Ticker {
 }
 
 impl Ticker {
-    fn start(start: Instant, timing: Timing, notify: Arc<impl Fn(Notice) + Send + Sync + 'static>) -> Ticker {
+    fn start(
+        start: Instant,
+        timing: Timing,
+        notify: Arc<impl Fn(Notice) + Send + Sync + 'static>,
+    ) -> Ticker {
         let phase = Arc::new((Mutex::new(Phase::Syncing), Condvar::new()));
         let shared = phase.clone();
-        let Timing { show_after, tick, .. } = timing;
+        let Timing {
+            show_after, tick, ..
+        } = timing;
         let thread = thread::spawn(move || {
             let (lock, wake) = &*shared;
             let mut next = start + show_after;
@@ -330,7 +360,11 @@ impl Ticker {
                 next = Instant::now() + tick;
             }
         });
-        Ticker { start, phase, thread: Some(thread) }
+        Ticker {
+            start,
+            phase,
+            thread: Some(thread),
+        }
     }
 }
 
@@ -388,16 +422,27 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     /// Applies a command; `Some` if it asks for a sync.
     fn handle(&mut self, cmd: Command) -> Option<Ask> {
         if self.updates.restarting
-            && matches!(cmd, Command::Sync { .. } | Command::NetUp { .. } | Command::ModeChanged { .. } | Command::Update { .. })
+            && matches!(
+                cmd,
+                Command::Sync { .. }
+                    | Command::NetUp { .. }
+                    | Command::ModeChanged { .. }
+                    | Command::Update { .. }
+            )
         {
             eprintln!("reader-hub: update: restarting, ignoring {cmd:?}");
             return None;
         }
         match cmd {
-            Command::Sync { manual: false, may_ask_wifi: true } if self.paused => {
+            Command::Sync {
+                manual: false,
+                may_ask_wifi: true,
+            } if self.paused => {
                 (self.notify)(Notice::Status(StatusLine::Paused(self.queued())));
             }
-            Command::Sleep { seq, may_ask_wifi } if self.updates.restarting || (may_ask_wifi && self.paused) => {
+            Command::Sleep { seq, may_ask_wifi }
+                if self.updates.restarting || (may_ask_wifi && self.paused) =>
+            {
                 let (why, status) = if self.updates.restarting {
                     ("restarting", StatusLine::UpdateRestarting)
                 } else {
@@ -408,10 +453,19 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             }
             Command::Sleep { seq, may_ask_wifi } => {
                 self.paused = false;
-                return Some(Ask { manual: false, may_ask_wifi, sleep: Some(seq), light: true, expired: false });
+                return Some(Ask {
+                    manual: false,
+                    may_ask_wifi,
+                    sleep: Some(seq),
+                    light: true,
+                    expired: false,
+                });
             }
             // With Wi-Fi off there is no pause: the sync only tries the request.
-            Command::Sync { manual, may_ask_wifi } => {
+            Command::Sync {
+                manual,
+                may_ask_wifi,
+            } => {
                 self.paused = false;
                 return Some(Ask::full(manual, may_ask_wifi));
             }
@@ -424,20 +478,32 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 self.paused = false;
                 return Some(Ask::full(false, true));
             }
-            Command::ModeChanged { may_ask_wifi: false } => {
+            Command::ModeChanged {
+                may_ask_wifi: false,
+            } => {
                 let n = self.queued();
                 if std::mem::take(&mut self.paused) || n > 0 {
                     (self.notify)(Notice::Status(StatusLine::WifiOff(n)));
                 }
             }
             Command::Expire { .. } => {}
-            Command::Answer(proposal, choice) => self.answer(proposal, choice, &format!("{choice:?}")),
-            Command::Adopt(proposal) => self.answer(proposal, Choice::Go, "on the displayed page, adopted"),
+            Command::Answer(proposal, choice) => {
+                self.answer(proposal, choice, &format!("{choice:?}"))
+            }
+            Command::Adopt(proposal) => {
+                self.answer(proposal, Choice::Go, "on the displayed page, adopted")
+            }
             Command::Snapshot { mut docs, applied } => {
                 docs.retain(|d| {
-                    let behind = self.moved.get(&d.id).is_some_and(|&number| applied < number);
+                    let behind = self
+                        .moved
+                        .get(&d.id)
+                        .is_some_and(|&number| applied < number);
                     if behind {
-                        eprintln!("reader-hub: {} not recorded: read before the last reply was applied", d.id);
+                        eprintln!(
+                            "reader-hub: {} not recorded: read before the last reply was applied",
+                            d.id
+                        );
                     }
                     !behind
                 });
@@ -451,12 +517,20 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     let known = self.state.docs.get_mut(&d.id).filter(|_| d.lost && !unsent);
                     if let Some(k) = known.filter(|k| {
                         k.adopted.as_ref().is_some_and(|a| {
-                            a.status == "unread" && a.position.spine == 0 && a.position.fraction == 0.0
+                            a.status == "unread"
+                                && a.position.spine == 0
+                                && a.position.fraction == 0.0
                         })
                     }) {
-                        k.local = LocalSnapshot { status: LocalStatus::New, position: None };
+                        k.local = LocalSnapshot {
+                            status: LocalStatus::New,
+                            position: None,
+                        };
                     } else if d.lost && self.state.docs.remove(&d.id).is_some() {
-                        eprintln!("reader-hub: {}: reading state unreadable, taken back from reader-hub", d.id);
+                        eprintln!(
+                            "reader-hub: {}: reading state unreadable, taken back from reader-hub",
+                            d.id
+                        );
                     }
                     !d.lost
                 });
@@ -468,7 +542,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 record_save(&mut self.state, &url);
                 self.save();
             }
-            Command::Update { install, may_ask_wifi } => {
+            Command::Update {
+                install,
+                may_ask_wifi,
+            } => {
                 // An installation asked for wins over a check.
                 if install.is_some() || !matches!(self.updates.asked, Some(UpdateAsk::Install(_))) {
                     self.updates.asked = Some(install.map_or(UpdateAsk::Check, UpdateAsk::Install));
@@ -480,7 +557,15 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         None
     }
 
-    fn answer(&mut self, Proposal { candidate: c, offset }: Proposal, choice: Choice, how: &str) {
+    fn answer(
+        &mut self,
+        Proposal {
+            candidate: c,
+            offset,
+        }: Proposal,
+        choice: Choice,
+        how: &str,
+    ) {
         let taken = answer(&mut self.state, &c, choice);
         eprintln!(
             "reader-hub: position received for {}: {how} at revision {}{}",
@@ -490,7 +575,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         );
         // The page gone to then reads back as received, not requantized.
         if taken && choice == Choice::Go {
-            self.positions.memo.insert((c.id, c.position.file.clone()), (offset, c.position));
+            self.positions
+                .memo
+                .insert((c.id, c.position.file.clone()), (offset, c.position));
         }
         self.save();
     }
@@ -514,7 +601,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let mut interrupted = false;
         let (result, error) = match self.post(ask) {
             Some(done) => done,
-            None if !ask.manual && !ask.may_ask_wifi => self.finish_offline(ask, Some(HubError::NoNetwork)),
+            None if !ask.manual && !ask.may_ask_wifi => {
+                self.finish_offline(ask, Some(HubError::NoNetwork))
+            }
             None if ask.expired => {
                 interrupted = true;
                 self.finish_interrupted()
@@ -523,7 +612,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 asked = true;
                 // Before anything shows the wait: an `Expire` sent from then on is during it.
                 let waiting = Instant::now();
-                (self.notify)(Notice::WantWifi { on: true, manual: ask.manual });
+                (self.notify)(Notice::WantWifi {
+                    on: true,
+                    manual: ask.manual,
+                });
                 self.enter(Phase::Connecting);
                 match self.wait_for_wifi(&mut ask, waiting) {
                     WaitEnd::NetUp => {
@@ -553,13 +645,20 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             self.after_sync(result, asked);
         }
         if asked {
-            (self.notify)(Notice::WantWifi { on: false, manual: ask.manual });
+            (self.notify)(Notice::WantWifi {
+                on: false,
+                manual: ask.manual,
+            });
         }
         eprintln!(
             "reader-hub: {} sync {}: {} after {} s, Wi-Fi {}{}",
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
             trigger(ask),
-            if interrupted { "Interrupted".to_string() } else { format!("{result:?}") },
+            if interrupted {
+                "Interrupted".to_string()
+            } else {
+                format!("{result:?}")
+            },
             start.elapsed().as_secs(),
             if asked { "asked" } else { "not asked" },
             error.map(|e| format!(", {e:?}")).unwrap_or_default(),
@@ -595,15 +694,25 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 // The sync found the network without asking for Wi-Fi: hold it all the same, or
                 // the radio goes off on its idle delay in the middle of the download.
                 if !wifi_held {
-                    (self.notify)(Notice::WantWifi { on: true, manual: true });
+                    (self.notify)(Notice::WantWifi {
+                        on: true,
+                        manual: true,
+                    });
                 }
                 self.install(&offer);
                 if !wifi_held {
-                    (self.notify)(Notice::WantWifi { on: false, manual: true });
+                    (self.notify)(Notice::WantWifi {
+                        on: false,
+                        manual: true,
+                    });
                 }
             }
             Some(UpdateAsk::Check) => self.check(true),
-            None if self.updates.last_check.is_none_or(|t| t.elapsed() >= self.timing.update_every) => {
+            None if self
+                .updates
+                .last_check
+                .is_none_or(|t| t.elapsed() >= self.timing.update_every) =>
+            {
                 self.check(false)
             }
             None => {}
@@ -616,12 +725,16 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         match self.updates.firmware.latest() {
             Ok(latest) => {
                 self.updates.last_check = Some(Instant::now());
-                let offer = latest.clone().filter(|o| worth_offering(o, super::VERSION, refused.as_deref()));
+                let offer = latest
+                    .clone()
+                    .filter(|o| worth_offering(o, super::VERSION, refused.as_deref()));
                 eprintln!(
                     "reader-hub: update: installed {}, latest {}{}",
                     super::VERSION,
                     latest.as_ref().map_or("none", Offer::version),
-                    refused.map(|r| format!(", refused {r}")).unwrap_or_default(),
+                    refused
+                        .map(|r| format!(", refused {r}"))
+                        .unwrap_or_default(),
                 );
                 (self.notify)(Notice::Update(UpdateNotice::Checked { offer, manual }));
             }
@@ -636,7 +749,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     fn install(&mut self, offer: &Offer) {
         let start = Instant::now();
-        eprintln!("reader-hub: update: installing {} ({} bytes)", offer.version(), offer.size());
+        eprintln!(
+            "reader-hub: update: installing {} ({} bytes)",
+            offer.version(),
+            offer.size()
+        );
         match self.prepare_update(offer) {
             Ok(carried) => {
                 eprintln!(
@@ -647,10 +764,16 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 );
                 self.updates.restarting = true;
                 (self.notify)(Notice::Status(StatusLine::UpdateRestarting));
-                (self.notify)(Notice::Update(UpdateNotice::Installed(offer.version().to_string())));
+                (self.notify)(Notice::Update(UpdateNotice::Installed(
+                    offer.version().to_string(),
+                )));
             }
             Err(e) => {
-                eprintln!("reader-hub: update: {} failed after {} s: {e:?}", offer.version(), start.elapsed().as_secs());
+                eprintln!(
+                    "reader-hub: update: {} failed after {} s: {e:?}",
+                    offer.version(),
+                    start.elapsed().as_secs()
+                );
                 (self.notify)(Notice::Status(StatusLine::UpdateFailed(e)));
                 (self.notify)(Notice::Update(UpdateNotice::Failed(e)));
             }
@@ -668,7 +791,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         dirs.prepare().map_err(local)?;
         let zip = dirs.package();
         let show = |done: u64| {
-            (self.notify)(Notice::Status(StatusLine::UpdateDownloading(done * 100 / offer.size())));
+            (self.notify)(Notice::Status(StatusLine::UpdateDownloading(
+                done * 100 / offer.size(),
+            )));
         };
         show(0);
         let mut shown = Instant::now();
@@ -682,12 +807,19 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         if got.size != offer.size() || got.sha256 != offer.sha256() {
             eprintln!(
                 "reader-hub: update: downloaded {} bytes, SHA-256 {}; offered {} bytes, {}",
-                got.size, got.sha256, offer.size(), offer.sha256()
+                got.size,
+                got.sha256,
+                offer.size(),
+                offer.sha256()
             );
             let _ = fs::remove_file(&zip);
             return Err(UpdateError::Corrupt);
         }
-        eprintln!("reader-hub: update: downloaded {} bytes in {} s", got.size, start.elapsed().as_secs());
+        eprintln!(
+            "reader-hub: update: downloaded {} bytes in {} s",
+            got.size,
+            start.elapsed().as_secs()
+        );
         (self.notify)(Notice::Status(StatusLine::UpdatePreparing));
         let manifest = package::unpack(&zip, &dirs.new).inspect_err(|_| {
             let _ = fs::remove_dir_all(&dirs.update);
@@ -695,7 +827,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         })?;
         fs::remove_dir_all(&dirs.update).map_err(local)?;
         let carried = package::carry_user_files(&dirs.installed, &dirs.new, &manifest)
-            .and_then(|carried| dirs.mark_ready(offer.version(), super::VERSION).map(|()| carried))
+            .and_then(|carried| {
+                dirs.mark_ready(offer.version(), super::VERSION)
+                    .map(|()| carried)
+            })
             .map_err(|e| {
                 let _ = fs::remove_dir_all(&dirs.new);
                 local(e)
@@ -724,7 +859,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// A manual sync shows `Offline`, an automatic one `Paused`, or `WifiOff` if it may not
     /// ask for Wi-Fi. Pauses automatic syncs unless Wi-Fi is off, even after a manual sync.
-    fn finish_offline(&mut self, ask: Ask, error: Option<HubError>) -> (SyncResult, Option<HubError>) {
+    fn finish_offline(
+        &mut self,
+        ask: Ask,
+        error: Option<HubError>,
+    ) -> (SyncResult, Option<HubError>) {
         let n = self.queued();
         let status = match (ask.manual, ask.may_ask_wifi) {
             (true, _) => StatusLine::Offline(n),
@@ -752,7 +891,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             let received = self.rx.recv_timeout(left);
             if matches!(
                 received,
-                Ok(Command::Sync { .. } | Command::Update { .. } | Command::ModeChanged { may_ask_wifi: true })
+                Ok(Command::Sync { .. }
+                    | Command::Update { .. }
+                    | Command::ModeChanged { may_ask_wifi: true })
             ) {
                 ask.light = false;
             }
@@ -774,20 +915,34 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 Ok(cmd @ Command::Update { .. }) if !ask.manual => {
                     self.handle(cmd);
                     ask.manual = true;
-                    (self.notify)(Notice::WantWifi { on: false, manual: false });
-                    (self.notify)(Notice::WantWifi { on: true, manual: true });
+                    (self.notify)(Notice::WantWifi {
+                        on: false,
+                        manual: false,
+                    });
+                    (self.notify)(Notice::WantWifi {
+                        on: true,
+                        manual: true,
+                    });
                 }
                 Ok(Command::Sync { manual: true, .. }) if !ask.manual => {
                     ask.manual = true;
-                    (self.notify)(Notice::WantWifi { on: false, manual: false });
-                    (self.notify)(Notice::WantWifi { on: true, manual: true });
+                    (self.notify)(Notice::WantWifi {
+                        on: false,
+                        manual: false,
+                    });
+                    (self.notify)(Notice::WantWifi {
+                        on: true,
+                        manual: true,
+                    });
                 }
                 // This very pass will carry everything queued so far.
                 Ok(Command::Sync { .. }) => {}
                 Ok(cmd) => {
                     self.handle(cmd);
                 }
-                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => return WaitEnd::GaveUp,
+                Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                    return WaitEnd::GaveUp
+                }
             }
         }
     }
@@ -797,7 +952,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         // A document open now or as the reply arrives stays open for the whole pass: the reader
         // records it on close, and the sync that follows settles it.
         let open_sent = self.open();
-        let held = self.state.manifest.as_ref().map(|m| self.held(m)).unwrap_or_default();
+        let held = self
+            .state
+            .manifest
+            .as_ref()
+            .map(|m| self.held(m))
+            .unwrap_or_default();
         let batch = Batch {
             updates: self.state.queue.clone(),
             held: held.clone(),
@@ -805,7 +965,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 .state
                 .pending_links
                 .iter()
-                .map(|(url, id)| SaveRequest { id: id.clone(), url: url.clone() })
+                .map(|(url, id)| SaveRequest {
+                    id: id.clone(),
+                    url: url.clone(),
+                })
                 .collect(),
         };
         eprintln!("reader-hub: {}", describe(&batch.updates));
@@ -842,8 +1005,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let plan = adopt(&mut self.state, &sent, reply, &held, &open);
         self.save();
         self.adopted += 1;
-        let moved = plan.apply_status.iter().map(|(id, _)| id).chain(plan.apply_position.iter().map(|(id, _)| id));
-        self.moved.extend(moved.map(|id| (id.clone(), self.adopted)));
+        let moved = plan
+            .apply_status
+            .iter()
+            .map(|(id, _)| id)
+            .chain(plan.apply_position.iter().map(|(id, _)| id));
+        self.moved
+            .extend(moved.map(|id| (id.clone(), self.adopted)));
         let plan = NativePlan {
             number: self.adopted,
             apply_status: plan.apply_status,
@@ -869,16 +1037,26 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// Sends what `reply` holds for the open document, if another device moved it.
     fn propose(&self, sent: &[String], reply: &Reply, open: Option<&str>) {
-        let Some(c) = candidate(&self.state, sent, reply, &self.held(reply), open) else { return };
+        let Some(c) = candidate(&self.state, sent, reply, &self.held(reply), open) else {
+            return;
+        };
         // Its page would be another one in the version on screen: the position stays pending.
-        if self.versions.get(&c.id).is_some_and(|v| *v != c.position.file) {
+        if self
+            .versions
+            .get(&c.id)
+            .is_some_and(|v| *v != c.position.file)
+        {
             eprintln!(
                 "reader-hub: position received for {} at revision {}, not asked: another version is open",
                 c.id, c.position_rev,
             );
             return;
         }
-        let local = self.state.docs.get(&c.id).and_then(|d| d.local.position.as_ref());
+        let local = self
+            .state
+            .docs
+            .get(&c.id)
+            .and_then(|d| d.local.position.as_ref());
         let offset = self.positions.offset_of(&c.id, &c.position);
         eprintln!(
             "reader-hub: position received for {}: local {local:?}, received {:?} at revision {}{}",
@@ -888,7 +1066,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             if offset.is_none() { ", unreadable" } else { "" },
         );
         if let Some(offset) = offset {
-            (self.notify)(Notice::Proposed(Proposal { candidate: c, offset }));
+            (self.notify)(Notice::Proposed(Proposal {
+                candidate: c,
+                offset,
+            }));
         }
     }
 
@@ -934,10 +1115,22 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// `d` with a protocol position.
     fn local_doc(&mut self, d: &NativeDoc) -> LocalDoc {
-        let known = self.state.docs.get(&d.id).and_then(|s| s.local.position.as_ref());
-        let listed = self.state.manifest.as_ref().and_then(|m| m.documents.iter().find(|s| s.id == d.id));
+        let known = self
+            .state
+            .docs
+            .get(&d.id)
+            .and_then(|s| s.local.position.as_ref());
+        let listed = self
+            .state
+            .manifest
+            .as_ref()
+            .and_then(|m| m.documents.iter().find(|s| s.id == d.id));
         let old = listed.is_some_and(|s| s.file != d.version);
-        let version = if old { whole_version(&self.dir, &d.id, &d.version) } else { d.version.clone() };
+        let version = if old {
+            whole_version(&self.dir, &d.id, &d.version)
+        } else {
+            d.version.clone()
+        };
         let server = listed.map(|s| &s.state.position);
         let position = match (d.status, d.offset) {
             // The library is behind a position already known in the new version: its page is
@@ -947,9 +1140,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             {
                 known.cloned()
             }
-            (LocalStatus::Reading, Some(offset)) => {
-                self.positions.to_protocol(&d.id, &version, offset, known, server)
-            }
+            (LocalStatus::Reading, Some(offset)) => self
+                .positions
+                .to_protocol(&d.id, &version, offset, known, server),
             _ => None,
         };
         self.versions.insert(d.id.clone(), version);
@@ -1001,8 +1194,12 @@ fn describe(updates: &[Update]) -> String {
 
 /// The version of the file of `id` whose name starts with `start`: the sha256 of its content.
 fn whole_version(dir: &Path, id: &str, start: &str) -> String {
-    let hash = fs::read(dir.join(file_name(id, start)))
-        .map(|bytes| Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>());
+    let hash = fs::read(dir.join(file_name(id, start))).map(|bytes| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect::<String>()
+    });
     match hash {
         Ok(h) if h.starts_with(start) => h,
         _ => start.to_string(),
@@ -1036,7 +1233,13 @@ struct Ask {
 
 impl Ask {
     fn full(manual: bool, may_ask_wifi: bool) -> Ask {
-        Ask { manual, may_ask_wifi, sleep: None, light: false, expired: false }
+        Ask {
+            manual,
+            may_ask_wifi,
+            sleep: None,
+            light: false,
+            expired: false,
+        }
     }
 }
 
@@ -1113,14 +1316,14 @@ mod tests {
     use super::*;
     use crate::library::{Library, METADATA_FILENAME, READING_STATES_DIRNAME};
     use crate::metadata::{ReaderInfo, SimpleStatus};
-    use crate::reader_hub::adapters::plato;
-    use crate::settings::{ImportSettings, LibraryMode};
-    use crate::reader_hub::domain::fixtures::*;
     use crate::reader_hub::adapters::package::tests::{good_files, package};
+    use crate::reader_hub::adapters::plato;
+    use crate::reader_hub::domain::fixtures::*;
     use crate::reader_hub::domain::ports::{Downloaded, HubError};
-    use sha2::Digest;
     use crate::reader_hub::domain::queue::{record_local, record_save};
     use crate::reader_hub::domain::types::{Batch, ClientState, Kind, LocalStatus, SaveResult};
+    use crate::settings::{ImportSettings, LibraryMode};
+    use sha2::Digest;
     use std::collections::{BTreeSet, VecDeque};
     use std::fs;
     use std::io;
@@ -1166,7 +1369,10 @@ mod tests {
         fn fetch(&self, version: &str, dest: &Path) -> Result<(), HubError> {
             pass_gate(&self.fetch_gate);
             let pass = self.sent.lock().unwrap().len();
-            self.fetched.lock().unwrap().push((pass, version.to_string()));
+            self.fetched
+                .lock()
+                .unwrap()
+                .push((pass, version.to_string()));
             if self.cut.lock().unwrap().remove(version) {
                 fs::write(dest, "half").unwrap();
                 return Err(HubError::Unreachable);
@@ -1191,12 +1397,23 @@ mod tests {
             self.latest.lock().unwrap().pop_front().unwrap_or(Ok(None))
         }
 
-        fn download(&self, _: &Offer, dest: &Path, progress: &mut dyn FnMut(u64)) -> Result<Downloaded, UpdateError> {
+        fn download(
+            &self,
+            _: &Offer,
+            dest: &Path,
+            progress: &mut dyn FnMut(u64),
+        ) -> Result<Downloaded, UpdateError> {
             let bytes = self.package.lock().unwrap().clone();
             fs::write(dest, &bytes).unwrap();
             progress(bytes.len() as u64);
-            let sha256 = sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-            Ok(Downloaded { size: bytes.len() as u64, sha256 })
+            let sha256 = sha2::Sha256::digest(&bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect();
+            Ok(Downloaded {
+                size: bytes.len() as u64,
+                sha256,
+            })
         }
     }
 
@@ -1225,8 +1442,18 @@ mod tests {
     }
 
     /// `every`: the download progress interval.
-    fn rig_every(name: &str, state: ClientState, wait: Duration, hub: FakeHub, every: Duration) -> Rig {
-        let timing = Timing { wifi_wait: wait, progress_every: every, ..Timing::default() };
+    fn rig_every(
+        name: &str,
+        state: ClientState,
+        wait: Duration,
+        hub: FakeHub,
+        every: Duration,
+    ) -> Rig {
+        let timing = Timing {
+            wifi_wait: wait,
+            progress_every: every,
+            ..Timing::default()
+        };
         rig_timing(name, state, hub, timing)
     }
 
@@ -1234,7 +1461,13 @@ mod tests {
         rig_updates(name, state, hub, FakeFirmware::default(), timing)
     }
 
-    fn rig_updates(name: &str, state: ClientState, hub: FakeHub, firmware: FakeFirmware, timing: Timing) -> Rig {
+    fn rig_updates(
+        name: &str,
+        state: ClientState,
+        hub: FakeHub,
+        firmware: FakeFirmware,
+        timing: Timing,
+    ) -> Rig {
         rig_hooked(name, state, hub, firmware, timing, |_, _| {})
     }
 
@@ -1366,23 +1599,47 @@ mod tests {
         };
         let (offset, pages) = p.to_native("d1", "v1", &server).unwrap();
         assert_eq!(pages, EpubDocument::new(ARTICLE).unwrap().pages_count());
-        assert_eq!(p.to_protocol("d1", "v1", offset, None, None), Some(server.clone()));
+        assert_eq!(
+            p.to_protocol("d1", "v1", offset, None, None),
+            Some(server.clone())
+        );
 
         // Nothing memoized (after a restart): Plato still at the server's position reports it.
         let mut fresh = Positions {
             dir: dir.to_path_buf(),
             memo: HashMap::new(),
         };
-        assert_eq!(fresh.to_protocol("d1", "v1", offset, None, Some(&server)), Some(server.clone()));
-        let other = Position { file: "v0".into(), ..server };
-        assert_ne!(fresh.to_protocol("d1", "v1", offset + 1, None, Some(&other)), Some(other));
+        assert_eq!(
+            fresh.to_protocol("d1", "v1", offset, None, Some(&server)),
+            Some(server.clone())
+        );
+        let other = Position {
+            file: "v0".into(),
+            ..server
+        };
+        assert_ne!(
+            fresh.to_protocol("d1", "v1", offset + 1, None, Some(&other)),
+            Some(other)
+        );
     }
 
     const WIFI_WAIT: Duration = Duration::from_secs(45);
-    const AUTO: Command = Command::Sync { manual: false, may_ask_wifi: true };
-    const MANUAL: Command = Command::Sync { manual: true, may_ask_wifi: true };
-    const AUTO_NO_WIFI: Command = Command::Sync { manual: false, may_ask_wifi: false };
-    const MANUAL_WIFI_OFF: Command = Command::Sync { manual: true, may_ask_wifi: false };
+    const AUTO: Command = Command::Sync {
+        manual: false,
+        may_ask_wifi: true,
+    };
+    const MANUAL: Command = Command::Sync {
+        manual: true,
+        may_ask_wifi: true,
+    };
+    const AUTO_NO_WIFI: Command = Command::Sync {
+        manual: false,
+        may_ask_wifi: false,
+    };
+    const MANUAL_WIFI_OFF: Command = Command::Sync {
+        manual: true,
+        may_ask_wifi: false,
+    };
     const NET_UP: Command = Command::NetUp { may_ask_wifi: true };
 
     /// The hub answers "no network" first.
@@ -1393,7 +1650,10 @@ mod tests {
     fn offline_hub_n(n: usize) -> FakeHub {
         let hub = FakeHub::default();
         for _ in 0..n {
-            hub.replies.lock().unwrap().push_back(Err(HubError::NoNetwork));
+            hub.replies
+                .lock()
+                .unwrap()
+                .push_back(Err(HubError::NoNetwork));
         }
         hub
     }
@@ -1444,7 +1704,10 @@ mod tests {
         r.send(AUTO);
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap()[0].held.len(), 2);
-        assert_eq!(statuses(&notices), vec![StatusLine::Syncing(None), synced()]);
+        assert_eq!(
+            statuses(&notices),
+            vec![StatusLine::Syncing(None), synced()]
+        );
     }
 
     /// A client holding doc "d" with one finished-reading update queued.
@@ -1457,8 +1720,14 @@ mod tests {
     #[test]
     fn status_line_is_french() {
         assert_eq!(StatusLine::Syncing(None).to_string(), "Synchronisation…");
-        assert_eq!(StatusLine::Syncing(Some(14)).to_string(), "Synchronisation… 14 s");
-        assert_eq!(StatusLine::Connecting(None).to_string(), "Connexion au Wi-Fi…");
+        assert_eq!(
+            StatusLine::Syncing(Some(14)).to_string(),
+            "Synchronisation… 14 s"
+        );
+        assert_eq!(
+            StatusLine::Connecting(None).to_string(),
+            "Connexion au Wi-Fi…"
+        );
         assert_eq!(
             StatusLine::Connecting(Some(12)).to_string(),
             "Connexion au Wi-Fi… 12 s"
@@ -1472,8 +1741,14 @@ mod tests {
             "Hors ligne · 3 en attente"
         );
         assert_eq!(StatusLine::Paused(3).to_string(), "En pause · 3 en attente");
-        assert_eq!(StatusLine::WifiOff(3).to_string(), "Wi-Fi éteint · 3 en attente");
-        assert_eq!(StatusLine::Interrupted(3).to_string(), "Interrompue · 3 en attente");
+        assert_eq!(
+            StatusLine::WifiOff(3).to_string(),
+            "Wi-Fi éteint · 3 en attente"
+        );
+        assert_eq!(
+            StatusLine::Interrupted(3).to_string(),
+            "Interrompue · 3 en attente"
+        );
         assert_eq!(StatusLine::Unreachable.to_string(), "Serveur injoignable");
         assert_eq!(
             StatusLine::SaveRefused("Lien non pris en charge".into()).to_string(),
@@ -1485,7 +1760,10 @@ mod tests {
             "Téléchargement 3/12"
         );
         // The Libra Colour shows 21 characters of the bottom bar's label in full and cuts 24.
-        assert_eq!(StatusLine::UpdateDownloading(100).to_string(), "Télécharg. màj 100 %");
+        assert_eq!(
+            StatusLine::UpdateDownloading(100).to_string(),
+            "Télécharg. màj 100 %"
+        );
         assert_eq!(StatusLine::UpdatePreparing.to_string(), "Vérification màj…");
         assert_eq!(StatusLine::UpdateRestarting.to_string(), "Redémarrage màj…");
         assert_eq!(file_name("d1", "0123456789abcdef"), "d1-0123456789ab.epub");
@@ -1523,7 +1801,12 @@ mod tests {
         );
         assert_eq!(
             statuses(&notices),
-            vec![StatusLine::Syncing(None), downloading(0, 2), downloading(2, 2), synced()]
+            vec![
+                StatusLine::Syncing(None),
+                downloading(0, 2),
+                downloading(2, 2),
+                synced()
+            ]
         );
         assert!(!asked_wifi(&notices));
     }
@@ -1569,7 +1852,10 @@ mod tests {
         assert_eq!(sent[2].saves, sent[0].saves[1..]);
         assert_eq!(
             state.pending_links,
-            BTreeMap::from([("https://b.example/".to_string(), sent[2].saves[0].id.clone())])
+            BTreeMap::from([(
+                "https://b.example/".to_string(),
+                sent[2].saves[0].id.clone()
+            )])
         );
         assert!(
             state.manifest.unwrap().saves.is_empty(),
@@ -1634,13 +1920,23 @@ mod tests {
 
     #[test]
     fn worker_gives_up_without_network() {
-        let r = rig("offline", queued(), Duration::from_millis(20), offline_hub());
+        let r = rig(
+            "offline",
+            queued(),
+            Duration::from_millis(20),
+            offline_hub(),
+        );
         // Ignored: no wait is running.
         r.send(NET_UP);
         r.send(AUTO);
         // The sender stays alive: only the bounded wait can end the pass.
         let mut notices = vec![];
-        while notices.last() != Some(&Notice::WantWifi { on: false, manual: false }) {
+        while notices.last()
+            != Some(&Notice::WantWifi {
+                on: false,
+                manual: false,
+            })
+        {
             let n = r.notices.recv_timeout(Duration::from_secs(5));
             notices.push(n.expect("the Wi-Fi wait is bounded"));
         }
@@ -1648,10 +1944,16 @@ mod tests {
             notices,
             vec![
                 Notice::Status(StatusLine::Syncing(None)),
-                Notice::WantWifi { on: true, manual: false },
+                Notice::WantWifi {
+                    on: true,
+                    manual: false
+                },
                 Notice::Status(StatusLine::Connecting(None)),
                 Notice::Status(StatusLine::Paused(1)),
-                Notice::WantWifi { on: false, manual: false },
+                Notice::WantWifi {
+                    on: false,
+                    manual: false
+                },
             ]
         );
         let (rest, state, hub, _dir) = r.finish();
@@ -1667,8 +1969,20 @@ mod tests {
         r.send(NET_UP);
         let (notices, state, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
-        assert_eq!(notices[1], Notice::WantWifi { on: true, manual: false });
-        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: false }));
+        assert_eq!(
+            notices[1],
+            Notice::WantWifi {
+                on: true,
+                manual: false
+            }
+        );
+        assert_eq!(
+            notices.last(),
+            Some(&Notice::WantWifi {
+                on: false,
+                manual: false
+            })
+        );
         assert_eq!(
             statuses(&notices),
             vec![
@@ -1698,7 +2012,10 @@ mod tests {
     /// Waits until `status` is published.
     fn wait_for(r: &Rig, status: StatusLine) {
         loop {
-            let n = r.notices.recv_timeout(Duration::from_secs(5)).expect("a status");
+            let n = r
+                .notices
+                .recv_timeout(Duration::from_secs(5))
+                .expect("a status");
             if statuses(&[n]) == [status.clone()] {
                 return;
             }
@@ -1750,7 +2067,9 @@ mod tests {
         let r = rig("mode-in-wait", queued(), WIFI_WAIT, offline_hub_n(2));
         r.send(AUTO);
         wait_for(&r, StatusLine::Connecting(None));
-        r.send(Command::ModeChanged { may_ask_wifi: false });
+        r.send(Command::ModeChanged {
+            may_ask_wifi: false,
+        });
         r.send(AUTO_NO_WIFI);
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
@@ -1758,7 +2077,10 @@ mod tests {
             notices,
             vec![
                 Notice::Status(StatusLine::WifiOff(1)),
-                Notice::WantWifi { on: false, manual: false },
+                Notice::WantWifi {
+                    on: false,
+                    manual: false
+                },
                 Notice::Status(StatusLine::Syncing(None)),
                 Notice::Status(StatusLine::WifiOff(1)),
             ]
@@ -1775,7 +2097,12 @@ mod tests {
 
     #[test]
     fn manual_offline_shows_offline_and_pauses() {
-        let r = rig("manual-offline", queued(), Duration::from_millis(20), offline_hub_n(2));
+        let r = rig(
+            "manual-offline",
+            queued(),
+            Duration::from_millis(20),
+            offline_hub_n(2),
+        );
         r.send(MANUAL);
         wait_for(&r, StatusLine::Offline(1));
         r.send(AUTO);
@@ -1789,11 +2116,18 @@ mod tests {
 
     #[test]
     fn manual_offline_with_wifi_off_does_not_pause() {
-        let r = rig("manual-offline-off", queued(), Duration::from_millis(20), offline_hub_n(2));
+        let r = rig(
+            "manual-offline-off",
+            queued(),
+            Duration::from_millis(20),
+            offline_hub_n(2),
+        );
         r.send(MANUAL_WIFI_OFF);
         wait_for(&r, StatusLine::Offline(1));
         // No pause to lift: a radio connected meanwhile starts no sync.
-        r.send(Command::NetUp { may_ask_wifi: false });
+        r.send(Command::NetUp {
+            may_ask_wifi: false,
+        });
         r.send(AUTO_NO_WIFI);
         wait_for(&r, StatusLine::WifiOff(1));
         let (notices, _, hub, _dir) = r.finish();
@@ -1803,18 +2137,28 @@ mod tests {
 
     #[test]
     fn net_up_lifting_a_pause_follows_the_position() {
-        let r = rig("netup-off", queued(), Duration::from_millis(20), offline_hub_n(2));
+        let r = rig(
+            "netup-off",
+            queued(),
+            Duration::from_millis(20),
+            offline_hub_n(2),
+        );
         r.send(AUTO);
         wait_for(&r, StatusLine::Paused(1));
         // The radio got connected, then the position went to Off before the worker saw it.
-        r.send(Command::NetUp { may_ask_wifi: false });
+        r.send(Command::NetUp {
+            may_ask_wifi: false,
+        });
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
         // The first pass's end, then a pass that doesn't ask for Wi-Fi.
         assert_eq!(
             notices,
             vec![
-                Notice::WantWifi { on: false, manual: false },
+                Notice::WantWifi {
+                    on: false,
+                    manual: false
+                },
                 Notice::Status(StatusLine::Syncing(None)),
                 Notice::Status(StatusLine::WifiOff(1)),
             ]
@@ -1824,7 +2168,9 @@ mod tests {
     #[test]
     fn mode_change_lifts_pause() {
         let r = paused("mode");
-        r.send(Command::ModeChanged { may_ask_wifi: false });
+        r.send(Command::ModeChanged {
+            may_ask_wifi: false,
+        });
         wait_for(&r, StatusLine::WifiOff(1));
         assert_eq!(sent(&r), 1);
         r.send(Command::ModeChanged { may_ask_wifi: true });
@@ -1834,20 +2180,34 @@ mod tests {
 
     #[test]
     fn mode_change_to_off_replaces_the_pause() {
-        let r = rig("mode-empty", ClientState::default(), Duration::from_millis(20), offline_hub());
+        let r = rig(
+            "mode-empty",
+            ClientState::default(),
+            Duration::from_millis(20),
+            offline_hub(),
+        );
         r.send(AUTO);
         wait_for(&r, StatusLine::Paused(0));
         // Nothing queued: still no « En pause », so the menu reads « Synchroniser ».
-        r.send(Command::ModeChanged { may_ask_wifi: false });
+        r.send(Command::ModeChanged {
+            may_ask_wifi: false,
+        });
         let (notices, ..) = r.finish();
         assert_eq!(statuses(&notices).last(), Some(&StatusLine::WifiOff(0)));
     }
 
     #[test]
     fn mode_change_to_off_keeps_a_sync_time() {
-        let r = rig("mode-synced", ClientState::default(), WIFI_WAIT, FakeHub::default());
+        let r = rig(
+            "mode-synced",
+            ClientState::default(),
+            WIFI_WAIT,
+            FakeHub::default(),
+        );
         r.send(AUTO);
-        r.send(Command::ModeChanged { may_ask_wifi: false });
+        r.send(Command::ModeChanged {
+            may_ask_wifi: false,
+        });
         let (notices, ..) = r.finish();
         assert_eq!(statuses(&notices).last(), Some(&synced()));
     }
@@ -1855,7 +2215,10 @@ mod tests {
     #[test]
     fn unreachable_does_not_pause() {
         let hub = FakeHub::default();
-        hub.replies.lock().unwrap().push_back(Err(HubError::Unreachable));
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::Unreachable));
         let r = rig("unreachable-pause", queued(), WIFI_WAIT, hub);
         r.send(AUTO);
         r.send(AUTO);
@@ -1874,7 +2237,10 @@ mod tests {
     #[test]
     fn server_error_does_not_ask_wifi() {
         let hub = FakeHub::default();
-        hub.replies.lock().unwrap().push_back(Err(HubError::Unreachable));
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::Unreachable));
         let r = rig("server-error", queued(), WIFI_WAIT, hub);
         r.send(AUTO);
         let (notices, ..) = r.finish();
@@ -1891,8 +2257,20 @@ mod tests {
         r.send(MANUAL);
         r.send(NET_UP);
         let (notices, ..) = r.finish();
-        assert_eq!(notices[1], Notice::WantWifi { on: true, manual: true });
-        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: true }));
+        assert_eq!(
+            notices[1],
+            Notice::WantWifi {
+                on: true,
+                manual: true
+            }
+        );
+        assert_eq!(
+            notices.last(),
+            Some(&Notice::WantWifi {
+                on: false,
+                manual: true
+            })
+        );
     }
 
     #[test]
@@ -1907,11 +2285,20 @@ mod tests {
         assert_eq!(
             notices,
             vec![
-                Notice::WantWifi { on: false, manual: false },
-                Notice::WantWifi { on: true, manual: true },
+                Notice::WantWifi {
+                    on: false,
+                    manual: false
+                },
+                Notice::WantWifi {
+                    on: true,
+                    manual: true
+                },
                 Notice::Status(StatusLine::Offline(1)),
                 Notice::ManualDone(StatusLine::Offline(1)),
-                Notice::WantWifi { on: false, manual: true },
+                Notice::WantWifi {
+                    on: false,
+                    manual: true
+                },
             ]
         );
     }
@@ -1931,7 +2318,13 @@ mod tests {
                 StatusLine::Unreachable
             ]
         );
-        assert_eq!(notices.last(), Some(&Notice::WantWifi { on: false, manual: false }));
+        assert_eq!(
+            notices.last(),
+            Some(&Notice::WantWifi {
+                on: false,
+                manual: false
+            })
+        );
     }
 
     #[test]
@@ -1951,7 +2344,10 @@ mod tests {
         let plans = plans(&notices);
         assert!(plans[0].apply_status.iter().all(|(id, _)| id != "d2"));
         assert!(plans[0].apply_position.iter().all(|(id, ..)| id != "d2"));
-        assert_eq!(plans[1].apply_status, vec![("d2".into(), LocalStatus::Reading)]);
+        assert_eq!(
+            plans[1].apply_status,
+            vec![("d2".into(), LocalStatus::Reading)]
+        );
         assert_eq!(
             fs::read_to_string(dir.join("d2-v2.epub")).unwrap(),
             "epub v2"
@@ -1978,7 +2374,12 @@ mod tests {
         // Failures count as done.
         assert_eq!(
             statuses(&notices),
-            vec![StatusLine::Syncing(None), downloading(0, 2), downloading(2, 2), synced()]
+            vec![
+                StatusLine::Syncing(None),
+                downloading(0, 2),
+                downloading(2, 2),
+                synced()
+            ]
         );
     }
 
@@ -1990,7 +2391,10 @@ mod tests {
 
     fn gated() -> (FakeHub, Receiver<()>, Sender<()>) {
         let (gate, entered, release) = gate();
-        let hub = FakeHub { gate: Some(gate), ..FakeHub::default() };
+        let hub = FakeHub {
+            gate: Some(gate),
+            ..FakeHub::default()
+        };
         (hub, entered, release)
     }
 
@@ -2023,7 +2427,10 @@ mod tests {
         let mut s = reading();
         s.docs.get_mut("d").unwrap().last_write_id = "w0".into();
         // Holds d's file: not downloaded again.
-        s.manifest = Some(manifest(vec![doc("d", server_state(1, "reading", 0.1, 3, "w0"))]));
+        s.manifest = Some(manifest(vec![doc(
+            "d",
+            server_state(1, "reading", 0.1, 3, "w0"),
+        )]));
         let r = rig("snapshot", s, WIFI_WAIT, hub);
         fs::copy(ARTICLE, r.dir.join("d-v1.epub")).unwrap();
         r.send(snapshot_of(native(LocalStatus::Reading, Some(900))));
@@ -2090,12 +2497,18 @@ mod tests {
     fn moved_elsewhere(received: Position) -> Reply {
         let mut moved = server_state(1, "reading", 0.0, 4, "other");
         moved.position = received;
-        manifest(vec![doc("d", moved), doc("e", server_state(1, "unread", 0.0, 0, ""))])
+        manifest(vec![
+            doc("d", moved),
+            doc("e", server_state(1, "unread", 0.0, 0, "")),
+        ])
     }
 
     /// A rig holding "d" (`ARTICLE`), whose hub answers each `replies` in turn.
     fn rig_holding_d(name: &str, state: ClientState, hub: FakeHub, replies: &[Reply]) -> Rig {
-        hub.replies.lock().unwrap().extend(replies.iter().cloned().map(Ok));
+        hub.replies
+            .lock()
+            .unwrap()
+            .extend(replies.iter().cloned().map(Ok));
         let r = rig(name, state, WIFI_WAIT, hub);
         fs::copy(ARTICLE, r.dir.join("d-v1.epub")).unwrap();
         r
@@ -2116,7 +2529,10 @@ mod tests {
     /// Collects notices up to the proposal.
     fn wait_proposal(r: &Rig, seen: &mut Vec<Notice>) -> Proposal {
         loop {
-            let n = r.notices.recv_timeout(Duration::from_secs(5)).expect("a proposal");
+            let n = r
+                .notices
+                .recv_timeout(Duration::from_secs(5))
+                .expect("a proposal");
             seen.push(n.clone());
             if let Notice::Proposed(p) = n {
                 return p;
@@ -2131,11 +2547,19 @@ mod tests {
     #[test]
     fn manual_sync_proposes_before_downloading() {
         let received = pos(0.5);
-        let r = rig_holding_d("propose", reading(), FakeHub::default(), &[moved_elsewhere(received.clone())]);
+        let r = rig_holding_d(
+            "propose",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(received.clone())],
+        );
         open_d(&r);
         r.send(MANUAL);
         let (notices, ..) = r.finish();
-        let at = notices.iter().position(|n| matches!(n, Notice::Proposed(_))).expect("a proposal");
+        let at = notices
+            .iter()
+            .position(|n| matches!(n, Notice::Proposed(_)))
+            .expect("a proposal");
         let download = notices
             .iter()
             .position(|n| matches!(n, Notice::Status(StatusLine::Downloading { .. })))
@@ -2157,7 +2581,12 @@ mod tests {
 
     #[test]
     fn auto_sync_never_proposes() {
-        let r = rig_holding_d("propose-auto", reading(), FakeHub::default(), &[moved_elsewhere(pos(0.5))]);
+        let r = rig_holding_d(
+            "propose-auto",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.5))],
+        );
         open_d(&r);
         r.send(AUTO);
         let (notices, ..) = r.finish();
@@ -2166,8 +2595,16 @@ mod tests {
 
     #[test]
     fn unreadable_position_is_not_proposed() {
-        let received = Position { format: 2, ..pos(0.5) };
-        let r = rig_holding_d("propose-format", reading(), FakeHub::default(), &[moved_elsewhere(received)]);
+        let received = Position {
+            format: 2,
+            ..pos(0.5)
+        };
+        let r = rig_holding_d(
+            "propose-format",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(received)],
+        );
         open_d(&r);
         r.send(MANUAL);
         let (notices, state, ..) = r.finish();
@@ -2177,9 +2614,18 @@ mod tests {
 
     #[test]
     fn proposing_does_not_move_the_current_page() {
-        let local = Position { fraction: 0.4321, approximate: false, ..pos(0.0) };
+        let local = Position {
+            fraction: 0.4321,
+            approximate: false,
+            ..pos(0.0)
+        };
         let offset = offset_of(&local);
-        let r = rig_holding_d("propose-still", read_at(local), FakeHub::default(), &[moved_elsewhere(pos(0.7))]);
+        let r = rig_holding_d(
+            "propose-still",
+            read_at(local),
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.7))],
+        );
         open_d(&r);
         r.send(MANUAL);
         wait_proposal(&r, &mut vec![]);
@@ -2193,7 +2639,12 @@ mod tests {
         // From a device that isn't a Kobo: not the fraction this page converts to.
         let local = pos(0.47);
         let offset = offset_of(&local);
-        let r = rig_holding_d("restart-before", read_at(local), FakeHub::default(), &[moved_elsewhere(pos(0.2))]);
+        let r = rig_holding_d(
+            "restart-before",
+            read_at(local),
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.2))],
+        );
         open_d(&r);
         r.send(MANUAL);
         wait_proposal(&r, &mut vec![]);
@@ -2210,7 +2661,12 @@ mod tests {
         let local = pos(0.1);
         let received = pos(0.5);
         let reply = moved_elsewhere(received.clone());
-        let r = rig_holding_d("close-request", read_at(local.clone()), hub, &[reply.clone(), reply]);
+        let r = rig_holding_d(
+            "close-request",
+            read_at(local.clone()),
+            hub,
+            &[reply.clone(), reply],
+        );
         open_d(&r);
         r.send(AUTO);
         entered.recv().unwrap();
@@ -2223,8 +2679,16 @@ mod tests {
 
         let plans = plans(&notices);
         assert_eq!(plans.len(), 2);
-        assert!(plans[0].apply_position.iter().all(|(id, ..)| id != "d"), "{:?}", plans[0]);
-        assert!(plans[0].apply_status.iter().all(|(id, _)| id != "d"), "{:?}", plans[0]);
+        assert!(
+            plans[0].apply_position.iter().all(|(id, ..)| id != "d"),
+            "{:?}",
+            plans[0]
+        );
+        assert!(
+            plans[0].apply_status.iter().all(|(id, _)| id != "d"),
+            "{:?}",
+            plans[0]
+        );
         assert!(hub.sent.lock().unwrap()[1].updates.is_empty());
         assert!(plans[1]
             .apply_position
@@ -2237,8 +2701,17 @@ mod tests {
     fn book_closed_during_downloads_stays_deferred() {
         let (request, requested, release_request) = gate();
         let (fetch, fetching, release_fetch) = gate();
-        let hub = FakeHub { gate: Some(request), fetch_gate: Some(fetch), ..FakeHub::default() };
-        let r = rig_holding_d("close-download", reading(), hub, &[moved_elsewhere(pos(0.5))]);
+        let hub = FakeHub {
+            gate: Some(request),
+            fetch_gate: Some(fetch),
+            ..FakeHub::default()
+        };
+        let r = rig_holding_d(
+            "close-download",
+            reading(),
+            hub,
+            &[moved_elsewhere(pos(0.5))],
+        );
         r.send(AUTO);
         requested.recv().unwrap();
         // Opened once the batch is sent: only the reading made as the reply arrives sees it.
@@ -2251,25 +2724,44 @@ mod tests {
         let (notices, state, ..) = r.finish();
 
         let plan = &plans(&notices)[0];
-        assert!(plan.apply_position.iter().all(|(id, ..)| id != "d"), "{plan:?}");
-        assert!(plan.apply_status.iter().all(|(id, _)| id != "d"), "{plan:?}");
+        assert!(
+            plan.apply_position.iter().all(|(id, ..)| id != "d"),
+            "{plan:?}"
+        );
+        assert!(
+            plan.apply_status.iter().all(|(id, _)| id != "d"),
+            "{plan:?}"
+        );
         assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 3);
     }
 
     #[test]
     fn book_closed_during_the_request_keeps_the_page_read_over_a_new_version() {
         let (hub, entered, release) = gated();
-        let mut newer = moved_elsewhere(Position { file: "v2".into(), ..pos(0.2) });
+        let mut newer = moved_elsewhere(Position {
+            file: "v2".into(),
+            ..pos(0.2)
+        });
         newer.documents.truncate(1);
         newer.documents[0].file = "v2".into();
-        hub.replies.lock().unwrap().extend([Ok(newer.clone()), Ok(newer)]);
+        hub.replies
+            .lock()
+            .unwrap()
+            .extend([Ok(newer.clone()), Ok(newer)]);
         // What `plato::apply` does with a closed book once its new version is on disk.
         let replace = |n: &Notice, library: &Path| {
             if matches!(n, Notice::Applied(..)) && library.join("d-v2.epub").exists() {
                 let _ = fs::remove_file(library.join("d-v1.epub"));
             }
         };
-        let r = rig_hooked("close-new-version", read_at(pos(0.3)), hub, FakeFirmware::default(), Timing::default(), replace);
+        let r = rig_hooked(
+            "close-new-version",
+            read_at(pos(0.3)),
+            hub,
+            FakeFirmware::default(),
+            Timing::default(),
+            replace,
+        );
         fs::copy(ARTICLE, r.dir.join("d-v1.epub")).unwrap();
         open_d(&r);
         r.send(AUTO);
@@ -2292,12 +2784,18 @@ mod tests {
 
     /// The version of `ARTICLE`, as reader-hub names it: the sha256 of the file.
     fn article_version() -> String {
-        sha2::Sha256::digest(fs::read(ARTICLE).unwrap()).iter().map(|b| format!("{b:02x}")).collect()
+        sha2::Sha256::digest(fs::read(ARTICLE).unwrap())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
     }
 
     /// The protocol position of `offset` in `ARTICLE`, as version `version`.
     fn position_in(version: &str, offset: usize) -> Position {
-        Position { file: version.into(), ..article_at(offset) }
+        Position {
+            file: version.into(),
+            ..article_at(offset)
+        }
     }
 
     /// Doc "d" as reader-hub lists it in version `file`, its position `position`.
@@ -2329,7 +2827,12 @@ mod tests {
             let r = rig(name, state, WIFI_WAIT, hub);
             fs::copy(ARTICLE, r.dir.join(file_name("d", &v1))).unwrap();
             let lib = Library::new(&r.dir, LibraryMode::Database).unwrap();
-            let mut p = Plato { lib, manifest: known.clone(), applied: 0, v1 };
+            let mut p = Plato {
+                lib,
+                manifest: known.clone(),
+                applied: 0,
+                v1,
+            };
             p.apply(&NativePlan::default(), known, false);
             p.read(&pos(0.1));
             (r, p)
@@ -2358,11 +2861,17 @@ mod tests {
         }
 
         fn read(&mut self, at: &Position) {
-            self.set_reader(ReaderInfo { current_page: offset_of(at), ..ReaderInfo::default() });
+            self.set_reader(ReaderInfo {
+                current_page: offset_of(at),
+                ..ReaderInfo::default()
+            });
         }
 
         fn snapshot(&self) -> Command {
-            Command::Snapshot { docs: plato::local_docs(&self.lib, &self.manifest), applied: self.applied }
+            Command::Snapshot {
+                docs: plato::local_docs(&self.lib, &self.manifest),
+                applied: self.applied,
+            }
         }
 
         /// A pass answered by `reply`, the library applying it; returns the batch sent.
@@ -2376,7 +2885,11 @@ mod tests {
             r.send(self.snapshot());
             r.send(MANUAL);
             loop {
-                match r.notices.recv_timeout(Duration::from_secs(5)).expect("a reply applied") {
+                match r
+                    .notices
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("a reply applied")
+                {
                     // The ticker would keep the wait alive forever.
                     Notice::Status(StatusLine::Unreachable) => panic!("unreachable"),
                     Notice::Proposed(p) => panic!("proposed: {p:?}"),
@@ -2401,12 +2914,23 @@ mod tests {
         let (hub, entered, release) = gated();
         let (r, mut p) = Plato::rig("snapshot-older", hub);
         let there = position_in(&p.v1, offset_of(&pos(0.7)));
-        r.hub.replies.lock().unwrap().push_back(Ok(listed(&p.v1, 4, "other", there.clone())));
+        r.hub
+            .replies
+            .lock()
+            .unwrap()
+            .push_back(Ok(listed(&p.v1, 4, "other", there.clone())));
         r.send(AUTO);
         entered.recv().unwrap();
         r.send(p.snapshot());
-        r.send(Command::Sleep { seq: 1, may_ask_wifi: false });
-        r.hub.replies.lock().unwrap().push_back(Ok(listed(&p.v1, 4, "other", there)));
+        r.send(Command::Sleep {
+            seq: 1,
+            may_ask_wifi: false,
+        });
+        r.hub
+            .replies
+            .lock()
+            .unwrap()
+            .push_back(Ok(listed(&p.v1, 4, "other", there)));
         release.send(()).unwrap();
         entered.recv().unwrap();
         assert_eq!(r.hub.sent.lock().unwrap()[1].updates, []);
@@ -2415,7 +2939,9 @@ mod tests {
 
         for _ in 0..2 {
             let (plan, manifest) = loop {
-                if let Notice::Applied(plan, manifest) = r.notices.recv_timeout(Duration::from_secs(5)).unwrap() {
+                if let Notice::Applied(plan, manifest) =
+                    r.notices.recv_timeout(Duration::from_secs(5)).unwrap()
+                {
                     break (plan, manifest);
                 }
             };
@@ -2449,7 +2975,9 @@ mod tests {
         r.send(p.snapshot());
         r.send(MANUAL);
         let sent = loop {
-            if let Notice::Applied(plan, manifest) = r.notices.recv_timeout(Duration::from_secs(5)).unwrap() {
+            if let Notice::Applied(plan, manifest) =
+                r.notices.recv_timeout(Duration::from_secs(5)).unwrap()
+            {
                 p.apply(&plan, manifest, true);
                 break r.hub.sent.lock().unwrap().last().unwrap().clone();
             }
@@ -2483,7 +3011,14 @@ mod tests {
         for _ in 0..3 {
             assert!(p.sync(&r, foreign.clone(), true).updates.is_empty());
         }
-        assert_eq!(r.store.lock().unwrap().docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+        assert_eq!(
+            r.store.lock().unwrap().docs["d"]
+                .adopted
+                .as_ref()
+                .unwrap()
+                .position_rev,
+            3
+        );
 
         // A page turned, then acknowledged: reader-hub converted it, and it is adopted.
         p.read(&pos(0.6));
@@ -2496,8 +3031,18 @@ mod tests {
             .expect("a page queued");
         let translated = position_in("v2", offset_of(&pos(0.6)) + 1);
         let ack = listed("v2", 5, &write, translated.clone());
-        assert_eq!(positions(&p.sync(&r, ack.clone(), true)), [Some(position_in(&v1, offset_of(&pos(0.6))))]);
-        assert_eq!(r.store.lock().unwrap().docs["d"].adopted.as_ref().unwrap().position, translated);
+        assert_eq!(
+            positions(&p.sync(&r, ack.clone(), true)),
+            [Some(position_in(&v1, offset_of(&pos(0.6))))]
+        );
+        assert_eq!(
+            r.store.lock().unwrap().docs["d"]
+                .adopted
+                .as_ref()
+                .unwrap()
+                .position,
+            translated
+        );
         assert!(p.sync(&r, ack, true).updates.is_empty());
     }
 
@@ -2513,7 +3058,12 @@ mod tests {
         d.local.position = Some(known.clone());
         state.manifest = Some(listed("v2", 3, "w0", known.clone()));
         p.manifest = state.manifest.clone().unwrap();
-        let r = rig("old-known-newer-after", state, WIFI_WAIT, FakeHub::default());
+        let r = rig(
+            "old-known-newer-after",
+            state,
+            WIFI_WAIT,
+            FakeHub::default(),
+        );
         fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
         r.send(p.snapshot());
         let (_, state, ..) = r.finish();
@@ -2539,24 +3089,43 @@ mod tests {
         p.read(&pos(0.6));
         r.hub.cut.lock().unwrap().insert("v2".into());
         let sent = p.sync(&r, foreign, false);
-        assert_eq!(positions(&sent), [Some(position_in(&v1, offset_of(&pos(0.6))))]);
+        assert_eq!(
+            positions(&sent),
+            [Some(position_in(&v1, offset_of(&pos(0.6))))]
+        );
         assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.6)));
     }
 
     #[test]
     fn the_status_of_an_old_version_is_not_a_gesture() {
-        let finished = ReaderInfo { finished: true, ..ReaderInfo::default() };
+        let finished = ReaderInfo {
+            finished: true,
+            ..ReaderInfo::default()
+        };
         for (name, status, reader, local) in [
-            ("old-finished", "read", Some(finished), LocalStatus::Finished),
+            (
+                "old-finished",
+                "read",
+                Some(finished),
+                LocalStatus::Finished,
+            ),
             ("old-new", "unread", None, LocalStatus::New),
         ] {
             let (r, mut p) = Plato::rig(name, FakeHub::default());
             let mut state = r.store.lock().unwrap().clone();
             r.finish();
             let d = state.docs.get_mut("d").unwrap();
-            d.local = LocalSnapshot { status: local, position: None };
+            d.local = LocalSnapshot {
+                status: local,
+                position: None,
+            };
             d.adopted.as_mut().unwrap().status = status.into();
-            let r = rig(&format!("{name}-after"), state, WIFI_WAIT, FakeHub::default());
+            let r = rig(
+                &format!("{name}-after"),
+                state,
+                WIFI_WAIT,
+                FakeHub::default(),
+            );
             fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
             match reader {
                 Some(reader) => p.set_reader(reader),
@@ -2575,7 +3144,10 @@ mod tests {
         /// The reading state file of "d".
         fn state_file(&self) -> PathBuf {
             let fp = self.lib.paths[&self.path()];
-            self.lib.home.join(READING_STATES_DIRNAME).join(format!("{fp}.json"))
+            self.lib
+                .home
+                .join(READING_STATES_DIRNAME)
+                .join(format!("{fp}.json"))
         }
 
         /// reader-kobo starting again on what is on disk.
@@ -2599,11 +3171,17 @@ mod tests {
             // What the interface tells after applying a reply.
             let mut docs = plato::local_docs(&p.lib, &p.manifest);
             docs.retain(|d| d.lost);
-            r.send(Command::Snapshot { docs, applied: p.applied });
+            r.send(Command::Snapshot {
+                docs,
+                applied: p.applied,
+            });
         }
         p.read(&pos(0.5));
         let sent = p.sync(&r, m, false);
-        assert_eq!(positions(&sent), [Some(position_in(&p.v1, offset_of(&pos(0.5))))]);
+        assert_eq!(
+            positions(&sent),
+            [Some(position_in(&p.v1, offset_of(&pos(0.5))))]
+        );
         assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
     }
 
@@ -2635,9 +3213,15 @@ mod tests {
     #[test]
     fn a_first_read_that_reader_hub_has_or_is_due_is_taken_back() {
         for synced_open in [true, false] {
-            let (r, mut p) = Plato::rig(&format!("lost-first-read-{synced_open}"), FakeHub::default());
+            let (r, mut p) = Plato::rig(
+                &format!("lost-first-read-{synced_open}"),
+                FakeHub::default(),
+            );
             let mut unread = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
-            (unread.documents[0].state.status, unread.documents[0].state.cycle) = ("unread".into(), 2);
+            (
+                unread.documents[0].state.status,
+                unread.documents[0].state.cycle,
+            ) = ("unread".into(), 2);
             assert!(p.sync(&r, unread, false).updates.is_empty());
             p.read(&pos(0.5));
             if synced_open {
@@ -2665,7 +3249,12 @@ mod tests {
                 let batch = p.sync(&r, mine.clone(), false);
                 // A position still queued goes out once; nothing else does.
                 let due = usize::from(!synced_open && n == 0);
-                assert_eq!(batch.updates.len(), due, "open: {synced_open}: {:?}", batch.updates);
+                assert_eq!(
+                    batch.updates.len(),
+                    due,
+                    "open: {synced_open}: {:?}",
+                    batch.updates
+                );
                 p.lib.flush();
             }
             let page = p.reader().map(|r| r.current_page);
@@ -2676,9 +3265,11 @@ mod tests {
     #[test]
     fn an_unreadable_reading_state_is_not_an_unread_and_takes_back_the_known_one() {
         use std::os::unix::fs::PermissionsExt;
-        for (name, status, denied) in
-            [("lost-content", "reading", false), ("lost-denied", "reading", true), ("lost-finished", "read", false)]
-        {
+        for (name, status, denied) in [
+            ("lost-content", "reading", false),
+            ("lost-denied", "reading", true),
+            ("lost-finished", "read", false),
+        ] {
             let (r, mut p) = Plato::rig(name, FakeHub::default());
             let mut known = listed(&p.v1, 3, "w0", position_in(&p.v1, offset_of(&pos(0.1))));
             known.documents[0].state.status = status.into();
@@ -2699,12 +3290,19 @@ mod tests {
             assert_eq!(reader.current_page, offset_of(&pos(0.1)), "{name}");
             assert_eq!(reader.finished, status == "read", "{name}");
             p.lib.flush();
-            assert!(p.sync(&r, known.clone(), false).updates.is_empty(), "{name}");
+            assert!(
+                p.sync(&r, known.clone(), false).updates.is_empty(),
+                "{name}"
+            );
             let bad = PathBuf::from(format!("{}.bad", file.display()));
             fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).unwrap();
             assert_eq!(fs::read_to_string(bad).unwrap(), "{", "{name}");
             p.restart();
-            assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.1)), "{name}");
+            assert_eq!(
+                p.reader().unwrap().current_page,
+                offset_of(&pos(0.1)),
+                "{name}"
+            );
 
             // « Mark as New » by the reader is still told.
             let path = p.path();
@@ -2727,7 +3325,10 @@ mod tests {
         unread_elsewhere.documents[0].state.status = "unread".into();
         unread_elsewhere.documents[0].state.cycle = 2;
         for _ in 0..2 {
-            assert!(p.sync(&r, unread_elsewhere.clone(), false).updates.is_empty());
+            assert!(p
+                .sync(&r, unread_elsewhere.clone(), false)
+                .updates
+                .is_empty());
         }
         assert!(p.reader().is_none());
     }
@@ -2737,15 +3338,26 @@ mod tests {
     #[test]
     fn a_lost_state_follows_its_book_to_a_new_version_after_a_lost_list() {
         for by_import in [false, true] {
-            let (r, mut p) = Plato::rig(if by_import { "lost-both-import" } else { "lost-both" }, FakeHub::default());
+            let (r, mut p) = Plato::rig(
+                if by_import {
+                    "lost-both-import"
+                } else {
+                    "lost-both"
+                },
+                FakeHub::default(),
+            );
             p.lib.flush();
             fs::write(p.state_file(), "{").unwrap();
             fs::write(p.lib.home.join(METADATA_FILENAME), "{").unwrap();
             let v2 = "000000000002";
             let new = p.lib.home.join(file_name("d", v2));
             fs::copy(ARTICLE, &new).unwrap();
-            fs::File::options().write(true).open(&new).unwrap()
-                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(400_000_000)).unwrap();
+            fs::File::options()
+                .write(true)
+                .open(&new)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + Duration::from_secs(400_000_000))
+                .unwrap();
             p.restart();
             if by_import {
                 p.lib.import(&ImportSettings::default());
@@ -2754,14 +3366,29 @@ mod tests {
             let reply = listed(v2, 3, "w0", position_in(v2, read));
             for pass in 0..3 {
                 let sent = p.sync(&r, reply.clone(), false);
-                assert!(sent.updates.is_empty(), "by import: {by_import}, pass {pass}: {:?}", sent.updates);
+                assert!(
+                    sent.updates.is_empty(),
+                    "by import: {by_import}, pass {pass}: {:?}",
+                    sent.updates
+                );
                 p.lib.flush();
                 p.restart();
             }
-            assert_eq!(p.path(), PathBuf::from(file_name("d", v2)), "by import: {by_import}");
-            assert_eq!(p.reader().expect("the state reader-hub knows").current_page, read);
+            assert_eq!(
+                p.path(),
+                PathBuf::from(file_name("d", v2)),
+                "by import: {by_import}"
+            );
+            assert_eq!(
+                p.reader().expect("the state reader-hub knows").current_page,
+                read
+            );
             let bad = PathBuf::from(format!("{}.bad", p.state_file().display()));
-            assert_eq!(fs::read_to_string(bad).unwrap(), "{", "by import: {by_import}");
+            assert_eq!(
+                fs::read_to_string(bad).unwrap(),
+                "{",
+                "by import: {by_import}"
+            );
         }
     }
 
@@ -2775,14 +3402,29 @@ mod tests {
         for _ in 0..2 {
             assert!(p.sync(&r, foreign.clone(), true).updates.is_empty());
         }
-        assert_eq!(r.store.lock().unwrap().docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+        assert_eq!(
+            r.store.lock().unwrap().docs["d"]
+                .adopted
+                .as_ref()
+                .unwrap()
+                .position_rev,
+            3
+        );
     }
 
     #[test]
     fn book_opened_during_downloads_stays_deferred() {
         let (fetch, fetching, release) = gate();
-        let hub = FakeHub { fetch_gate: Some(fetch), ..FakeHub::default() };
-        let r = rig_holding_d("open-download", reading(), hub, &[moved_elsewhere(pos(0.5))]);
+        let hub = FakeHub {
+            fetch_gate: Some(fetch),
+            ..FakeHub::default()
+        };
+        let r = rig_holding_d(
+            "open-download",
+            reading(),
+            hub,
+            &[moved_elsewhere(pos(0.5))],
+        );
         r.send(AUTO);
         fetching.recv().unwrap();
         open_d(&r);
@@ -2791,15 +3433,26 @@ mod tests {
         let (notices, state, ..) = r.finish();
 
         let plan = &plans(&notices)[0];
-        assert!(plan.apply_position.iter().all(|(id, ..)| id != "d"), "{plan:?}");
-        assert!(plan.apply_status.iter().all(|(id, _)| id != "d"), "{plan:?}");
+        assert!(
+            plan.apply_position.iter().all(|(id, ..)| id != "d"),
+            "{plan:?}"
+        );
+        assert!(
+            plan.apply_status.iter().all(|(id, _)| id != "d"),
+            "{plan:?}"
+        );
         assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 3);
     }
 
     #[test]
     fn book_opened_during_the_request_is_proposed() {
         let (hub, entered, release) = gated();
-        let r = rig_holding_d("propose-opened", reading(), hub, &[moved_elsewhere(pos(0.5))]);
+        let r = rig_holding_d(
+            "propose-opened",
+            reading(),
+            hub,
+            &[moved_elsewhere(pos(0.5))],
+        );
         r.send(MANUAL);
         entered.recv().unwrap();
         open_d(&r);
@@ -2828,7 +3481,10 @@ mod tests {
     /// is still downloading.
     fn answer_then_close(name: &str, choice: Choice, last: fn(&Proposal) -> usize) {
         let (fetch, fetching, release) = gate();
-        let hub = FakeHub { fetch_gate: Some(fetch), ..FakeHub::default() };
+        let hub = FakeHub {
+            fetch_gate: Some(fetch),
+            ..FakeHub::default()
+        };
         let reply = moved_elsewhere(pos(0.5));
         let r = rig_holding_d(name, read_at(pos(0.3)), hub, &[reply.clone(), reply]);
         open_d(&r);
@@ -2860,8 +3516,17 @@ mod tests {
 
     #[test]
     fn page_gone_to_reads_back_as_received() {
-        let received = Position { fraction: 0.5004, approximate: false, ..pos(0.0) };
-        let r = rig_holding_d("answer-exact", reading(), FakeHub::default(), &[moved_elsewhere(received.clone())]);
+        let received = Position {
+            fraction: 0.5004,
+            approximate: false,
+            ..pos(0.0)
+        };
+        let r = rig_holding_d(
+            "answer-exact",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(received.clone())],
+        );
         open_d(&r);
         // Already on that page as the sync starts: its own conversion is memoized.
         let offset = offset_of(&received);
@@ -2890,9 +3555,21 @@ mod tests {
     fn manual_done_closes_every_manual_sync() {
         let cases = [
             ("done-ok", None, synced()),
-            ("done-unreachable", Some(HubError::Unreachable), StatusLine::Unreachable),
-            ("done-unauthorized", Some(HubError::Unauthorized), StatusLine::Unauthorized),
-            ("done-offline", Some(HubError::NoNetwork), StatusLine::Offline(1)),
+            (
+                "done-unreachable",
+                Some(HubError::Unreachable),
+                StatusLine::Unreachable,
+            ),
+            (
+                "done-unauthorized",
+                Some(HubError::Unauthorized),
+                StatusLine::Unauthorized,
+            ),
+            (
+                "done-offline",
+                Some(HubError::NoNetwork),
+                StatusLine::Offline(1),
+            ),
         ];
         for (name, error, end) in cases {
             for (command, expected) in [(MANUAL, vec![end.clone()]), (AUTO, vec![])] {
@@ -2935,7 +3612,10 @@ mod tests {
         let (notices, ..) = r.finish();
         let at = |f: fn(&Notice) -> bool| notices.iter().position(f).expect("notice");
         let done = at(|n| matches!(n, Notice::ManualDone(_)));
-        assert!(at(|n| matches!(n, Notice::Applied(..))) < done, "{notices:?}");
+        assert!(
+            at(|n| matches!(n, Notice::Applied(..))) < done,
+            "{notices:?}"
+        );
         assert!(done < at(|n| matches!(n, Notice::Update(_))), "{notices:?}");
     }
 
@@ -2950,7 +3630,10 @@ mod tests {
         let (notices, _, _, dir) = r.finish();
         assert_eq!(fs::read_to_string(dir.join("d1-v1.epub")).unwrap(), "kept");
         assert_eq!(fs::read_to_string(dir.join("d2-v2.epub")).unwrap(), "kept");
-        assert_eq!(statuses(&notices), vec![StatusLine::Syncing(None), synced()]);
+        assert_eq!(
+            statuses(&notices),
+            vec![StatusLine::Syncing(None), synced()]
+        );
     }
 
     #[test]
@@ -2979,12 +3662,22 @@ mod tests {
 
     #[test]
     fn quick_sync_shows_no_elapsed() {
-        let r = rig_timing("quick", ClientState::default(), FakeHub::default(), Timing::default());
+        let r = rig_timing(
+            "quick",
+            ClientState::default(),
+            FakeHub::default(),
+            Timing::default(),
+        );
         r.send(AUTO);
         let (notices, ..) = r.finish();
         assert_eq!(
             statuses(&notices),
-            vec![StatusLine::Syncing(None), downloading(0, 2), downloading(2, 2), synced()]
+            vec![
+                StatusLine::Syncing(None),
+                downloading(0, 2),
+                downloading(2, 2),
+                synced()
+            ]
         );
     }
 
@@ -2999,9 +3692,14 @@ mod tests {
         drop(release);
         let (notices, ..) = r.finish();
         let s = statuses(&notices);
-        assert!(s.iter().any(|s| matches!(s, StatusLine::Syncing(Some(_)))), "{s:?}");
+        assert!(
+            s.iter().any(|s| matches!(s, StatusLine::Syncing(Some(_)))),
+            "{s:?}"
+        );
         assert_eq!(s.last(), Some(&synced()));
-        let first_download = s.iter().position(|s| matches!(s, StatusLine::Downloading { .. }));
+        let first_download = s
+            .iter()
+            .position(|s| matches!(s, StatusLine::Downloading { .. }));
         assert!(
             s[first_download.unwrap()..]
                 .iter()
@@ -3012,12 +3710,20 @@ mod tests {
 
     #[test]
     fn wifi_wait_shows_connecting_elapsed() {
-        let timing = Timing { wifi_wait: Duration::from_millis(50), ..ticking() };
+        let timing = Timing {
+            wifi_wait: Duration::from_millis(50),
+            ..ticking()
+        };
         let r = rig_timing("connecting", queued(), offline_hub(), timing);
         r.send(AUTO);
         // The sender stays alive: only the bounded wait can end the pass.
         let mut notices = vec![];
-        while notices.last() != Some(&Notice::WantWifi { on: false, manual: false }) {
+        while notices.last()
+            != Some(&Notice::WantWifi {
+                on: false,
+                manual: false,
+            })
+        {
             let n = r.notices.recv_timeout(Duration::from_secs(5));
             notices.push(n.expect("the Wi-Fi wait is bounded"));
         }
@@ -3044,7 +3750,10 @@ mod tests {
         drop(ticker);
         while rx.try_recv().is_ok() {}
         // The thread is joined: the sender it held is gone.
-        assert_eq!(rx.recv_timeout(Duration::from_millis(50)), Err(mpsc::RecvTimeoutError::Disconnected));
+        assert_eq!(
+            rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        );
     }
 
     fn updates(notices: &[Notice]) -> Vec<UpdateNotice> {
@@ -3058,11 +3767,17 @@ mod tests {
     }
 
     fn offer(version: &str, bytes: &[u8]) -> Offer {
-        let sha: String = sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect();
+        let sha: String = sha2::Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
         Offer::new(version, bytes.len() as u64, &sha).unwrap()
     }
 
-    const UPDATE: Command = Command::Update { install: None, may_ask_wifi: true };
+    const UPDATE: Command = Command::Update {
+        install: None,
+        may_ask_wifi: true,
+    };
 
     /// Collects notices up to the end of a sync, so that the next command starts a pass of its own.
     fn wait_synced(r: &Rig, seen: &mut Vec<Notice>) {
@@ -3081,7 +3796,13 @@ mod tests {
         let fw = FakeFirmware::default();
         let newer = offer("2099.1.1", b"x");
         fw.latest.lock().unwrap().push_back(Ok(Some(newer.clone())));
-        let r = rig_updates("update-auto", reading(), FakeHub::default(), fw, Timing::default());
+        let r = rig_updates(
+            "update-auto",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         let mut notices = vec![];
         r.send(AUTO);
         wait_synced(&r, &mut notices);
@@ -3090,54 +3811,111 @@ mod tests {
         let fw = r.firmware.clone();
         notices.extend(r.finish().0);
         assert_eq!(*fw.checks.lock().unwrap(), 1);
-        assert_eq!(updates(&notices), [UpdateNotice::Checked { offer: Some(newer), manual: false }]);
+        assert_eq!(
+            updates(&notices),
+            [UpdateNotice::Checked {
+                offer: Some(newer),
+                manual: false
+            }]
+        );
     }
 
     #[test]
     fn a_failed_automatic_check_is_silent_and_retried() {
         let fw = FakeFirmware::default();
-        fw.latest.lock().unwrap().push_back(Err(UpdateError::Preparing));
-        let r = rig_updates("update-retry", reading(), FakeHub::default(), fw, Timing::default());
+        fw.latest
+            .lock()
+            .unwrap()
+            .push_back(Err(UpdateError::Preparing));
+        let r = rig_updates(
+            "update-retry",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         r.send(AUTO);
         r.send(AUTO);
         let fw = r.firmware.clone();
         let (notices, ..) = r.finish();
         assert_eq!(*fw.checks.lock().unwrap(), 2);
-        assert_eq!(updates(&notices), [UpdateNotice::Checked { offer: None, manual: false }]);
+        assert_eq!(
+            updates(&notices),
+            [UpdateNotice::Checked {
+                offer: None,
+                manual: false
+            }]
+        );
     }
 
     #[test]
     fn menu_check_syncs_then_checks_even_if_recent() {
         let fw = FakeFirmware::default();
-        fw.latest.lock().unwrap().extend([Ok(None), Err(UpdateError::Upstream)]);
-        let r = rig_updates("update-manual", reading(), FakeHub::default(), fw, Timing::default());
+        fw.latest
+            .lock()
+            .unwrap()
+            .extend([Ok(None), Err(UpdateError::Upstream)]);
+        let r = rig_updates(
+            "update-manual",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         r.send(AUTO);
         r.send(UPDATE);
         let (notices, _, hub, _) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 2);
         assert_eq!(
             updates(&notices),
-            [UpdateNotice::Checked { offer: None, manual: false }, UpdateNotice::Failed(UpdateError::Upstream)]
+            [
+                UpdateNotice::Checked {
+                    offer: None,
+                    manual: false
+                },
+                UpdateNotice::Failed(UpdateError::Upstream)
+            ]
         );
     }
 
     #[test]
     fn menu_check_reports_a_failed_sync() {
         let hub = FakeHub::default();
-        hub.replies.lock().unwrap().push_back(Err(HubError::Unauthorized));
-        let r = rig_updates("update-sync-failed", reading(), hub, FakeFirmware::default(), Timing::default());
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::Unauthorized));
+        let r = rig_updates(
+            "update-sync-failed",
+            reading(),
+            hub,
+            FakeFirmware::default(),
+            Timing::default(),
+        );
         r.send(UPDATE);
         let fw = r.firmware.clone();
         let (notices, ..) = r.finish();
         assert_eq!(*fw.checks.lock().unwrap(), 0);
-        assert_eq!(updates(&notices), [UpdateNotice::Failed(UpdateError::Unauthorized)]);
+        assert_eq!(
+            updates(&notices),
+            [UpdateNotice::Failed(UpdateError::Unauthorized)]
+        );
     }
 
     #[test]
     fn same_older_and_refused_versions_are_not_offered() {
         let fw = FakeFirmware::default();
-        fw.latest.lock().unwrap().extend([Ok(Some(offer("2099.1.1", b"x"))), Ok(Some(offer("2099.1.2", b"x")))]);
-        let r = rig_updates("update-refused", reading(), FakeHub::default(), fw, Timing::default());
+        fw.latest.lock().unwrap().extend([
+            Ok(Some(offer("2099.1.1", b"x"))),
+            Ok(Some(offer("2099.1.2", b"x"))),
+        ]);
+        let r = rig_updates(
+            "update-refused",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         let installed = r.dir.join("adds/reader-kobo");
         fs::create_dir_all(&installed).unwrap();
         fs::write(installed.join(".update-refused"), "2099.1.1\n").unwrap();
@@ -3147,8 +3925,14 @@ mod tests {
         assert_eq!(
             updates(&notices),
             [
-                UpdateNotice::Checked { offer: None, manual: true },
-                UpdateNotice::Checked { offer: Some(offer("2099.1.2", b"x")), manual: true },
+                UpdateNotice::Checked {
+                    offer: None,
+                    manual: true
+                },
+                UpdateNotice::Checked {
+                    offer: Some(offer("2099.1.2", b"x")),
+                    manual: true
+                },
             ]
         );
     }
@@ -3160,7 +3944,13 @@ mod tests {
         let bytes = fs::read(dir.join("p.zip")).unwrap();
         let fw = FakeFirmware::default();
         *fw.package.lock().unwrap() = bytes.clone();
-        let r = rig_updates("update-install", reading(), FakeHub::default(), fw, Timing::default());
+        let r = rig_updates(
+            "update-install",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         let adds = r.dir.join("adds");
         for (rel, text) in [
             ("reader-kobo/css/reader-user.css", "mine"),
@@ -3174,23 +3964,35 @@ mod tests {
             fs::write(adds.join(rel), text).unwrap();
         }
         let mut before = tree(&adds);
-        r.send(Command::Update { install: Some(offer("2099.1.1", &bytes)), may_ask_wifi: true });
+        r.send(Command::Update {
+            install: Some(offer("2099.1.1", &bytes)),
+            may_ask_wifi: true,
+        });
         // Plato restarts: until then, no sync writes.
         r.send(MANUAL);
         r.send(UPDATE);
         r.send(Command::ModeChanged { may_ask_wifi: true });
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 1);
-        assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Installed("2099.1.1".into())));
+        assert_eq!(
+            updates(&notices).last(),
+            Some(&UpdateNotice::Installed("2099.1.1".into()))
+        );
         let s = statuses(&notices);
         assert!(s.contains(&StatusLine::UpdateDownloading(0)), "{s:?}");
         assert_eq!(s.last(), Some(&StatusLine::UpdateRestarting));
-        assert_eq!(fs::read_to_string(adds.join("reader-kobo.new/css/reader-user.css")).unwrap(), "mine");
+        assert_eq!(
+            fs::read_to_string(adds.join("reader-kobo.new/css/reader-user.css")).unwrap(),
+            "mine"
+        );
         assert!(adds.join("reader-kobo.new/plato").exists());
         // For the supervisor, which copies the settings itself.
         assert_eq!(
             fs::read_to_string(adds.join("reader-kobo.new/.update")).unwrap(),
-            format!("version=2099.1.1\nfrom={}\nstate=pending\n", super::super::VERSION)
+            format!(
+                "version=2099.1.1\nfrom={}\nstate=pending\n",
+                super::super::VERSION
+            )
         );
         assert!(!adds.join("reader-kobo.new/Settings.toml").exists());
         // The previous update's leftovers and the download are gone; the running version is intact.
@@ -3207,7 +4009,13 @@ mod tests {
             .map(Result::unwrap)
             .filter(|e| e.file_type().is_file())
             .map(|e| {
-                let rel = e.path().strip_prefix(dir).unwrap().to_str().unwrap().to_string();
+                let rel = e
+                    .path()
+                    .strip_prefix(dir)
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .to_string();
                 (rel, fs::read(e.path()).unwrap())
             })
             .collect();
@@ -3219,11 +4027,23 @@ mod tests {
     fn a_package_refused_after_download_leaves_nothing() {
         let fw = FakeFirmware::default();
         *fw.package.lock().unwrap() = b"not a zip".to_vec();
-        let r = rig_updates("update-not-zip", reading(), FakeHub::default(), fw, Timing::default());
+        let r = rig_updates(
+            "update-not-zip",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         installation(&r);
-        r.send(Command::Update { install: Some(offer("2099.1.1", b"not a zip")), may_ask_wifi: true });
+        r.send(Command::Update {
+            install: Some(offer("2099.1.1", b"not a zip")),
+            may_ask_wifi: true,
+        });
         let (notices, _, _, dir) = r.finish();
-        assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Failed(UpdateError::Corrupt)));
+        assert_eq!(
+            updates(&notices).last(),
+            Some(&UpdateNotice::Failed(UpdateError::Corrupt))
+        );
         assert!(!dir.join("adds/reader-kobo.update").exists());
         assert!(!dir.join("adds/reader-kobo.new").exists());
     }
@@ -3236,14 +4056,35 @@ mod tests {
 
     #[test]
     fn an_installation_holds_wifi_when_the_sync_did_not_ask() {
-        let r = rig_updates("update-wifi", reading(), FakeHub::default(), FakeFirmware::default(), Timing::default());
+        let r = rig_updates(
+            "update-wifi",
+            reading(),
+            FakeHub::default(),
+            FakeFirmware::default(),
+            Timing::default(),
+        );
         installation(&r);
-        r.send(Command::Update { install: Some(offer("2099.1.1", b"x")), may_ask_wifi: true });
+        r.send(Command::Update {
+            install: Some(offer("2099.1.1", b"x")),
+            may_ask_wifi: true,
+        });
         let (notices, ..) = r.finish();
-        let wifi: Vec<_> = notices.iter().filter(|n| matches!(n, Notice::WantWifi { .. })).collect();
+        let wifi: Vec<_> = notices
+            .iter()
+            .filter(|n| matches!(n, Notice::WantWifi { .. }))
+            .collect();
         assert_eq!(
             wifi,
-            [&Notice::WantWifi { on: true, manual: true }, &Notice::WantWifi { on: false, manual: true }]
+            [
+                &Notice::WantWifi {
+                    on: true,
+                    manual: true
+                },
+                &Notice::WantWifi {
+                    on: false,
+                    manual: true
+                }
+            ]
         );
     }
 
@@ -3251,18 +4092,36 @@ mod tests {
     fn a_download_that_differs_from_the_offer_is_corrupt() {
         let fw = FakeFirmware::default();
         *fw.package.lock().unwrap() = b"tampered".to_vec();
-        let r = rig_updates("update-corrupt", reading(), FakeHub::default(), fw, Timing::default());
+        let r = rig_updates(
+            "update-corrupt",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         installation(&r);
-        r.send(Command::Update { install: Some(offer("2099.1.1", b"original")), may_ask_wifi: true });
+        r.send(Command::Update {
+            install: Some(offer("2099.1.1", b"original")),
+            may_ask_wifi: true,
+        });
         let (notices, _, _, dir) = r.finish();
-        assert_eq!(updates(&notices).last(), Some(&UpdateNotice::Failed(UpdateError::Corrupt)));
-        assert_eq!(statuses(&notices).last(), Some(&StatusLine::UpdateFailed(UpdateError::Corrupt)));
+        assert_eq!(
+            updates(&notices).last(),
+            Some(&UpdateNotice::Failed(UpdateError::Corrupt))
+        );
+        assert_eq!(
+            statuses(&notices).last(),
+            Some(&StatusLine::UpdateFailed(UpdateError::Corrupt))
+        );
         assert!(dir.join("adds/reader-kobo.update").exists());
         assert!(!dir.join("adds/reader-kobo.update/package.zip").exists());
     }
 
     fn sleep(seq: u32) -> Command {
-        Command::Sleep { seq, may_ask_wifi: true }
+        Command::Sleep {
+            seq,
+            may_ask_wifi: true,
+        }
     }
 
     fn sleep_ends(notices: &[Notice]) -> Vec<u32> {
@@ -3278,7 +4137,10 @@ mod tests {
     /// Collects notices up to the end of a sleep sync.
     fn wait_slept(r: &Rig, seen: &mut Vec<Notice>) {
         loop {
-            let n = r.notices.recv_timeout(Duration::from_secs(5)).expect("SleepDone");
+            let n = r
+                .notices
+                .recv_timeout(Duration::from_secs(5))
+                .expect("SleepDone");
             let done = matches!(n, Notice::SleepDone(..));
             seen.push(n);
             if done {
@@ -3293,15 +4155,25 @@ mod tests {
 
     /// Waits for the request a `gated` hub holds.
     fn wait_request(entered: &Receiver<()>) {
-        entered.recv_timeout(Duration::from_secs(5)).expect("a request");
+        entered
+            .recv_timeout(Duration::from_secs(5))
+            .expect("a request");
     }
 
     #[test]
     fn sleep_sync_skips_downloads_and_updates() {
         let mut moved = server_state(1, "read", 0.0, 4, "other");
         moved.position = pos(0.5);
-        let reply = manifest(vec![doc("d", moved), doc("e", server_state(1, "unread", 0.0, 0, ""))]);
-        let r = rig_holding_d("sleep-light", reading(), FakeHub::default(), &[reply.clone(), reply]);
+        let reply = manifest(vec![
+            doc("d", moved),
+            doc("e", server_state(1, "unread", 0.0, 0, "")),
+        ]);
+        let r = rig_holding_d(
+            "sleep-light",
+            reading(),
+            FakeHub::default(),
+            &[reply.clone(), reply],
+        );
         let mut notices = vec![];
         r.send(sleep(1));
         wait_slept(&r, &mut notices);
@@ -3309,7 +4181,10 @@ mod tests {
         assert_eq!(*r.firmware.checks.lock().unwrap(), 0);
         let plan = plans(&notices).remove(0);
         assert_eq!(plan.apply_status, vec![("d".into(), LocalStatus::Finished)]);
-        assert!(plan.apply_position.iter().any(|(id, at, _)| id == "d" && *at == offset_of(&pos(0.5))));
+        assert!(plan
+            .apply_position
+            .iter()
+            .any(|(id, at, _)| id == "d" && *at == offset_of(&pos(0.5))));
 
         r.send(AUTO);
         let fw = r.firmware.clone();
@@ -3320,7 +4195,12 @@ mod tests {
 
     #[test]
     fn sleep_sync_proposes() {
-        let r = rig_holding_d("sleep-propose", reading(), FakeHub::default(), &[moved_elsewhere(pos(0.5))]);
+        let r = rig_holding_d(
+            "sleep-propose",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.5))],
+        );
         open_d(&r);
         r.send(sleep(1));
         let (notices, ..) = r.finish();
@@ -3329,10 +4209,16 @@ mod tests {
 
     #[test]
     fn sleep_merged_with_a_full_sync_is_full() {
-        for (name, pair) in [("sleep-then-full", [sleep(1), AUTO]), ("full-then-sleep", [AUTO, sleep(1)])] {
+        for (name, pair) in [
+            ("sleep-then-full", [sleep(1), AUTO]),
+            ("full-then-sleep", [AUTO, sleep(1)]),
+        ] {
             let (hub, entered, release) = gated();
             // The running pass downloads nothing: what is fetched is the merged one's.
-            hub.replies.lock().unwrap().push_back(Err(HubError::Unreachable));
+            hub.replies
+                .lock()
+                .unwrap()
+                .push_back(Err(HubError::Unreachable));
             let r = rig(name, ClientState::default(), WIFI_WAIT, hub);
             r.send(AUTO);
             wait_request(&entered);
@@ -3344,7 +4230,10 @@ mod tests {
             assert_eq!(hub.sent.lock().unwrap().len(), 2, "{name}");
             assert_eq!(fetched(&hub), 2, "{name}");
             assert_eq!(sleep_ends(&notices), [1], "{name}");
-            assert!(matches!(notices.last(), Some(Notice::SleepDone(1, _))), "{name}");
+            assert!(
+                matches!(notices.last(), Some(Notice::SleepDone(1, _))),
+                "{name}"
+            );
         }
     }
 
@@ -3362,7 +4251,13 @@ mod tests {
         assert!(
             matches!(
                 notices[notices.len() - 2..],
-                [Notice::WantWifi { on: false, manual: false }, Notice::SleepDone(1, _)]
+                [
+                    Notice::WantWifi {
+                        on: false,
+                        manual: false
+                    },
+                    Notice::SleepDone(1, _)
+                ]
             ),
             "{notices:?}"
         );
@@ -3372,7 +4267,12 @@ mod tests {
 
     #[test]
     fn full_sync_during_a_sleep_wifi_wait_downloads() {
-        for (name, full) in [("wait-auto", AUTO), ("wait-manual", MANUAL), ("wait-update", UPDATE), ("wait-mode", MODE_ON)] {
+        for (name, full) in [
+            ("wait-auto", AUTO),
+            ("wait-manual", MANUAL),
+            ("wait-update", UPDATE),
+            ("wait-mode", MODE_ON),
+        ] {
             let r = rig(name, queued(), WIFI_WAIT, offline_hub());
             r.send(sleep(1));
             wait_for(&r, StatusLine::Connecting(None));
@@ -3388,20 +4288,42 @@ mod tests {
     fn sleep_done_in_every_case() {
         type Ends = fn(&StatusLine) -> bool;
         let cases: [(_, _, _, Ends); 5] = [
-            ("slept-ok", None, true, |s| matches!(s, StatusLine::SyncedAt(_))),
-            ("slept-unreachable", Some(HubError::Unreachable), true, |s| *s == StatusLine::Unreachable),
-            ("slept-unauthorized", Some(HubError::Unauthorized), true, |s| *s == StatusLine::Unauthorized),
-            ("slept-given-up", Some(HubError::NoNetwork), true, |s| *s == StatusLine::Paused(1)),
-            ("slept-wifi-off", Some(HubError::NoNetwork), false, |s| *s == StatusLine::WifiOff(1)),
+            ("slept-ok", None, true, |s| {
+                matches!(s, StatusLine::SyncedAt(_))
+            }),
+            (
+                "slept-unreachable",
+                Some(HubError::Unreachable),
+                true,
+                |s| *s == StatusLine::Unreachable,
+            ),
+            (
+                "slept-unauthorized",
+                Some(HubError::Unauthorized),
+                true,
+                |s| *s == StatusLine::Unauthorized,
+            ),
+            ("slept-given-up", Some(HubError::NoNetwork), true, |s| {
+                *s == StatusLine::Paused(1)
+            }),
+            ("slept-wifi-off", Some(HubError::NoNetwork), false, |s| {
+                *s == StatusLine::WifiOff(1)
+            }),
         ];
         for (name, error, may_ask_wifi, ends) in cases {
             let hub = FakeHub::default();
             hub.replies.lock().unwrap().extend(error.map(Err));
             let r = rig(name, queued(), Duration::ZERO, hub);
-            r.send(Command::Sleep { seq: 1, may_ask_wifi });
+            r.send(Command::Sleep {
+                seq: 1,
+                may_ask_wifi,
+            });
             let (notices, ..) = r.finish();
             assert_eq!(sleep_ends(&notices), [1], "{name}");
-            assert!(matches!(notices.last(), Some(Notice::SleepDone(1, s)) if ends(s)), "{name}: {notices:?}");
+            assert!(
+                matches!(notices.last(), Some(Notice::SleepDone(1, s)) if ends(s)),
+                "{name}: {notices:?}"
+            );
             assert_eq!(asked_wifi(&notices), name == "slept-given-up", "{name}");
         }
 
@@ -3410,13 +4332,19 @@ mod tests {
         r.send(sleep(1));
         r.send(Command::Expire { at });
         let (notices, ..) = r.finish();
-        assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::Interrupted(1))));
+        assert_eq!(
+            notices.last(),
+            Some(&Notice::SleepDone(1, StatusLine::Interrupted(1)))
+        );
 
         let r = paused("slept-paused");
         r.send(sleep(1));
         let mut notices = vec![];
         wait_slept(&r, &mut notices);
-        assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::Paused(1))));
+        assert_eq!(
+            notices.last(),
+            Some(&Notice::SleepDone(1, StatusLine::Paused(1)))
+        );
         let (rest, _, hub, _dir) = r.finish();
         assert!(rest.is_empty());
         assert_eq!(hub.sent.lock().unwrap().len(), 1);
@@ -3426,14 +4354,26 @@ mod tests {
         let bytes = fs::read(dir.join("p.zip")).unwrap();
         let fw = FakeFirmware::default();
         *fw.package.lock().unwrap() = bytes.clone();
-        let r = rig_updates("slept-restarting", reading(), FakeHub::default(), fw, Timing::default());
+        let r = rig_updates(
+            "slept-restarting",
+            reading(),
+            FakeHub::default(),
+            fw,
+            Timing::default(),
+        );
         installation(&r);
-        r.send(Command::Update { install: Some(offer("2099.1.1", &bytes)), may_ask_wifi: true });
+        r.send(Command::Update {
+            install: Some(offer("2099.1.1", &bytes)),
+            may_ask_wifi: true,
+        });
         r.send(sleep(1));
         let (notices, _, hub, _dir) = r.finish();
         assert_eq!(hub.sent.lock().unwrap().len(), 1);
         assert!(updates(&notices).contains(&UpdateNotice::Installed("2099.1.1".into())));
-        assert_eq!(notices.last(), Some(&Notice::SleepDone(1, StatusLine::UpdateRestarting)));
+        assert_eq!(
+            notices.last(),
+            Some(&Notice::SleepDone(1, StatusLine::UpdateRestarting))
+        );
     }
 
     /// The end of a sleep sync that waited for Wi-Fi.
@@ -3441,7 +4381,13 @@ mod tests {
         assert!(
             matches!(
                 notices[notices.len() - 2..],
-                [Notice::WantWifi { on: false, manual: false }, Notice::SleepDone(1, _)]
+                [
+                    Notice::WantWifi {
+                        on: false,
+                        manual: false
+                    },
+                    Notice::SleepDone(1, _)
+                ]
             ),
             "{notices:?}"
         );
@@ -3456,7 +4402,10 @@ mod tests {
         r.send(Command::Expire { at: Instant::now() });
         let mut notices = vec![];
         wait_slept(&r, &mut notices);
-        assert!(statuses(&notices).contains(&StatusLine::Paused(1)), "{notices:?}");
+        assert!(
+            statuses(&notices).contains(&StatusLine::Paused(1)),
+            "{notices:?}"
+        );
         assert_ends_after_the_wifi(&notices);
         r.send(AUTO);
         wait_for(&r, StatusLine::Paused(1));
@@ -3467,7 +4416,10 @@ mod tests {
     #[test]
     fn expire_before_the_wait_does_not_pause() {
         let (hub, entered, release) = gated();
-        hub.replies.lock().unwrap().push_back(Err(HubError::NoNetwork));
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::NoNetwork));
         let r = rig("expire-request", queued(), WIFI_WAIT, hub);
         r.send(sleep(1));
         wait_request(&entered);
@@ -3475,7 +4427,10 @@ mod tests {
         drop(release);
         let mut notices = vec![];
         wait_slept(&r, &mut notices);
-        assert!(statuses(&notices).contains(&StatusLine::Interrupted(1)), "{notices:?}");
+        assert!(
+            statuses(&notices).contains(&StatusLine::Interrupted(1)),
+            "{notices:?}"
+        );
         assert_ends_after_the_wifi(&notices);
         r.send(AUTO);
         let (rest, _, hub, _dir) = r.finish();
@@ -3493,7 +4448,10 @@ mod tests {
         queued_meanwhile: &[Command],
     ) -> (Rig, Receiver<()>) {
         let (hub, entered, release) = gated();
-        hub.replies.lock().unwrap().extend([first, Err(HubError::NoNetwork)]);
+        hub.replies
+            .lock()
+            .unwrap()
+            .extend([first, Err(HubError::NoNetwork)]);
         let r = rig(name, queued(), WIFI_WAIT, hub);
         r.send(AUTO);
         wait_request(&entered);
@@ -3507,19 +4465,32 @@ mod tests {
     #[test]
     fn a_sleep_sync_expired_in_the_queue_does_not_wait_for_wifi() {
         let expire = Command::Expire { at: Instant::now() };
-        let mode_off = Command::ModeChanged { may_ask_wifi: false };
+        let mode_off = Command::ModeChanged {
+            may_ask_wifi: false,
+        };
         let cases = [
-            ("expired-unreachable", Err(HubError::Unreachable), vec![sleep(1), expire.clone()]),
+            (
+                "expired-unreachable",
+                Err(HubError::Unreachable),
+                vec![sleep(1), expire.clone()],
+            ),
             ("expired-ok", Ok(fixture()), vec![sleep(1), expire.clone()]),
             // Switching Wi-Fi off gives the sleep sync no new time.
-            ("expired-mode-off", Ok(fixture()), vec![sleep(1), expire, mode_off]),
+            (
+                "expired-mode-off",
+                Ok(fixture()),
+                vec![sleep(1), expire, mode_off],
+            ),
         ];
         for (name, first, queued_meanwhile) in cases {
             let (r, _entered) = behind_a_request(name, first, &queued_meanwhile);
             let mut notices = vec![];
             wait_slept(&r, &mut notices);
             assert!(!asked_wifi(&notices), "{name}: {notices:?}");
-            assert!(matches!(statuses(&notices).last(), Some(StatusLine::Interrupted(_))), "{name}: {notices:?}");
+            assert!(
+                matches!(statuses(&notices).last(), Some(StatusLine::Interrupted(_))),
+                "{name}: {notices:?}"
+            );
             // Not paused.
             r.send(AUTO);
             let (rest, _, hub, _dir) = r.finish();
@@ -3530,23 +4501,31 @@ mod tests {
 
     #[test]
     fn a_sleep_sync_expired_in_the_queue_with_wifi_off_says_so() {
-        let off = Command::Sleep { seq: 1, may_ask_wifi: false };
-        let (r, _entered) = behind_a_request("expired-wifi-off", Ok(fixture()), &[off, Command::Expire { at: Instant::now() }]);
+        let off = Command::Sleep {
+            seq: 1,
+            may_ask_wifi: false,
+        };
+        let (r, _entered) = behind_a_request(
+            "expired-wifi-off",
+            Ok(fixture()),
+            &[off, Command::Expire { at: Instant::now() }],
+        );
         let mut notices = vec![];
         wait_slept(&r, &mut notices);
         assert!(!asked_wifi(&notices), "{notices:?}");
-        assert!(matches!(statuses(&notices).last(), Some(StatusLine::WifiOff(_))), "{notices:?}");
+        assert!(
+            matches!(statuses(&notices).last(), Some(StatusLine::WifiOff(_))),
+            "{notices:?}"
+        );
     }
 
     #[test]
     fn a_request_after_the_expiry_waits_for_wifi() {
         let expire = Command::Expire { at: Instant::now() };
-        let cases = [
-            ("renewed-sync", AUTO, 1),
-            ("renewed-sleep", sleep(2), 2),
-        ];
+        let cases = [("renewed-sync", AUTO, 1), ("renewed-sleep", sleep(2), 2)];
         for (name, after, seq) in cases {
-            let (r, _entered) = behind_a_request(name, Ok(fixture()), &[sleep(1), expire.clone(), after]);
+            let (r, _entered) =
+                behind_a_request(name, Ok(fixture()), &[sleep(1), expire.clone(), after]);
             wait_for(&r, StatusLine::Connecting(None));
             r.send(NET_UP);
             let (notices, ..) = r.finish();

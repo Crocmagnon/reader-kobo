@@ -1,12 +1,12 @@
 //! Bounded cache of scaled, tone-adjusted library thumbnails.
+use crate::document::pdf::PdfOpener;
+use crate::document::{Document, Location};
+use crate::framebuffer::Pixmap;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::SystemTime;
-use crate::document::{Document, Location};
-use crate::document::pdf::PdfOpener;
-use crate::framebuffer::Pixmap;
 
 const MAX_CACHE_MB: usize = 32;
 #[cfg(test)]
@@ -44,17 +44,23 @@ impl Cache {
         while self.bytes > budget || self.entries.len() > CACHE_ENTRIES {
             if let Some((_, old)) = self.entries.pop_front() {
                 self.bytes -= old.data().len();
-            } else { break; }
+            } else {
+                break;
+            }
         }
     }
 
     fn insert(&mut self, key: Key, pixmap: Rc<Pixmap>, budget: usize) {
         let bytes = pixmap.data().len();
-        if bytes > budget { return; }
+        if bytes > budget {
+            return;
+        }
         while self.bytes + bytes > budget || self.entries.len() >= CACHE_ENTRIES {
             if let Some((_, old)) = self.entries.pop_front() {
                 self.bytes -= old.data().len();
-            } else { break; }
+            } else {
+                break;
+            }
         }
         self.bytes += bytes;
         self.entries.push_back((key, pixmap));
@@ -66,29 +72,58 @@ thread_local! {
 }
 
 fn adjust_tones(pixmap: &mut Pixmap, gamma: f32, inverted: bool) {
-    if gamma == 1.0 && !inverted { return; }
+    if gamma == 1.0 && !inverted {
+        return;
+    }
     let tones: [u8; 256] = std::array::from_fn(|value| {
-        let tone = if gamma == 1.0 { value as u8 } else {
+        let tone = if gamma == 1.0 {
+            value as u8
+        } else {
             (255.0 * (value as f32 / 255.0).powf(gamma)).round() as u8
         };
-        if inverted { !tone } else { tone }
+        if inverted {
+            !tone
+        } else {
+            tone
+        }
     });
     for sample in pixmap.data_mut() {
         *sample = tones[*sample as usize];
     }
 }
 
-pub(super) fn load(path: &Path, width: i32, height: i32, samples: usize,
-                   gamma: f32, inverted: bool, cache_mb: usize) -> Option<Rc<Pixmap>> {
+pub(super) fn load(
+    path: &Path,
+    width: i32,
+    height: i32,
+    samples: usize,
+    gamma: f32,
+    inverted: bool,
+    cache_mb: usize,
+) -> Option<Rc<Pixmap>> {
     let budget = cache_mb.min(MAX_CACHE_MB) * 1024 * 1024;
     CACHE.with(|cache| cache.borrow_mut().trim(budget));
-    if width <= 0 || height <= 0 { return None; }
+    if width <= 0 || height <= 0 {
+        return None;
+    }
     let metadata = path.metadata().ok()?;
-    if !metadata.is_file() { return None; }
-    let gamma = if gamma.is_finite() && gamma > 0.0 { gamma } else { 1.0 };
+    if !metadata.is_file() {
+        return None;
+    }
+    let gamma = if gamma.is_finite() && gamma > 0.0 {
+        gamma
+    } else {
+        1.0
+    };
     let key = Key {
-        path: path.to_path_buf(), modified: metadata.modified().ok(), len: metadata.len(),
-        width, height, samples, gamma: gamma.to_bits(), inverted,
+        path: path.to_path_buf(),
+        modified: metadata.modified().ok(),
+        len: metadata.len(),
+        width,
+        height,
+        samples,
+        gamma: gamma.to_bits(),
+        inverted,
     };
     if budget != 0 {
         if let Some(pixmap) = CACHE.with(|cache| cache.borrow_mut().get(&key)) {
@@ -113,8 +148,16 @@ mod tests {
     use super::*;
 
     fn key(index: u64) -> Key {
-        Key { path: PathBuf::from("cover.png"), modified: None, len: index,
-              width: 1, height: 1, samples: 1, gamma: 1.0f32.to_bits(), inverted: false }
+        Key {
+            path: PathBuf::from("cover.png"),
+            modified: None,
+            len: index,
+            width: 1,
+            height: 1,
+            samples: 1,
+            gamma: 1.0f32.to_bits(),
+            inverted: false,
+        }
     }
 
     #[test]

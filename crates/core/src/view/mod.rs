@@ -9,69 +9,71 @@
 //! be written to the main event channel and will be sent to every leaf in one of the next loop
 //! iterations.
 
-pub mod loading;
-pub mod wall_clock;
+pub mod battery;
+pub mod button;
+pub mod clock;
 pub mod common;
+pub mod dialog;
+pub mod dictionary;
 pub mod filler;
+pub mod frontlight;
+pub mod home;
+pub mod icon;
 pub mod image;
 pub mod image_viewer;
-pub mod icon;
-pub mod label;
-pub mod button;
-pub mod rounded_button;
-pub mod slider;
 pub mod input_field;
-pub mod page_label;
-pub mod named_input;
-pub mod labeled_icon;
-pub mod top_bar;
-pub mod search_bar;
-pub mod dialog;
-pub mod notification;
 pub mod intermission;
-pub mod sleep_status;
-pub mod frontlight;
+pub mod key;
+pub mod keyboard;
+pub mod label;
+pub mod labeled_icon;
 pub mod light_gesture;
-pub mod stepper_row;
+pub mod loading;
 pub mod menu;
 pub mod menu_entry;
-pub mod clock;
-pub mod battery;
-pub mod wifi_indicator;
-pub mod keyboard;
-pub mod key;
-pub mod home;
+pub mod named_input;
+pub mod notification;
+pub mod page_label;
 pub mod reader;
-pub mod dictionary;
+pub mod rotation_values;
+pub mod rounded_button;
+pub mod search_bar;
+pub mod sleep_status;
+pub mod slider;
+pub mod stepper_row;
+pub mod top_bar;
 pub mod touch_events;
 pub mod turn;
-pub mod rotation_values;
+pub mod wall_clock;
+pub mod wifi_indicator;
 
-use std::ops::{Deref, DerefMut};
-use std::time::{Instant, Duration};
-use std::path::PathBuf;
-use std::sync::mpsc::Sender;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::collections::VecDeque;
-use std::fmt::{self, Debug};
-use fxhash::FxHashMap;
-use downcast_rs::{Downcast, impl_downcast};
-use crate::font::Fonts;
-use crate::frontlight::Frontlight;
-use crate::document::{Location, TextLocation};
-use crate::settings::{ButtonScheme, FirstColumn, LibraryView, RotationLock};
-use crate::metadata::{Info, ZoomMode, ScrollMode, SortMethod, TextAlign, SimpleStatus, PageScheme, Margin};
-use crate::geom::{LinearDir, CycleDir, Rectangle, Boundary};
-use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::input::{DeviceEvent, FingerStatus};
-use crate::gesture::GestureEvent;
+use self::intermission::Intermission;
 use self::key::KeyKind;
 use self::menu::MenuKind;
 use self::notification::Band;
 use self::reader::layout_setting::Stepper;
 use crate::context::Context;
+use crate::document::{Location, TextLocation};
+use crate::font::Fonts;
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::frontlight::Frontlight;
+use crate::geom::{Boundary, CycleDir, LinearDir, Rectangle};
+use crate::gesture::GestureEvent;
+use crate::input::{DeviceEvent, FingerStatus};
+use crate::metadata::{
+    Info, Margin, PageScheme, ScrollMode, SimpleStatus, SortMethod, TextAlign, ZoomMode,
+};
+use crate::settings::{ButtonScheme, FirstColumn, LibraryView, RotationLock};
 use crate::wifi::WifiMode;
-use self::intermission::Intermission;
+use downcast_rs::{impl_downcast, Downcast};
+use fxhash::FxHashMap;
+use std::collections::VecDeque;
+use std::fmt::{self, Debug};
+use std::ops::{Deref, DerefMut};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::Sender;
+use std::time::{Duration, Instant};
 
 // Border thicknesses in pixels, at 300 DPI.
 pub const THICKNESS_SMALL: f32 = 1.0;
@@ -94,7 +96,14 @@ pub type Bus = VecDeque<Event>;
 pub type Hub = Sender<Event>;
 
 pub trait View: Downcast {
-    fn handle_event(&mut self, evt: &Event, hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool;
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        hub: &Hub,
+        bus: &mut Bus,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> bool;
     fn render(&self, fb: &mut dyn Framebuffer, rect: Rectangle, fonts: &mut Fonts);
     fn rect(&self) -> &Rectangle;
     fn rect_mut(&mut self) -> &mut Rectangle;
@@ -106,7 +115,13 @@ pub trait View: Downcast {
         *self.rect()
     }
 
-    fn resize(&mut self, rect: Rectangle, _hub: &Hub, _rq: &mut RenderQueue, _context: &mut Context) {
+    fn resize(
+        &mut self,
+        rect: Rectangle,
+        _hub: &Hub,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) {
         *self.rect_mut() = rect;
     }
 
@@ -158,8 +173,14 @@ impl Debug for Box<dyn View> {
 // capture any tap gesture with a touch point inside their rectangle.
 // A child can send events to the main channel through the *hub* or communicate with its parent through the *bus*.
 // A view that wants to render can write to the rendering queue.
-pub fn handle_event(view: &mut dyn View, evt: &Event, hub: &Hub, parent_bus: &mut Bus,
-                    rq: &mut RenderQueue, context: &mut Context) -> bool {
+pub fn handle_event(
+    view: &mut dyn View,
+    evt: &Event,
+    hub: &Hub,
+    parent_bus: &mut Bus,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+) -> bool {
     if view.len() > 0 {
         let mut captured = false;
 
@@ -178,7 +199,8 @@ pub fn handle_event(view: &mut dyn View, evt: &Event, hub: &Hub, parent_bus: &mu
 
         let mut temp_bus: Bus = VecDeque::with_capacity(1);
 
-        child_bus.retain(|child_evt| !view.handle_event(child_evt, hub, &mut temp_bus, rq, context));
+        child_bus
+            .retain(|child_evt| !view.handle_event(child_evt, hub, &mut temp_bus, rq, context));
 
         parent_bus.append(&mut child_bus);
         parent_bus.append(&mut temp_bus);
@@ -192,14 +214,27 @@ pub fn handle_event(view: &mut dyn View, evt: &Event, hub: &Hub, parent_bus: &mu
 // We render from bottom to top. For a view to render it has to either appear in `ids` or intersect
 // one of the rectangles in `bgs`. When we're about to render a view, if `wait` is true, we'll wait
 // for all the updates in `updating` that intersect with the view.
-pub fn render(view: &dyn View, wait: bool, ids: &FxHashMap<Id, Vec<Rectangle>>, rects: &mut Vec<Rectangle>,
-              bgs: &mut Vec<Rectangle>, fb: &mut dyn Framebuffer, fonts: &mut Fonts, updating: &mut Vec<UpdateData>) {
+pub fn render(
+    view: &dyn View,
+    wait: bool,
+    ids: &FxHashMap<Id, Vec<Rectangle>>,
+    rects: &mut Vec<Rectangle>,
+    bgs: &mut Vec<Rectangle>,
+    fb: &mut dyn Framebuffer,
+    fonts: &mut Fonts,
+    updating: &mut Vec<UpdateData>,
+) {
     let mut render_rects = Vec::new();
 
     if view.len() == 0 || view.is_background() {
-        for rect in ids.get(&view.id()).cloned().into_iter().flatten()
-                       .chain(rects.iter().filter_map(|r| r.intersection(view.rect())))
-                       .chain(bgs.iter().filter_map(|r| r.intersection(view.rect()))) {
+        for rect in ids
+            .get(&view.id())
+            .cloned()
+            .into_iter()
+            .flatten()
+            .chain(rects.iter().filter_map(|r| r.intersection(view.rect())))
+            .chain(bgs.iter().filter_map(|r| r.intersection(view.rect())))
+        {
             let render_rect = view.render_rect(&rect);
 
             if wait {
@@ -207,9 +242,10 @@ pub fn render(view: &dyn View, wait: bool, ids: &FxHashMap<Id, Vec<Rectangle>>, 
                     let overlaps = render_rect.overlaps(&update.rect);
                     if overlaps && !update.has_completed() {
                         fb.wait(update.token)
-                          .map_err(|e| eprintln!("render {}, {}: {:#}",
-                                                 update.token, update.rect, e))
-                          .ok();
+                            .map_err(|e| {
+                                eprintln!("render {}, {}: {:#}", update.token, update.rect, e)
+                            })
+                            .ok();
                     }
                     !overlaps
                 });
@@ -236,7 +272,7 @@ pub fn render(view: &dyn View, wait: bool, ids: &FxHashMap<Id, Vec<Rectangle>>, 
                 if rect.extends(last) {
                     last.absorb(&rect);
                     let mut i = rects.len();
-                    while i > 1 && rects[i-1].extends(&rects[i-2]) {
+                    while i > 1 && rects[i - 1].extends(&rects[i - 2]) {
                         if let Some(rect) = rects.pop() {
                             if let Some(last) = rects.last_mut() {
                                 last.absorb(&rect);
@@ -246,7 +282,7 @@ pub fn render(view: &dyn View, wait: bool, ids: &FxHashMap<Id, Vec<Rectangle>>, 
                     }
                 } else {
                     let mut i = rects.len();
-                    while i > 0 && !rects[i-1].contains(&rect) {
+                    while i > 0 && !rects[i - 1].contains(&rect) {
                         i -= 1;
                     }
                     if i == 0 {
@@ -264,7 +300,9 @@ pub fn render(view: &dyn View, wait: bool, ids: &FxHashMap<Id, Vec<Rectangle>>, 
 
 /// The ids of the sleep screen `view` shows, and of its banner.
 fn sleep_screen_ids(view: &dyn View) -> Option<Vec<Id>> {
-    let mut screens: Vec<&dyn View> = view.children().iter()
+    let mut screens: Vec<&dyn View> = view
+        .children()
+        .iter()
         .map(|child| child.as_ref())
         .filter(|child| child.is::<Intermission>())
         .collect();
@@ -280,7 +318,12 @@ fn sleep_screen_ids(view: &dyn View) -> Option<Vec<Id>> {
 }
 
 #[inline]
-pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut Context, updating: &mut Vec<UpdateData>) {
+pub fn process_render_queue(
+    view: &dyn View,
+    rq: &mut RenderQueue,
+    context: &mut Context,
+    updating: &mut Vec<UpdateData>,
+) {
     let shown = sleep_screen_ids(view);
     for ((mode, wait), mut pairs) in rq.drain() {
         // Anything else would draw over the sleep screen, or have it redrawn.
@@ -298,22 +341,41 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
                 bgs.push(rect);
             }
         }
-        let uncovered = if mode == UpdateMode::Full && ids.is_empty() { bgs.clone() } else { Vec::new() };
+        let uncovered = if mode == UpdateMode::Full && ids.is_empty() {
+            bgs.clone()
+        } else {
+            Vec::new()
+        };
 
-        render(view, wait, &ids, &mut rects, &mut bgs,
-               context.fb.as_mut(), &mut context.fonts, updating);
+        render(
+            view,
+            wait,
+            &ids,
+            &mut rects,
+            &mut bgs,
+            context.fb.as_mut(),
+            &mut context.fonts,
+            updating,
+        );
 
         if !uncovered.is_empty() {
             rects = uncovering_updates(&uncovered, &rects, context.fb.inverted());
         }
 
         for rect in rects {
-            if mode == UpdateMode::Full && context.fb.inverted()
-                    && context.settings.frontlight && context.settings.suppress_screen_flash {
+            if mode == UpdateMode::Full
+                && context.fb.inverted()
+                && context.settings.frontlight
+                && context.settings.suppress_screen_flash
+            {
                 protected_refresh(context.fb.as_mut(), context.frontlight.as_mut(), &rect);
             } else {
                 match submit_update(context.fb.as_mut(), &rect, mode) {
-                    Ok(token) => updating.push(UpdateData { token, rect, time: Instant::now() }),
+                    Ok(token) => updating.push(UpdateData {
+                        token,
+                        rect,
+                        time: Instant::now(),
+                    }),
                     Err(error) => eprintln!("Can't update {rect}: {error:#}."),
                 }
             }
@@ -324,15 +386,33 @@ pub fn process_render_queue(view: &dyn View, rq: &mut RenderQueue, context: &mut
 /// The zones to update once the views in `drawn` are drawn again over what was `uncovered`. A view is
 /// often drawn whole, but the flash stays within the zones: the rest of the view has not changed.
 /// `inverted`, a single zone: the light may go off during each update (`protected_refresh`).
-fn uncovering_updates(uncovered: &[Rectangle], drawn: &[Rectangle], inverted: bool) -> Vec<Rectangle> {
-    let union = |mut all: Rectangle, rect: Rectangle| { all.absorb(&rect); all };
+fn uncovering_updates(
+    uncovered: &[Rectangle],
+    drawn: &[Rectangle],
+    inverted: bool,
+) -> Vec<Rectangle> {
+    let union = |mut all: Rectangle, rect: Rectangle| {
+        all.absorb(&rect);
+        all
+    };
     let zones = uncovered.iter().filter_map(|zone| {
-        drawn.iter().filter_map(|rect| rect.intersection(zone)).reduce(union)
+        drawn
+            .iter()
+            .filter_map(|rect| rect.intersection(zone))
+            .reduce(union)
     });
-    if inverted { zones.reduce(union).into_iter().collect() } else { zones.collect() }
+    if inverted {
+        zones.reduce(union).into_iter().collect()
+    } else {
+        zones.collect()
+    }
 }
 
-fn submit_update(fb: &mut dyn Framebuffer, rect: &Rectangle, mode: UpdateMode) -> anyhow::Result<u32> {
+fn submit_update(
+    fb: &mut dyn Framebuffer,
+    rect: &Rectangle,
+    mode: UpdateMode,
+) -> anyhow::Result<u32> {
     let submitted = fb.update(rect, mode);
     submitted
 }
@@ -375,14 +455,20 @@ mod uncovering_tests {
         let (menu, submenu) = (rect![100, 100, 300, 300], rect![300, 150, 500, 250]);
         // The page redraws the zones only, the panel below the menu redraws whole.
         let drawn = [menu, submenu, rect![0, 200, 1000, 800]];
-        assert_eq!(uncovering_updates(&[menu, submenu], &drawn, false), [menu, submenu]);
+        assert_eq!(
+            uncovering_updates(&[menu, submenu], &drawn, false),
+            [menu, submenu]
+        );
         assert_eq!(uncovering_updates(&[menu], &[], false), []);
     }
 
     #[test]
     fn inverted_the_light_goes_off_once() {
         let (menu, submenu) = (rect![100, 100, 300, 300], rect![300, 150, 500, 250]);
-        assert_eq!(uncovering_updates(&[menu, submenu], &[menu, submenu], true), [rect![100, 100, 500, 300]]);
+        assert_eq!(
+            uncovering_updates(&[menu, submenu], &[menu, submenu], true),
+            [rect![100, 100, 500, 300]]
+        );
     }
 }
 
@@ -392,10 +478,11 @@ pub fn wait_for_all(updating: &mut Vec<UpdateData>, context: &mut Context) {
         if update.has_completed() {
             continue;
         }
-        context.fb.wait(update.token)
-               .map_err(|e| eprintln!("wait_for_all {}, {}: {:#}",
-                                      update.token, update.rect, e))
-               .ok();
+        context
+            .fb
+            .wait(update.token)
+            .map_err(|e| eprintln!("wait_for_all {}, {}: {:#}", update.token, update.rect, e))
+            .ok();
     }
 }
 
@@ -486,10 +573,7 @@ pub enum Event {
 
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum AppCmd {
-    Dictionary {
-        query: String,
-        language: String,
-    },
+    Dictionary { query: String, language: String },
     TouchEvents,
     RotationValues,
 }
@@ -557,7 +641,7 @@ pub enum ViewId {
     NameCssTweakInput,
     ManageCssStyle,
     EditCssStyleInput,
-    RenameCssStyleInput
+    RenameCssStyleInput,
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -713,12 +797,12 @@ impl EntryKind {
 
     pub fn text(&self) -> &str {
         match *self {
-            EntryKind::Message(ref s, ..) |
-            EntryKind::Command(ref s, ..) |
-            EntryKind::CommandEx(ref s, ..) |
-            EntryKind::CheckBox(ref s, ..) |
-            EntryKind::RadioButton(ref s, ..) |
-            EntryKind::SubMenu(ref s, ..) => s,
+            EntryKind::Message(ref s, ..)
+            | EntryKind::Command(ref s, ..)
+            | EntryKind::CommandEx(ref s, ..)
+            | EntryKind::CheckBox(ref s, ..)
+            | EntryKind::RadioButton(ref s, ..)
+            | EntryKind::SubMenu(ref s, ..) => s,
             EntryKind::More(..) => "More",
             _ => "",
         }
@@ -726,16 +810,16 @@ impl EntryKind {
 
     pub fn get(&self) -> Option<bool> {
         match *self {
-            EntryKind::CheckBox(_, _, v) |
-            EntryKind::RadioButton(_, _, v) => Some(v),
+            EntryKind::CheckBox(_, _, v) | EntryKind::RadioButton(_, _, v) => Some(v),
             _ => None,
         }
     }
 
     pub fn set(&mut self, value: bool) {
         match *self {
-            EntryKind::CheckBox(_, _, ref mut v) |
-            EntryKind::RadioButton(_, _, ref mut v) => *v = value,
+            EntryKind::CheckBox(_, _, ref mut v) | EntryKind::RadioButton(_, _, ref mut v) => {
+                *v = value
+            }
             _ => (),
         }
     }
@@ -806,9 +890,9 @@ impl RenderQueue {
     }
 
     pub fn add(&mut self, data: RenderData) {
-        self.entry((data.mode, data.wait)).or_insert_with(|| {
-            Vec::new()
-        }).push((data.id, data.rect));
+        self.entry((data.mode, data.wait))
+            .or_insert_with(|| Vec::new())
+            .push((data.id, data.rect));
     }
 }
 

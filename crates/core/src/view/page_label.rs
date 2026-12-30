@@ -1,12 +1,12 @@
-use crate::device::CURRENT_DEVICE;
-use crate::font::{Fonts, font_from_style, NORMAL_STYLE, SMALL_STYLE};
+use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
 use crate::color::{BLACK, WHITE};
-use crate::gesture::GestureEvent;
-use crate::geom::{Rectangle};
-use crate::document::BYTES_PER_PAGE;
-use crate::framebuffer::{Framebuffer, UpdateMode};
-use super::{View, Event, Hub, Bus, Id, ID_FEEDER, RenderQueue, RenderData, ViewId};
 use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
+use crate::document::BYTES_PER_PAGE;
+use crate::font::{font_from_style, Fonts, NORMAL_STYLE, SMALL_STYLE};
+use crate::framebuffer::{Framebuffer, UpdateMode};
+use crate::geom::Rectangle;
+use crate::gesture::GestureEvent;
 
 pub(crate) fn location_label(offset: usize) -> String {
     format!("{:.1}", offset as f64 / BYTES_PER_PAGE)
@@ -24,7 +24,12 @@ pub struct PageLabel {
 }
 
 impl PageLabel {
-    pub fn new(rect: Rectangle, current_page: usize, pages_count: usize, synthetic: bool)  -> PageLabel {
+    pub fn new(
+        rect: Rectangle,
+        current_page: usize,
+        pages_count: usize,
+        synthetic: bool,
+    ) -> PageLabel {
         PageLabel {
             id: ID_FEEDER.next(),
             rect,
@@ -37,9 +42,16 @@ impl PageLabel {
         }
     }
 
-    pub fn on_tap(&mut self, event: Event) { self.tap = event; }
-    pub fn hide_percent(&mut self) { self.show_percent = false; }
-    pub fn without_percent(mut self) -> Self { self.hide_percent(); self }
+    pub fn on_tap(&mut self, event: Event) {
+        self.tap = event;
+    }
+    pub fn hide_percent(&mut self) {
+        self.show_percent = false;
+    }
+    pub fn without_percent(mut self) -> Self {
+        self.hide_percent();
+        self
+    }
 
     pub fn update(&mut self, current_page: usize, pages_count: usize, rq: &mut RenderQueue) {
         let mut render = false;
@@ -61,9 +73,15 @@ impl PageLabel {
             return "No pages".to_string();
         }
         let (current, total) = if self.synthetic {
-            (location_label(self.current_page), format!("{:.0}", self.pages_count as f64 / BYTES_PER_PAGE))
+            (
+                location_label(self.current_page),
+                format!("{:.0}", self.pages_count as f64 / BYTES_PER_PAGE),
+            )
         } else {
-            ((self.current_page + 1).to_string(), self.pages_count.to_string())
+            (
+                (self.current_page + 1).to_string(),
+                self.pages_count.to_string(),
+            )
         };
         if !self.show_percent {
             return match (self.synthetic, size) {
@@ -93,18 +111,26 @@ impl PageLabel {
     }
 }
 
-
 impl View for PageLabel {
-    fn handle_event(&mut self, evt: &Event, _hub: &Hub, bus: &mut Bus, _rq: &mut RenderQueue, _context: &mut Context) -> bool {
+    fn handle_event(
+        &mut self,
+        evt: &Event,
+        _hub: &Hub,
+        bus: &mut Bus,
+        _rq: &mut RenderQueue,
+        _context: &mut Context,
+    ) -> bool {
         match *evt {
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
                 bus.push_back(self.tap.clone());
                 true
-            },
-            Event::Gesture(GestureEvent::HoldFingerShort(center, ..)) if self.rect.includes(center) => {
+            }
+            Event::Gesture(GestureEvent::HoldFingerShort(center, ..))
+                if self.rect.includes(center) =>
+            {
                 bus.push_back(Event::ToggleNear(ViewId::PageMenu, self.rect));
                 true
-            },
+            }
             _ => false,
         }
     }
