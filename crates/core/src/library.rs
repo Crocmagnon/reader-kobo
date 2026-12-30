@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::str::FromStr;
 use std::time::{SystemTime, Duration};
 use std::path::{PathBuf, Path};
@@ -22,6 +23,18 @@ pub const FAT32_EPOCH_FILENAME: &str = ".fat32-epoch";
 pub const READING_STATES_DIRNAME: &str = ".reading-states";
 pub const LAYOUT_CACHE_DIRNAME: &str = ".layout-cache";
 pub const THUMBNAIL_PREVIEWS_DIRNAME: &str = ".thumbnail-cache";
+
+/// Libraries are loaded from many places, the sync's included: the main loop asks here.
+static LIST_SET_ASIDE: AtomicBool = AtomicBool::new(false);
+
+/// Whether a list of books was set aside as unreadable since the last call.
+pub fn take_list_set_aside() -> bool {
+    LIST_SET_ASIDE.swap(false, Ordering::Relaxed)
+}
+
+fn load_reading_state(path: &Path) -> Result<Option<ReaderInfo>, IoError> {
+    load_or_set_aside(path, |bytes| serde_json::from_slice(bytes))
+}
 
 pub struct Library {
     pub home: PathBuf,
@@ -60,15 +73,16 @@ impl Library {
         let path = home.as_ref().join(METADATA_FILENAME);
         let mut db;
         if mode == LibraryMode::Database {
-            match load_json::<IndexMap<Fp, Info, FxBuildHasher>, _>(&path) {
-                Err(e) => {
-                    if e.downcast_ref::<IoError>().map(|e| e.kind()) != Some(ErrorKind::NotFound) {
-                        bail!(e);
-                    } else {
-                        db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
-                    }
+            match load_or_set_aside(&path, |bytes| serde_json::from_slice::<IndexMap<Fp, Info, FxBuildHasher>>(bytes)) {
+                Ok(Some(v)) => db = v,
+                Ok(None) => {
+                    LIST_SET_ASIDE.store(true, Ordering::Relaxed);
+                    db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
                 },
-                Ok(v) => db = v,
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
+                },
+                Err(e) => bail!(Error::new(e).context(format!("can't load {}", path.display()))),
             }
         } else {
             db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
@@ -89,7 +103,7 @@ impl Library {
             let path = entry.path();
             if let Some(fp) = path.file_stem().and_then(|v| v.to_str())
                                   .and_then(|v| Fp::from_str(v).ok()) {
-                match load_or_set_aside(&path, |bytes| serde_json::from_slice(bytes)) {
+                match load_reading_state(&path) {
                     Ok(Some(reader_info)) => if mode == LibraryMode::Database {
                         if let Some(info) = db.get_mut(&fp) {
                             info.reader = Some(reader_info);
@@ -415,6 +429,7 @@ impl Library {
                     if settings.metadata_kinds.contains(&info.file.kind) {
                         extract_metadata_from_document(&self.home, &mut info);
                     }
+                    info.reader = self.saved_reading_state(fp);
                     self.db.insert(fp, info);
                     self.paths.insert(relat.to_path_buf(), fp);
                 }
@@ -510,7 +525,7 @@ impl Library {
         file.metadata()?.fingerprint(self.fat32_epoch)
     }
 
-    pub fn add_document(&mut self, info: Info) {
+    pub fn add_document(&mut self, mut info: Info) {
         let path = self.home.join(&info.file.path);
         let md = path.metadata().unwrap();
         let mut fp = md.fingerprint(self.fat32_epoch).unwrap();
@@ -523,6 +538,9 @@ impl Library {
         }
 
         if self.mode == LibraryMode::Database {
+            if info.reader.is_none() {
+                info.reader = self.saved_reading_state(fp);
+            }
             self.paths.insert(info.file.path.clone(), fp);
             self.db.insert(fp, info);
             self.has_db_changed = true;
@@ -530,6 +548,21 @@ impl Library {
             if let Some(reader_info) = info.reader {
                 self.reading_states.insert(fp, reader_info);
             }
+        }
+    }
+
+    /// The state saved for a book entering the list: it outlives a list set aside.
+    fn saved_reading_state(&mut self, fp: Fp) -> Option<ReaderInfo> {
+        let path = self.reading_state_path(fp);
+        match load_reading_state(&path) {
+            Ok(reader_info) => reader_info,
+            Err(e) => {
+                if e.kind() != ErrorKind::NotFound {
+                    eprintln!("Can't read reading state {}: {e}.", path.display());
+                    self.unread_states.insert(fp);
+                }
+                None
+            },
         }
     }
 
@@ -1302,5 +1335,75 @@ mod tests {
         assert!(!lib.has_db_changed);
         assert_eq!(sorted_names(&lib), ["a.epub"]);
         assert_eq!(lib.db[&fp].reader.as_ref().map(|r| r.current_page), Some(7));
+    }
+
+    #[test]
+    fn unreadable_list_is_set_aside() {
+        for content in ["", "{\"0000"] {
+            let (home, _) = library("list-bad", &[]);
+            fs::write(home.join(METADATA_FILENAME), content).unwrap();
+            let lib = Library::new(&home, LibraryMode::Database).unwrap();
+            assert!(lib.db.is_empty());
+            assert!(!home.join(METADATA_FILENAME).exists());
+            assert_eq!(fs::read_to_string(home.join(".metadata.json.bad")).unwrap(), content);
+        }
+    }
+
+    #[test]
+    fn list_that_cannot_be_read_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt;
+        let (home, _) = library("list-denied", &[]);
+        let path = home.join(METADATA_FILENAME);
+        fs::write(&path, "kept").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        assert!(Library::new(&home, LibraryMode::Database).is_err());
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "kept");
+        assert!(!home.join(".metadata.json.bad").exists());
+    }
+
+    #[test]
+    fn removed_book_added_back_is_new() {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let (home, mut lib) = library("removed", &[]);
+        let reading = || ReaderInfo { current_page: 7, .. Default::default() };
+        // Removed from reader-kobo, then removed from the computer and found by an import.
+        for by_hand in [false, true] {
+            write_at(&home, "a.epub", "book", time);
+            lib.add_document(info("a.epub"));
+            lib.sync_reader_info("a.epub", &reading());
+            lib.flush();
+            if by_hand {
+                fs::remove_file(home.join("a.epub")).unwrap();
+                lib.import(&ImportSettings::default());
+            } else {
+                lib.remove("a.epub").unwrap();
+            }
+            write_at(&home, "a.epub", "book", time);
+            lib.import(&ImportSettings::default());
+            assert!(lib.db[&lib.paths[Path::new("a.epub")]].reader.is_none(), "by hand: {by_hand}");
+            lib.remove("a.epub").unwrap();
+        }
+    }
+
+    #[test]
+    fn rebuilding_keeps_the_states_left() {
+        let (home, mut lib) = library("rebuild", &[]);
+        twins(&home);
+        fs::write(home.join("gone.epub"), "gone soon").unwrap();
+        lib.import(&ImportSettings::default());
+        lib.sync_reader_info("b.epub", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        fs::write(home.join(METADATA_FILENAME), "{").unwrap();
+        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        // Only some books are back when an import removes one, and cleans up the orphan states.
+        lib.add_document(info("a.epub"));
+        lib.add_document(info("gone.epub"));
+        fs::remove_file(home.join("gone.epub")).unwrap();
+        lib.import(&ImportSettings::default());
+        assert_eq!(lib.db[&lib.paths[Path::new("b.epub")]].reader.as_ref().map(|r| r.current_page), Some(7));
+        lib.flush();
+        let lib = Library::new(&home, LibraryMode::Database).unwrap();
+        assert_eq!(lib.db[&lib.paths[Path::new("b.epub")]].reader.as_ref().map(|r| r.current_page), Some(7));
     }
 }

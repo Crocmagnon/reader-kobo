@@ -790,3 +790,17 @@ fn the_frontlight_window_of_a_book_follows_the_rotation() {
         send(Event::Select(EntryId::Quit)),
     ]);
 }
+
+#[test]
+fn unreadable_list_of_books_is_set_aside_and_told() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    fs::write(library.join(".metadata.json"), "").unwrap();
+    let status = run(&hardware, vec![
+        until("the message", |seen| seen.context.notices.message()
+            == Some("Liste des livres illisible, gardée dans .metadata.json.bad")),
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    assert!(status == ExitStatus::Quit);
+    assert!(library.join(".metadata.json.bad").exists());
+}

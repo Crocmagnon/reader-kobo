@@ -244,9 +244,13 @@ pub fn is_ours(info: &Info) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::reader_hub::domain::types::{GroupDef, LibraryDef};
+    use crate::library::METADATA_FILENAME;
+    use crate::metadata::Annotation;
+    use crate::reader_hub::domain::adopt::adopt;
+    use crate::reader_hub::domain::queue::record_local;
+    use crate::reader_hub::domain::types::{ClientState, GroupDef, Kind, LibraryDef, LocalDoc};
     use crate::reader_hub::test_support::{manifest, TempDir, ARTICLE};
-    use crate::settings::LibraryMode;
+    use crate::settings::{ImportSettings, LibraryMode};
     use chrono::{DateTime, Local};
     use std::fs;
 
@@ -491,5 +495,49 @@ mod tests {
         assert_eq!(docs[1], NativeDoc { id: "d2".into(), version: "v2".into(), status: LocalStatus::Reading, offset: Some(500) });
         assert_eq!(document_id(&lib, Path::new("d2-v2.epub")).as_deref(), Some("d2"));
         assert_eq!(document_id(&lib, Path::new("book.epub")), None);
+    }
+
+    /// The list set aside, its books come back by the sync or by an import: none is told unread.
+    #[test]
+    fn books_back_after_a_lost_list_are_not_unread() {
+        for by_import in [false, true] {
+            let (home, mut lib) = library("lost-list");
+            let m = manifest();
+            copy(&lib, "d1-v1.epub", 0);
+            let mut info = super::info_from_manifest_document(&m.documents[0]);
+            let note = Annotation { note: "n".into(), text: "t".into(), ..Default::default() };
+            info.reader = Some(ReaderInfo {
+                current_page: 900,
+                bookmarks: [12].into(),
+                annotations: vec![note],
+                ..Default::default()
+            });
+            lib.add_document(info);
+            lib.flush();
+            // What the client knows before the loss.
+            let held = BTreeMap::from([("d1".to_string(), "v1".to_string())]);
+            let mut state = ClientState::default();
+            adopt(&mut state, &[], m.clone(), &held, &[]);
+            state.docs.get_mut("d1").unwrap().local.status = LocalStatus::Reading;
+
+            fs::write(lib.home.join(METADATA_FILENAME), "{").unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            if by_import {
+                lib.import(&ImportSettings::default());
+            }
+            apply(&mut lib, &NativePlan::default(), &m, None);
+            let docs: Vec<LocalDoc> = local_docs(&lib, &m)
+                .into_iter()
+                .map(|d| LocalDoc { id: d.id, status: d.status, position: None })
+                .collect();
+            record_local(&mut state, &docs);
+            let queued: Vec<&Kind> = state.queue.iter().map(|u| &u.kind).collect();
+            assert!(queued.is_empty(), "by import: {by_import}: {queued:?}");
+            lib.flush();
+            let lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let r = entry(&lib, "d1-v1.epub").unwrap().reader.clone().unwrap();
+            assert_eq!((r.current_page, r.bookmarks.len()), (900, 1));
+            assert_eq!((&*r.annotations[0].note, &*r.annotations[0].text), ("n", "t"));
+        }
     }
 }
