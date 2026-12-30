@@ -31,5 +31,5 @@ repos:
         name: mise run test:scripts
         entry: mise run test:scripts
         language: system
-        files: '^contrib/|^scripts/(ssh|setup-ssh|usb-[^/]*)\.sh$|^tools/(install_dictionaries\.py$|tests/)|^mise\.toml$'
+        files: '^contrib/|^scripts/(ssh|setup-ssh|usb-[^/]*)\.sh$|^tools/(install_dictionaries\.py$|tests/|kobo/)|^crates/(core/src/device|plato/src/kobo)\.rs$|^mise\.toml$'
         pass_filenames: false
