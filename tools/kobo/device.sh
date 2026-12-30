@@ -85,6 +85,8 @@ open() {
 	fi
 	cp /tmp/pilot-test-book.epub "$LIB/$BOOK" || fail "cannot copy the test book"
 	set_setting auto-suspend 0.0
+	# On demand, the Wi-Fi goes after 3 minutes, SSH with it: a session does not count as use.
+	set_setting wifi '"always"'
 	# The gyroscope must not turn the screen under the taps.
 	set_setting rotation-lock '"current"'
 	set_setting selected-library 0

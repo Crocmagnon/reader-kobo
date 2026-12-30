@@ -196,6 +196,8 @@ class DeviceScript(unittest.TestCase):
         done = self.run_script("open")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("auto-suspend = 0.0", self.settings())
+        self.assertIn('wifi = "always"', self.settings())
+        self.assertNotIn("on-demand", self.settings())
         self.assertIn('path = "pilot-test-book.epub"', self.settings())
         done = self.run_script("clean")
         self.assertEqual(done.returncode, 0, done.stderr)

@@ -84,7 +84,7 @@ Rules:
 
 - Never turn pages, highlight or remove in one of the owner's books: positions sync to the other e-readers. Use the test book.
 - Always end with `clean`. `open` copies `Settings.toml`, light levels included, to `.adds/pilot-Settings.toml`, and `clean` puts it back and deletes the copy. It holds the reader-hub token: never publish it. Settings changed between `open` and `clean` are lost.
-- `open` sets `auto-suspend` to `0.0`: an automatic suspend, after 5 minutes without a touch for instance, cuts SSH, and only a hand on the e-reader wakes it. Long measurements need it too.
+- `open` sets `auto-suspend` to `0.0` and the Wi-Fi to `always`. An automatic suspend, after 5 minutes without a touch for instance, or the Wi-Fi going off on demand, after 3 minutes, cuts SSH, and only a hand on the e-reader brings it back. Long measurements need both too.
 
 Good to know:
 
