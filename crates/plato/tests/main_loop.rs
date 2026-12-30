@@ -23,6 +23,8 @@ use plato_app::platform::Platform;
 use plato_core::anyhow::Error;
 use plato_core::battery::{Battery, Status};
 use plato_core::context::Context;
+use plato_core::library::Library;
+use plato_core::settings::LibraryMode;
 use plato_core::color::{Color, BLACK};
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
@@ -843,4 +845,29 @@ fn on_trial_an_unreadable_reading_state_stays_in_place() {
     run(&hardware, vec![send(Event::Select(EntryId::Quit))]);
     assert_eq!(fs::read_to_string(&state).unwrap(), "{");
     assert!(!states.join("0000000000000001.json.bad").exists());
+}
+
+/// The state stays as it is during the trial, then the reading held back is saved beside it.
+#[test]
+fn a_reading_held_back_by_a_trial_is_saved_once_validated() {
+    let (dir, _) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let fp = "0000000000000001";
+    let states = library.join(".reading-states");
+    let state = states.join(format!("{fp}.json"));
+    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    lib.db.insert(fp.parse().unwrap(), Info { file: FileInfo { path: "a".into(), ..Default::default() }, ..Default::default() });
+    lib.paths.insert("a".into(), fp.parse().unwrap());
+    lib.has_db_changed = true;
+    lib.flush();
+    fs::write(&state, "{").unwrap();
+    start_trial();
+    let mut lib = Library::new(&library, LibraryMode::Database).unwrap();
+    lib.sync_reader_info("a", &ReaderInfo { current_page: 7, ..Default::default() });
+    lib.flush();
+    assert_eq!(fs::read_to_string(&state).unwrap(), "{");
+    fs::remove_file(".update").unwrap();
+    lib.flush();
+    assert_eq!(fs::read_to_string(states.join(format!("{fp}.json.bad"))).unwrap(), "{");
+    assert!(fs::read_to_string(&state).unwrap().contains("\"currentPage\": 7"));
 }

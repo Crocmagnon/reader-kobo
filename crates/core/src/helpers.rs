@@ -110,12 +110,18 @@ pub fn load_or_set_aside<T, E: fmt::Display>(path: &Path, keep: bool, parse: imp
             Err(io::Error::new(io::ErrorKind::InvalidData, message))
         },
         Err(e) => {
-            let bad = sibling(path, ".bad");
-            eprintln!("Unreadable file {} ({e:#}), moved to {}.", path.display(), bad.display());
-            fs::rename(path, &bad)?;
+            eprintln!("Unreadable file {} ({e:#}).", path.display());
+            set_aside(path)?;
             Ok(None)
         },
     }
+}
+
+pub fn set_aside(path: &Path) -> io::Result<()> {
+    let bad = sibling(path, ".bad");
+    fs::rename(path, &bad)?;
+    eprintln!("Moved {} to {}.", path.display(), bad.display());
+    Ok(())
 }
 
 pub fn save_json<T, P: AsRef<Path>>(data: &T, path: P) -> Result<(), Error> where T: Serialize {

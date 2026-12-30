@@ -17,7 +17,7 @@ use crate::settings::{LibraryMode, ImportSettings};
 use crate::document::file_kind;
 use crate::reader_hub::ui::on_trial;
 use crate::document::epub::cache::remove_book_cache;
-use crate::helpers::{Fingerprint, Fp, save_json, load_json, load_or_set_aside, IsHidden};
+use crate::helpers::{Fingerprint, Fp, save_json, load_json, load_or_set_aside, set_aside, IsHidden};
 
 pub const METADATA_FILENAME: &str = ".metadata.json";
 pub const FAT32_EPOCH_FILENAME: &str = ".fat32-epoch";
@@ -631,6 +631,7 @@ impl Library {
         }
 
         self.modified_reading_states.remove(&fp);
+        self.unread_states.remove(&fp);
 
         Ok(())
     }
@@ -913,6 +914,7 @@ impl Library {
                         info.reader = None;
                     }
                     fs::remove_file(self.reading_state_path(fp)).ok();
+                    self.unread_states.remove(&fp);
                     self.modified_reading_states.remove(&fp);
                 },
                 SimpleStatus::Reading | SimpleStatus::Finished => {
@@ -929,6 +931,7 @@ impl Library {
                 SimpleStatus::New => {
                     self.reading_states.remove(&fp);
                     fs::remove_file(self.reading_state_path(fp)).ok();
+                    self.unread_states.remove(&fp);
                     self.modified_reading_states.remove(&fp);
                 },
                 SimpleStatus::Reading | SimpleStatus::Finished => {
@@ -998,11 +1001,21 @@ impl Library {
                 self.reading_states.get(fp)
             };
             let Some(reader_info) = reader_info else { return false };
+            let path = self.reading_state_path(*fp);
             if self.unread_states.contains(fp) {
-                eprintln!("Reading state {fp} not saved over the unread one.");
-                return false;
+                // The trial may roll back to a version that reads this file.
+                if on_trial() {
+                    return true;
+                }
+                if let Err(e) = set_aside(&path) {
+                    if e.kind() != ErrorKind::NotFound {
+                        eprintln!("Can't set aside the unread reading state {fp}: {e}.");
+                        return true;
+                    }
+                }
+                self.unread_states.remove(fp);
             }
-            save_json(reader_info, self.reading_state_path(*fp))
+            save_json(reader_info, path)
                      .map_err(|e| eprintln!("Can't save reading state: {:#}.", e))
                      .is_err()
         });
@@ -1286,21 +1299,46 @@ mod tests {
         }
     }
 
-    #[test]
-    fn reading_state_that_cannot_be_read_is_not_replaced() {
+    /// A library with the book `a`, whose reading state holds "kept" and can't be read.
+    fn denied_state(tag: &str) -> (TempDir, Library) {
         use std::os::unix::fs::PermissionsExt;
-        let (home, mut lib) = library("state-denied", &["a"]);
+        let (home, mut lib) = library(tag, &["a"]);
         lib.has_db_changed = true;
         lib.flush();
         fs::write(state_file(&home, ""), "kept").unwrap();
-        let mode = |m| fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(m)).unwrap();
-        mode(0o000);
-        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(0o000)).unwrap();
+        let lib = Library::new(&home, LibraryMode::Database).unwrap();
+        (home, lib)
+    }
+
+    fn content(path: PathBuf) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::read_to_string(path).unwrap()
+    }
+
+    /// The reading goes on being saved, the unread file kept aside.
+    #[test]
+    fn reading_state_that_cannot_be_read_is_set_aside_on_save() {
+        let (home, mut lib) = denied_state("state-denied");
         lib.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
         lib.flush();
-        fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(0o600)).ok();
-        assert_eq!(fs::read_to_string(state_file(&home, "")).unwrap(), "kept");
-        assert!(!state_file(&home, ".bad").exists());
+        assert_eq!(content(state_file(&home, ".bad")), "kept");
+        assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), Some(7));
+    }
+
+    #[test]
+    fn an_erased_reading_state_is_no_longer_unread() {
+        for remove in [false, true] {
+            let (home, mut lib) = denied_state("state-erased");
+            fs::write(home.join("a"), "book").unwrap();
+            if remove {
+                lib.remove("a").unwrap();
+            } else {
+                lib.set_status("a", SimpleStatus::New);
+            }
+            assert!(lib.unread_states.is_empty(), "removed: {remove}");
+        }
     }
 
     #[test]
