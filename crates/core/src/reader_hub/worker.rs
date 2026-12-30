@@ -442,11 +442,18 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     !behind
                 });
                 // A lost state is not an unread. Forgetting what was adopted makes the next
-                // reply a first sight of the document, applied whole. Unread at reader-hub
-                // there is nothing to take back: only what was recorded here is forgotten.
+                // reply a first sight of the document, applied whole. When reader-hub has
+                // nothing to give back, only what was recorded here is forgotten: unread, at the
+                // start (any other position makes it "reading" there, so an adopted "unread"
+                // further on only awaits the book closing), and nothing of it left to send.
                 docs.retain(|d| {
-                    let known = self.state.docs.get_mut(&d.id).filter(|_| d.lost);
-                    if let Some(k) = known.filter(|k| k.adopted.as_ref().is_some_and(|a| a.status == "unread")) {
+                    let unsent = self.state.queue.iter().any(|u| u.document_id == d.id);
+                    let known = self.state.docs.get_mut(&d.id).filter(|_| d.lost && !unsent);
+                    if let Some(k) = known.filter(|k| {
+                        k.adopted.as_ref().is_some_and(|a| {
+                            a.status == "unread" && a.position.spine == 0 && a.position.fraction == 0.0
+                        })
+                    }) {
                         k.local = LocalSnapshot { status: LocalStatus::New, position: None };
                     } else if d.lost && self.state.docs.remove(&d.id).is_some() {
                         eprintln!("reader-hub: {}: reading state unreadable, taken back from reader-hub", d.id);
@@ -2621,6 +2628,49 @@ mod tests {
             p.lib.flush();
         }
         assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
+    }
+
+    /// The adopted "unread" is no proof that reader-hub has nothing of the book: it holds our
+    /// position once the book was synced open, or is about to get it from the queue.
+    #[test]
+    fn a_first_read_that_reader_hub_has_or_is_due_is_taken_back() {
+        for synced_open in [true, false] {
+            let (r, mut p) = Plato::rig(&format!("lost-first-read-{synced_open}"), FakeHub::default());
+            let mut unread = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+            (unread.documents[0].state.status, unread.documents[0].state.cycle) = ("unread".into(), 2);
+            assert!(p.sync(&r, unread, false).updates.is_empty());
+            p.read(&pos(0.5));
+            if synced_open {
+                open_d(&r);
+            }
+            r.send(p.snapshot());
+            let end = Instant::now() + Duration::from_secs(5);
+            let sent = loop {
+                if let Some(u) = r.store.lock().unwrap().queue.last().cloned() {
+                    break u;
+                }
+                assert!(Instant::now() < end, "nothing queued");
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            // What reader-hub answers once it has that position.
+            let mut mine = listed(&p.v1, 4, &sent.id, sent.position.unwrap());
+            mine.documents[0].state.cycle = 2;
+            if synced_open {
+                p.sync(&r, mine.clone(), true);
+            }
+            p.lib.flush();
+            fs::write(p.state_file(), "{").unwrap();
+            p.restart();
+            for n in 0..3 {
+                let batch = p.sync(&r, mine.clone(), false);
+                // A position still queued goes out once; nothing else does.
+                let due = usize::from(!synced_open && n == 0);
+                assert_eq!(batch.updates.len(), due, "open: {synced_open}: {:?}", batch.updates);
+                p.lib.flush();
+            }
+            let page = p.reader().map(|r| r.current_page);
+            assert_eq!(page, Some(offset_of(&pos(0.5))), "open: {synced_open}");
+        }
     }
 
     #[test]
