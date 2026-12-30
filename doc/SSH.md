@@ -78,12 +78,12 @@ tools/kobo/drive.py <ip> run <dir> tap:1100,900 shot:next
 tools/kobo/drive.py <ip> clean                            # test book out, settings restored
 ```
 
-It needs reader-kobo running, [SSH on](#turning-it-on) and Python 3 on the computer. It reads the model in `.kobo/version` and refuses any other than the three. The steps (`hold`, `swipe`, `drag`, two fingers, rotation, page buttons, shell commands) are listed by `drive.py` without arguments. Their coordinates are the pixels of a screenshot of the upright screen.
+One `open`, `clean` or `nickel` runs at a time, and `open` refuses while a build sent by `install-build.sh` waits for its restart. It needs reader-kobo running, [SSH on](#turning-it-on) and Python 3 on the computer. It reads the model in `.kobo/version` and refuses any other than the three. The steps (`hold`, `swipe`, `drag`, two fingers, rotation, page buttons, shell commands) are listed by `drive.py` without arguments. Their coordinates are the pixels of a screenshot of the upright screen.
 
 Rules:
 
 - Never turn pages, highlight or remove in one of the owner's books: positions sync to the other e-readers. Use the test book.
-- Always end with `clean`. `open` copies `Settings.toml`, light levels included, to `.adds/pilot-Settings.toml`, and `clean` puts it back and deletes the copy. It holds the reader-hub token: never publish it.
+- Always end with `clean`. `open` copies `Settings.toml`, light levels included, to `.adds/pilot-Settings.toml`, and `clean` puts it back and deletes the copy. It holds the reader-hub token: never publish it. Settings changed between `open` and `clean` are lost.
 - `open` sets `auto-suspend` to `0.0`: an automatic suspend, after 5 minutes without a touch for instance, cuts SSH, and only a hand on the e-reader wakes it. Long measurements need it too.
 
 Good to know:

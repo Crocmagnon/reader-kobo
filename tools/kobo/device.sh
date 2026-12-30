@@ -10,18 +10,41 @@ FINGERPRINT=/mnt/onboard/.adds/pilot-fingerprint
 
 fail() { echo "FAILED: $*" >&2; exit 1; }
 
+SUP=
+LOCKED=
+# The supervisor that `quit` holds runs again, and the lock goes, however the script ends.
+leave() {
+	[ -z "$SUP" ] || kill -CONT "$SUP"
+	[ -z "$LOCKED" ] || rm -f /tmp/pilot.lock
+}
+trap leave EXIT
+trap 'exit 1' HUP INT TERM
+
+# One open, clean or nickel at a time: losing the connection does not stop a script here. The
+# link names the process that holds it; the lock of a dead one is taken over.
+lock() {
+	if ! ln -s $$ /tmp/pilot.lock 2>/dev/null; then
+		HOLDER=$(readlink /tmp/pilot.lock)
+		[ -z "$HOLDER" ] || [ ! -d "/proc/$HOLDER" ] ||
+			fail "another one is still running (process $HOLDER): try again later"
+		rm -f /tmp/pilot.lock
+		ln -s $$ /tmp/pilot.lock || fail "cannot lock"
+	fi
+	LOCKED=1
+}
+
 # Quits reader-kobo, which saves its settings, and holds its supervisor until `start`.
 quit() {
 	OLD=$(pidof plato) || fail "reader-kobo is not running"
 	case $OLD in *" "*) fail "several plato processes ($OLD): try again" ;; esac
-	SUP=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$OLD/status")
-	grep -q plato-supervisor "/proc/$SUP/cmdline" || fail "no plato-supervisor"
+	PARENT=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$OLD/status")
+	grep -q plato-supervisor "/proc/$PARENT/cmdline" || fail "no plato-supervisor"
 	# An old reader-kobo would be killed without saving (as contrib/ssh/restart.sh checks).
 	CAUGHT=$(sed -n 's/^SigCgt:[[:space:]]*//p' "/proc/$OLD/status")
 	[ -n "$CAUGHT" ] || fail "cannot read the signals that plato catches"
 	LOW=${CAUGHT#"${CAUGHT%????}"}
 	[ $((0x$LOW & 0x200)) -ne 0 ] || fail "this reader-kobo is too old to be restarted this way"
-	trap 'kill -CONT "$SUP"' EXIT HUP INT TERM
+	SUP=$PARENT
 	kill -STOP "$SUP"
 	kill -USR1 "$OLD"
 	i=0
@@ -38,7 +61,7 @@ quit() {
 start() {
 	sync
 	kill -CONT "$SUP"
-	trap - EXIT HUP INT TERM
+	SUP=
 	sleep 8
 	pidof plato >/dev/null || fail "reader-kobo has not started again: read info.log"
 }
@@ -51,8 +74,15 @@ set_setting() {
 
 open() {
 	[ ! -e "$SAVED" ] || fail "a session was not cleaned up: run clean first"
+	# The restart would switch to it: the settings written here would stay with the previous one.
+	[ ! -e ../reader-kobo.new/.update ] ||
+		fail "a new build is waiting: restart reader-kobo first (contrib/ssh/restart.sh)"
 	quit
-	cp Settings.toml "$SAVED" || fail "cannot save the settings"
+	# The copy exists only whole: clean puts it back over the settings.
+	if ! { cp Settings.toml "$SAVED.tmp" && sync && mv "$SAVED.tmp" "$SAVED" && sync; }; then
+		rm -f "${SAVED:?}.tmp"
+		fail "cannot save the settings"
+	fi
 	cp /tmp/pilot-test-book.epub "$LIB/$BOOK" || fail "cannot copy the test book"
 	set_setting auto-suspend 0.0
 	# The gyroscope must not turn the screen under the taps.
@@ -87,7 +117,8 @@ clean() {
 	rm -f "${FINGERPRINT:?}" /tmp/pilot-turned /tmp/pilot-test-book.epub /tmp/pilot-nickel.*
 	# The copy of the settings goes only once they are back.
 	cp "$SAVED" Settings.toml || fail "cannot restore the settings, kept in $SAVED"
-	rm -f "${SAVED:?}"
+	sync
+	rm -f "${SAVED:?}" "${SAVED:?}.tmp"
 	start
 	echo "clean: settings restored, test book removed"
 }
@@ -115,6 +146,9 @@ WATCH
 
 cd "$APP" || fail "no reader-kobo"
 case $1 in
-open | clean | nickel) "$1" ;;
+open | clean | nickel)
+	lock
+	"$1"
+	;;
 *) fail "usage: sh -s open|clean|nickel" ;;
 esac
