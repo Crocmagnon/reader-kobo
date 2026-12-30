@@ -606,6 +606,10 @@ impl Library {
         self.paths.get(path.as_ref()).is_some_and(|fp| self.modified_reading_states.contains(fp))
     }
 
+    pub fn has_unread_states(&self) -> bool {
+        !self.unread_states.is_empty()
+    }
+
     /// Whether the book at `path` looks new only because its reading state can't be read.
     pub fn state_lost<P: AsRef<Path>>(&self, path: P) -> bool {
         self.paths.get(path.as_ref()).is_some_and(|fp| {

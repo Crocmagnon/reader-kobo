@@ -246,6 +246,9 @@ impl Session {
     /// before the next sync reads the library: the worker must not record it meanwhile.
     fn tell_lost(&self, library: &Library) {
         let Some(m) = &self.manifest else { return };
+        if !library.has_unread_states() {
+            return;
+        }
         let docs: Vec<_> = plato::local_docs(library, m).into_iter().filter(|d| d.lost).collect();
         if !docs.is_empty() {
             self.tx.send(Command::Snapshot { docs, applied: self.applied }).ok();

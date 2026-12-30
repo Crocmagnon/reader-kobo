@@ -42,16 +42,25 @@ pub fn native_doc(doc: &ServerDoc, reader: Option<&ReaderInfo>) -> NativeDoc {
 /// one is open or until it is downloaded: the old one is then what is read, and its `version`
 /// is what its file name holds of it.
 pub fn local_docs(lib: &Library, manifest: &Reply) -> Vec<NativeDoc> {
+    // Gathered once: a scan of the list per document holds the interface up on a large one.
+    let mut listed: BTreeMap<&str, Vec<&Info>> = BTreeMap::new();
+    for info in lib.db.values() {
+        if let Some(id) = hub_id(info) {
+            listed.entry(id).or_default().push(info);
+        }
+    }
     manifest
         .documents
         .iter()
         .filter_map(|d| {
             let path = file_name(&d.id, &d.file);
             let is_current = |info: &Info| info.file.path == Path::new(&path);
-            let info = lib
-                .db
-                .values()
-                .filter(|info| is_current(info) || hub_id(info) == Some(d.id.as_str()))
+            let info = listed
+                .get(d.id.as_str())
+                .into_iter()
+                .flatten()
+                .copied()
+                .chain(entry(lib, &path))
                 .max_by_key(|info| {
                     let lost = lib.state_lost(&info.file.path);
                     let opened = info.reader.as_ref().map(|r| r.opened);
