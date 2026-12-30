@@ -35,6 +35,7 @@ use plato_core::settings::ImportSettings;
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::{locate, locate_by_id};
+use plato_core::view::dialog::Dialog;
 use plato_core::view::frontlight::FrontlightWindow;
 use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
@@ -1446,6 +1447,11 @@ fn removing_a_book_asks_first_then_erases_it_and_nothing_else() {
         vec![
             remove("a.epub"),
             asked_to_remove(),
+            then(|seen| {
+                let index = locate_by_id(seen.view, ViewId::RemoveDialog).unwrap();
+                let dialog = seen.view.child(index).downcast_ref::<Dialog>().unwrap();
+                assert_eq!(dialog.lines()[1], "a.epub");
+            }),
             send(Event::Cancel),
             question_gone(),
             then(move |_| assert!(still_there.exists(), "removed despite Cancel")),

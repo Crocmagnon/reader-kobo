@@ -157,6 +157,18 @@ impl Dialog {
         Dialog::build(view_id, vec![text], cancel, validate, context)
     }
 
+    /// `new` with a question on several lines.
+    pub fn question(
+        view_id: ViewId,
+        lines: Vec<String>,
+        event: Event,
+        context: &mut Context,
+    ) -> Dialog {
+        let cancel = (LABEL_CANCEL.to_string(), None);
+        let validate = (LABEL_VALIDATE.to_string(), Some(event));
+        Dialog::build(view_id, lines, Some(cancel), validate, context)
+    }
+
     /// Two answers, each with its event; a tap outside gives neither.
     pub fn choice(
         view_id: ViewId,

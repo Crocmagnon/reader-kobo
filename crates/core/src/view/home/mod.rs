@@ -14,7 +14,7 @@ use super::top_bar::TopBar;
 use crate::color::BLACK;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
-use crate::font::Fonts;
+use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::{halves, CycleDir, DiagDir, Dir, Rectangle};
 use crate::gesture::GestureEvent;
@@ -47,6 +47,7 @@ use anyhow::Error;
 use rand_core::RngCore;
 use std::mem;
 use std::path::{Path, PathBuf};
+use unicode_normalization::char::is_combining_mark;
 
 #[derive(Debug)]
 pub struct Home {
@@ -1313,10 +1314,15 @@ impl Home {
     }
 
     fn ask_removal(&mut self, path: &Path, rq: &mut RenderQueue, context: &mut Context) {
-        // The name last: a long one is cut at the end.
-        let text = format!("Permanently remove {}?", file_name(path));
+        let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
+        // The widest line of a dialog.
+        let max_width = context.display.dims.0 as i32 - 3 * font.em() as i32;
+        let name = cut_middle(&file_name(path), |name| {
+            font.plan(name, None, None).width <= max_width
+        });
+        let lines = vec!["Permanently remove this book?".to_string(), name];
         let event = Event::Select(EntryId::ConfirmedRemove(path.to_path_buf()));
-        let dialog = Dialog::new(ViewId::RemoveDialog, Some(event), text, context);
+        let dialog = Dialog::question(ViewId::RemoveDialog, lines, event, context);
         rq.add(RenderData::new(
             dialog.id(),
             *dialog.rect(),
@@ -2033,6 +2039,26 @@ fn file_name(path: &Path) -> std::borrow::Cow<'_, str> {
     path.file_name().unwrap_or_default().to_string_lossy()
 }
 
+/// `name`, its middle replaced by "…" until it `fits`: the end tells the volumes of a series apart.
+fn cut_middle(name: &str, mut fits: impl FnMut(&str) -> bool) -> String {
+    if fits(name) {
+        return name.to_string();
+    }
+    let chars: Vec<char> = name.chars().collect();
+    (1..chars.len())
+        .rev()
+        .map(|kept| {
+            let head: String = chars[..kept / 2].iter().collect();
+            let tail: String = chars[chars.len() - (kept - kept / 2)..]
+                .iter()
+                .skip_while(|c| is_combining_mark(**c))
+                .collect();
+            format!("{head}…{tail}")
+        })
+        .find(|cut| fits(cut))
+        .unwrap_or_else(|| "…".to_string())
+}
+
 /// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Removed or
 /// renamed (the sync knows it by its file name), such a book comes back at the next sync without its
 /// reading state, and is then reported unread, which resets it on the other e-readers too.
@@ -2049,6 +2075,25 @@ fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_name_is_cut_in_its_middle() {
+        let fits = |name: &str| name.chars().count() <= 20;
+        assert_eq!(cut_middle("Court.epub", fits), "Court.epub");
+        assert_eq!(
+            cut_middle("Une très longue série - Tome 01.epub", fits),
+            "Une très …me 01.epub"
+        );
+        // Accents written apart from their letter, then signs of several bytes.
+        let decomposed = "e\u{301}".repeat(30);
+        let cut = cut_middle(&decomposed, fits);
+        assert!(
+            cut.chars().count() <= 20 && !cut.contains("…\u{301}"),
+            "{cut}"
+        );
+        assert_eq!(cut_middle(&"漫".repeat(30), fits).chars().count(), 20);
+        assert_eq!(cut_middle("abc", |_| false), "…");
+    }
 
     fn labels(synced: bool) -> Vec<String> {
         file_entries(Path::new("book.epub"), synced)

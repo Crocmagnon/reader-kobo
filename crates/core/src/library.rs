@@ -831,10 +831,6 @@ impl Library {
         self.modified_reading_states = pending;
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.db.is_empty()
-    }
-
     fn reading_state_path(&self, fp: Fp) -> PathBuf {
         self.home
             .join(READING_STATES_DIRNAME)

@@ -8,11 +8,11 @@ Date: 2026-12-30 · Status: accepted
 
 ## Decision
 
-- « Remove » efface le fichier, son état de lecture et sa vignette.
+- « Remove » efface le fichier, son état de lecture et sa vignette. Un état illisible n'est pas effacé mais mis de côté en `.bad`.
 - La suppression étant irréversible, elle est demandée par la boîte « Cancel / OK » déjà utilisée pour la mise à jour.
 - Un dossier `.trash` existant reste sur la liseuse tel quel. Caché, il n'est ni importé ni listé.
 
-## Rejected options et pourquoi
+## Rejected options and why
 
 - **Supprimer sans question** : un appui de travers perdrait le livre, ses surlignages et ses notes.
 - **Vider l'ancien `.trash` à la mise à jour** : effacer sans qu'on le demande des fichiers qu'on croyait récupérables depuis un ordinateur.
