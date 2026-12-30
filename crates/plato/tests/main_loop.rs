@@ -1,8 +1,9 @@
 //! The main loop (`app::run`) without a window nor hardware: the sleep cover, sleeping on the
-//! charger, a view that opens under the sleep screen, a request that waits for the network, a low
-//! battery, a reboot from a book, what is saved while reading and the frontlight window. The reader
-//! behaves as a Libra Colour, which does not suspend while charging. The device and the working
-//! directory are those of the process: one test at a time.
+//! charger, plugging and unplugging the cable, USB sharing, powering off, a view that opens under
+//! the sleep screen, a request that waits for the network, a low battery, a reboot from a book,
+//! what is saved while reading and the frontlight window. The reader behaves as a Libra Colour,
+//! which does not suspend while charging. The device and the working directory are those of the
+//! process: one test at a time.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -23,15 +24,16 @@ use plato_core::battery::{Battery, Status};
 use plato_core::color::{Color, BLACK};
 use plato_core::context::Context;
 use plato_core::document::TextLocation;
+use plato_core::font::Fonts;
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
 use plato_core::geom::{CycleDir, DiagDir, Rectangle};
 use plato_core::gesture::GestureEvent;
-use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent};
+use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent, PowerSource};
 use plato_core::library::Library;
 use plato_core::metadata::{FileInfo, Info, ReaderInfo};
 use plato_core::rtc::Rtc;
-use plato_core::settings::ImportSettings;
+use plato_core::settings::{ImportSettings, IntermKind};
 use plato_core::sleep::{Delays, Stage};
 use plato_core::ssh::Ssh;
 use plato_core::view::common::{locate, locate_by_id};
@@ -139,6 +141,15 @@ impl Seen<'_> {
         locate::<Intermission>(self.view).is_some()
     }
 
+    /// The lines of the question on screen.
+    fn question(&self) -> Option<&[String]> {
+        let index = locate::<Dialog>(self.view)?;
+        self.view
+            .child(index)
+            .downcast_ref::<Dialog>()
+            .map(Dialog::lines)
+    }
+
     /// The page of the open book.
     fn page(&self) -> Option<usize> {
         self.view
@@ -168,6 +179,15 @@ fn device(event: DeviceEvent) -> Step {
     send(Event::Device(event))
 }
 
+/// The power button, pressed and released.
+fn power() -> Step {
+    device(DeviceEvent::Button {
+        time: 0.0,
+        code: ButtonCode::Power,
+        status: ButtonStatus::Released,
+    })
+}
+
 fn until(what: &'static str, condition: impl FnMut(&Seen) -> bool + 'static) -> Step {
     Step::Until(what, Box::new(condition))
 }
@@ -179,10 +199,14 @@ fn then(action: impl FnMut(&Seen) + 'static) -> Step {
 /// An update of the screen: its zone and the gray level of its top left corner.
 type Update = (Rectangle, u8);
 
+/// The zone, mode and pixels of an update.
+type Shown = (Rectangle, UpdateMode, Vec<u8>);
+
 /// The screen of the Sage: its memory is black at the start, whatever the panel shows.
 struct BlankScreen {
     pixmap: Pixmap,
     updates: Rc<RefCell<Vec<Update>>>,
+    last: Rc<RefCell<Option<Shown>>>,
     /// Kept here: a pixmap has no inversion.
     inverted: bool,
 }
@@ -194,6 +218,7 @@ impl BlankScreen {
         BlankScreen {
             pixmap,
             updates,
+            last: Rc::default(),
             inverted: false,
         }
     }
@@ -209,6 +234,7 @@ impl Framebuffer for BlankScreen {
             .get_pixel(rect.min.x as u32, rect.min.y as u32)
             .gray();
         self.updates.borrow_mut().push((*rect, corner));
+        *self.last.borrow_mut() = Some((*rect, mode, self.pixmap.data.clone()));
         self.pixmap.update(rect, mode)
     }
     fn wait(&self, token: u32) -> Result<i32, Error> {
@@ -411,6 +437,7 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
         for name in [
             "PLATO_USB_RESULT",
             "PLATO_UPDATE_REFUSED",
+            "PLATO_USB_SUPERVISOR",
             "READER_KOBO_DIR",
         ] {
             env::remove_var(name);
@@ -572,16 +599,225 @@ fn asleep_on_the_charger_it_waits_until_it_runs_on_battery() {
     assert!(status == ExitStatus::Quit);
 }
 
+#[test]
+fn unplugged_while_waiting_for_the_charger_to_go_it_suspends_without_waking_up() {
+    let (_dir, hardware) = reader();
+    hardware.status.set(Status::Charging);
+    let [unplugged, suspended] = [(); 2].map(|_| hardware.clone());
+    run(
+        &hardware,
+        vec![
+            power(),
+            until("the end of the preparation", |seen| {
+                seen.stage == Some(Stage::Suspending)
+            }),
+            Step::Pause(SEVERAL_RETRIES),
+            Step::SendSeen(Box::new(move |_| {
+                unplugged.status.set(Status::Discharging);
+                Event::Device(DeviceEvent::Unplug(PowerSource::Wall))
+            })),
+            then(|seen| {
+                assert_eq!(seen.stage, Some(Stage::Suspending), "woken by the unplug");
+                assert!(seen.sleep_screen());
+            }),
+            until("the suspension once on battery", move |_| {
+                suspended.count(Call::Suspend) > 0
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+}
+
+#[test]
+fn a_charger_asks_nothing_and_leaves_the_reader_asleep() {
+    let (_dir, hardware) = reader();
+    let plug = || device(DeviceEvent::Plug(PowerSource::Wall));
+    let unplug = || device(DeviceEvent::Unplug(PowerSource::Wall));
+    run(
+        &hardware,
+        vec![
+            plug(),
+            then(|seen| assert_eq!(seen.question(), None)),
+            unplug(),
+            power(),
+            until("the end of the preparation", |seen| {
+                seen.stage == Some(Stage::Suspending)
+            }),
+            plug(),
+            then(|seen| {
+                assert_eq!(seen.stage, Some(Stage::Suspending), "woken by the charger");
+                assert!(seen.sleep_screen());
+                assert_eq!(seen.question(), None);
+            }),
+            unplug(),
+            then(|seen| assert_eq!(seen.stage, None, "still asleep once unplugged")),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+}
+
+#[test]
+fn a_computer_cable_wakes_the_reader_and_asks_to_share_unless_the_cover_is_closed() {
+    let (_dir, hardware) = reader();
+    let asleep = || {
+        until("the end of the preparation", |seen| {
+            seen.stage == Some(Stage::Suspending)
+        })
+    };
+    let plug = || device(DeviceEvent::Plug(PowerSource::Host));
+    run(
+        &hardware,
+        vec![
+            device(DeviceEvent::CoverOn),
+            asleep(),
+            plug(),
+            then(|seen| {
+                assert_eq!(seen.stage, Some(Stage::Suspending), "woken under the cover");
+                assert_eq!(seen.question(), None);
+            }),
+            device(DeviceEvent::Unplug(PowerSource::Host)),
+            then(|seen| {
+                assert_eq!(
+                    seen.stage,
+                    Some(Stage::Suspending),
+                    "woken by the unplug under the cover"
+                )
+            }),
+            device(DeviceEvent::CoverOff),
+            power(),
+            asleep(),
+            plug(),
+            then(|seen| {
+                assert_eq!(seen.stage, None, "still asleep with a computer plugged");
+                assert!(!seen.sleep_screen());
+                assert_eq!(
+                    seen.question(),
+                    Some(&["Share storage via USB?".to_string()][..])
+                );
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+}
+
+/// What the Kobo's launcher sets to allow USB sharing, removed for the tests that follow.
+struct Supervisor;
+
+impl Supervisor {
+    fn new() -> Supervisor {
+        env::set_var("PLATO_USB_SUPERVISOR", "1");
+        Supervisor
+    }
+}
+
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        env::remove_var("PLATO_USB_SUPERVISOR");
+    }
+}
+
+#[test]
+fn with_auto_share_a_computer_cable_shares_without_asking() {
+    let (_dir, hardware) = reader();
+    let _supervisor = Supervisor::new();
+    let settings = fs::read_to_string("Settings.toml").unwrap();
+    fs::write("Settings.toml", format!("auto-share = true\n{settings}")).unwrap();
+    let status = run(
+        &hardware,
+        vec![device(DeviceEvent::Plug(PowerSource::Host))],
+    );
+    assert!(status == ExitStatus::Share);
+}
+
+/// The pixels of the screen of `kind`.
+fn intermission(kind: IntermKind, context: &Context) -> Vec<u8> {
+    let mut screen = Pixmap::new(1264, 1680, 1);
+    let view = Intermission::new(context.fb.rect(), kind, context);
+    view.render(&mut screen, *view.rect(), &mut Fonts::load().unwrap());
+    screen.data
+}
+
+/// Opens a book, turns a page and runs `leaving`, which ends the loop: the last update must show
+/// the whole `kind` screen with a full refresh, and the next start must find the page turned to.
+fn leaving_a_book(
+    dir: &Option<PathBuf>,
+    hardware: &Hardware,
+    kind: IntermKind,
+    leaving: Vec<Step>,
+) -> ExitStatus {
+    let page = Rc::new(Cell::new(None));
+    let [first, turned, reopened] = [(); 3].map(|_| page.clone());
+    let expected = Rc::new(RefCell::new(Vec::new()));
+    let drawn = expected.clone();
+    let screen = BlankScreen::new(Rc::default());
+    let last = screen.last.clone();
+    let mut steps = vec![
+        send(Event::Open(Box::new(text_book(dir)))),
+        then(move |seen| first.set(seen.page())),
+        send(Event::Page(CycleDir::Next)),
+        then(move |seen| {
+            assert!(seen.page() > turned.get(), "still on the first page");
+            turned.set(seen.page());
+            *drawn.borrow_mut() = intermission(kind, seen.context);
+        }),
+    ];
+    steps.extend(leaving);
+    let status = run_on(Box::new(screen), hardware, steps);
+
+    let (rect, mode, pixels) = last.take().unwrap();
+    assert_eq!((rect, mode), (rect![0, 0, 1264, 1680], UpdateMode::Full));
+    assert!(pixels == *expected.borrow(), "not the expected screen");
+
+    run(
+        hardware,
+        vec![
+            then(move |seen| assert_eq!(seen.page(), reopened.get(), "the page was not saved")),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    status
+}
+
+#[test]
+fn sharing_from_a_book_shows_the_share_screen_and_keeps_its_page() {
+    let (dir, hardware) = reader();
+    let _supervisor = Supervisor::new();
+    let shared = hardware.clone();
+    let status = leaving_a_book(
+        &dir,
+        &hardware,
+        IntermKind::Share,
+        vec![
+            device(DeviceEvent::Plug(PowerSource::Host)),
+            then(move |seen| {
+                assert!(seen.question().is_some(), "no question");
+                assert_eq!(shared.count(Call::ApplyWifi(Action::SwitchOff)), 0);
+            }),
+            // What the OK button of the question sends.
+            send(Event::Validate),
+        ],
+    );
+    assert!(status == ExitStatus::Share);
+    assert_eq!(hardware.count(Call::ApplyWifi(Action::SwitchOff)), 1);
+}
+
+#[test]
+fn holding_the_power_button_in_a_book_shows_the_power_off_screen_and_keeps_its_page() {
+    let (dir, hardware) = reader();
+    let status = leaving_a_book(
+        &dir,
+        &hardware,
+        IntermKind::PowerOff,
+        vec![send(Event::Gesture(GestureEvent::HoldButtonLong(
+            ButtonCode::Power,
+        )))],
+    );
+    assert!(status == ExitStatus::PowerOff);
+}
+
 /// The power button pressed just before a view opens is handled first.
 #[test]
 fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
-    let power = || {
-        device(DeviceEvent::Button {
-            time: 0.0,
-            code: ButtonCode::Power,
-            status: ButtonStatus::Released,
-        })
-    };
     let book = {
         let (dir, _) = reader();
         text_book(&dir)
@@ -637,13 +873,6 @@ fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
 #[test]
 fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
     const RECEIVED: usize = 5000;
-    let power = || {
-        device(DeviceEvent::Button {
-            time: 0.0,
-            code: ButtonCode::Power,
-            status: ButtonStatus::Released,
-        })
-    };
     let (dir, hardware) = reader();
     let book = text_book(&dir);
     let path = book.file.path.clone();
