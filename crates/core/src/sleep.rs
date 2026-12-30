@@ -131,13 +131,7 @@ impl Sleep {
     /// Shows the sleep screen; `PrepareSuspend` follows. `history`: the views under `view`.
     pub fn fall_asleep<'a>(&mut self, view: &mut dyn View, history: impl Iterator<Item = &'a mut Box<dyn View>>,
                            hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) {
-        // A book under another view gets no event: the sleep sync must send its current page.
-        for under in history {
-            if let Some(reader) = under.downcast_mut::<Reader>() {
-                reader.save_reading(context);
-            }
-        }
-        view.handle_event(&Event::Suspend, hub, bus, rq, context);
+        suspend_views(view, history, hub, bus, rq, context);
         notification::dismiss(view, context);
         let interm = Intermission::new(context.fb.rect(), IntermKind::Suspend, context);
         rq.add(RenderData::new(interm.id(), *interm.rect(), UpdateMode::Full));
@@ -232,6 +226,7 @@ impl Sleep {
             view.children_mut().remove(index);
             rq.add(RenderData::expose(rect, UpdateMode::Full));
         }
+        hub.send(Event::WakeUp).ok();
         hub.send(Event::ClockTick).ok();
         hub.send(Event::BatteryTick).ok();
         self.replay_net_up(context.online, hub);
@@ -266,6 +261,18 @@ impl Sleep {
                 hub.send(event).ok();
             }
         });
+    }
+}
+
+/// Sends `Suspend` to `view` and to the books under it in `history`: a book under a dictionary or
+/// system information screen must record its page and stop its background work too.
+pub fn suspend_views<'a>(view: &mut dyn View, history: impl Iterator<Item = &'a mut Box<dyn View>>,
+                         hub: &Hub, bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) {
+    view.handle_event(&Event::Suspend, hub, bus, rq, context);
+    for under in history {
+        if under.is::<Reader>() {
+            under.handle_event(&Event::Suspend, hub, bus, rq, context);
+        }
     }
 }
 

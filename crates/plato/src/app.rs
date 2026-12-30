@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 use plato_core::wifi::{Action, Radio, WifiManager};
 use plato_core::wifi_events::{self, RadioWatch};
+#[cfg(all(target_arch = "arm", target_env = "musl"))]
+use plato_core::sleep::suspend_views;
 use plato_core::sleep::{NetUp, Sleep, Stage};
 use plato_core::anyhow::{Error, Context as ResultExt, format_err};
 use signal_hook::consts::SIGUSR1;
@@ -97,6 +99,15 @@ fn build_context(platform: &mut dyn Platform, fb: Box<dyn Framebuffer>) -> Resul
 
     if settings.selected_library >= settings.libraries.len() {
         settings.selected_library = 0;
+    }
+
+    // Run before any book can resume or a layout worker can start, including
+    // on the fresh launch after USB sharing.
+    let storage_root = if VOYAGE { "/mnt/us" } else { plato_core::settings::INTERNAL_CARD_ROOT };
+    let executable = env::current_exe().ok().or_else(|| env::args_os().next().map(Into::into));
+    if let Err(error) = crate::cache_invalidation::check(executable.as_deref(), Path::new(storage_root),
+                                                        &settings.libraries) {
+        eprintln!("Can't invalidate layout cache: {error:#}");
     }
 
     let library_settings = &settings.libraries[settings.selected_library];
@@ -508,7 +519,8 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
             match evt {
                 Event::Device(DeviceEvent::VoyageSleep) => {
                     if sleep_cycle.enter() {
-                        view.handle_event(&Event::Suspend, &tx, &mut bus, &mut rq, &mut context);
+                        suspend_views(view.as_mut(), history.iter_mut().map(|item| &mut item.view),
+                                      &tx, &mut bus, &mut rq, &mut context);
                         context.library.flush();
                         if let Err(error) = save_toml(&context.settings, Path::new(SETTINGS_PATH)) {
                             eprintln!("Voyage sleep settings save failed: {error:#}");
