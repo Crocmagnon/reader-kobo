@@ -60,7 +60,6 @@ run = "git ls-files -z -- '*.sh' ':!thirdparty' | xargs -0 shellcheck -S warning
 
 [tasks."lint:rust"]
 depends = ["host-libs"]
-# Flags here, not in Cargo.toml, which stays identical to upstream's.
 run = "cargo clippy --workspace --all-targets --locked -- -D warnings -A clippy::style -A clippy::complexity"
 
 [tasks.test]

@@ -4,9 +4,8 @@ Work considered for later, not scheduled.
 
 ## A more idiomatic Rust rewrite of the Plato base
 
-reader-kobo stays close to Plato (and to thataboy's fork) so upstream changes can still be merged in.
-Depending on how both evolve, we may later push towards a rewrite with more idiomatic Rust
-refactoring, accepting a larger divergence from upstream.
+reader-kobo no longer merges Plato's nor thataboy's changes (`docs/decisions/2026-12-30-hard-fork.md`),
+so the code can be reworked freely, towards more idiomatic Rust.
 
 Seen while building the Wi-Fi manager (December 2026):
 
@@ -15,6 +14,3 @@ Seen while building the Wi-Fi manager (December 2026):
 - Settings and state are shared through one large mutable `Context`, and the event loop
   (`crates/plato/src/app.rs`) still decides inline when to suspend, switch the Wi-Fi or dim the
   frontlight; the hardware access itself is behind `Platform` since issue 146.
-
-Decided on 2026-12-04 (`docs/plans/2026-12-04-plato-upstream.md`): keep merging thataboy's fork
-until a merge costs more than a day or this rewrite is scheduled.

@@ -3,6 +3,7 @@
 Status: done. The twelve upstream commits and our cache adaptation were merged by #66
 (`541282b`), tried on both devices, and
 released as `kobo-2026.12.3` on 2026-12-04. Our `main` at the time of the study: `39beb54`.
+Its rule on following upstream is replaced by `docs/decisions/2026-12-30-hard-fork.md`.
 
 A few words used below: *upstream* is the project we forked; a *merge* brings all of its new
 commits in at once, where a *cherry-pick* copies one commit at a time; a *conflict* is a place
