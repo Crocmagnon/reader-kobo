@@ -85,7 +85,7 @@ another left.
 | `sleep_during_a_full_sync` | With reader-hub frozen, "Synchroniser" from home then the button: `syncing`; unfrozen, `suspending` follows before the limit and the banner reads "Synchronisé à …". Positions another e-reader wrote before the sync are kept. |
 | `sleep_from_home_gives_up` | On home without network (reader-hub stopped, `netup hold`), `suspending` `SYNC_LIMIT` after `syncing`, the banner reading "Synchronisation interrompue", the sleep image opened once; sleeping again waits for nothing and the banner reads "En pause · …". |
 | `sleep_from_another_library` | With another library selected (the emulator restarted with it), another e-reader's position is adopted by the sleep sync. |
-| `wake_while_preparing` | The button pressed again before `PrepareSuspend` removes the sleep screen, and the emulator stays awake. |
+| `wake_while_preparing` | The power button twice in a row, the second before `PrepareSuspend`: the sleep screen (the cover) is drawn then removed, no sleep sync starts, and the emulator stays awake. |
 | `sleep_sends_the_page` | With Keeper open and a page turned, the power button: reader-hub gets the page, `suspending` follows `preparing` before the limit, and the banner reads "Synchronisé à …", still at `asleep`. |
 | `sleep_syncs_once_connected` | Without network (reader-hub stopped, `netup hold`), the sleep stays `syncing` with the radio on and the banner reading "Synchronisation…"; reader-hub restarted and the connection reported, the page is sent and `suspending` follows, before the limit. |
 | `sleep_gives_up` | The same without restoring the network: `suspending` `SYNC_LIMIT` after `syncing`, the banner reading "Synchronisation interrompue", then "En pause"; sleeping again waits for nothing and the banner reads "En pause · …". A sync asked by hand sends the queued page. |
@@ -101,16 +101,20 @@ another left.
 
 ## Adding a scenario
 
-The full suite must stay under 3 min 30, so that it is run often.
+The full suite should stay under 3 min 30, so that it is run often. This is a goal, not a strict
+limit, and it is measured on the workstation: the CI is slower.
 
 - Extend a scenario that already goes through the situation; add one only for a new path.
 - Wait for a state with a bounded poll. Apart from `pause()`, for the menus,
   and the 2 s after a rotation, a fixed pause only proves that nothing happens, and is as short as
   that allows.
+- A stage of the sleep that lasts a few seconds may be over before the emulator answers, as it does
+  not while it draws: `wait_asleep()`, unless a frozen or stopped reader-hub holds the stage.
 - Put a long scenario at the end of `SCENARIOS`: it is handed out first, instead of keeping one
   worker busy after the others are done.
-- Give the full suite's duration before and after in the pull request. Over 3 min 30, first look for
-  what is slow (each scenario's duration is printed), then try other values of `WORKERS`.
+- Give the full suite's duration on the workstation, before and after, in the pull request. Over
+  3 min 30, first look for what is slow (each scenario's duration is printed), then try other
+  values of `WORKERS`.
 
 ## `tools/emu state`
 

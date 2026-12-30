@@ -867,8 +867,16 @@ def press_power():
 
 
 def wait_sleep(stage, timeout=20):
-    """The state, once `sleep` reads `stage` (None: awake)."""
-    return wait(lambda: (s := state())["sleep"] == stage and s, f"sleep to be {stage}", timeout)
+    """The state, once `sleep` reads `stage` (None: awake). `suspending` also accepts `asleep`, which
+    follows it. A stage that lasts a few seconds may be over before the emulator answers: only wait
+    for `preparing` or `syncing` when something holds it."""
+    stages = ("suspending", "asleep") if stage == "suspending" else (stage,)
+    return wait(lambda: (s := state())["sleep"] in stages and s, f"sleep to be {stage}", timeout)
+
+
+def wait_asleep(timeout=20):
+    """The state, once gone to sleep, at whatever stage."""
+    return wait(lambda: (s := state())["sleep"] and s, "sleep", timeout)
 
 
 def wait_sleep_status(start, timeout=5):
@@ -880,6 +888,11 @@ def wait_sleep_status(start, timeout=5):
 def sleep_images():
     """The sleep images drawn, one log line each time one is opened."""
     return [l for l in (WORK / "emu.log").read_text().splitlines() if l.startswith("Sleep image ")]
+
+
+def sleep_syncs():
+    """How many sleep syncs were started: one each time the preparation of a sleep ends."""
+    return (WORK / "emu.log").read_text().count("reader-hub: sleep: waiting for sync")
 
 
 def suspensions():
@@ -907,7 +920,7 @@ def sleep_and_wake_from_home():
     move_elsewhere(KEEPER, 0.9)  # read on another e-reader
     rev, images, suspended = hub_rev(KEEPER), len(sleep_images()), suspensions()
     press_power()
-    s = wait_sleep("preparing")
+    s = wait_asleep()
     assert s["sleep_screen"] and s["view"] == "home", s
     s = wait_sleep("suspending")
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
@@ -975,7 +988,7 @@ def sleep_from_home_gives_up():
     shot("interrupted")
     wake_up()
     press_power()  # paused: nothing to wait for
-    wait_sleep("preparing")
+    wait_asleep()
     wait_sleep("suspending", PREPARE + 2)
     wait_sleep_status("En pause · ")
     wake_up()
@@ -1015,16 +1028,19 @@ def sleep_from_another_library():
 
 
 def wake_while_preparing():
+    open_book(KEEPER)  # a cover as the sleep screen is reported in the log
+    images, syncs = len(sleep_images()), sleep_syncs()
     press_power()
-    s = wait_sleep("preparing")
-    assert s["sleep_screen"], s
-    press_power()
+    press_power()  # queued behind the first one: handled while preparing, however long the drawing
+    wait(lambda: len(sleep_images()) > images, "the sleep screen")
     s = wait_sleep(None)
     assert not s["sleep_screen"], s
     time.sleep(PREPARE + 2)  # past the delay after which it would have gone on
     s = state()
     assert s["sleep"] is None and not s["sleep_screen"] and s["light"] > 0, s
+    assert sleep_syncs() == syncs, "woken too late: the preparation was over"
     shot("still-awake")
+    close_book()
 
 
 def wake_up():
@@ -1076,7 +1092,7 @@ def keeper_turned():
 def sleep_sends_the_page():
     rev = keeper_turned()
     press_power()
-    wait_sleep("preparing")
+    wait_asleep()
     wait(lambda: state()["sleep"] != "preparing", "preparing to end")
     s = wait_sleep("suspending", SYNC_LIMIT - 2)  # the end of the sync, not the limit
     assert s["sleep_screen"] and s["light"] == 0 and s["radio"] == "off", s
@@ -1133,10 +1149,10 @@ def sleep_gives_up():
     shot("interrupted")
     wake_up()
     press_power()  # paused: nothing to wait for
-    wait_sleep("preparing")
-    preparing = time.monotonic()
+    wait_asleep()
+    asleep = time.monotonic()
     wait_sleep("suspending", PREPARE + 2)
-    print(f"[then suspending {time.monotonic() - preparing:.1f} s after preparing]", end=" ", flush=True)
+    print(f"[then suspending {time.monotonic() - asleep:.1f} s after going to sleep]", end=" ", flush=True)
     wait_sleep_status("En pause · ")
     wake_up()
     start_hub()
@@ -1245,7 +1261,7 @@ def sleep_cover_fills():
     open_book(KEEPER)
     before = len(sleep_images())
     press_power()
-    wait_sleep("preparing")
+    wait_asleep()
     line = wait(lambda: sleep_images()[before:], "the sleep image to be drawn")[0]
     shot("cover")
     assert ", not turned, " in line and line.endswith(", filled."), line
@@ -1342,7 +1358,7 @@ def notifications_take_turns():
     sync_then_hide_bars()
     wait_message("Synchronisé à ")
     press_power()
-    s = wait_sleep("preparing")
+    s = wait_asleep()
     assert s["notification"] is None and s["level"] is None, s
     pause()
     press_power()
