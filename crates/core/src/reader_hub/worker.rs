@@ -1322,7 +1322,7 @@ mod tests {
     use crate::reader_hub::domain::ports::{Downloaded, HubError};
     use crate::reader_hub::domain::queue::{record_local, record_save};
     use crate::reader_hub::domain::types::{Batch, ClientState, Kind, LocalStatus, SaveResult};
-    use crate::settings::{ImportSettings, LibraryMode};
+    use crate::settings::ImportSettings;
     use sha2::Digest;
     use std::collections::{BTreeSet, VecDeque};
     use std::fs;
@@ -2826,7 +2826,7 @@ mod tests {
             state.manifest = Some(known.clone());
             let r = rig(name, state, WIFI_WAIT, hub);
             fs::copy(ARTICLE, r.dir.join(file_name("d", &v1))).unwrap();
-            let lib = Library::new(&r.dir, LibraryMode::Database).unwrap();
+            let lib = Library::new(&r.dir).unwrap();
             let mut p = Plato {
                 lib,
                 manifest: known.clone(),
@@ -3152,7 +3152,7 @@ mod tests {
 
         /// reader-kobo starting again on what is on disk.
         fn restart(&mut self) {
-            self.lib = Library::new(self.lib.home.clone(), LibraryMode::Database).unwrap();
+            self.lib = Library::new(self.lib.home.clone()).unwrap();
         }
     }
 

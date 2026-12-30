@@ -4,9 +4,9 @@ use crate::helpers::{load_or_set_aside, save_json, set_aside, Fingerprint, Fp, I
 use crate::metadata::{extract_metadata_from_document, sort, sorter};
 use crate::metadata::{BookQuery, FileInfo, Info, ReaderInfo, SimpleStatus, SortMethod};
 use crate::reader_hub::ui::on_trial;
-use crate::settings::{ImportSettings, LibraryMode};
+use crate::settings::ImportSettings;
 use anyhow::{bail, format_err, Error};
-use chrono::{DateTime, Local};
+use chrono::Local;
 use fxhash::{FxBuildHasher, FxHashMap, FxHashSet};
 use indexmap::IndexMap;
 use std::collections::BTreeSet;
@@ -64,10 +64,8 @@ fn is_gone(e: &IoError) -> bool {
 
 pub struct Library {
     pub home: PathBuf,
-    pub mode: LibraryMode,
     pub db: IndexMap<Fp, Info, FxBuildHasher>,
     pub paths: FxHashMap<PathBuf, Fp>,
-    pub reading_states: FxHashMap<Fp, ReaderInfo>,
     pub modified_reading_states: FxHashSet<Fp>,
     /// Reading states that are on disk but could not be read: never written over.
     unread_states: FxHashSet<Fp>,
@@ -75,12 +73,10 @@ pub struct Library {
     pub fat32_epoch: SystemTime,
     pub sort_method: SortMethod,
     pub reverse_order: bool,
-    pub show_hidden: bool,
     virtual_dirs: Option<VirtualDirs>,
 }
 
 /// Server-defined libraries shown as directories under `home`, over files stored flat.
-/// Only honoured in database mode; filesystem mode lists the disk as usual.
 #[derive(Debug, Clone, Default)]
 pub struct VirtualDirs {
     /// (relative directory path, relative paths of its documents in rank order), in display
@@ -89,7 +85,7 @@ pub struct VirtualDirs {
 }
 
 impl Library {
-    pub fn new<P: AsRef<Path>>(home: P, mode: LibraryMode) -> Result<Self, Error> {
+    pub fn new<P: AsRef<Path>>(home: P) -> Result<Self, Error> {
         if let Err(e) = fs::create_dir(&home) {
             if e.kind() != ErrorKind::AlreadyExists {
                 bail!(e);
@@ -97,31 +93,23 @@ impl Library {
         }
 
         let path = home.as_ref().join(METADATA_FILENAME);
-        let mut db;
-        if mode == LibraryMode::Database {
-            match load_or_set_aside(&path, on_trial(), |bytes| {
-                serde_json::from_slice::<IndexMap<Fp, Info, FxBuildHasher>>(bytes)
-            }) {
-                Ok(Ok(v)) => db = v,
-                Ok(Err(bad)) => {
-                    let name = bad
-                        .file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into_owned();
-                    *LIST_SET_ASIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
-                    db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
-                }
-                Err(e) if e.kind() == ErrorKind::NotFound => {
-                    db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
-                }
-                Err(e) => bail!(Error::new(e).context(format!("can't load {}", path.display()))),
+        let mut db = match load_or_set_aside(&path, on_trial(), |bytes| {
+            serde_json::from_slice::<IndexMap<Fp, Info, FxBuildHasher>>(bytes)
+        }) {
+            Ok(Ok(v)) => v,
+            Ok(Err(bad)) => {
+                let name = bad
+                    .file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned();
+                *LIST_SET_ASIDE.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
+                IndexMap::default()
             }
-        } else {
-            db = IndexMap::with_capacity_and_hasher(0, FxBuildHasher::default());
-        }
+            Err(e) if e.kind() == ErrorKind::NotFound => IndexMap::default(),
+            Err(e) => bail!(Error::new(e).context(format!("can't load {}", path.display()))),
+        };
 
-        let mut reading_states = FxHashMap::default();
         let mut unread_states = FxHashSet::default();
 
         let path = home.as_ref().join(READING_STATES_DIRNAME);
@@ -145,14 +133,10 @@ impl Library {
             {
                 match load_reading_state(&path) {
                     Ok(reader_info) => {
-                        if mode == LibraryMode::Database {
-                            if let Some(info) = db.get_mut(&fp) {
-                                info.reader = Some(reader_info);
-                            } else {
-                                eprintln!("Unknown fingerprint: {}.", fp);
-                            }
+                        if let Some(info) = db.get_mut(&fp) {
+                            info.reader = Some(reader_info);
                         } else {
-                            reading_states.insert(fp, reader_info);
+                            eprintln!("Unknown fingerprint: {}.", fp);
                         }
                     }
                     Err(e) => {
@@ -168,13 +152,10 @@ impl Library {
             fs::create_dir(&path).ok();
         }
 
-        let paths = if mode == LibraryMode::Database {
-            db.iter()
-                .map(|(fp, info)| (info.file.path.clone(), *fp))
-                .collect()
-        } else {
-            FxHashMap::default()
-        };
+        let paths = db
+            .iter()
+            .map(|(fp, info)| (info.file.path.clone(), *fp))
+            .collect();
 
         let path = home.as_ref().join(FAT32_EPOCH_FILENAME);
         if !path.exists() {
@@ -188,17 +169,14 @@ impl Library {
 
         Ok(Library {
             home: home.as_ref().to_path_buf(),
-            mode,
             db,
             paths,
-            reading_states,
             modified_reading_states: FxHashSet::default(),
             unread_states,
             has_db_changed: false,
             fat32_epoch,
             sort_method,
             reverse_order: sort_method.reverse_order(),
-            show_hidden: false,
             virtual_dirs: None,
         })
     }
@@ -271,16 +249,7 @@ impl Library {
             return None;
         }
 
-        match self.mode {
-            LibraryMode::Database => self.paths.get(path).and_then(|fp| self.db.get(fp)).cloned(),
-            LibraryMode::Filesystem => {
-                let folder = self.home.join(path.parent()?);
-                self.list(folder, None, false)
-                    .0
-                    .into_iter()
-                    .find(|info| info.file.path == path)
-            }
-        }
+        self.paths.get(path).and_then(|fp| self.db.get(fp)).cloned()
     }
 
     /// Get the current metadata for a previously opened book.
@@ -295,100 +264,33 @@ impl Library {
         query: Option<&BookQuery>,
         skip_files: bool,
     ) -> (Vec<Info>, BTreeSet<PathBuf>) {
+        if let Some(vd) = &self.virtual_dirs {
+            return self.list_virtual(vd, prefix.as_ref(), query, skip_files);
+        }
         let mut dirs = BTreeSet::new();
         let mut files = Vec::new();
 
-        match self.mode {
-            LibraryMode::Database => {
-                if let Some(vd) = &self.virtual_dirs {
-                    return self.list_virtual(vd, prefix.as_ref(), query, skip_files);
+        let relat_prefix = prefix
+            .as_ref()
+            .strip_prefix(&self.home)
+            .unwrap_or_else(|_| prefix.as_ref());
+        for (_, info) in self.db.iter() {
+            if let Ok(relat) = info.file.path.strip_prefix(relat_prefix) {
+                let mut compos = relat.components();
+                let mut first = compos.next();
+                // `first` is a file.
+                if compos.next().is_none() {
+                    first = None;
                 }
-                let relat_prefix = prefix
-                    .as_ref()
-                    .strip_prefix(&self.home)
-                    .unwrap_or_else(|_| prefix.as_ref());
-                for (_, info) in self.db.iter() {
-                    if let Ok(relat) = info.file.path.strip_prefix(relat_prefix) {
-                        let mut compos = relat.components();
-                        let mut first = compos.next();
-                        // `first` is a file.
-                        if compos.next().is_none() {
-                            first = None;
-                        }
-                        if let Some(child) = first {
-                            dirs.insert(prefix.as_ref().join(child.as_os_str()));
-                        }
-                        if skip_files {
-                            continue;
-                        }
-                        if query.map_or(true, |q| q.is_match(info)) {
-                            files.push(info.clone());
-                        }
-                    }
+                if let Some(child) = first {
+                    dirs.insert(prefix.as_ref().join(child.as_os_str()));
                 }
-            }
-            LibraryMode::Filesystem => {
-                if !prefix.as_ref().is_dir() {
-                    return (files, dirs);
+                if skip_files {
+                    continue;
                 }
-
-                let max_depth = if query.is_some() { usize::MAX } else { 1 };
-
-                for entry in WalkDir::new(prefix.as_ref())
-                    .min_depth(1)
-                    .max_depth(max_depth)
-                    .into_iter()
-                    .filter_entry(|e| self.show_hidden || !e.is_hidden())
-                {
-                    if entry.is_err() {
-                        continue;
-                    }
-                    let entry = entry.unwrap();
-                    let path = entry.path();
-
-                    if path.is_dir() {
-                        if entry.depth() == 1 {
-                            dirs.insert(path.to_path_buf());
-                        }
-                    } else {
-                        let relat = path.strip_prefix(&self.home).unwrap_or(path);
-                        if skip_files
-                            || query.map_or(false, |q| {
-                                relat.to_str().map_or(true, |s| !q.is_simple_match(s))
-                            })
-                        {
-                            continue;
-                        }
-
-                        let kind = file_kind(&path).unwrap_or_default();
-                        let Ok((md, fp)) = entry
-                            .metadata()
-                            .map_err(IoError::from)
-                            .and_then(|md| md.fingerprint(self.fat32_epoch).map(|fp| (md, fp)))
-                        else {
-                            continue;
-                        };
-                        let size = md.len();
-                        let file = FileInfo {
-                            path: relat.to_path_buf(),
-                            kind,
-                            size,
-                        };
-                        let secs = (*fp >> 32) as i64;
-                        let nsecs = ((*fp & ((1 << 32) - 1)) % 1_000_000_000) as u32;
-                        let added = DateTime::from_timestamp(secs, nsecs).unwrap().naive_utc();
-                        let info = Info {
-                            file,
-                            added,
-                            reader: self.reading_states.get(&fp).cloned(),
-                            ..Default::default()
-                        };
-
-                        files.push(info);
-                    }
+                if query.map_or(true, |q| q.is_match(info)) {
+                    files.push(info.clone());
                 }
-
-                sort(&mut files, self.sort_method, self.reverse_order);
             }
         }
 
@@ -396,10 +298,6 @@ impl Library {
     }
 
     pub fn import(&mut self, settings: &ImportSettings) {
-        if self.mode == LibraryMode::Filesystem {
-            return;
-        }
-
         for entry in WalkDir::new(&self.home)
             .min_depth(1)
             .into_iter()
@@ -451,13 +349,18 @@ impl Library {
                 if settings.sync_metadata && settings.metadata_kinds.contains(&info.file.kind) {
                     extract_metadata_from_document(&self.home, &mut info);
                 }
+                // The new file may have a state of its own, newer than a list that is behind.
+                let rp1 = self.reading_state_path(fp2);
+                let rp2 = self.reading_state_path(fp);
+                if rp2.exists() {
+                    info.reader = self.saved_reading_state(fp);
+                } else {
+                    fs::rename(rp1, rp2).ok();
+                    self.rekey_unread(fp2, fp);
+                }
                 self.db.insert(fp, info);
                 self.db[&fp].file.size = md.len();
                 self.paths.insert(relat.to_path_buf(), fp);
-                let rp1 = self.reading_state_path(fp2);
-                let rp2 = self.reading_state_path(fp);
-                fs::rename(rp1, rp2).ok();
-                self.rekey_unread(fp2, fp);
                 let tpp = self.thumbnail_preview_path(fp2);
                 if tpp.exists() {
                     fs::remove_file(tpp).ok();
@@ -540,46 +443,31 @@ impl Library {
         }
 
         let home = &self.home;
-        let len = self.db.len();
+        let mut removed = Vec::new();
 
         self.db.retain(|fp, info| {
             let path = home.join(&info.file.path);
             // A book that can't be examined is not a removed one: its state would go with it.
             if path.metadata().is_err_and(|e| is_gone(&e)) {
                 println!("Remove entry: {}, {}.", fp, info.file.path.display());
+                removed.push(*fp);
                 false
             } else {
                 true
             }
         });
 
-        if self.db.len() != len {
+        if !removed.is_empty() {
             self.has_db_changed = true;
             let db = &self.db;
             self.paths.retain(|_, fp| db.contains_key(fp));
             self.modified_reading_states
                 .retain(|fp| db.contains_key(fp));
 
-            let reading_states_dir = home.join(READING_STATES_DIRNAME);
-            let thumbnail_previews_dir = home.join(THUMBNAIL_PREVIEWS_DIRNAME);
-            for entry in fs::read_dir(&reading_states_dir)
-                .unwrap()
-                .chain(fs::read_dir(&thumbnail_previews_dir).unwrap())
-            {
-                if entry.is_err() {
-                    continue;
-                }
-                let entry = entry.unwrap();
-                if let Some(fp) = entry
-                    .path()
-                    .file_stem()
-                    .and_then(|v| v.to_str())
-                    .and_then(|v| Fp::from_str(v).ok())
-                {
-                    if !self.db.contains_key(&fp) {
-                        fs::remove_file(entry.path()).ok();
-                    }
-                }
+            // Other states may be those of books left out of the list, still on the disk.
+            for fp in removed {
+                self.erase_reading_state(fp).ok();
+                fs::remove_file(self.thumbnail_preview_path(fp)).ok();
             }
         }
     }
@@ -658,26 +546,18 @@ impl Library {
             eprintln!("Can't add {}: it can't be examined.", path.display());
             return;
         };
-        if self.mode == LibraryMode::Database {
-            fp = self.distinct_fingerprint(&info.file.path, fp);
-        }
+        fp = self.distinct_fingerprint(&info.file.path, fp);
 
         if info.reader.is_some() {
             self.modified_reading_states.insert(fp);
         }
 
-        if self.mode == LibraryMode::Database {
-            if info.reader.is_none() {
-                info.reader = self.saved_reading_state(fp);
-            }
-            self.paths.insert(info.file.path.clone(), fp);
-            self.db.insert(fp, info);
-            self.has_db_changed = true;
-        } else {
-            if let Some(reader_info) = info.reader {
-                self.reading_states.insert(fp, reader_info);
-            }
+        if info.reader.is_none() {
+            info.reader = self.saved_reading_state(fp);
         }
+        self.paths.insert(info.file.path.clone(), fp);
+        self.db.insert(fp, info);
+        self.has_db_changed = true;
     }
 
     fn rekey_unread(&mut self, from: Fp, to: Fp) {
@@ -777,13 +657,11 @@ impl Library {
         fs::rename(&src, &dest)?;
         self.remove_layout_cache(&src);
 
-        if self.mode == LibraryMode::Database {
-            let new_path = dest.strip_prefix(&self.home)?;
-            self.paths.insert(new_path.to_path_buf(), fp);
-            if let Some(info) = self.db.get_mut(&fp) {
-                info.file.path = new_path.to_path_buf();
-                self.has_db_changed = true;
-            }
+        let new_path = dest.strip_prefix(&self.home)?;
+        self.paths.insert(new_path.to_path_buf(), fp);
+        if let Some(info) = self.db.get_mut(&fp) {
+            info.file.path = new_path.to_path_buf();
+            self.has_db_changed = true;
         }
 
         Ok(())
@@ -822,108 +700,12 @@ impl Library {
             fs::remove_file(tpp)?;
         }
 
-        if self.mode == LibraryMode::Database {
-            self.paths.remove(path.as_ref());
-            if self.db.shift_remove(&fp).is_some() {
-                self.has_db_changed = true;
-            }
-        } else {
-            self.reading_states.remove(&fp);
+        self.paths.remove(path.as_ref());
+        if self.db.shift_remove(&fp).is_some() {
+            self.has_db_changed = true;
         }
 
         self.modified_reading_states.remove(&fp);
-
-        Ok(())
-    }
-
-    pub fn copy_to<P: AsRef<Path>>(&mut self, path: P, other: &mut Library) -> Result<(), Error> {
-        let src = self.home.join(path.as_ref());
-
-        if !src.exists() {
-            return Err(format_err!(
-                "can't copy non-existing file {}",
-                path.as_ref().display()
-            ));
-        }
-
-        let md = src.metadata()?;
-        let fp = self
-            .paths
-            .get(path.as_ref())
-            .cloned()
-            .or_else(|| md.fingerprint(self.fat32_epoch).ok())
-            .ok_or_else(|| format_err!("can't get fingerprint of {}", path.as_ref().display()))?;
-
-        let mut dest = other.home.join(path.as_ref());
-        if let Some(parent) = dest.parent() {
-            fs::create_dir_all(parent)?;
-        }
-
-        if dest.exists() {
-            let prefix = Local::now().format("%Y%m%d_%H%M%S ");
-            let name = dest
-                .file_name()
-                .and_then(|name| name.to_str())
-                .map(|name| prefix.to_string() + name)
-                .ok_or_else(|| format_err!("can't compute new name for {}", dest.display()))?;
-            dest.set_file_name(name);
-        }
-
-        fs::copy(&src, &dest)?;
-        {
-            let fdest = File::open(&dest)?;
-            fdest.set_modified(md.modified()?)?;
-        }
-
-        let rsp_src = self.reading_state_path(fp);
-        if rsp_src.exists() {
-            let rsp_dest = other.reading_state_path(fp);
-            fs::copy(&rsp_src, &rsp_dest)?;
-        }
-
-        let tpp_src = self.thumbnail_preview_path(fp);
-        if tpp_src.exists() {
-            let tpp_dest = other.thumbnail_preview_path(fp);
-            fs::copy(&tpp_src, &tpp_dest)?;
-        }
-
-        if other.mode == LibraryMode::Database {
-            let info = self.db.get(&fp).cloned().or_else(|| {
-                self.reading_states
-                    .get(&fp)
-                    .cloned()
-                    .map(|reader_info| Info {
-                        file: FileInfo {
-                            size: md.len(),
-                            kind: file_kind(&dest).unwrap_or_default(),
-                            ..Default::default()
-                        },
-                        reader: Some(reader_info),
-                        ..Default::default()
-                    })
-            });
-            if let Some(mut info) = info {
-                let dest_path = dest.strip_prefix(&other.home)?;
-                info.file.path = dest_path.to_path_buf();
-                other.db.insert(fp, info);
-                other.paths.insert(dest_path.to_path_buf(), fp);
-                other.has_db_changed = true;
-            }
-        } else {
-            let reader_info = self
-                .reading_states
-                .get(&fp)
-                .cloned()
-                .or_else(|| self.db.get(&fp).cloned().and_then(|info| info.reader));
-            if let Some(reader_info) = reader_info {
-                other.reading_states.insert(fp, reader_info);
-            }
-        }
-
-        if self.unread_states.contains(&fp) {
-            other.unread_states.insert(fp);
-        }
-        other.modified_reading_states.insert(fp);
 
         Ok(())
     }
@@ -977,35 +759,14 @@ impl Library {
             fs::rename(&tpp_src, &tpp_dest)?;
         }
 
-        if other.mode == LibraryMode::Database {
-            let info = self.db.shift_remove(&fp).or_else(|| {
-                self.reading_states.remove(&fp).map(|reader_info| Info {
-                    file: FileInfo {
-                        size: md.len(),
-                        kind: file_kind(&dest).unwrap_or_default(),
-                        ..Default::default()
-                    },
-                    reader: Some(reader_info),
-                    ..Default::default()
-                })
-            });
-            if let Some(mut info) = info {
-                let dest_path = dest.strip_prefix(&other.home)?;
-                info.file.path = dest_path.to_path_buf();
-                other.db.insert(fp, info);
-                self.paths.remove(path.as_ref());
-                other.paths.insert(dest_path.to_path_buf(), fp);
-                self.has_db_changed = true;
-                other.has_db_changed = true;
-            }
-        } else {
-            let reader_info = self
-                .reading_states
-                .remove(&fp)
-                .or_else(|| self.db.shift_remove(&fp).and_then(|info| info.reader));
-            if let Some(reader_info) = reader_info {
-                other.reading_states.insert(fp, reader_info);
-            }
+        if let Some(mut info) = self.db.shift_remove(&fp) {
+            let dest_path = dest.strip_prefix(&other.home)?;
+            info.file.path = dest_path.to_path_buf();
+            other.db.insert(fp, info);
+            self.paths.remove(path.as_ref());
+            other.paths.insert(dest_path.to_path_buf(), fp);
+            self.has_db_changed = true;
+            other.has_db_changed = true;
         }
 
         if self.unread_states.remove(&fp) {
@@ -1018,74 +779,9 @@ impl Library {
         Ok(())
     }
 
-    pub fn clean_up(&mut self) {
-        if self.mode == LibraryMode::Database {
-            return;
-        }
-
-        let mut fps = FxHashSet::default();
-        for entry in WalkDir::new(&self.home).min_depth(1) {
-            let fp = entry.map_err(IoError::from).and_then(|entry| {
-                if entry.file_type().is_dir() {
-                    return Ok(None);
-                }
-                entry
-                    .metadata()
-                    .map_err(IoError::from)
-                    .and_then(|md| md.fingerprint(self.fat32_epoch))
-                    .map(Some)
-            });
-            match fp {
-                Ok(fp) => fps.extend(fp),
-                Err(e) if is_gone(&e) => (),
-                // Without the fingerprint of a book still there, its state would look orphaned.
-                Err(e) => {
-                    eprintln!("Can't clean up: {e}.");
-                    return;
-                }
-            }
-        }
-
-        self.reading_states.retain(|fp, _| {
-            if fps.contains(fp) {
-                true
-            } else {
-                println!("Remove reading state for {}.", fp);
-                false
-            }
-        });
-        self.modified_reading_states.retain(|fp| fps.contains(fp));
-
-        let reading_states_dir = self.home.join(READING_STATES_DIRNAME);
-        let thumbnail_previews_dir = self.home.join(THUMBNAIL_PREVIEWS_DIRNAME);
-        for entry in fs::read_dir(&reading_states_dir)
-            .unwrap()
-            .chain(fs::read_dir(&thumbnail_previews_dir).unwrap())
-        {
-            if entry.is_err() {
-                continue;
-            }
-            let entry = entry.unwrap();
-            if let Some(fp) = entry
-                .path()
-                .file_stem()
-                .and_then(|v| v.to_str())
-                .and_then(|v| Fp::from_str(v).ok())
-            {
-                if !fps.contains(&fp) {
-                    fs::remove_file(entry.path()).ok();
-                }
-            }
-        }
-    }
-
     pub fn sort(&mut self, sort_method: SortMethod, reverse_order: bool) {
         self.sort_method = sort_method;
         self.reverse_order = reverse_order;
-
-        if self.mode == LibraryMode::Filesystem {
-            return;
-        }
 
         let sort_fn = sorter(sort_method);
 
@@ -1116,15 +812,8 @@ impl Library {
             return;
         };
         self.modified_reading_states.insert(fp);
-        match self.mode {
-            LibraryMode::Database => {
-                if let Some(info) = self.db.get_mut(&fp) {
-                    info.reader = Some(reader.clone());
-                }
-            }
-            LibraryMode::Filesystem => {
-                self.reading_states.insert(fp, reader.clone());
-            }
+        if let Some(info) = self.db.get_mut(&fp) {
+            info.reader = Some(reader.clone());
         }
     }
 
@@ -1143,35 +832,17 @@ impl Library {
         let Some(fp) = self.known_fingerprint(path.as_ref()) else {
             return;
         };
-        if self.mode == LibraryMode::Database {
-            match status {
-                SimpleStatus::New => {
-                    if let Some(info) = self.db.get_mut(&fp) {
-                        info.reader = None;
-                    }
-                    self.erase_reading_state(fp).ok();
-                    self.modified_reading_states.remove(&fp);
+        match status {
+            SimpleStatus::New => {
+                if let Some(info) = self.db.get_mut(&fp) {
+                    info.reader = None;
                 }
-                SimpleStatus::Reading | SimpleStatus::Finished => {
-                    if let Some(info) = self.db.get_mut(&fp) {
-                        let reader_info = info.reader.get_or_insert_with(ReaderInfo::default);
-                        reader_info.finished = status == SimpleStatus::Finished;
-                        self.modified_reading_states.insert(fp);
-                    }
-                }
+                self.erase_reading_state(fp).ok();
+                self.modified_reading_states.remove(&fp);
             }
-        } else {
-            match status {
-                SimpleStatus::New => {
-                    self.reading_states.remove(&fp);
-                    self.erase_reading_state(fp).ok();
-                    self.modified_reading_states.remove(&fp);
-                }
-                SimpleStatus::Reading | SimpleStatus::Finished => {
-                    let reader_info = self
-                        .reading_states
-                        .entry(fp)
-                        .or_insert_with(ReaderInfo::default);
+            SimpleStatus::Reading | SimpleStatus::Finished => {
+                if let Some(info) = self.db.get_mut(&fp) {
+                    let reader_info = info.reader.get_or_insert_with(ReaderInfo::default);
                     reader_info.finished = status == SimpleStatus::Finished;
                     self.modified_reading_states.insert(fp);
                 }
@@ -1195,12 +866,7 @@ impl Library {
     pub fn flush_reading_states(&mut self) {
         let mut pending = std::mem::take(&mut self.modified_reading_states);
         pending.retain(|fp| {
-            let reader_info = if self.mode == LibraryMode::Database {
-                self.db.get(fp).and_then(|info| info.reader.as_ref())
-            } else {
-                self.reading_states.get(fp)
-            };
-            let Some(reader_info) = reader_info else {
+            let Some(reader_info) = self.db.get(fp).and_then(|info| info.reader.as_ref()) else {
                 return false;
             };
             let path = self.reading_state_path(*fp);
@@ -1234,12 +900,8 @@ impl Library {
         self.modified_reading_states = pending;
     }
 
-    pub fn is_empty(&self) -> Option<bool> {
-        if self.mode == LibraryMode::Database {
-            Some(self.db.is_empty())
-        } else {
-            None
-        }
+    pub fn is_empty(&self) -> bool {
+        self.db.is_empty()
     }
 
     fn reading_state_path(&self, fp: Fp) -> PathBuf {
@@ -1271,7 +933,7 @@ mod tests {
 
     fn library(tag: &str, names: &[&str]) -> (TempDir, Library) {
         let home = TempDir::new(&format!("lib-{tag}"));
-        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let mut lib = Library::new(&home).unwrap();
         for (i, name) in names.iter().enumerate() {
             let fp = Fp::from_str(&format!("{:016X}", i + 1)).unwrap();
             let mut info = Info::default();
@@ -1465,7 +1127,7 @@ mod tests {
         lib.flush();
         lib.import(&ImportSettings::default());
         assert!(!lib.has_db_changed);
-        let lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let lib = Library::new(&home).unwrap();
         let page = |path: &str| {
             lib.db[&lib.paths[Path::new(path)]]
                 .reader
@@ -1569,7 +1231,7 @@ mod tests {
 "modified":"2026-12-20 21:10:00"}]}"#,
         )
         .unwrap();
-        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let mut lib = Library::new(&home).unwrap();
         let reader = lib.db[&Fp::from_str(FP).unwrap()].reader.clone().unwrap();
         lib.sync_reader_info("a", &reader);
         lib.flush();
@@ -1591,7 +1253,7 @@ mod tests {
             lib.has_db_changed = true;
             lib.flush();
             fs::write(state_file(&home, ""), content).unwrap();
-            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let mut lib = Library::new(&home).unwrap();
             lib.sync_reader_info(
                 "a",
                 &ReaderInfo {
@@ -1615,7 +1277,7 @@ mod tests {
         lib.flush();
         fs::write(state_file(&home, ""), "kept").unwrap();
         fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(0o000)).unwrap();
-        let lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let lib = Library::new(&home).unwrap();
         (home, lib)
     }
 
@@ -1645,7 +1307,7 @@ mod tests {
                 .count()
         };
         for _ in 0..3 {
-            lib = Library::new(&home, LibraryMode::Database).unwrap();
+            lib = Library::new(&home).unwrap();
             assert!(lib.state_lost("a"));
             lib.flush();
         }
@@ -1665,7 +1327,7 @@ mod tests {
         );
         lib.flush();
         for _ in 0..2 {
-            lib = Library::new(&home, LibraryMode::Database).unwrap();
+            lib = Library::new(&home).unwrap();
         }
         assert!(!lib.state_lost("a"));
         assert_eq!(
@@ -1695,7 +1357,7 @@ mod tests {
                 fs::write(&other, theirs).unwrap();
             }
             let before = fs::read_to_string(&other).unwrap();
-            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let mut lib = Library::new(&home).unwrap();
             lib.hand_over_unread_state("a", "b");
             assert_eq!(
                 fs::read_to_string(state_file(&home, ".bad")).unwrap(),
@@ -1717,7 +1379,7 @@ mod tests {
         for suffix in [".tmp", ".new"] {
             fs::create_dir(state_file(&home, suffix)).unwrap();
         }
-        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let mut lib = Library::new(&home).unwrap();
         lib.sync_reader_info(
             "a",
             &ReaderInfo {
@@ -1726,18 +1388,13 @@ mod tests {
             },
         );
         lib.flush();
-        assert!(Library::new(&home, LibraryMode::Database)
-            .unwrap()
-            .state_lost("a"));
+        assert!(Library::new(&home).unwrap().state_lost("a"));
         for suffix in [".tmp", ".new"] {
             fs::remove_dir(state_file(&home, suffix)).unwrap();
         }
         lib.flush();
         assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), "{");
-        assert_eq!(
-            page_of(&Library::new(&home, LibraryMode::Database).unwrap()),
-            Some(7)
-        );
+        assert_eq!(page_of(&Library::new(&home).unwrap()), Some(7));
     }
 
     #[test]
@@ -1765,12 +1422,12 @@ mod tests {
                 fs::write(state_file(&home, ""), current).unwrap();
             }
             fs::write(state_file(&home, ".new"), new).unwrap();
-            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let mut lib = Library::new(&home).unwrap();
             assert_eq!(page_of(&lib), page, "{current:?} {new}");
             // Nor does it come back once the book is marked new.
             lib.set_status("a", SimpleStatus::New);
             assert_eq!(
-                page_of(&Library::new(&home, LibraryMode::Database).unwrap()),
+                page_of(&Library::new(&home).unwrap()),
                 None,
                 "{current:?} {new}"
             );
@@ -1784,7 +1441,7 @@ mod tests {
             lib.has_db_changed = true;
             lib.flush();
             fs::write(state_file(&home, ""), "{").unwrap();
-            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let mut lib = Library::new(&home).unwrap();
             if remove {
                 lib.remove("a").unwrap();
             } else {
@@ -1810,10 +1467,7 @@ mod tests {
         );
         lib.flush();
         assert_eq!(content(state_file(&home, ".bad")), "kept");
-        assert_eq!(
-            page_of(&Library::new(&home, LibraryMode::Database).unwrap()),
-            Some(7)
-        );
+        assert_eq!(page_of(&Library::new(&home).unwrap()), Some(7));
     }
 
     #[test]
@@ -1834,26 +1488,18 @@ mod tests {
     #[test]
     fn an_unread_reading_state_stays_protected_under_a_new_fingerprint() {
         let mut lost = Vec::new();
-        for case in ["import", "move", "copy"] {
+        for case in ["import", "move"] {
             let (home, mut lib) = denied_state("state-follows");
             fs::write(home.join("a"), "book").unwrap();
             let other_home = TempDir::new("state-follows-other");
-            let mut other = Library::new(&*other_home, LibraryMode::Database).unwrap();
+            let mut other = Library::new(&*other_home).unwrap();
             let (dest, dir) = match case {
                 "import" => {
                     lib.import(&ImportSettings::default());
                     (&mut lib, &home)
                 }
-                "move" => {
-                    lib.move_to("a", &mut other).unwrap();
-                    (&mut other, &other_home)
-                }
                 _ => {
-                    // A denied file can't be copied: only its content is unreadable here.
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::set_permissions(state_file(&home, ""), fs::Permissions::from_mode(0o600))
-                        .unwrap();
-                    lib.copy_to("a", &mut other).unwrap();
+                    lib.move_to("a", &mut other).unwrap();
                     (&mut other, &other_home)
                 }
             };
@@ -1897,10 +1543,7 @@ mod tests {
         fs::remove_dir(home.join(METADATA_FILENAME)).unwrap();
         lib.flush();
         assert!(!lib.has_db_changed);
-        assert_eq!(
-            page_of(&Library::new(&home, LibraryMode::Database).unwrap()),
-            Some(7)
-        );
+        assert_eq!(page_of(&Library::new(&home).unwrap()), Some(7));
     }
 
     #[test]
@@ -1922,7 +1565,7 @@ mod tests {
             .join(format!("{fp}.json.tmp"));
         fs::write(&tmp, "{").unwrap();
         fs::write(home.join(format!("{METADATA_FILENAME}.tmp")), "{").unwrap();
-        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let mut lib = Library::new(&home).unwrap();
         lib.import(&ImportSettings::default());
         assert!(!lib.has_db_changed);
         assert_eq!(sorted_names(&lib), ["a.epub"]);
@@ -1934,7 +1577,7 @@ mod tests {
         for content in ["", "{\"0000"] {
             let (home, _) = library("list-bad", &[]);
             fs::write(home.join(METADATA_FILENAME), content).unwrap();
-            let lib = Library::new(&home, LibraryMode::Database).unwrap();
+            let lib = Library::new(&home).unwrap();
             assert!(lib.db.is_empty());
             assert!(!home.join(METADATA_FILENAME).exists());
             assert_eq!(
@@ -1951,7 +1594,7 @@ mod tests {
         let path = home.join(METADATA_FILENAME);
         fs::write(&path, "kept").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
-        assert!(Library::new(&home, LibraryMode::Database).is_err());
+        assert!(Library::new(&home).is_err());
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "kept");
         assert!(!home.join(".metadata.json.bad").exists());
@@ -1959,75 +1602,66 @@ mod tests {
 
     #[test]
     fn a_book_gone_from_the_disk_is_left_alone() {
-        for mode in [LibraryMode::Database, LibraryMode::Filesystem] {
-            let home = TempDir::new("lib-gone");
-            let mut lib = Library::new(&home, mode).unwrap();
-            lib.add_document(info("gone.epub"));
-            lib.sync_reader_info("gone.epub", &ReaderInfo::default());
-            lib.set_status("gone.epub", SimpleStatus::Finished);
-            assert!(!lib.thumbnail_preview("gone.epub").exists());
-            assert!(lib.db.is_empty() && lib.reading_states.is_empty());
-            assert!(lib.modified_reading_states.is_empty());
-        }
+        let home = TempDir::new("lib-gone");
+        let mut lib = Library::new(&home).unwrap();
+        lib.add_document(info("gone.epub"));
+        lib.sync_reader_info("gone.epub", &ReaderInfo::default());
+        lib.set_status("gone.epub", SimpleStatus::Finished);
+        assert!(!lib.thumbnail_preview("gone.epub").exists());
+        assert!(lib.db.is_empty());
+        assert!(lib.modified_reading_states.is_empty());
     }
 
     #[test]
     fn a_book_whose_folder_became_a_file_is_removed_with_its_state() {
-        for mode in [LibraryMode::Database, LibraryMode::Filesystem] {
-            let home = TempDir::new("lib-replaced");
-            fs::create_dir(home.join("sub")).unwrap();
-            fs::write(home.join("sub/a.epub"), "book").unwrap();
-            let mut lib = Library::new(&home, mode).unwrap();
-            lib.add_document(info("sub/a.epub"));
-            lib.sync_reader_info("sub/a.epub", &ReaderInfo::default());
-            lib.flush();
+        let home = TempDir::new("lib-replaced");
+        fs::create_dir(home.join("sub")).unwrap();
+        fs::write(home.join("sub/a.epub"), "book").unwrap();
+        let mut lib = Library::new(&home).unwrap();
+        lib.add_document(info("sub/a.epub"));
+        lib.sync_reader_info("sub/a.epub", &ReaderInfo::default());
+        lib.flush();
 
-            fs::remove_dir_all(home.join("sub")).unwrap();
-            fs::write(home.join("sub"), "not a folder").unwrap();
-            lib.import(&ImportSettings::default());
-            lib.clean_up();
+        fs::remove_dir_all(home.join("sub")).unwrap();
+        fs::write(home.join("sub"), "not a folder").unwrap();
+        lib.import(&ImportSettings::default());
 
-            assert!(lib.db.is_empty());
-            assert_eq!(
-                fs::read_dir(home.join(READING_STATES_DIRNAME))
-                    .unwrap()
-                    .count(),
-                0
-            );
-        }
+        assert!(lib.db.is_empty());
+        assert_eq!(
+            fs::read_dir(home.join(READING_STATES_DIRNAME))
+                .unwrap()
+                .count(),
+            0
+        );
     }
 
     /// Entries that are listed but can't be examined, as a book removed in between.
     #[test]
     fn a_book_that_can_no_longer_be_examined_is_skipped_and_keeps_its_state() {
         use std::os::unix::fs::PermissionsExt;
-        for mode in [LibraryMode::Database, LibraryMode::Filesystem] {
-            let home = TempDir::new("lib-unexaminable");
-            fs::create_dir(home.join("sub")).unwrap();
-            fs::write(home.join("sub/a.epub"), "book").unwrap();
-            let mut lib = Library::new(&home, mode).unwrap();
-            lib.add_document(info("sub/a.epub"));
-            lib.sync_reader_info("sub/a.epub", &ReaderInfo::default());
-            lib.flush();
-            let states = || {
-                fs::read_dir(home.join(READING_STATES_DIRNAME))
-                    .unwrap()
-                    .count()
-            };
-            assert_eq!(states(), 1);
+        let home = TempDir::new("lib-unexaminable");
+        fs::create_dir(home.join("sub")).unwrap();
+        fs::write(home.join("sub/a.epub"), "book").unwrap();
+        let mut lib = Library::new(&home).unwrap();
+        lib.add_document(info("sub/a.epub"));
+        lib.sync_reader_info("sub/a.epub", &ReaderInfo::default());
+        lib.flush();
+        let states = || {
+            fs::read_dir(home.join(READING_STATES_DIRNAME))
+                .unwrap()
+                .count()
+        };
+        assert_eq!(states(), 1);
 
-            // Listable but not examinable, then not even listable.
-            for permissions in [0o400, 0o000] {
-                fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(permissions))
-                    .unwrap();
-                assert!(lib.list(home.join("sub"), None, false).0.len() <= 1);
-                lib.import(&ImportSettings::default());
-                lib.clean_up();
-                fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
+        // Listable but not examinable, then not even listable.
+        for permissions in [0o400, 0o000] {
+            fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(permissions)).unwrap();
+            assert!(lib.list(home.join("sub"), None, false).0.len() <= 1);
+            lib.import(&ImportSettings::default());
+            fs::set_permissions(home.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
 
-                assert_eq!(states(), 1, "{permissions:o}");
-                assert_eq!(lib.db.len(), usize::from(mode == LibraryMode::Database));
-            }
+            assert_eq!(states(), 1, "{permissions:o}");
+            assert_eq!(lib.db.len(), 1);
         }
     }
 
@@ -2061,6 +1695,98 @@ mod tests {
         }
     }
 
+    /// What the removed "filesystem" mode left on disk: reading states, without a list.
+    fn read_without_a_list(home: &TempDir, name: &str, page: usize) {
+        let md = home.join(name).metadata().unwrap();
+        let epoch = home.join(FAT32_EPOCH_FILENAME).metadata().unwrap();
+        let fp = md.fingerprint(epoch.modified().unwrap()).unwrap();
+        let reader = ReaderInfo {
+            current_page: page,
+            ..Default::default()
+        };
+        let path = home.join(READING_STATES_DIRNAME).join(format!("{fp}.json"));
+        save_json(&reader, path).unwrap();
+    }
+
+    #[test]
+    fn the_state_of_a_book_left_out_of_the_list_survives_a_removal() {
+        let (home, _) = library("left-out", &[]);
+        fs::write(home.join("kept.djvu"), "a kind no longer imported").unwrap();
+        read_without_a_list(&home, "kept.djvu", 7);
+        let states = || {
+            fs::read_dir(home.join(READING_STATES_DIRNAME))
+                .unwrap()
+                .count()
+        };
+        fs::write(home.join("gone.epub"), "gone soon").unwrap();
+        let mut lib = Library::new(&home).unwrap();
+        lib.import(&ImportSettings::default());
+        lib.sync_reader_info("gone.epub", &ReaderInfo::default());
+        lib.flush();
+        assert_eq!(states(), 2);
+
+        fs::remove_file(home.join("gone.epub")).unwrap();
+        lib.import(&ImportSettings::default());
+        assert_eq!(states(), 1);
+    }
+
+    /// The list is one from before the library stopped using it: the book was replaced since.
+    #[test]
+    fn a_stale_list_does_not_bring_back_an_older_state() {
+        let (home, mut lib) = library("stale-list", &[]);
+        fs::write(home.join("a.epub"), "book").unwrap();
+        lib.import(&ImportSettings::default());
+        lib.sync_reader_info(
+            "a.epub",
+            &ReaderInfo {
+                current_page: 3,
+                ..Default::default()
+            },
+        );
+        lib.flush();
+        fs::write(home.join("a.epub"), "another edition").unwrap();
+        read_without_a_list(&home, "a.epub", 7);
+
+        let mut lib = Library::new(&home).unwrap();
+        lib.import(&ImportSettings::default());
+        lib.flush();
+        let lib = Library::new(&home).unwrap();
+        assert_eq!(
+            lib.db[&lib.paths[Path::new("a.epub")]]
+                .reader
+                .as_ref()
+                .map(|r| r.current_page),
+            Some(7)
+        );
+    }
+
+    #[test]
+    fn the_leftover_write_of_a_removed_book_does_not_come_back() {
+        let time = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
+        let (home, mut lib) = library("removed-leftover", &[]);
+        write_at(&home, "a.epub", "book", time);
+        lib.import(&ImportSettings::default());
+        let page = |current_page| ReaderInfo {
+            current_page,
+            ..Default::default()
+        };
+        lib.sync_reader_info("a.epub", &page(3));
+        lib.flush();
+        let new = lib
+            .reading_state_path(lib.paths[Path::new("a.epub")])
+            .with_extension("json.new");
+        save_json(&page(9), new).unwrap();
+        fs::remove_file(home.join("a.epub")).unwrap();
+        lib.import(&ImportSettings::default());
+        lib.flush();
+
+        let mut lib = Library::new(&home).unwrap();
+        write_at(&home, "a.epub", "book", time);
+        lib.import(&ImportSettings::default());
+        let reader = &lib.db[&lib.paths[Path::new("a.epub")]].reader;
+        assert_eq!(reader.as_ref().map(|r| r.current_page), None);
+    }
+
     #[test]
     fn rebuilding_keeps_the_states_left() {
         let (home, mut lib) = library("rebuild", &[]);
@@ -2076,8 +1802,8 @@ mod tests {
         );
         lib.flush();
         fs::write(home.join(METADATA_FILENAME), "{").unwrap();
-        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
-        // Only some books are back when an import removes one, and cleans up the orphan states.
+        let mut lib = Library::new(&home).unwrap();
+        // Only some books are back when an import removes one: the states of the others stay.
         lib.add_document(info("a.epub"));
         lib.add_document(info("gone.epub"));
         fs::remove_file(home.join("gone.epub")).unwrap();
@@ -2090,7 +1816,7 @@ mod tests {
             Some(7)
         );
         lib.flush();
-        let lib = Library::new(&home, LibraryMode::Database).unwrap();
+        let lib = Library::new(&home).unwrap();
         assert_eq!(
             lib.db[&lib.paths[Path::new("b.epub")]]
                 .reader

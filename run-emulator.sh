@@ -6,7 +6,6 @@ if ! [ -e Settings.toml ]; then
 	[[libraries]]
 	name = "Example"
 	path = "$PWD"
-	mode = "database"
 	EOF
 fi
 

@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
-use crate::geom::{Dir, Point, Rectangle};
+use crate::geom::{Dir, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::unit::scale_by_dpi;
 use crate::view::filler::Filler;
@@ -235,17 +235,6 @@ impl NavigationBar {
         self.rect.max.y = self.children[self.children.len() - 1].rect().max.y;
         rq.add(RenderData::new(self.id, self.rect, UpdateMode::Partial));
         self.path = path.as_ref().to_path_buf();
-    }
-
-    pub fn shift(&mut self, delta: Point) {
-        for child in &mut self.children {
-            if let Some(dirs_bar) = child.downcast_mut::<DirectoriesBar>() {
-                dirs_bar.shift(delta);
-            } else {
-                *child.rect_mut() += delta;
-            }
-        }
-        self.rect += delta;
     }
 
     pub fn shrink(&mut self, delta_y: i32, fonts: &mut Fonts) -> i32 {

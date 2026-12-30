@@ -12,7 +12,7 @@ state=${work:-$root/target}
 work=${work:-$root}
 export PLATO_CONTROL_SOCKET="${PLATO_CONTROL_SOCKET:-$state/emu.sock}"
 if [ ! -e "$work/Settings.toml" ]; then
-	printf 'selected-library = 0\n[[libraries]]\nname = "Emulator"\npath = "%s"\nmode = "database"\n' \
+	printf 'selected-library = 0\n[[libraries]]\nname = "Emulator"\npath = "%s"\n' \
 		"$(realpath "${1:-.}")" > "$work/Settings.toml"
 fi
 cargo build -q -p emulator

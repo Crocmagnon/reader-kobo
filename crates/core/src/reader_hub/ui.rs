@@ -12,7 +12,7 @@ use crate::document::BYTES_PER_PAGE;
 use crate::framebuffer::UpdateMode;
 use crate::library::Library;
 use crate::metadata::{Info, SimpleStatus, SortMethod};
-use crate::settings::{LibraryMode, LibrarySettings, Settings};
+use crate::settings::{LibrarySettings, Settings};
 use crate::view::common::{locate, locate_by_id};
 use crate::view::dialog::Dialog;
 use crate::view::intermission::Intermission;
@@ -61,7 +61,6 @@ pub fn declare_library(settings: &mut Settings) {
         settings.libraries.push(LibrarySettings {
             name: "Reader hub".to_string(),
             path: rh.library_path.clone(),
-            mode: LibraryMode::Database,
             sort_method: SortMethod::Rank,
             transient: true,
             ..Default::default()
@@ -260,7 +259,7 @@ impl Session {
         if self.library_path == library.home {
             snapshot(self, library);
         } else {
-            match Library::new(&self.library_path, LibraryMode::Database) {
+            match Library::new(&self.library_path) {
                 Ok(library) => snapshot(self, &library),
                 Err(e) => eprintln!("reader-hub: can't load the library: {:#}", e),
             }
@@ -720,7 +719,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
                 s.tell_lost(&context.library);
                 return true;
             }
-            match Library::new(&s.library_path, LibraryMode::Database) {
+            match Library::new(&s.library_path) {
                 Ok(mut library) => {
                     plato::apply(&mut library, plan, manifest, open);
                     library.flush();
@@ -875,7 +874,7 @@ mod tests {
     #[test]
     fn sleeping_with_a_book_open_sends_its_page_in_a_numbered_sync() {
         let dir = crate::reader_hub::test_support::TempDir::new("sleep-sync");
-        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let library = Library::new(&*dir).unwrap();
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &library);
         *s.open.lock().unwrap() = Some("doc".to_string());
@@ -896,7 +895,7 @@ mod tests {
     #[test]
     fn sleeping_without_a_book_syncs_too() {
         let dir = crate::reader_hub::test_support::TempDir::new("sleep-no-book");
-        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let library = Library::new(&*dir).unwrap();
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &library);
         s.light_sync(&library, true);
@@ -923,7 +922,7 @@ mod tests {
         let other_dir = crate::reader_hub::test_support::TempDir::new("sleep-other-shown");
         let manifest = crate::reader_hub::test_support::manifest();
         let doc = &manifest.documents[0];
-        let mut hubs = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let mut hubs = Library::new(&*dir).unwrap();
         let info = plato::info_from_manifest_document(doc);
         fs::write(dir.join(&info.file.path), "book").unwrap();
         let reading = ReaderInfo {
@@ -936,7 +935,7 @@ mod tests {
             ..info
         });
         hubs.flush();
-        let other = Library::new(&*other_dir, LibraryMode::Database).unwrap();
+        let other = Library::new(&*other_dir).unwrap();
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &hubs);
         s.manifest = Some(manifest.clone());
@@ -977,7 +976,7 @@ mod tests {
         let manifest = crate::reader_hub::test_support::manifest();
         let info = plato::info_from_manifest_document(&manifest.documents[0]);
         fs::write(dir.join(&info.file.path), "book").unwrap();
-        let mut library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let mut library = Library::new(&*dir).unwrap();
         library.add_document(Info {
             reader: Some(ReaderInfo::default()),
             ..info
@@ -1007,7 +1006,7 @@ mod tests {
     #[test]
     fn waking_with_a_book_open_starts_the_next_light_sync() {
         let dir = crate::reader_hub::test_support::TempDir::new("wake-sync");
-        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let library = Library::new(&*dir).unwrap();
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &library);
         s.waking(&library, true);
@@ -1058,7 +1057,7 @@ mod tests {
         let mut s = session(tx);
         s.offer = Offer::new("2026.12.2", 1, &"0".repeat(64));
         let dir = crate::reader_hub::test_support::TempDir::new("update-selected");
-        let library = Library::new(&*dir, LibraryMode::Database).unwrap();
+        let library = Library::new(&*dir).unwrap();
         s.update_selected(&library, true);
         assert_eq!(
             rx.try_recv(),
