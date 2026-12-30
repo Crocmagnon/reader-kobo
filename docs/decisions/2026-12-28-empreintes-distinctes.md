@@ -24,5 +24,4 @@ Plato reconnaît un fichier à une empreinte faite de sa date de modification (e
 
 ## Later
 
-- Mode « système de fichiers » : pas de base, donc deux fichiers de même empreinte partagent encore leur état de lecture.
 - Deux livres séparés par ce décalage, dont l'un est supprimé et l'autre recopié depuis l'ordinateur avec sa date d'origine : le second reprend l'empreinte du premier, donc son titre et sa position, et garde aussi son ancienne entrée. Plus généralement, l'import ne retire pas l'ancienne entrée d'un chemin quand un fichier déplacé le remplace.
