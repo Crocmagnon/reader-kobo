@@ -1131,6 +1131,7 @@ fn a_change_of_size_after_a_save_does_not_move_the_position_back() {
         };
         let asleep = Rc::new(Cell::new(0));
         let found = asleep.clone();
+        let suspended = hardware.clone();
         let saved = library.clone();
         let mut steps = vec![send(Event::Open(Box::new(Info {
             file,
@@ -1139,6 +1140,10 @@ fn a_change_of_size_after_a_save_does_not_move_the_position_back() {
         steps.extend((0..turns).map(|_| send(Event::Page(CycleDir::Next))));
         steps.extend([
             device(DeviceEvent::CoverOn),
+            // The position is written at the end of the preparation, not when the cover closes.
+            until("the suspension", move |_| {
+                suspended.count(Call::Suspend) > 0
+            }),
             device(DeviceEvent::CoverOff),
             then(move |_| found.set(after_a_crash_in(&saved, "book.epub").current_page)),
         ]);
