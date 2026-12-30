@@ -45,6 +45,7 @@ use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
 use crate::metadata::make_query;
 use crate::metadata::{Annotation, FileInfo, Info, ReaderInfo, TextAlign};
 use crate::metadata::{DEFAULT_CONTRAST_EXPONENT, DEFAULT_CONTRAST_GRAY};
+use crate::picture::Picture;
 use crate::reader_hub;
 use crate::reader_hub::domain::types::Choice;
 use crate::reader_hub::qr::QrOverlay;
@@ -1327,15 +1328,21 @@ impl Reader {
                 .ok()?
                 .image_at(Location::Exact(chunk.location), point)
         });
-        let Some((path, data)) = found else {
+        let Some((path, picture)) = found else {
             return false;
         };
-        self.show_image(path, data, rq, context);
+        self.show_image(&path, picture, rq, context);
         true
     }
 
-    fn show_image(&mut self, path: String, data: Vec<u8>, rq: &mut RenderQueue, context: &Context) {
-        match ImageViewer::new(self.rect, path.clone(), data, context.display.rotation, rq) {
+    fn show_image(
+        &mut self,
+        path: &str,
+        picture: Picture,
+        rq: &mut RenderQueue,
+        context: &Context,
+    ) {
+        match ImageViewer::new(self.rect, picture, context.display.rotation, rq) {
             Some(viewer) => self.children.push(Box::new(viewer) as Box<dyn View>),
             None => eprintln!("Can't show image {}.", path),
         }
@@ -4487,10 +4494,10 @@ impl Reader {
                 true
             }
             Event::OpenNoteImage(ref path) => {
-                let data = self.doc.lock().unwrap().fetch_image(path);
+                let picture = self.doc.lock().unwrap().picture(path);
                 self.close_footnote_popup(rq);
-                if let Some(data) = data {
-                    self.show_image(path.clone(), data, rq, context);
+                if let Some(picture) = picture {
+                    self.show_image(path, picture, rq, context);
                 }
                 true
             }

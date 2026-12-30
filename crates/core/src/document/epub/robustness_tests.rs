@@ -170,19 +170,6 @@ fn a_broken_svg_image_is_left_out() {
     }
 }
 
-#[test]
-fn an_image_scaled_to_nothing_gives_an_empty_pixmap_or_none() {
-    let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"/>"#;
-    let doc = crate::document::pdf::PdfOpener::new()
-        .and_then(|opener| opener.open_memory("i.svg", svg.as_bytes()))
-        .unwrap();
-    assert!(doc
-        .page(0)
-        .unwrap()
-        .pixmap(0.0, 1)
-        .map_or(true, |pixmap| pixmap.data.is_empty()));
-}
-
 /// A book using what the reader handles: metadata, both tables of contents, styles, lists, a
 /// table, a float, a drop cap, an image, links and a note.
 const SAMPLE: [(&str, &str); 7] = [

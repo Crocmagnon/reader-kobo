@@ -9,9 +9,6 @@ method=${1:-"fast"}
 case "$method" in
 	fast)
 		./download.sh 'libs/*'
-		cd thirdparty
-		./download.sh mupdf
-		cd ..
 		;;
 
 	slow)
@@ -27,15 +24,10 @@ case "$method" in
 		cp thirdparty/bzip2/libbz2.so libs
 
 		cp thirdparty/libpng/.libs/libpng16.so libs
-		cp thirdparty/libjpeg/.libs/libjpeg.so libs
-		cp thirdparty/openjpeg/build/bin/libopenjp2.so libs
-		cp thirdparty/jbig2dec/.libs/libjbig2dec.so libs
 
 		cp thirdparty/freetype2/objs/.libs/libfreetype.so libs
 		cp thirdparty/harfbuzz/build/src/libharfbuzz.so libs
 
-		cp thirdparty/gumbo/.libs/libgumbo.so libs
-		cp thirdparty/mupdf/build/release/libmupdf.so libs
 		;;
 
 	skip)
@@ -47,7 +39,7 @@ case "$method" in
 esac
 
 # Linker names may be absent when reusing previously downloaded libraries.
-for name in z bz2 png16 jpeg openjp2 jbig2dec freetype harfbuzz gumbo; do
+for name in z bz2 png16 freetype harfbuzz; do
 	link="libs/lib${name}.so"
 	[ -e "$link" ] && continue
 	set -- "$link".*
@@ -57,9 +49,5 @@ for name in z bz2 png16 jpeg openjp2 jbig2dec freetype harfbuzz gumbo; do
 	fi
 	ln -sf "${1##*/}" "$link"
 done
-
-cd mupdf_wrapper
-./build-kobo.sh
-cd ..
 
 cargo build --release --target=arm-unknown-linux-gnueabihf -p plato --bin plato

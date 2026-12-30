@@ -4,11 +4,12 @@ use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 use crate::color::{TEXT_INVERTED_HARD, TEXT_NORMAL};
 use crate::context::Context;
 use crate::device::{Device, Orientation, CURRENT_DEVICE};
-use crate::document::{open, Location};
+use crate::document::open;
 use crate::font::{font_from_style, Fonts, DISPLAY_STYLE};
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::Rectangle;
 use crate::metadata::{sort, BookQuery, SortMethod};
+use crate::picture::Picture;
 use crate::settings::{IntermKind, COVER_FILL_SPECIAL_PATH, COVER_SPECIAL_PATH, LOGO_SPECIAL_PATH};
 use chrono::Local;
 use globset::GlobBuilder;
@@ -192,11 +193,9 @@ fn logo_path(halt: bool, inverted: bool) -> &'static str {
 /// The logo, `side` pixels wide. A missing file leaves the text alone on the screen.
 /// `side` is whole: a fractional edge would leave a white line around the dark logo.
 fn logo_pixmap(path: impl AsRef<Path>, side: u32, samples: usize) -> Option<Pixmap> {
-    let mut doc = open(path)?;
-    let (width, height) = doc.dims(0)?;
-    let scale = side as f32 / width.max(height);
-    doc.pixmap(Location::Exact(0), scale, samples)
-        .map(|(pixmap, _)| pixmap)
+    let picture = Picture::from_file(path)?;
+    let (width, height) = picture.dims();
+    picture.render(side as f32 / width.max(height), samples)
 }
 
 /// The display rotation an image of size `dims` is looked at: `current` if the screen is
@@ -227,15 +226,25 @@ fn image_pixmap(
     fill: bool,
     samples: usize,
 ) -> Option<(Pixmap, i8)> {
-    let mut doc = open(path)?;
-    let dims = doc.preview_dims()?;
+    let mut book = open(path);
+    let picture = match book {
+        Some(_) => None,
+        None => Some(Picture::from_file(path)?),
+    };
+    let dims = match book.as_mut() {
+        Some(doc) => doc.preview_dims()?,
+        None => picture.as_ref()?.dims(),
+    };
     let target = image_rotation(&CURRENT_DEVICE, rotation, dims);
     let turn = Turn::between(&CURRENT_DEVICE, target, rotation);
     let (mut width, mut height) = (rect.width() as f32, rect.height() as f32);
     if turn.swaps() {
         (width, height) = (height, width);
     }
-    let mut pixmap = doc.preview_pixmap(width, height, samples)?;
+    let mut pixmap = match book.as_mut() {
+        Some(doc) => doc.preview_pixmap(width, height, samples)?,
+        None => picture.as_ref()?.fit(width, height, samples)?,
+    };
     // The larger of the two scales over the smaller, cross-multiplied to stay exact at the limit.
     let (across, down) = (width * dims.1, height * dims.0);
     let stretch = across.max(down) / across.min(down);

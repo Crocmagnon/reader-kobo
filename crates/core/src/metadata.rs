@@ -1,6 +1,5 @@
 use crate::document::epub::EpubDocument;
 use crate::document::html::HtmlDocument;
-use crate::document::pdf::PdfOpener;
 use crate::document::{Document, SimpleTocEntry, TextLocation};
 use crate::helpers::datetime_format;
 use chrono::{Local, NaiveDateTime};
@@ -781,13 +780,6 @@ pub fn extract_metadata_from_document(prefix: &Path, info: &mut Info) {
                 info.language = doc.language().unwrap_or_default();
             }
             Err(e) => eprintln!("Can't open {}: {:#}.", info.file.path.display(), e),
-        },
-        "pdf" => match PdfOpener::new().and_then(|o| o.open(path)) {
-            Some(doc) => {
-                info.title = doc.title().unwrap_or_default();
-                info.author = doc.author().unwrap_or_default();
-            }
-            None => eprintln!("Can't open {}.", info.file.path.display()),
         },
         _ => {
             eprintln!(

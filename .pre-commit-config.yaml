@@ -18,14 +18,14 @@ repos:
         name: mise run lint:rust
         entry: mise run lint:rust
         language: system
-        files: '\.rs$|(^|/)Cargo\.(toml|lock)$|^mupdf_wrapper/|^mise\.toml$'
+        files: '\.rs$|(^|/)Cargo\.(toml|lock)$|^mise\.toml$'
         pass_filenames: false
       - id: test-rust
         name: mise run test:rust
         entry: mise run test:rust
         language: system
         # With the files the tests read: style sheets, fonts, keyboard layouts, sample settings…
-        files: '^(crates|mupdf_wrapper|css|fonts|icons|keyboard-layouts)/|^Cargo\.(toml|lock)$|^contrib/(Settings-sample\.toml|unicode_test\.epub)$|^mise\.toml$'
+        files: '^(crates|css|fonts|icons|keyboard-layouts)/|^Cargo\.(toml|lock)$|^contrib/(Settings-sample\.toml|unicode_test\.epub)$|^mise\.toml$'
         pass_filenames: false
       - id: test-scripts
         name: mise run test:scripts

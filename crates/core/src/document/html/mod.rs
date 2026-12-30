@@ -11,7 +11,7 @@ mod book_css_tests;
 
 use self::css::CssParser;
 use self::dom::{NodeRef, XmlTree};
-use self::engine::{image_at, Engine, Page, ResourceFetcher};
+use self::engine::{image_at, open_picture, Engine, Page, ResourceFetcher};
 use self::layout::{DrawCommand, ImageCommand, TextAlign, TextCommand};
 use self::layout::{DrawState, LoopContext, RootData, StyleData};
 use self::style::StyleSheet;
@@ -20,6 +20,7 @@ use crate::document::{BoundedText, Document, Location, TextLocation, TocEntry};
 use crate::framebuffer::Pixmap;
 use crate::geom::{Boundary, CycleDir, Edge, Point};
 use crate::helpers::{decode_entities, Normalize};
+use crate::picture::Picture;
 use crate::unit::pt_to_px;
 use anyhow::Error;
 use fxhash::FxHashMap;
@@ -394,16 +395,12 @@ impl Document for HtmlDocument {
         ))
     }
 
-    fn image_at(&mut self, loc: Location, point: Point) -> Option<(String, Vec<u8>)> {
+    fn image_at(&mut self, loc: Location, point: Point) -> Option<(String, Picture)> {
         let offset = self.resolve_location(loc)?;
         let page_index = self.page_index(offset)?;
         let path = image_at(&self.pages[page_index], point)?.path.clone();
-        let data = self
-            .parent
-            .fetch(&path)
-            .map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e))
-            .ok()?;
-        Some((path, data))
+        let picture = open_picture(&mut self.parent, &path)?;
+        Some((path, picture))
     }
 
     fn links(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)> {

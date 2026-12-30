@@ -20,12 +20,11 @@ use super::parse::{
 use super::parse::{parse_letter_spacing, parse_word_spacing};
 use super::style::{first_letter_values, is_image, specified_values, PropertyMap, StyleSheet};
 use super::xml::XmlExt;
-use crate::document::pdf::PdfOpener;
-use crate::document::{Document, Location};
 use crate::font::{FontFamily, FontOpener};
 use crate::framebuffer::{Framebuffer, Pixmap};
 use crate::geom::{Edge, Point, Rectangle, Vec2};
 use crate::helpers::{decode_entities, Normalize};
+use crate::picture::Picture;
 use crate::settings::PROGRESS_BAR_PADDING;
 use crate::settings::{
     DEFAULT_FONT_SIZE, DEFAULT_LINE_HEIGHT, DEFAULT_MARGIN_WIDTH, DEFAULT_TEXT_ALIGN,
@@ -131,6 +130,15 @@ pub type Page = Vec<DrawCommand>;
 
 pub trait ResourceFetcher {
     fn fetch(&mut self, name: &str) -> Result<Vec<u8>, Error>;
+}
+
+/// The image at `path`, with what it links to if it is an SVG.
+pub fn open_picture(fetcher: &mut dyn ResourceFetcher, path: &str) -> Option<Picture> {
+    let data = fetcher
+        .fetch(path)
+        .map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e))
+        .ok()?;
+    Picture::open(path, data, &mut |linked| fetcher.fetch(linked).ok())
 }
 
 // TODO: Add min_font_size.
@@ -1927,35 +1935,34 @@ impl Engine {
                     let dpi = self.dpi;
 
                     if let Ok(buf) = resource_fetcher.fetch(path) {
-                        if let Some(doc) =
-                            PdfOpener::new().and_then(|opener| opener.open_memory(path, &buf))
-                        {
-                            if let Some((w, h)) = doc.dims(0) {
-                                if width == 0 && height == 0 {
-                                    width = pt_to_px(w, dpi).round() as i32;
-                                    height = pt_to_px(h, dpi).round() as i32;
-                                } else if width != 0 {
-                                    height = (width as f32 * h / w).round() as i32;
-                                } else if height != 0 {
-                                    width = (height as f32 * w / h).round() as i32;
-                                }
-                                // Constrain replaced images without losing their aspect ratio.
-                                let shrink = (style.max_width.unwrap_or(i32::MAX) as f32
-                                    / width.max(1) as f32)
-                                    .min(
-                                        style.max_height.unwrap_or(i32::MAX) as f32
-                                            / height.max(1) as f32,
-                                    )
-                                    .min(1.0);
-                                width = (width as f32 * shrink).round() as i32;
-                                height = (height as f32 * shrink).round() as i32;
-                                let grow = (style.min_width as f32 / width.max(1) as f32)
-                                    .max(style.min_height as f32 / height.max(1) as f32)
-                                    .max(1.0);
-                                width = (width as f32 * grow).round() as i32;
-                                height = (height as f32 * grow).round() as i32;
-                                scale = width as f32 / w;
+                        if let Some(picture) = Picture::open(path, buf, &mut |linked| {
+                            resource_fetcher.fetch(linked).ok()
+                        }) {
+                            let (w, h) = picture.dims();
+                            if width == 0 && height == 0 {
+                                width = pt_to_px(w, dpi).round() as i32;
+                                height = pt_to_px(h, dpi).round() as i32;
+                            } else if width != 0 {
+                                height = (width as f32 * h / w).round() as i32;
+                            } else if height != 0 {
+                                width = (height as f32 * w / h).round() as i32;
                             }
+                            // Constrain replaced images without losing their aspect ratio.
+                            let shrink = (style.max_width.unwrap_or(i32::MAX) as f32
+                                / width.max(1) as f32)
+                                .min(
+                                    style.max_height.unwrap_or(i32::MAX) as f32
+                                        / height.max(1) as f32,
+                                )
+                                .min(1.0);
+                            width = (width as f32 * shrink).round() as i32;
+                            height = (height as f32 * shrink).round() as i32;
+                            let grow = (style.min_width as f32 / width.max(1) as f32)
+                                .max(style.min_height as f32 / height.max(1) as f32)
+                                .max(1.0);
+                            width = (width as f32 * grow).round() as i32;
+                            height = (height as f32 * grow).round() as i32;
+                            scale = width as f32 / w;
                         }
 
                         if width > 0 && height > 0 {
@@ -3607,16 +3614,11 @@ impl Engine {
                     scale,
                     ..
                 }) => {
-                    if let Ok(buf) = resource_fetcher.fetch(path) {
-                        if let Some((pixmap, _)) = PdfOpener::new()
-                            .and_then(|opener| opener.open_memory(path, &buf))
-                            .and_then(|mut doc| {
-                                doc.pixmap(Location::Exact(0), scale_factor * *scale, samples)
-                            })
-                        {
-                            let position = Point::from(scale_factor * Vec2::from(*position));
-                            fb.draw_pixmap(&pixmap, position);
-                        }
+                    if let Some(pixmap) = open_picture(resource_fetcher, path)
+                        .and_then(|picture| picture.render(scale_factor * *scale, samples))
+                    {
+                        let position = Point::from(scale_factor * Vec2::from(*position));
+                        fb.draw_pixmap(&pixmap, position);
                     }
                 }
                 _ => (),

@@ -2,12 +2,12 @@ use super::{Align, Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, I
 use crate::color::{Color, TEXT_INVERTED_HARD, TEXT_NORMAL};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
-use crate::document::pdf::PdfOpener;
 use crate::font::Fonts;
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::{CornerSpec, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{DeviceEvent, FingerStatus};
+use crate::picture::Picture;
 use crate::unit::scale_by_dpi_raw;
 use fxhash::FxHashMap;
 use lazy_static::lazy_static;
@@ -71,19 +71,13 @@ lazy_static! {
                 "{}.svg",
                 if name == "close-small" { "close" } else { name }
             ));
-            let doc = PdfOpener::new().and_then(|o| o.open(path)).unwrap();
-            let pixmap = doc
-                .page(0)
-                .and_then(|p| {
-                    p.pixmap(
-                        if matches!(name, "close" | "close2" | "stop") {
-                            scale * 1.5
-                        } else {
-                            scale
-                        },
-                        1,
-                    )
-                })
+            let scale = if matches!(name, "close" | "close2" | "stop") {
+                scale * 1.5
+            } else {
+                scale
+            };
+            let pixmap = Picture::from_file(path)
+                .and_then(|picture| picture.render(scale, 1))
                 .unwrap();
             m.insert(name, pixmap);
         }
