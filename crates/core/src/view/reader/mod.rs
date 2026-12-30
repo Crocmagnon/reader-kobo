@@ -9,22 +9,18 @@ mod chapter_label;
 mod footnote_popup;
 mod layout_panel;
 pub mod layout_setting;
-mod margin_cropper;
 mod pagination;
 mod results_bar;
 mod results_label;
 mod scrubber;
 mod sync_line;
 mod toc_view;
-mod tool_bar;
 
 use self::bottom_bar::BottomBar;
 use self::layout_panel::LayoutPanel;
 use self::layout_setting::{LayoutSetting, Stepper};
-use self::margin_cropper::{MarginCropper, BUTTON_DIAMETER};
 use self::results_bar::ResultsBar;
 use self::scrubber::Scrubber;
-use self::tool_bar::ToolBar;
 use super::top_bar::TopBar;
 use crate::color::{BLACK, GRAY03, GRAY10, WHITE};
 use crate::context::Context;
@@ -34,8 +30,8 @@ use crate::document::{
     annotations_as_html, bookmarks_as_html, SimpleTocEntry, TocEntry, TocLocation,
 };
 use crate::document::{
-    kept_position, open, relayout_position, scaled_page, BoundedText, Document, Location,
-    Neighbors, RelayoutAnchor, TextLocation, BYTES_PER_PAGE,
+    file_kind, kept_position, open, relayout_position, scaled_page, BoundedText, Document,
+    Location, Neighbors, RelayoutAnchor, TextLocation, BYTES_PER_PAGE,
 };
 use crate::font::family_names;
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
@@ -46,10 +42,8 @@ use crate::gesture::GestureEvent;
 use crate::helpers::save_toml;
 use crate::helpers::{first_n_words, trim_non_alphanumeric, AsciiExtension};
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
-use crate::metadata::{make_query, CroppingMargins, Margin};
-use crate::metadata::{
-    Annotation, FileInfo, Info, PageScheme, ReaderInfo, ScrollMode, TextAlign, ZoomMode,
-};
+use crate::metadata::make_query;
+use crate::metadata::{Annotation, FileInfo, Info, ReaderInfo, TextAlign};
 use crate::metadata::{DEFAULT_CONTRAST_EXPONENT, DEFAULT_CONTRAST_GRAY};
 use crate::reader_hub;
 use crate::reader_hub::domain::types::Choice;
@@ -160,13 +154,11 @@ pub struct Reader {
     // Kept across rotations and panel changes, see `relayout_position`.
     relayout_anchor: Option<RelayoutAnchor>,
     pages_count: usize,
-    view_port: ViewPort,
     contrast: Contrast,
     synthetic: bool,
     page_turns: usize,
     pages_since_save: usize,
     marks_changed: bool,
-    reflowable: bool,
     ephemeral: bool,
     finished: bool,
     progress_bar: ProgressBarSettings,
@@ -188,25 +180,6 @@ pub struct Reader {
     margin_applied: bool,
 }
 
-#[derive(Debug)]
-struct ViewPort {
-    zoom_mode: ZoomMode,
-    scroll_mode: ScrollMode,
-    page_offset: Point, // Offset relative to the top left corner of a resource's frame.
-    margin_width: i32,
-}
-
-impl Default for ViewPort {
-    fn default() -> Self {
-        ViewPort {
-            zoom_mode: ZoomMode::FitToPage,
-            scroll_mode: ScrollMode::Screen,
-            page_offset: pt!(0, 0),
-            margin_width: 0,
-        }
-    }
-}
-
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 enum State {
     Idle,
@@ -224,7 +197,7 @@ struct Selection {
 #[derive(Debug)]
 struct Resource {
     pixmap: Pixmap,
-    frame: Rectangle, // The pixmap's rectangle minus the cropping margins.
+    frame: Rectangle, // The pixmap's rectangle.
     scale: f32,
 }
 
@@ -280,79 +253,9 @@ impl Default for Contrast {
     }
 }
 
-fn scaling_factor(
-    rect: &Rectangle,
-    cropping_margin: &Margin,
-    screen_margin_width: i32,
-    dims: (f32, f32),
-    zoom_mode: ZoomMode,
-) -> f32 {
-    if let ZoomMode::Custom(sf) = zoom_mode {
-        return sf;
-    }
-
+fn scaling_factor(rect: &Rectangle, dims: (f32, f32)) -> f32 {
     let (page_width, page_height) = dims;
-    let surface_width = (rect.width() as i32 - 2 * screen_margin_width) as f32;
-    let frame_width = (1.0 - (cropping_margin.left + cropping_margin.right)) * page_width;
-    let width_ratio = surface_width / frame_width;
-    match zoom_mode {
-        ZoomMode::FitToPage => {
-            let surface_height = (rect.height() as i32 - 2 * screen_margin_width) as f32;
-            let frame_height = (1.0 - (cropping_margin.top + cropping_margin.bottom)) * page_height;
-            let height_ratio = surface_height / frame_height;
-            width_ratio.min(height_ratio)
-        }
-        ZoomMode::FitToWidth => width_ratio,
-        ZoomMode::Custom(_) => unreachable!(),
-    }
-}
-
-fn build_pixmap(rect: &Rectangle, doc: &mut dyn Document, location: usize) -> (Pixmap, usize) {
-    let scale = scaling_factor(
-        rect,
-        &Margin::default(),
-        0,
-        doc.dims(location).unwrap(),
-        ZoomMode::FitToPage,
-    );
-    doc.pixmap(
-        Location::Exact(location),
-        scale,
-        CURRENT_DEVICE.color_samples(),
-    )
-    .unwrap()
-}
-
-fn find_cut(
-    frame: &Rectangle,
-    y_pos: i32,
-    scale: f32,
-    dir: LinearDir,
-    lines: &[BoundedText],
-) -> Option<i32> {
-    let y_pos_u = y_pos as f32 / scale;
-    let frame_u = frame.to_boundary() / scale;
-    let mut rect_a: Option<Boundary> = None;
-    let max_line_height = frame_u.height() / 10.0;
-
-    for line in lines {
-        if frame_u.contains(&line.rect)
-            && line.rect.height() <= max_line_height
-            && y_pos_u >= line.rect.min.y
-            && y_pos_u < line.rect.max.y
-        {
-            rect_a = Some(line.rect);
-            break;
-        }
-    }
-
-    rect_a.map(|ra| {
-        if dir == LinearDir::Backward {
-            (scale * ra.min.y).floor() as i32
-        } else {
-            (scale * ra.max.y).ceil() as i32
-        }
-    })
+    (rect.width() as f32 / page_width).min(rect.height() as f32 / page_height)
 }
 
 impl Reader {
@@ -381,7 +284,6 @@ impl Reader {
         self.children.iter().all(|child| {
             child.is::<TopBar>()
                 || child.is::<BottomBar>()
-                || child.is::<ToolBar>()
                 || child.is::<Scrubber>()
                 || child.is::<ResultsBar>()
                 || child.is::<SearchBar>()
@@ -436,6 +338,11 @@ impl Reader {
         let path = context.library.home.join(&info.file.path);
         let font_size = settings.reader.font_size;
 
+        // `open` also reads images and PDFs, for the sleep screens, icons and thumbnails.
+        if !matches!(file_kind(&path).as_deref(), Some("epub" | "html" | "htm")) {
+            return None;
+        }
+
         let reader = open(&path).and_then(|mut doc| {
             doc.set_layout_cache_root(&context.library.home);
             let (width, height) = context.display.dims;
@@ -444,7 +351,6 @@ impl Reader {
             doc.set_font_weight(settings.reader.font_weight);
 
             let synthetic = doc.has_synthetic_page_numbers();
-            let reflowable = doc.is_reflowable();
 
             let mut progress_bar = settings.reader.progress_bar.clone();
             progress_bar.enabled = info
@@ -498,7 +404,6 @@ impl Reader {
                 doc.set_ignore_document_css(true);
             }
 
-            let mut view_port = ViewPort::default();
             let mut contrast = Contrast::default();
             let pages_count = doc.pages_count();
             let current_page;
@@ -511,11 +416,10 @@ impl Reader {
                 if r.finished {
                     r.finished = false;
                     r.current_page = 0;
-                    r.page_offset = None;
                 }
 
                 // Without synthetic page numbers, a location is a page of the layout it was saved in.
-                if reflowable && !synthetic {
+                if !synthetic {
                     r.current_page = scaled_page(r.current_page, r.pages_count, pages_count);
                     r.pages_count = pages_count;
                 }
@@ -531,13 +435,6 @@ impl Reader {
                 current_page = doc
                     .resolve_location(Location::Exact(r.current_page))
                     .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
-
-                if !doc.is_reflowable() {
-                    view_port.margin_width = mm_to_px(
-                        r.screen_margin_width.unwrap_or(0) as f32,
-                        CURRENT_DEVICE.dpi,
-                    ) as i32;
-                }
 
                 if let Some(exponent) = r.contrast_exponent {
                     contrast.exponent = exponent;
@@ -586,14 +483,12 @@ impl Reader {
                 exact_position,
                 relayout_anchor: None,
                 pages_count,
-                view_port,
                 synthetic,
                 page_turns: 0,
                 pages_since_save: 0,
                 marks_changed: false,
                 contrast,
                 ephemeral: false,
-                reflowable,
                 finished: false,
                 progress_bar,
                 loading_indicator_shown: Cell::new(false),
@@ -687,14 +582,12 @@ impl Reader {
             exact_position: current_page,
             relayout_anchor: None,
             pages_count,
-            view_port: ViewPort::default(),
             synthetic: true,
             page_turns: 0,
             pages_since_save: 0,
             marks_changed: false,
             contrast: Contrast::default(),
             ephemeral: true,
-            reflowable: true,
             finished: false,
             progress_bar,
             loading_indicator_shown: Cell::new(false),
@@ -725,33 +618,14 @@ impl Reader {
         }
 
         let mut doc = self.doc.lock().unwrap();
-        let cropping_margin = self
-            .info
-            .reader
-            .as_ref()
-            .and_then(|r| r.cropping_margins.as_ref().map(|c| c.margin(location)))
-            .cloned()
-            .unwrap_or_default();
         let dims = doc.dims(location).unwrap_or((3.0, 4.0));
-        let screen_margin_width = self.view_port.margin_width;
-        let scale = scaling_factor(
-            &self.rect,
-            &cropping_margin,
-            screen_margin_width,
-            dims,
-            self.view_port.zoom_mode,
-        );
+        let scale = scaling_factor(&self.rect, dims);
         if let Some((pixmap, _)) = doc.pixmap(
             Location::Exact(location),
             scale,
             CURRENT_DEVICE.color_samples(),
         ) {
-            let frame = rect![
-                (cropping_margin.left * pixmap.width as f32).ceil() as i32,
-                (cropping_margin.top * pixmap.height as f32).ceil() as i32,
-                ((1.0 - cropping_margin.right) * pixmap.width as f32).floor() as i32,
-                ((1.0 - cropping_margin.bottom) * pixmap.height as f32).floor() as i32
-            ];
+            let frame = pixmap.rect();
             self.cache.insert(
                 location,
                 Resource {
@@ -1113,7 +987,6 @@ impl Reader {
             }
 
             self.current_page = location;
-            self.view_port.page_offset = pt!(0);
             self.current_page = location;
             let mode = self.get_update_mode(true, context);
             self.update(Some(mode), hub, rq, context);
@@ -1248,125 +1121,6 @@ impl Reader {
         }
     }
 
-    fn vertical_scroll(
-        &mut self,
-        delta_y: i32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if delta_y == 0 || self.view_port.zoom_mode == ZoomMode::FitToPage || self.cache.is_empty()
-        {
-            return;
-        }
-
-        let mut next_top_offset = self.view_port.page_offset.y + delta_y;
-        let mut location = self.current_page;
-
-        match self.view_port.scroll_mode {
-            ScrollMode::Screen => {
-                let max_top_offset = self.cache[&location].frame.height().saturating_sub(1) as i32;
-
-                if next_top_offset < 0 {
-                    let mut doc = self.doc.lock().unwrap();
-                    if let Some(previous_location) =
-                        doc.resolve_location(Location::Previous(location))
-                    {
-                        if !self.cache.contains_key(&previous_location) {
-                            return;
-                        }
-                        location = previous_location;
-                        let frame = self.cache[&location].frame;
-                        next_top_offset = (frame.height() as i32 + next_top_offset).max(0);
-                    } else {
-                        next_top_offset = 0;
-                    }
-                } else if next_top_offset > max_top_offset {
-                    let mut doc = self.doc.lock().unwrap();
-                    if let Some(next_location) = doc.resolve_location(Location::Next(location)) {
-                        if !self.cache.contains_key(&next_location) {
-                            return;
-                        }
-                        location = next_location;
-                        let frame = self.cache[&location].frame;
-                        let mto = frame.height().saturating_sub(1) as i32;
-                        next_top_offset = (next_top_offset - max_top_offset - 1).min(mto);
-                    } else {
-                        next_top_offset = max_top_offset;
-                    }
-                }
-
-                {
-                    let Resource { frame, scale, .. } = *self.cache.get(&location).unwrap();
-                    let mut doc = self.doc.lock().unwrap();
-                    if let Some((lines, _)) = doc.lines(Location::Exact(location)) {
-                        if let Some(mut y_pos) = find_cut(
-                            &frame,
-                            frame.min.y + next_top_offset,
-                            scale,
-                            LinearDir::Forward,
-                            &lines,
-                        ) {
-                            y_pos = y_pos.clamp(frame.min.y, frame.max.y - 1);
-                            next_top_offset = y_pos - frame.min.y;
-                        }
-                    }
-                }
-            }
-            ScrollMode::Page => {
-                let frame_height = self.cache[&location].frame.height() as i32;
-                let available_height = self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                if frame_height > available_height {
-                    next_top_offset = next_top_offset.max(0).min(frame_height - available_height);
-                } else {
-                    next_top_offset = self.view_port.page_offset.y;
-                }
-            }
-        }
-
-        let location_changed = location != self.current_page;
-        if !location_changed && next_top_offset == self.view_port.page_offset.y {
-            return;
-        }
-
-        self.view_port.page_offset.y = next_top_offset;
-        self.current_page = location;
-        self.update(None, hub, rq, context);
-
-        if location_changed {
-            if let Some(ref mut s) = self.search {
-                s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
-            }
-            self.update_bottom_bar(rq);
-            if self.search.is_some() {
-                self.update_results_bar(rq);
-            }
-        }
-    }
-
-    fn directional_scroll(
-        &mut self,
-        delta: Point,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if delta == pt!(0) || self.cache.is_empty() {
-            return;
-        }
-
-        let Resource { frame, .. } = self.cache[&self.current_page];
-        let next_page_offset = self.view_port.page_offset + delta;
-        let vpw = self.rect.width() as i32 - 2 * self.view_port.margin_width;
-        let vph = self.rect.height() as i32 - 2 * self.view_port.margin_width;
-        let vprect = rect![pt!(0), pt!(vpw, vph)] + next_page_offset + frame.min;
-
-        if vprect.overlaps(&frame) {
-            self.view_port.page_offset = next_page_offset;
-            self.update(None, hub, rq, context);
-        }
-    }
-
     fn go_to_neighbor(
         &mut self,
         dir: CycleDir,
@@ -1388,137 +1142,17 @@ impl Reader {
             context,
         );
         let current_page = self.current_page;
-        let page_offset = self.view_port.page_offset;
 
         let loc = {
             let neighloc = match dir {
-                CycleDir::Previous => match self.view_port.zoom_mode {
-                    ZoomMode::FitToPage => Location::Previous(current_page),
-                    ZoomMode::FitToWidth => match self.view_port.scroll_mode {
-                        ScrollMode::Screen => {
-                            let first_chunk = self.chunks.first().cloned().unwrap();
-                            let mut location = first_chunk.location;
-                            let available_height =
-                                self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                            let mut height = 0;
-
-                            loop {
-                                self.load_pixmap(location);
-                                self.load_text(location);
-                                let Resource { mut frame, .. } = self.cache[&location];
-                                if location == first_chunk.location {
-                                    frame.max.y = first_chunk.frame.min.y;
-                                }
-                                height += frame.height() as i32;
-                                if height >= available_height {
-                                    break;
-                                }
-                                let mut doc = self.doc.lock().unwrap();
-                                if let Some(previous_location) =
-                                    doc.resolve_location(Location::Previous(location))
-                                {
-                                    location = previous_location;
-                                } else {
-                                    break;
-                                }
-                            }
-
-                            let mut next_top_offset = (height - available_height).max(0);
-                            if height > available_height {
-                                let Resource { frame, scale, .. } = self.cache[&location];
-                                let mut doc = self.doc.lock().unwrap();
-                                if let Some((lines, _)) = doc.lines(Location::Exact(location)) {
-                                    if let Some(mut y_pos) = find_cut(
-                                        &frame,
-                                        frame.min.y + next_top_offset,
-                                        scale,
-                                        LinearDir::Forward,
-                                        &lines,
-                                    ) {
-                                        y_pos = y_pos.clamp(frame.min.y, frame.max.y - 1);
-                                        next_top_offset = y_pos - frame.min.y;
-                                    }
-                                }
-                            }
-
-                            self.view_port.page_offset.y = next_top_offset;
-                            Location::Exact(location)
-                        }
-                        ScrollMode::Page => {
-                            let available_height =
-                                self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                            if self.view_port.page_offset.y > 0 {
-                                self.view_port.page_offset.y =
-                                    (self.view_port.page_offset.y - available_height).max(0);
-                                Location::Exact(current_page)
-                            } else {
-                                let previous_location = self
-                                    .doc
-                                    .lock()
-                                    .unwrap()
-                                    .resolve_location(Location::Previous(current_page));
-                                if let Some(location) = previous_location {
-                                    self.load_pixmap(location);
-                                    let frame = self.cache[&location].frame;
-                                    self.view_port.page_offset.y =
-                                        (frame.height() as i32 - available_height).max(0);
-                                }
-                                Location::Previous(current_page)
-                            }
-                        }
-                    },
-                    ZoomMode::Custom(_) => {
-                        self.view_port.page_offset = pt!(0);
-                        Location::Previous(current_page)
-                    }
-                },
-                CycleDir::Next => match self.view_port.zoom_mode {
-                    ZoomMode::FitToPage => Location::Next(current_page),
-                    ZoomMode::FitToWidth => match self.view_port.scroll_mode {
-                        ScrollMode::Screen => {
-                            let &RenderChunk {
-                                location, frame, ..
-                            } = self.chunks.last().unwrap();
-                            self.load_pixmap(location);
-                            self.load_text(location);
-                            let pixmap_frame = self.cache[&location].frame;
-                            let next_top_offset = frame.max.y - pixmap_frame.min.y;
-                            if next_top_offset == pixmap_frame.height() as i32 {
-                                self.view_port.page_offset.y = 0;
-                                Location::Next(location)
-                            } else {
-                                self.view_port.page_offset.y = next_top_offset;
-                                Location::Exact(location)
-                            }
-                        }
-                        ScrollMode::Page => {
-                            let available_height =
-                                self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                            let frame_height = self.cache[&current_page].frame.height() as i32;
-                            let next_top_offset = self.view_port.page_offset.y + available_height;
-                            if frame_height < available_height || next_top_offset == frame_height {
-                                self.view_port.page_offset.y = 0;
-                                Location::Next(current_page)
-                            } else {
-                                self.view_port.page_offset.y =
-                                    next_top_offset.min(frame_height - available_height);
-                                Location::Exact(current_page)
-                            }
-                        }
-                    },
-                    ZoomMode::Custom(_) => {
-                        self.view_port.page_offset = pt!(0);
-                        Location::Next(current_page)
-                    }
-                },
+                CycleDir::Previous => Location::Previous(current_page),
+                CycleDir::Next => Location::Next(current_page),
             };
             let mut doc = self.doc.lock().unwrap();
             doc.resolve_location(neighloc)
         };
         match loc {
-            Some(location)
-                if location != current_page || self.view_port.page_offset != page_offset =>
-            {
+            Some(location) if location != current_page => {
                 if let Some(ref mut s) = self.search {
                     s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
                 }
@@ -1580,7 +1214,6 @@ impl Reader {
         }
         if let Some(location) = loc {
             self.current_page = location;
-            self.view_port.page_offset = pt!(0, 0);
             self.selection = None;
             self.state = State::Idle;
             self.update_results_bar(rq);
@@ -1612,7 +1245,6 @@ impl Reader {
             if let Some(ref mut s) = self.search {
                 s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
             }
-            self.view_port.page_offset = pt!(0, 0);
             self.current_page = location;
             self.update_results_bar(rq);
             self.update_bottom_bar(rq);
@@ -1661,24 +1293,6 @@ impl Reader {
                 .downcast_mut::<Scrubber>()
                 .unwrap();
             scrubber.set_value(loc, rq);
-        }
-    }
-
-    fn update_tool_bar(&mut self, rq: &mut RenderQueue) {
-        if let Some(index) = locate::<ToolBar>(self) {
-            let tool_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<ToolBar>()
-                .unwrap();
-            tool_bar.update_contrast_exponent_slider(self.contrast.exponent, rq);
-            tool_bar.update_contrast_gray_slider(self.contrast.gray, rq);
-            let margin_width = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| r.screen_margin_width)
-                .unwrap_or(0);
-            tool_bar.update_margin_width(margin_width, rq);
         }
     }
 
@@ -1837,118 +1451,19 @@ impl Reader {
         }
 
         self.chunks.clear();
-        let mut location = self.current_page;
-        let smw = self.view_port.margin_width;
+        let location = self.current_page;
 
-        match self.view_port.zoom_mode {
-            ZoomMode::FitToPage => {
-                self.load_pixmap(location);
-                self.load_text(location);
-                let Resource { frame, scale, .. } = self.cache[&location];
-                let dx = smw + ((self.rect.width() - frame.width()) as i32 - 2 * smw) / 2;
-                let dy = smw + ((self.rect.height() - frame.height()) as i32 - 2 * smw) / 2;
-                self.chunks.push(RenderChunk {
-                    frame,
-                    location,
-                    position: pt!(dx, dy),
-                    scale,
-                });
-            }
-            ZoomMode::FitToWidth => match self.view_port.scroll_mode {
-                ScrollMode::Screen => {
-                    let available_height = self.rect.height() as i32 - 2 * smw;
-                    let mut height = 0;
-                    while height < available_height {
-                        self.load_pixmap(location);
-                        self.load_text(location);
-                        let Resource {
-                            mut frame, scale, ..
-                        } = self.cache[&location];
-                        if location == self.current_page {
-                            frame.min.y += self.view_port.page_offset.y;
-                        }
-                        let position = pt!(smw, smw + height);
-                        self.chunks.push(RenderChunk {
-                            frame,
-                            location,
-                            position,
-                            scale,
-                        });
-                        height += frame.height() as i32;
-                        if let Ok(mut doc) = self.doc.lock() {
-                            if let Some(next_location) =
-                                doc.resolve_location(Location::Next(location))
-                            {
-                                location = next_location;
-                            } else {
-                                break;
-                            }
-                        }
-                    }
-                    if height > available_height {
-                        if let Some(last_chunk) = self.chunks.last_mut() {
-                            last_chunk.frame.max.y -= height - available_height;
-                            let mut doc = self.doc.lock().unwrap();
-                            if let Some((lines, _)) =
-                                doc.lines(Location::Exact(last_chunk.location))
-                            {
-                                let pixmap_frame = self.cache[&last_chunk.location].frame;
-                                if let Some(mut y_pos) = find_cut(
-                                    &pixmap_frame,
-                                    last_chunk.frame.max.y,
-                                    last_chunk.scale,
-                                    LinearDir::Backward,
-                                    &lines,
-                                ) {
-                                    y_pos = y_pos.clamp(pixmap_frame.min.y, pixmap_frame.max.y - 1);
-                                    last_chunk.frame.max.y = y_pos;
-                                }
-                            }
-                        }
-                        let actual_height: i32 =
-                            self.chunks.iter().map(|c| c.frame.height() as i32).sum();
-                        let dy = (available_height - actual_height) / 2;
-                        for chunk in &mut self.chunks {
-                            chunk.position.y += dy;
-                        }
-                    }
-                }
-                ScrollMode::Page => {
-                    self.load_pixmap(location);
-                    self.load_text(location);
-                    let available_height = self.rect.height() as i32 - 2 * smw;
-                    let Resource {
-                        mut frame, scale, ..
-                    } = self.cache[&location];
-                    frame.min.y += self.view_port.page_offset.y;
-                    frame.max.y = (frame.min.y + available_height).min(frame.max.y);
-                    let position = pt!(smw, smw + (available_height - frame.height() as i32) / 2);
-                    self.chunks.push(RenderChunk {
-                        frame,
-                        location,
-                        position,
-                        scale,
-                    });
-                }
-            },
-            ZoomMode::Custom(_) => {
-                self.load_pixmap(location);
-                self.load_text(location);
-                let Resource { frame, scale, .. } = self.cache[&location];
-                let vpw = self.rect.width() as i32 - 2 * smw;
-                let vph = self.rect.height() as i32 - 2 * smw;
-                let vpr = rect![pt!(0), pt!(vpw, vph)] + self.view_port.page_offset + frame.min;
-                if let Some(rect) = frame.intersection(&vpr) {
-                    let position = pt!(smw) + rect.min - vpr.min;
-                    self.chunks.push(RenderChunk {
-                        frame: rect,
-                        location,
-                        position,
-                        scale,
-                    });
-                }
-            }
-        }
+        self.load_pixmap(location);
+        self.load_text(location);
+        let Resource { frame, scale, .. } = self.cache[&location];
+        let dx = (self.rect.width() - frame.width()) as i32 / 2;
+        let dy = (self.rect.height() - frame.height()) as i32 / 2;
+        self.chunks.push(RenderChunk {
+            frame,
+            location,
+            position: pt!(dx, dy),
+            scale,
+        });
 
         rq.add(RenderData::new(self.id, self.rect, update_mode));
         hub.send(Event::PersistLayout(self.id, self.prefetch_generation))
@@ -1971,19 +1486,15 @@ impl Reader {
         self.update_annotations();
         self.update_noninverted_regions(context.fb.inverted());
 
-        if self.view_port.zoom_mode == ZoomMode::FitToPage
-            || self.view_port.zoom_mode == ZoomMode::FitToWidth
-        {
-            // The event loop drains this only after submitting the visible
-            // page's render queue. Speculative work cannot win its mutex first.
-            hub.send(Event::Prefetch(
-                self.id,
-                self.prefetch_generation,
-                first_location,
-                last_location,
-            ))
-            .ok();
-        }
+        // The event loop drains this only after submitting the visible
+        // page's render queue. Speculative work cannot win its mutex first.
+        hub.send(Event::Prefetch(
+            self.id,
+            self.prefetch_generation,
+            first_location,
+            last_location,
+        ))
+        .ok();
     }
 
     fn search(
@@ -2337,15 +1848,6 @@ impl Reader {
         }
     }
 
-    fn remove_tool_bar(&mut self, rq: &mut RenderQueue) {
-        if let Some(index) = locate::<ToolBar>(self) {
-            let mut rect = *self.child(index).rect();
-            rect.absorb(self.child(index + 1).rect());
-            self.children.drain(index..=index + 1);
-            rq.add(RenderData::uncover(rect));
-        }
-    }
-
     fn toggle_results_bar(&mut self, enable: bool, rq: &mut RenderQueue, _context: &mut Context) {
         if let Some(index) = locate::<ResultsBar>(self) {
             if enable {
@@ -2424,7 +1926,6 @@ impl Reader {
                 return;
             }
 
-            self.remove_tool_bar(rq);
             self.remove_scrubber(rq);
             // The search bar takes its place and that of its separator, to the pixel.
             if let Some(index) = locate::<SyncLine>(self) {
@@ -2522,7 +2023,7 @@ impl Reader {
                 // overlap wait for each other.
                 let sliders = self.children[top_index..=bottom_index]
                     .iter()
-                    .filter(|child| child.is::<Scrubber>() || child.is::<ToolBar>())
+                    .filter(|child| child.is::<Scrubber>())
                     .map(|child| *child.rect())
                     .reduce(|mut all, rect| {
                         all.absorb(&rect);
@@ -2550,10 +2051,7 @@ impl Reader {
             let dpi = CURRENT_DEVICE.dpi;
             let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
             let (small_thickness, big_thickness) = halves(thickness);
-            let (small_height, big_height) = (
-                scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32,
-                scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32,
-            );
+            let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
 
             let mut doc = self.doc.lock().unwrap();
             let mut index = 0;
@@ -2652,49 +2150,6 @@ impl Reader {
                         .insert(index, Box::new(search_bar) as Box<dyn View>);
                     index += 1;
                 }
-            } else if !self.reflowable {
-                let med_height = (small_height + big_height) / 2;
-                let mut y_top =
-                    self.rect.max.y - (med_height + small_height) as i32 - big_thickness;
-                let scrubber = Scrubber::new(
-                    rect![
-                        self.rect.min.x,
-                        y_top,
-                        self.rect.max.x,
-                        y_top + med_height as i32
-                    ],
-                    self.current_page,
-                    self.pages_count,
-                    self.synthetic,
-                    false,
-                );
-                self.children
-                    .insert(index, Box::new(scrubber) as Box<dyn View>);
-                index += 1;
-
-                let tb_height = 2 * med_height;
-                y_top -= tb_height as i32;
-                let tool_bar = ToolBar::new(
-                    rect![self.rect.min.x, y_top, self.rect.max.x, y_top + tb_height],
-                    self.info.reader.as_ref(),
-                );
-                self.children
-                    .insert(index, Box::new(tool_bar) as Box<dyn View>);
-                index += 1;
-
-                y_top -= big_thickness + small_thickness;
-                let separator = Filler::new(
-                    rect![
-                        self.rect.min.x,
-                        y_top,
-                        self.rect.max.x,
-                        y_top + small_thickness + big_thickness
-                    ],
-                    BLACK,
-                );
-                self.children
-                    .insert(index, Box::new(separator) as Box<dyn View>);
-                index += 1;
             }
 
             let separator = Filler::new(
@@ -2762,11 +2217,7 @@ impl Reader {
                     self.synthetic,
                 )
                 .search_mode(self.search.is_some());
-                if self.reflowable {
-                    bar.for_book(!self.ephemeral)
-                } else {
-                    bar
-                }
+                bar.for_book(!self.ephemeral)
             };
             self.children
                 .insert(index, Box::new(bottom_bar) as Box<dyn View>);
@@ -2827,57 +2278,6 @@ impl Reader {
                 *self.child(i).rect(),
                 UpdateMode::Gui,
             ));
-        }
-    }
-
-    fn toggle_margin_cropper(
-        &mut self,
-        enable: bool,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate::<MarginCropper>(self) {
-            if enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if !enable {
-                return;
-            }
-
-            self.toggle_bars(Some(false), hub, rq, context);
-
-            let dpi = CURRENT_DEVICE.dpi;
-            let padding = scale_by_dpi(BUTTON_DIAMETER / 2.0, dpi) as i32;
-            let pixmap_rect = rect![self.rect.min + pt!(padding), self.rect.max - pt!(padding)];
-
-            let margin = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| {
-                    r.cropping_margins
-                        .as_ref()
-                        .map(|c| c.margin(self.current_page))
-                })
-                .cloned()
-                .unwrap_or_default();
-
-            let mut doc = self.doc.lock().unwrap();
-            let (pixmap, _) = build_pixmap(&pixmap_rect, doc.as_mut(), self.current_page);
-
-            let margin_cropper = MarginCropper::new(self.rect, pixmap, &margin, context);
-            rq.add(RenderData::new(
-                margin_cropper.id(),
-                *margin_cropper.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(margin_cropper) as Box<dyn View>);
         }
     }
 
@@ -2966,11 +2366,10 @@ impl Reader {
 
     fn remove_scrubber(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate::<Scrubber>(self) {
-            // A book's slider comes with its own separator.
-            let end = if self.reflowable { index + 1 } else { index };
+            // The slider comes with its own separator.
             let mut rect = *self.child(index).rect();
-            rect.absorb(self.child(end).rect());
-            self.children.drain(index..=end);
+            rect.absorb(self.child(index + 1).rect());
+            self.children.drain(index..=index + 1);
             rq.add(RenderData::uncover(rect));
         }
     }
@@ -3003,7 +2402,6 @@ impl Reader {
                 return;
             }
 
-            self.remove_tool_bar(rq);
             self.remove_scrubber(rq);
             let go_to_page = NamedInput::new(text.to_string(), id, input_id, 4, context);
             rq.add(RenderData::new(
@@ -3514,156 +2912,6 @@ impl Reader {
         }
     }
 
-    fn toggle_contrast_exponent_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::ContrastExponentMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let entries = (0..=8)
-                .map(|x| {
-                    let e = 1.0 + x as f32 / 2.0;
-                    EntryKind::RadioButton(
-                        format!("{:.1}", e),
-                        EntryId::SetContrastExponent(x),
-                        (e - self.contrast.exponent).abs() < f32::EPSILON,
-                    )
-                })
-                .collect();
-            let contrast_exponent_menu = Menu::new(
-                rect,
-                ViewId::ContrastExponentMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                contrast_exponent_menu.id(),
-                *contrast_exponent_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(contrast_exponent_menu) as Box<dyn View>);
-        }
-    }
-
-    fn toggle_contrast_gray_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::ContrastGrayMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let entries = (1..=6)
-                .map(|x| {
-                    let g = ((1 << 8) - (1 << (8 - x))) as f32;
-                    EntryKind::RadioButton(
-                        format!("{:.1}", g),
-                        EntryId::SetContrastGray(x),
-                        (g - self.contrast.gray).abs() < f32::EPSILON,
-                    )
-                })
-                .collect();
-            let contrast_gray_menu = Menu::new(
-                rect,
-                ViewId::ContrastGrayMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                contrast_gray_menu.id(),
-                *contrast_gray_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(contrast_gray_menu) as Box<dyn View>);
-        }
-    }
-
-    fn toggle_margin_width_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::MarginWidthMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let screen_margin_width = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| r.screen_margin_width);
-            let min_margin_width = context.settings.reader.min_margin_width;
-            let max_margin_width = context.settings.reader.max_margin_width;
-            let mut entries: Vec<EntryKind> = (min_margin_width..=max_margin_width)
-                .map(|mw| {
-                    EntryKind::RadioButton(
-                        format!("{}", mw),
-                        EntryId::SetMarginWidth(mw),
-                        screen_margin_width == Some(mw),
-                    )
-                })
-                .collect();
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(
-                "Use default (0)".to_string(),
-                EntryId::SetMarginWidth(0),
-                screen_margin_width.is_none(),
-            ));
-            let margin_width_menu = Menu::new(
-                rect,
-                ViewId::MarginWidthMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                margin_width_menu.id(),
-                *margin_width_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(margin_width_menu) as Box<dyn View>);
-        }
-    }
-
     fn toggle_page_menu(
         &mut self,
         rect: Rectangle,
@@ -3722,75 +2970,6 @@ impl Reader {
         }
     }
 
-    fn toggle_margin_cropper_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::MarginCropperMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let current_page = self.current_page;
-            let is_split = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| r.cropping_margins.as_ref().map(CroppingMargins::is_split));
-
-            let mut entries = vec![
-                EntryKind::RadioButton(
-                    "Any".to_string(),
-                    EntryId::ApplyCroppings(current_page, PageScheme::Any),
-                    is_split.is_some() && !is_split.unwrap(),
-                ),
-                EntryKind::RadioButton(
-                    "Even/Odd".to_string(),
-                    EntryId::ApplyCroppings(current_page, PageScheme::EvenOdd),
-                    is_split.is_some() && is_split.unwrap(),
-                ),
-            ];
-
-            let is_applied = self
-                .info
-                .reader
-                .as_ref()
-                .map(|r| r.cropping_margins.is_some())
-                .unwrap_or(false);
-            if is_applied {
-                entries.extend_from_slice(&[
-                    EntryKind::Separator,
-                    EntryKind::Command("Remove".to_string(), EntryId::RemoveCroppings),
-                ]);
-            }
-
-            let margin_cropper_menu = Menu::new(
-                rect,
-                ViewId::MarginCropperMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                margin_cropper_menu.id(),
-                *margin_cropper_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(margin_cropper_menu) as Box<dyn View>);
-        }
-    }
-
     fn toggle_search_menu(
         &mut self,
         rect: Rectangle,
@@ -3839,40 +3018,6 @@ impl Reader {
         }
     }
 
-    fn set_margin_width(
-        &mut self,
-        width: i32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if Arc::strong_count(&self.doc) > 1 {
-            return;
-        }
-
-        if let Some(ref mut r) = self.info.reader {
-            r.screen_margin_width = (width != 0).then_some(width);
-        }
-
-        let next_margin_width = mm_to_px(width as f32, CURRENT_DEVICE.dpi) as i32;
-        if self.view_port.zoom_mode == ZoomMode::FitToWidth {
-            // Apply the scale change.
-            let ratio = (self.rect.width() as i32 - 2 * next_margin_width) as f32
-                / (self.rect.width() as i32 - 2 * self.view_port.margin_width) as f32;
-            self.view_port.page_offset.y = (self.view_port.page_offset.y as f32 * ratio) as i32;
-        } else {
-            // Keep the center still.
-            self.view_port.page_offset += pt!(next_margin_width - self.view_port.margin_width);
-        }
-        self.view_port.margin_width = next_margin_width;
-
-        self.text.clear();
-        self.cache.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq);
-        self.update_bottom_bar(rq);
-    }
-
     fn toggle_bookmark(&mut self, rq: &mut RenderQueue) {
         if let Some(ref mut r) = self.info.reader {
             if !r.bookmarks.insert(self.current_page) {
@@ -3886,36 +3031,6 @@ impl Reader {
         rq.add(RenderData::new(self.id, rect![min, max], UpdateMode::Gui));
     }
 
-    fn set_contrast_exponent(
-        &mut self,
-        exponent: f32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(ref mut r) = self.info.reader {
-            r.contrast_exponent = Some(exponent);
-        }
-        self.contrast.exponent = exponent;
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq);
-    }
-
-    fn set_contrast_gray(
-        &mut self,
-        gray: f32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(ref mut r) = self.info.reader {
-            r.contrast_gray = Some(gray);
-        }
-        self.contrast.gray = gray;
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq);
-    }
-
     fn toggle_inverted(&mut self, rq: &mut RenderQueue, context: &mut Context) {
         let inverted = !context.fb.inverted();
         self.update_noninverted_regions(inverted);
@@ -3926,53 +3041,6 @@ impl Reader {
             context.fb.rect(),
             UpdateMode::Full,
         ));
-    }
-
-    fn crop_margins(
-        &mut self,
-        index: usize,
-        margin: &Margin,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if self.view_port.zoom_mode != ZoomMode::FitToPage {
-            let Resource { pixmap, frame, .. } = self.cache.get(&index).unwrap();
-            let offset = frame.min + self.view_port.page_offset;
-            let x_ratio = offset.x as f32 / pixmap.width as f32;
-            let y_ratio = offset.y as f32 / pixmap.height as f32;
-            let dims = {
-                let doc = self.doc.lock().unwrap();
-                doc.dims(index).unwrap()
-            };
-            let scale = scaling_factor(
-                &self.rect,
-                margin,
-                self.view_port.margin_width,
-                dims,
-                self.view_port.zoom_mode,
-            );
-            if x_ratio >= margin.left && x_ratio <= (1.0 - margin.right) {
-                self.view_port.page_offset.x = (scale * (x_ratio - margin.left) * dims.0) as i32;
-            } else {
-                self.view_port.page_offset.x = 0;
-            }
-            if y_ratio >= margin.top && y_ratio <= (1.0 - margin.bottom) {
-                self.view_port.page_offset.y = (scale * (y_ratio - margin.top) * dims.1) as i32;
-            } else {
-                self.view_port.page_offset.y = 0;
-            }
-        }
-        if let Some(r) = self.info.reader.as_mut() {
-            if r.cropping_margins.is_none() {
-                r.cropping_margins = Some(CroppingMargins::Any(Margin::default()));
-            }
-            for c in r.cropping_margins.iter_mut() {
-                *c.margin_mut(index) = margin.clone();
-            }
-        }
-        self.cache.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
     }
 
     fn toc(&self) -> Option<Vec<TocEntry>> {
@@ -3997,8 +3065,6 @@ impl Reader {
             .map_or(usize::MAX, |(entry, _, _)| entry.index);
         let numbers = if self.synthetic {
             Numbers::Locations(Arc::downgrade(&self.doc))
-        } else if self.info.file.kind == "pdf" {
-            Numbers::Pages
         } else {
             Numbers::None
         };
@@ -4243,20 +3309,6 @@ impl Reader {
             r.finished = self.finished;
             r.dithered = context.fb.dithered();
 
-            if self.view_port.zoom_mode == ZoomMode::FitToPage {
-                r.zoom_mode = None;
-                r.page_offset = None;
-            } else {
-                r.zoom_mode = Some(self.view_port.zoom_mode);
-                r.page_offset = Some(self.view_port.page_offset);
-            }
-
-            if self.view_port.zoom_mode == ZoomMode::FitToWidth {
-                r.scroll_mode = Some(self.view_port.scroll_mode);
-            } else {
-                r.scroll_mode = None;
-            }
-
             r.rotation = Some(CURRENT_DEVICE.to_canonical(context.display.rotation));
 
             if (self.contrast.exponent - DEFAULT_CONTRAST_EXPONENT).abs() > f32::EPSILON {
@@ -4370,49 +3422,27 @@ impl Reader {
                 hub.send(Event::Select(EntryId::Rotate(n))).ok();
                 true
             }
-            Event::Gesture(GestureEvent::Swipe { dir, start, end })
-                if self.rect.includes(start) =>
-            {
-                match self.view_port.zoom_mode {
-                    ZoomMode::FitToPage | ZoomMode::FitToWidth => {
-                        match dir {
-                            Dir::West => self.go_to_neighbor(CycleDir::Next, hub, rq, context),
-                            Dir::East => self.go_to_neighbor(CycleDir::Previous, hub, rq, context),
-                            Dir::South | Dir::North => {
-                                self.vertical_scroll(start.y - end.y, hub, rq, context)
-                            }
-                        };
-                    }
-                    ZoomMode::Custom(_) => {
-                        match dir {
-                            Dir::West | Dir::East => {
-                                self.directional_scroll(pt!(start.x - end.x, 0), hub, rq, context)
-                            }
-                            Dir::South | Dir::North => {
-                                self.directional_scroll(pt!(0, start.y - end.y), hub, rq, context)
-                            }
-                        };
-                    }
+            Event::Gesture(GestureEvent::Swipe { dir, start, .. }) if self.rect.includes(start) => {
+                match dir {
+                    Dir::West => self.go_to_neighbor(CycleDir::Next, hub, rq, context),
+                    Dir::East => self.go_to_neighbor(CycleDir::Previous, hub, rq, context),
+                    Dir::South | Dir::North => (),
                 }
                 true
             }
-            Event::Gesture(GestureEvent::SlantedSwipe { start, end, dir })
+            Event::Gesture(GestureEvent::SlantedSwipe { start, dir, .. })
                 if self.rect.includes(start) =>
             {
-                if let ZoomMode::Custom(_) = self.view_port.zoom_mode {
-                    self.directional_scroll(start - end, hub, rq, context);
-                } else {
-                    match dir {
-                        DiagDir::NorthEast => self.toggle_inverted(rq, context),
-                        DiagDir::SouthWest => {
-                            self.quit(context);
-                            hub.send(Event::Back).ok();
-                        }
-                        DiagDir::NorthWest | DiagDir::SouthEast => {
-                            let delta = if dir == DiagDir::NorthWest { -1 } else { 1 };
-                            let n = (4 + (context.display.rotation + delta)) % 4;
-                            hub.send(Event::Select(EntryId::Rotate(n))).ok();
-                        }
+                match dir {
+                    DiagDir::NorthEast => self.toggle_inverted(rq, context),
+                    DiagDir::SouthWest => {
+                        self.quit(context);
+                        hub.send(Event::Back).ok();
+                    }
+                    DiagDir::NorthWest | DiagDir::SouthEast => {
+                        let delta = if dir == DiagDir::NorthWest { -1 } else { 1 };
+                        let n = (4 + (context.display.rotation + delta)) % 4;
+                        hub.send(Event::Select(EntryId::Rotate(n))).ok();
                     }
                 }
                 true
@@ -4857,41 +3887,6 @@ impl Reader {
                             }
                         }
                     }
-                    return true;
-                }
-
-                if let ZoomMode::Custom(_) = self.view_port.zoom_mode {
-                    let dx = self.rect.width() as i32 - 2 * self.view_port.margin_width;
-                    let dy = self.rect.height() as i32 - 2 * self.view_port.margin_width;
-                    match Region::from_point(
-                        center,
-                        self.rect,
-                        context.settings.reader.strip_width,
-                        context.settings.reader.corner_width,
-                    ) {
-                        Region::Corner(diag_dir) => match diag_dir {
-                            DiagDir::NorthEast => {
-                                self.directional_scroll(pt!(dx, -dy), hub, rq, context)
-                            }
-                            DiagDir::SouthEast => {
-                                self.directional_scroll(pt!(dx, dy), hub, rq, context)
-                            }
-                            DiagDir::SouthWest => {
-                                self.directional_scroll(pt!(-dx, dy), hub, rq, context)
-                            }
-                            DiagDir::NorthWest => {
-                                self.directional_scroll(pt!(-dx, -dy), hub, rq, context)
-                            }
-                        },
-                        Region::Strip(dir) => match dir {
-                            Dir::North => self.directional_scroll(pt!(0, -dy), hub, rq, context),
-                            Dir::East => self.directional_scroll(pt!(dx, 0), hub, rq, context),
-                            Dir::South => self.directional_scroll(pt!(0, dy), hub, rq, context),
-                            Dir::West => self.directional_scroll(pt!(-dx, 0), hub, rq, context),
-                        },
-                        Region::Center => self.toggle_bars(None, hub, rq, context),
-                    }
-
                     return true;
                 }
 
@@ -5375,11 +4370,6 @@ impl Reader {
                 self.go_to_results_neighbor(dir, hub, rq, context);
                 true
             }
-            Event::CropMargins(ref margin) => {
-                let current_page = self.current_page;
-                self.crop_margins(current_page, margin.as_ref(), hub, rq, context);
-                true
-            }
             Event::Toggle(ViewId::Scrubber) => {
                 self.toggle_page_slider(rq);
                 true
@@ -5392,14 +4382,6 @@ impl Reader {
                 self.toggle_go_to_page(None, ViewId::GoToResultsPage, hub, rq, context);
                 true
             }
-            Event::Slider(SliderId::ContrastExponent, exponent, FingerStatus::Up) => {
-                self.set_contrast_exponent(exponent, hub, rq, context);
-                true
-            }
-            Event::Slider(SliderId::ContrastGray, gray, FingerStatus::Up) => {
-                self.set_contrast_gray(gray, hub, rq, context);
-                true
-            }
             Event::Slider(SliderId::Scrubber, _page, FingerStatus::Down) => {
                 if let Some(index) = locate::<Scrubber>(self) {
                     self.children[index]
@@ -5407,7 +4389,6 @@ impl Reader {
                         .unwrap()
                         .activate(rq);
                 }
-                self.remove_tool_bar(rq);
                 true
             }
             Event::Slider(SliderId::Scrubber, page, FingerStatus::Up) => {
@@ -5447,10 +4428,6 @@ impl Reader {
                 toggle_clock_menu(self, rect, None, rq, context);
                 true
             }
-            Event::ToggleNear(ViewId::MarginCropperMenu, rect) => {
-                self.toggle_margin_cropper_menu(rect, None, rq, context);
-                true
-            }
             Event::ToggleNear(ViewId::SearchMenu, rect) => {
                 self.toggle_search_menu(rect, None, rq, context);
                 true
@@ -5461,18 +4438,6 @@ impl Reader {
             }
             Event::ToggleNear(ViewId::TextAlignMenu, rect) => {
                 self.toggle_text_align_menu(rect, None, rq, context);
-                true
-            }
-            Event::ToggleNear(ViewId::MarginWidthMenu, rect) => {
-                self.toggle_margin_width_menu(rect, None, rq, context);
-                true
-            }
-            Event::ToggleNear(ViewId::ContrastExponentMenu, rect) => {
-                self.toggle_contrast_exponent_menu(rect, None, rq, context);
-                true
-            }
-            Event::ToggleNear(ViewId::ContrastGrayMenu, rect) => {
-                self.toggle_contrast_gray_menu(rect, None, rq, context);
                 true
             }
             Event::ToggleNear(ViewId::PageMenu, rect) => {
@@ -5590,14 +4555,6 @@ impl Reader {
             }
             Event::Show(ViewId::SearchBar) => {
                 self.toggle_search_bar(true, hub, rq, context);
-                true
-            }
-            Event::Show(ViewId::MarginCropper) => {
-                self.toggle_margin_cropper(true, hub, rq, context);
-                true
-            }
-            Event::Close(ViewId::MarginCropper) => {
-                self.toggle_margin_cropper(false, hub, rq, context);
                 true
             }
             Event::ShowSearchResults => {
@@ -5876,23 +4833,6 @@ impl Reader {
                 context.notices.push(msg);
                 true
             }
-            Event::Select(EntryId::ApplyCroppings(index, scheme)) => {
-                self.info.reader.as_mut().map(|r| {
-                    if r.cropping_margins.is_none() {
-                        r.cropping_margins = Some(CroppingMargins::Any(Margin::default()));
-                    }
-                    r.cropping_margins.as_mut().map(|c| c.apply(index, scheme))
-                });
-                true
-            }
-            Event::Select(EntryId::RemoveCroppings) => {
-                if let Some(r) = self.info.reader.as_mut() {
-                    r.cropping_margins = None;
-                }
-                self.cache.clear();
-                self.update(Some(UpdateMode::Partial), hub, rq, context);
-                true
-            }
             Event::Select(EntryId::SearchDirection(dir)) => {
                 self.search_direction = dir;
                 true
@@ -5936,20 +4876,6 @@ impl Reader {
             }
             Event::Close(ViewId::LayoutPanel) => {
                 self.toggle_layout_panel(false, hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::SetMarginWidth(width)) => {
-                self.set_margin_width(width, hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::SetContrastExponent(v)) => {
-                let exponent = 1.0 + v as f32 / 2.0;
-                self.set_contrast_exponent(exponent, hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::SetContrastGray(v)) => {
-                let gray = ((1 << 8) - (1 << (8 - v))) as f32;
-                self.set_contrast_gray(gray, hub, rq, context);
                 true
             }
             Event::Select(EntryId::SetPageName) => {
@@ -6337,27 +5263,10 @@ impl View for Reader {
         self.toggle_bars(Some(false), hub, rq, context);
         self.toggle_layout_panel(false, hub, rq, context);
 
-        match self.view_port.zoom_mode {
-            ZoomMode::FitToWidth => {
-                // Apply the scale change.
-                let ratio = (rect.width() as i32 - 2 * self.view_port.margin_width) as f32
-                    / (self.rect.width() as i32 - 2 * self.view_port.margin_width) as f32;
-                self.view_port.page_offset.y = (self.view_port.page_offset.y as f32 * ratio) as i32;
-            }
-            ZoomMode::Custom(_) => {
-                // Keep the center still.
-                self.view_port.page_offset += pt!(
-                    self.rect.width() as i32 - rect.width() as i32,
-                    self.rect.height() as i32 - rect.height() as i32
-                ) / 2;
-            }
-            _ => (),
-        }
-
         let old_rect = self.rect;
         self.rect = rect;
 
-        if self.reflowable {
+        {
             let font_size = context.settings.reader.font_size;
             let mut doc = self.doc.lock().unwrap();
             doc.layout(rect.width(), rect.height(), font_size, CURRENT_DEVICE.dpi);

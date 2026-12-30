@@ -521,10 +521,6 @@ impl Document for HtmlDocument {
         file.write_all(self.text.as_bytes()).map_err(Into::into)
     }
 
-    fn is_reflowable(&self) -> bool {
-        true
-    }
-
     fn has_synthetic_page_numbers(&self) -> bool {
         true
     }

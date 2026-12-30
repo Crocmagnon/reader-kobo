@@ -1877,4 +1877,37 @@ mod tests {
             Some(7)
         );
     }
+
+    #[test]
+    fn a_reading_state_with_the_settings_of_fixed_pages_keeps_everything_else() {
+        let margin = r#"{"top":0.1,"right":0.0,"bottom":0.0,"left":0.2}"#;
+        for old in [
+            format!(r#""croppingMargins":{margin}"#),
+            format!(r#""croppingMargins":[{margin},{margin}]"#),
+            r#""zoomMode":"FitToPage""#.to_string(),
+            r#""zoomMode":"FitToWidth""#.to_string(),
+            r#""zoomMode":{"Custom":2.5}"#.to_string(),
+            r#""scrollMode":"Screen""#.to_string(),
+            r#""scrollMode":"Page""#.to_string(),
+            r#""pageOffset":{"x":12,"y":340}"#.to_string(),
+            r#""screenMarginWidth":5"#.to_string(),
+        ] {
+            let dir = TempDir::new("fixed-page-state");
+            let path = dir.join("state.json");
+            let state = format!(
+                r#"{{"opened":"2024-05-01 10:00:00","currentPage":42,"pagesCount":100,"rotation":1,
+                "marginWidth":6,"fontSize":13.0,"contrastExponent":2.0,"bookmarks":[7],{old}}}"#
+            );
+            fs::write(&path, state).unwrap();
+
+            let state = load_reading_state(&path).unwrap_or_else(|e| panic!("{old}: {e}"));
+
+            assert_eq!((state.current_page, state.pages_count), (42, 100), "{old}");
+            assert_eq!(state.rotation, Some(1), "{old}");
+            assert_eq!(state.margin_width, Some(6), "{old}");
+            assert_eq!(state.font_size, Some(13.0), "{old}");
+            assert_eq!(state.contrast_exponent, Some(2.0), "{old}");
+            assert!(state.bookmarks.contains(&7), "{old}");
+        }
+    }
 }

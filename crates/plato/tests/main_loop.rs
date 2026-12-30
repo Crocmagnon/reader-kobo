@@ -581,18 +581,13 @@ fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
             status: ButtonStatus::Released,
         })
     };
-    let text = "A paragraph of the book.";
-    let file = FileInfo {
-        path: PathBuf::from("book.txt"),
-        kind: "txt".to_string(),
-        size: text.len() as u64,
+    let book = {
+        let (dir, _) = reader();
+        text_book(&dir)
     };
     for opening in [
         Event::OpenHtml("<p>An article.</p>".to_string(), None),
-        Event::Open(Box::new(Info {
-            file,
-            ..Info::default()
-        })),
+        Event::Open(Box::new(book)),
         Event::Select(EntryId::SystemInfo),
         Event::Select(EntryId::Launch(AppCmd::Dictionary {
             query: String::new(),
@@ -602,7 +597,7 @@ fn a_view_that_opens_under_the_sleep_screen_waits_for_the_wake_up() {
         let name = format!("{opening:?}");
         let [under, opened, once] = [(); 3].map(|_| name.clone());
         let (dir, hardware) = reader();
-        fs::write(dir.as_ref().unwrap().join("library/book.txt"), text).unwrap();
+        text_book(&dir);
         let suspended = hardware.clone();
         let status = run(
             &hardware,
@@ -1304,20 +1299,29 @@ fn unreadable_list_of_books_is_set_aside_and_told() {
     assert!(library.join(".metadata.json.bad.1").exists());
 }
 
-/// A DjVu book left on the reader, listed by an earlier version: resumed at startup, then tapped.
+/// A PDF left on the reader, listed by an earlier version: resumed at startup, then tapped.
 #[test]
-fn a_djvu_book_left_on_the_reader_stays_listed_and_does_not_open() {
+fn a_pdf_book_left_on_the_reader_stays_listed_and_says_it_does_not_open() {
+    const PDF: &[u8] = b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n\
+        2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n\
+        3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 100 100]>>endobj\n\
+        trailer<</Root 1 0 R>>\n%%EOF\n";
     let (dir, hardware) = reader();
     let library = dir.as_ref().unwrap().join("library");
-    fs::write(library.join("book.djvu"), b"AT&TFORM\0\0\0\x08DJVUINFO").unwrap();
+    fs::write(library.join("book.pdf"), PDF).unwrap();
     let file = FileInfo {
-        path: PathBuf::from("book.djvu"),
-        kind: "djvu".to_string(),
-        size: 20,
+        path: PathBuf::from("book.pdf"),
+        kind: "pdf".to_string(),
+        size: PDF.len() as u64,
     };
     let mut listed = Library::new(&library).unwrap();
     listed.add_document(Info {
         file: file.clone(),
+        reader: Some(ReaderInfo {
+            current_page: 3,
+            pages_count: 9,
+            ..ReaderInfo::default()
+        }),
         ..Info::default()
     });
     listed.flush();
@@ -1330,7 +1334,7 @@ resume-in-book = true
 
 [last-book]
 library = "{}"
-path = "book.djvu"
+path = "book.pdf"
 {settings}"#,
             library.display()
         ),
@@ -1339,20 +1343,35 @@ path = "book.djvu"
     let status = run(
         &hardware,
         vec![
-            then(|seen| assert!(seen.view.is::<Home>(), "resumed in a DjVu book")),
+            then(|seen| assert!(seen.view.is::<Home>(), "resumed in a PDF")),
             send(Event::Open(Box::new(Info {
                 file,
                 ..Info::default()
             }))),
-            then(|seen| assert!(seen.view.is::<Home>(), "opened a DjVu book")),
+            then(|seen| {
+                assert!(seen.view.is::<Home>(), "opened a PDF");
+                assert_eq!(
+                    seen.context.notices.message(),
+                    Some("Format non pris en charge : PDF.")
+                );
+            }),
             send(Event::Select(EntryId::Quit)),
         ],
     );
     assert!(status == ExitStatus::Quit);
     assert!(!PathBuf::from("Settings.toml.bad").exists());
-    assert!(fs::read_to_string(library.join(".metadata.json"))
-        .unwrap()
-        .contains("book.djvu"));
+    assert_eq!(fs::read(library.join("book.pdf")).unwrap(), PDF);
+    let state = Library::new(&library).unwrap();
+    let kept = state
+        .db
+        .values()
+        .find(|info| info.file.path == Path::new("book.pdf"));
+    let kept = kept
+        .expect("still listed")
+        .reader
+        .as_ref()
+        .expect("its state");
+    assert_eq!((kept.current_page, kept.pages_count), (3, 9));
 }
 
 /// As the supervisor leaves a version it just switched to.

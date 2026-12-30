@@ -20,7 +20,6 @@ use std::sync::{Mutex, Weak};
 
 pub(super) enum Numbers {
     None,
-    Pages,
     Locations(Weak<Mutex<Box<dyn Document>>>),
 }
 
@@ -132,28 +131,18 @@ impl TocView {
     // Resolve only the current screen. In an EPUB, an uncached fragment
     // can require reading one XHTML file. Keep the original link for taps.
     fn prepare_labels(&mut self) {
-        let doc = match &self.numbers {
-            Numbers::None => return,
-            Numbers::Pages => None,
-            Numbers::Locations(weak) => {
-                let Some(doc) = weak.upgrade() else { return };
-                Some(doc)
-            }
+        let Numbers::Locations(weak) = &self.numbers else {
+            return;
         };
-        let mut doc = doc.as_ref().map(|d| d.lock().unwrap());
+        let Some(doc) = weak.upgrade() else { return };
+        let mut doc = doc.lock().unwrap();
         let size = self.page_size();
         for &index in self.visible.iter().skip(self.page * size).take(size) {
             let row = &mut self.rows[index];
             if row.label.is_some() {
                 continue;
             }
-            row.label = if let Some(doc) = &mut doc {
-                doc.toc_offset(&row.location).map(location_label)
-            } else if let Location::Exact(page) = row.location {
-                page.checked_add(1).map(|n| n.to_string())
-            } else {
-                None
-            };
+            row.label = doc.toc_offset(&row.location).map(location_label);
         }
     }
     fn footer_control_rects(
@@ -766,7 +755,7 @@ mod tests {
         );
     }
     #[test]
-    fn page_and_location_labels_use_distinct_units_on_nested_rows() {
+    fn location_labels_are_found_as_nested_rows_show() {
         let toc = vec![TocEntry {
             title: "Start".into(),
             location: Location::Exact(0),
@@ -778,9 +767,6 @@ mod tests {
                 children: vec![],
             }],
         }];
-        let fixed = TocView::new(rect![0, 0, 600, 800], &toc, 1, Numbers::Pages);
-        assert_eq!(fixed.rows[0].label.as_deref(), Some("1"));
-        assert_eq!(fixed.rows[1].label.as_deref(), Some("13"));
         let mut toc = toc;
         toc[0].children[0].location = Location::Exact(3072);
         let doc: std::sync::Arc<Mutex<Box<dyn Document>>> =

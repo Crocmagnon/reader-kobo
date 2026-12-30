@@ -2,7 +2,6 @@ use crate::document::epub::EpubDocument;
 use crate::document::html::HtmlDocument;
 use crate::document::pdf::PdfOpener;
 use crate::document::{Document, SimpleTocEntry, TextLocation};
-use crate::geom::Point;
 use crate::helpers::datetime_format;
 use chrono::{Local, NaiveDateTime};
 use fxhash::FxHashMap;
@@ -96,73 +95,6 @@ impl Default for Annotation {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Margin {
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
-    pub left: f32,
-}
-
-impl Margin {
-    pub fn new(top: f32, right: f32, bottom: f32, left: f32) -> Margin {
-        Margin {
-            top,
-            right,
-            bottom,
-            left,
-        }
-    }
-}
-
-impl Default for Margin {
-    fn default() -> Margin {
-        Margin::new(0.0, 0.0, 0.0, 0.0)
-    }
-}
-
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-pub enum PageScheme {
-    Any,
-    EvenOdd,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum CroppingMargins {
-    Any(Margin),
-    EvenOdd([Margin; 2]),
-}
-
-impl CroppingMargins {
-    pub fn margin(&self, index: usize) -> &Margin {
-        match *self {
-            CroppingMargins::Any(ref margin) => margin,
-            CroppingMargins::EvenOdd(ref pair) => &pair[index % 2],
-        }
-    }
-
-    pub fn margin_mut(&mut self, index: usize) -> &mut Margin {
-        match *self {
-            CroppingMargins::Any(ref mut margin) => margin,
-            CroppingMargins::EvenOdd(ref mut pair) => &mut pair[index % 2],
-        }
-    }
-
-    pub fn apply(&mut self, index: usize, scheme: PageScheme) {
-        let margin = self.margin(index).clone();
-
-        match scheme {
-            PageScheme::Any => *self = CroppingMargins::Any(margin),
-            PageScheme::EvenOdd => *self = CroppingMargins::EvenOdd([margin.clone(), margin]),
-        }
-    }
-
-    pub fn is_split(&self) -> bool {
-        !matches!(*self, CroppingMargins::Any(..))
-    }
-}
-
 #[derive(Serialize, Deserialize, Debug, Copy, Clone, Eq, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum TextAlign {
@@ -194,19 +126,9 @@ pub struct ReaderInfo {
     pub finished: bool,
     pub dithered: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub zoom_mode: Option<ZoomMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scroll_mode: Option<ScrollMode>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub page_offset: Option<Point>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub rotation: Option<i8>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cropping_margins: Option<CroppingMargins>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_width: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub screen_margin_width: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub show_progress_bar: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -233,32 +155,6 @@ pub struct ReaderInfo {
     pub annotations: Vec<Annotation>,
 }
 
-#[derive(Serialize, Deserialize, Debug, Copy, Clone)]
-pub enum ZoomMode {
-    FitToPage,
-    FitToWidth,
-    Custom(f32),
-}
-
-#[derive(Serialize, Deserialize, Debug, Copy, Clone, Eq, PartialEq)]
-pub enum ScrollMode {
-    Screen,
-    Page,
-}
-
-impl PartialEq for ZoomMode {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (ZoomMode::FitToPage, ZoomMode::FitToPage) => true,
-            (ZoomMode::FitToWidth, ZoomMode::FitToWidth) => true,
-            (ZoomMode::Custom(z1), ZoomMode::Custom(z2)) => (z1 - z2).abs() < f32::EPSILON,
-            _ => false,
-        }
-    }
-}
-
-impl Eq for ZoomMode {}
-
 impl Default for ReaderInfo {
     fn default() -> Self {
         ReaderInfo {
@@ -267,13 +163,8 @@ impl Default for ReaderInfo {
             pages_count: 1,
             finished: false,
             dithered: false,
-            zoom_mode: None,
-            scroll_mode: None,
-            page_offset: None,
             rotation: None,
-            cropping_margins: None,
             margin_width: None,
-            screen_margin_width: None,
             show_progress_bar: None,
             book_turns: None,
             font_family: None,

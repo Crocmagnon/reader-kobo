@@ -310,10 +310,6 @@ impl Document for PdfDocument {
         self.metadata(FZ_META_INFO_AUTHOR)
     }
 
-    fn is_reflowable(&self) -> bool {
-        unsafe { fz_is_document_reflowable(self.ctx.0, self.doc) == 1 }
-    }
-
     fn layout(&mut self, width: u32, height: u32, font_size: f32, dpi: u16) {
         let em = pt_to_px(font_size, dpi);
         unsafe {

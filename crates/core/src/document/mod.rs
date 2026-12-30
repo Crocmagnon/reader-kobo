@@ -278,8 +278,6 @@ pub trait Document: Send + Sync {
     fn author(&self) -> Option<String>;
     fn metadata(&self, key: &str) -> Option<String>;
 
-    fn is_reflowable(&self) -> bool;
-
     fn has_synthetic_page_numbers(&self) -> bool {
         false
     }
