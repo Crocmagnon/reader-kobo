@@ -80,15 +80,19 @@ pub fn relayout_position(doc: &mut dyn Document, current: usize, pages_count: us
     (new, Some(RelayoutAnchor { page: new, ..anchor }))
 }
 
-/// Position to record for the page at offset `current`: `saved`, the one already recorded,
-/// if it still falls on that page.
+/// Position to record for the page at offset `current`: `saved`, an earlier one, if it falls on
+/// that page.
 ///
 /// A position received from another device can point within a page, and must not be replaced
 /// by that page's start: it would then be sent back as a page turned here.
 /// It can also come before that start: the first page of a spine document holds everything from
 /// the document's beginning.
 pub fn kept_position(doc: &mut dyn Document, saved: usize, current: usize) -> usize {
-    if saved == current || doc.resolve_location(Location::Exact(saved)) == Some(current) {
+    // Resolving a position in another file would lay that file out, which can take seconds.
+    let on_the_page = |doc: &mut dyn Document| {
+        doc.same_file(saved, current) && doc.resolve_location(Location::Exact(saved)) == Some(current)
+    };
+    if saved == current || on_the_page(doc) {
         saved
     } else {
         current
@@ -179,6 +183,10 @@ pub trait Document: Send+Sync {
     fn cached_page_index(&mut self, _toc: &[TocEntry]) -> Option<epub::PageIndex> { None }
     /// Cheap conservative predictor; may read source metadata, never paginates.
     fn pending_layout_bytes(&mut self, _loc: Location, _toc: &[TocEntry], _max_extra_files: usize) -> usize { 0 }
+
+    /// Whether the two offsets are in the same file of the document, each file being laid out
+    /// on its own. Never lays out.
+    fn same_file(&self, _a: usize, _b: usize) -> bool { true }
     fn chapter_relative<'a>(&mut self, offset: usize, dir: CycleDir, toc: &'a [TocEntry]) -> Option<&'a TocEntry>;
     fn words(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;
     fn lines(&mut self, loc: Location) -> Option<(Vec<BoundedText>, usize)>;

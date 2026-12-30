@@ -94,6 +94,7 @@ const ANNOTATION_DRIFT: u8 =  0x44;
 const HIGHLIGHT_DRIFT: u8 =  0x22;
 const MEM_SCHEME: &str = "mem:";
 const MAX_SEARCH_RESULTS: usize = 200;
+const PAGES_PER_SAVE: usize = 5;
 
 struct Chapter {
     pub title: String,
@@ -142,6 +143,9 @@ pub struct Reader {
     state: State,
     info: Info,
     current_page: usize,
+    /// The position found on opening, or received since, which can point within a page. Kept
+    /// apart from the last one saved, which reading on writes over.
+    exact_position: usize,
     // Kept across rotations and panel changes, see `relayout_position`.
     relayout_anchor: Option<RelayoutAnchor>,
     pages_count: usize,
@@ -149,6 +153,8 @@ pub struct Reader {
     contrast: Contrast,
     synthetic: bool,
     page_turns: usize,
+    pages_since_save: usize,
+    marks_changed: bool,
     reflowable: bool,
     ephemeral: bool,
     finished: bool,
@@ -370,6 +376,7 @@ impl Reader {
     /// position read, on disk.
     pub fn keep_received(&mut self, offset: usize, context: &mut Context) {
         if let Some(ref mut r) = self.info.reader {
+            self.exact_position = offset;
             r.current_page = offset;
             context.library.sync_reader_info(&self.info.file.path, r);
         }
@@ -454,6 +461,7 @@ impl Reader {
             let mut contrast = Contrast::default();
             let pages_count = doc.pages_count();
             let current_page;
+            let exact_position;
 
             // TODO: use get_or_insert_with?
             if let Some(ref mut r) = info.reader {
@@ -479,6 +487,7 @@ impl Reader {
                 if super::loading::likely_slow(doc.pending_layout_bytes(Location::Exact(r.current_page), &[], 0)) {
                     super::loading::show(context);
                 }
+                exact_position = r.current_page;
                 current_page = doc.resolve_location(Location::Exact(r.current_page))
                                   .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
 
@@ -518,6 +527,7 @@ impl Reader {
                     super::loading::show(context);
                 }
                 current_page = doc.resolve_location(Location::Exact(0))?;
+                exact_position = current_page;
 
                 info.reader = Some(ReaderInfo {
                     current_page,
@@ -548,11 +558,14 @@ impl Reader {
                 state: State::Idle,
                 info,
                 current_page,
+                exact_position,
                 relayout_anchor: None,
                 pages_count,
                 view_port,
                 synthetic,
                 page_turns: 0,
+                pages_since_save: 0,
+                marks_changed: false,
                 contrast,
                 ephemeral: false,
                 reflowable,
@@ -644,11 +657,14 @@ impl Reader {
             state: State::Idle,
             info,
             current_page,
+            exact_position: current_page,
             relayout_anchor: None,
             pages_count,
             view_port: ViewPort::default(),
             synthetic: true,
             page_turns: 0,
+            pages_since_save: 0,
+            marks_changed: false,
             contrast: Contrast::default(),
             ephemeral: true,
             reflowable: true,
@@ -3212,6 +3228,7 @@ impl Reader {
             if !r.bookmarks.insert(self.current_page) {
                 r.bookmarks.remove(&self.current_page);
             }
+            self.marks_changed = true;
         }
         let w = self.rect.width() as i32 / 25;
         let min = pt!(self.rect.max.x - w, self.rect.min.y);
@@ -3533,15 +3550,13 @@ impl Reader {
                 r.book_turns = (self.progress_bar.book_turns != context.settings.reader.progress_bar.book_turns)
                     .then_some(self.progress_bar.book_turns);
             }
-            // The library's position, not `r`'s: a received one is only written there.
-            let saved = context.library.paths.get(&self.info.file.path)
-                               .and_then(|fp| context.library.db.get(fp))
-                               .and_then(|info| info.reader.as_ref())
-                               .map(|reader| reader.current_page);
-            r.current_page = match saved {
-                Some(saved) => kept_position(&mut **self.doc.lock().unwrap(), saved, self.current_page),
-                None => self.current_page,
-            };
+            let mut doc = self.doc.lock().unwrap();
+            // The last one saved first: another would move the position back. Then the exact
+            // one, for the page read on from and come back to.
+            if kept_position(&mut **doc, r.current_page, self.current_page) != r.current_page {
+                r.current_page = kept_position(&mut **doc, self.exact_position, self.current_page);
+            }
+            drop(doc);
             r.pages_count = self.pages_count;
             r.finished = self.finished;
             r.dithered = context.fb.dithered();
@@ -3658,10 +3673,7 @@ impl Reader {
         clock_width
     }
 
-}
-
-impl View for Reader {
-    fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
+    fn process_event(&mut self, evt: &Event, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) -> bool {
         self.loading_indicator_shown.set(false);
 
         if let Event::Gesture(ref ge) = *evt {
@@ -4554,6 +4566,7 @@ impl View for Reader {
                     }
                 }
 
+                self.marks_changed = true;
                 self.update_annotations();
                 self.toggle_keyboard(false, None, hub, rq, context);
                 true
@@ -4939,9 +4952,15 @@ impl View for Reader {
                     if let Some(rect) = self.text_rect([sel.start, sel.end]) {
                         rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                     }
+                    self.marks_changed = true;
                     self.update_annotations();
                 }
 
+                true
+            },
+            Event::SaveReading => {
+                self.save_reading(context);
+                context.library.flush_reading_states();
                 true
             },
             Event::Select(EntryId::ReaderHubSync) => {
@@ -5184,6 +5203,7 @@ impl View for Reader {
                 if let Some(annot) = self.find_annotation_mut(sel) {
                     annot.note.clear();
                     annot.modified = Local::now().naive_local();
+                    self.marks_changed = true;
                     self.update_annotations();
                 }
                 if let Some(rect) = self.text_rect(sel) {
@@ -5194,6 +5214,7 @@ impl View for Reader {
             Event::Select(EntryId::RemoveAnnotation(sel)) => {
                 if let Some(annotations) = self.info.reader.as_mut().map(|r| &mut r.annotations) {
                     annotations.retain(|annot| annot.selection[0] != sel[0] || annot.selection[1] != sel[1]);
+                    self.marks_changed = true;
                     self.update_annotations();
                 }
                 if let Some(rect) = self.text_rect(sel) {
@@ -5377,6 +5398,22 @@ impl View for Reader {
             },
             _ => false,
         }
+    }
+}
+
+impl View for Reader {
+    fn handle_event(&mut self, evt: &Event, hub: &Hub, _bus: &mut Bus, rq: &mut RenderQueue, context: &mut Context) -> bool {
+        let page = self.current_page;
+        let captured = self.process_event(evt, hub, rq, context);
+        // Whatever moved the page counts, a jump as much as a turn.
+        if self.current_page != page {
+            self.pages_since_save += 1;
+        }
+        if std::mem::take(&mut self.marks_changed) || self.pages_since_save >= PAGES_PER_SAVE {
+            self.pages_since_save = 0;
+            hub.send(Event::SaveReading).ok();
+        }
+        captured
     }
 
     fn render(&self, fb: &mut dyn Framebuffer, rect: Rectangle, fonts: &mut Fonts) {

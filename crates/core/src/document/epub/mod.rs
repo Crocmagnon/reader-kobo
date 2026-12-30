@@ -1186,6 +1186,11 @@ impl Document for EpubDocument {
         self.chapter_turns_impl(offset, toc, max_extra_files, true)
     }
 
+    fn same_file(&self, a: usize, b: usize) -> bool {
+        let file = |offset| self.vertebra_coordinates(offset).map(|(index, _)| index);
+        file(a) == file(b)
+    }
+
     fn pending_layout_bytes(&mut self, loc: Location, toc: &[TocEntry], max_extra_files: usize) -> usize {
         if let Location::LocalUri(offset, uri) = &loc {
             let Some((index, _)) = self.vertebra_coordinates(*offset) else { return 0 };
@@ -2375,6 +2380,20 @@ mod kept_position_tests {
         let previous = doc.resolve_location(Location::Previous(current)).unwrap();
         assert_eq!(kept_position(&mut doc, next, current), current);
         assert_eq!(kept_position(&mut doc, previous, current), current);
+    }
+
+    #[test]
+    fn a_position_in_another_spine_document_is_not_laid_out() {
+        let mut doc = super::chapter_turn_tests::notes_document(&[
+            ("one.xhtml", "<html><body><p>One.</p></body></html>"),
+            ("two.xhtml", "<html><body><p>Two.</p></body></html>"),
+        ]);
+        doc.engine.load_test_fonts();
+        doc.layout(600, 800, 11.0, 300);
+        let current = doc.resolve_location(Location::Exact(doc.spine[0].size)).unwrap();
+        doc.cache.clear();
+        assert_eq!(kept_position(&mut doc, 0, current), current);
+        assert!(!doc.cache.contains_key(&0), "laid out to be compared");
     }
 
     #[test]

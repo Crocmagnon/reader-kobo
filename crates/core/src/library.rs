@@ -1069,6 +1069,18 @@ impl Library {
 
     /// What fails to be written stays pending, for the next call.
     pub fn flush(&mut self) {
+        self.flush_reading_states();
+
+        if self.has_db_changed {
+            match save_json(&self.db, self.home.join(METADATA_FILENAME)) {
+                Ok(()) => self.has_db_changed = false,
+                Err(e) => eprintln!("Can't save database: {:#}.", e),
+            }
+        }
+    }
+
+    /// `flush` without the list of books, whose size grows with the library.
+    pub fn flush_reading_states(&mut self) {
         let mut pending = std::mem::take(&mut self.modified_reading_states);
         pending.retain(|fp| {
             let reader_info = if self.mode == LibraryMode::Database {
@@ -1106,13 +1118,6 @@ impl Library {
                      .is_err()
         });
         self.modified_reading_states = pending;
-
-        if self.has_db_changed {
-            match save_json(&self.db, self.home.join(METADATA_FILENAME)) {
-                Ok(()) => self.has_db_changed = false,
-                Err(e) => eprintln!("Can't save database: {:#}.", e),
-            }
-        }
     }
 
     pub fn is_empty(&self) -> Option<bool> {
