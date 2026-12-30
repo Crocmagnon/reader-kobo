@@ -555,13 +555,13 @@ impl Library {
         }
     }
 
-    /// The state saved for a book entering the list: it outlives a list set aside.
     fn rekey_unread(&mut self, from: Fp, to: Fp) {
         if self.unread_states.remove(&from) {
             self.unread_states.insert(to);
         }
     }
 
+    /// The state saved for a book entering the list: it outlives a list set aside.
     fn saved_reading_state(&mut self, fp: Fp) -> Option<ReaderInfo> {
         let path = self.reading_state_path(fp);
         match load_reading_state(&path) {
