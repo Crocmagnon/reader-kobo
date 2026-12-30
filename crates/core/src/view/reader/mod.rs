@@ -32,8 +32,8 @@ use crate::document::{
     annotations_as_html, bookmarks_as_html, SimpleTocEntry, TocEntry, TocLocation,
 };
 use crate::document::{
-    kept_position, open, relayout_position, scaled_page, BoundedText, Document, Location,
-    Neighbors, RelayoutAnchor, TextLocation, BYTES_PER_PAGE,
+    file_kind, kept_position, open, relayout_position, scaled_page, BoundedText, Document,
+    Location, Neighbors, RelayoutAnchor, TextLocation, BYTES_PER_PAGE,
 };
 use crate::font::family_names;
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
@@ -355,6 +355,11 @@ impl Reader {
         let settings = &settings_snapshot;
         let path = context.library.home.join(&info.file.path);
         let font_size = settings.reader.font_size;
+
+        // `open` also reads images and PDFs, for the sleep screens, icons and thumbnails.
+        if !matches!(file_kind(&path).as_deref(), Some("epub" | "html" | "htm")) {
+            return None;
+        }
 
         let reader = open(&path).and_then(|mut doc| {
             doc.set_layout_cache_root(&context.library.home);
