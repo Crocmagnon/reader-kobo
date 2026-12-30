@@ -284,21 +284,27 @@ fn exif(segment: &[u8]) -> (u8, Option<(i64, i64)>) {
 }
 
 fn photoshop_resolution(segment: &[u8]) -> Option<(i64, i64)> {
-    let mut blocks = segment.strip_prefix(b"Photoshop 3.0\0")?;
-    while blocks.starts_with(b"8BIM") {
+    if segment.len() < 42 || !segment.starts_with(b"Photoshop 3.0\0") {
+        return None;
+    }
+    let mut blocks = &segment[14..];
+    while blocks.len() > 12 && blocks.starts_with(b"8BIM") {
         let id = be16(blocks, 4)?;
-        // A Pascal string and its length byte, padded to an even size.
-        let name = (usize::from(*blocks.get(6)?) + 2) & !1;
-        let size = be32(blocks, 6 + name)? as usize;
-        let start = 10 + name;
-        if id == 0x03ed {
+        // MuPDF's mistake, kept for the sizes it gave: the length byte of the block's name and
+        // the byte after it are read as one length, so a named block leads the search astray.
+        let start = (12 + usize::from(be16(blocks, 6)?)) & !1;
+        let size = be32(blocks, start - 4)? as usize;
+        if size > blocks.len().checked_sub(start)? {
+            return None;
+        }
+        if id == 0x03ed && size == 16 {
             // Fixed point, 16.16.
             return Some((
                 i64::from(be16(blocks, start)?),
                 i64::from(be16(blocks, start + 8)?),
             ));
         }
-        blocks = blocks.get(start.checked_add(size.checked_add(size & 1)?)?..)?;
+        blocks = blocks.get(start + size + (size & 1)..)?;
     }
     None
 }
@@ -925,6 +931,55 @@ mod tests {
         );
         let pixmap = open(text).unwrap().render(1.0, 1).unwrap();
         assert!(pixmap.data.iter().filter(|&&v| v < 128).count() > 100);
+    }
+
+    /// `jpeg` with a Photoshop block of its own, holding these resources.
+    fn with_photoshop(jpeg: Vec<u8>, resources: &[(u16, &str, &[u8])]) -> Vec<u8> {
+        let mut segment = b"Photoshop 3.0\0".to_vec();
+        for &(id, name, content) in resources {
+            segment.extend(b"8BIM");
+            segment.extend(id.to_be_bytes());
+            segment.push(name.len() as u8);
+            segment.extend(name.as_bytes());
+            if name.len() % 2 == 0 {
+                segment.push(0);
+            }
+            segment.extend((content.len() as u32).to_be_bytes());
+            segment.extend(content);
+            if content.len() % 2 == 1 {
+                segment.push(0);
+            }
+        }
+        let mut data = jpeg[..2].to_vec();
+        data.extend([0xff, 0xed]);
+        data.extend((segment.len() as u16 + 2).to_be_bytes());
+        data.extend(segment);
+        data.extend(&jpeg[2..]);
+        data
+    }
+
+    #[test]
+    fn a_photoshop_resolution_is_read_as_mupdf_read_it() {
+        // 300 × 200 dots per inch.
+        let found: &[u8] = &[1, 44, 0, 0, 0, 1, 0, 1, 0, 200, 0, 0, 0, 1, 0, 1];
+        let dims = |resources: &[(u16, &str, &[u8])]| {
+            open(with_photoshop(jpeg(400, 300, None), resources))
+                .unwrap()
+                .dims()
+        };
+        let read = (96.0, 108.0);
+        let ignored = (300.0, 225.0);
+        assert_eq!(dims(&[(0x3ed, "", found)]), read);
+        assert_eq!(dims(&[(0x404, "", b"odd"), (0x3ed, "", found)]), read);
+        // A named block leads the search astray.
+        assert_eq!(
+            dims(&[(0x404, "abc", b"data"), (0x3ed, "", found)]),
+            ignored
+        );
+        assert_eq!(dims(&[(0x3ed, "abc", found)]), ignored);
+        // Only a block of 16 bytes, in a segment of 42 at least.
+        assert_eq!(dims(&[(0x3ed, "", &found[..12])]), ignored);
+        assert_eq!(dims(&[(0x3ed, "", &[found, &[0; 2]].concat())]), ignored);
     }
 
     #[test]
