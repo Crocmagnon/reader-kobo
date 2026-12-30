@@ -76,6 +76,34 @@ fn thousands_of_nested_tags_keep_their_text_readable() {
     }).unwrap().join().unwrap();
 }
 
+/// Lays out every page of a chapter that shows `i.svg`, and counts the images on them.
+fn shown_images(chapter: &str, height: u32) -> usize {
+    let svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="{height}"/>"#);
+    let book = epub(&[("META-INF/container.xml", CONTAINER.as_bytes()),
+                      ("c.opf", PACKAGE.as_bytes()),
+                      ("a.xhtml", chapter.as_bytes()),
+                      ("i.svg", svg.as_bytes())]);
+    let dir = TempDir::new("images");
+    let mut doc = open(&dir, &book).unwrap();
+    let mut offset = doc.resolve_location(Location::Exact(0)).unwrap();
+    let mut images = 0;
+    loop {
+        images += doc.images(Location::Exact(offset)).map_or(0, |(images, _)| images.len());
+        let Some(next) = doc.resolve_location(Location::Next(offset)) else { break };
+        offset = next;
+    }
+    images
+}
+
+/// Images taller than a line, several of them on the line that goes to the next page.
+#[test]
+fn images_among_the_words_of_a_long_paragraph_are_all_shown() {
+    for height in [20, 60, 2000] {
+        let chapter = format!("<html><body><p>Text {}</p></body></html>", r#"<img src="i.svg"/> Text "#.repeat(300));
+        assert_eq!(shown_images(&chapter, height), 300, "height {height}");
+    }
+}
+
 #[test]
 fn a_broken_svg_image_is_left_out() {
     let chapter = r#"<html><body><p>before <img src="i.svg"/> after</p></body></html>"#;

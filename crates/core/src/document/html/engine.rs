@@ -1804,7 +1804,7 @@ impl Engine {
                     }
                 }
             }
-            let start_command_index = page.len();
+            let mut start_command_index = page.len();
 
             for i in last_index..index {
                 match items[i] {
@@ -1937,6 +1937,7 @@ impl Engine {
                                             pt.y = next_baseline - element.height - element.vertical_align;
                                             position.y = next_baseline;
                                             page = start_commands;
+                                            start_command_index = 0;
                                         } else {
                                             for dc in &mut page[start_command_index..] {
                                                 if let Some(pt) = dc.position_mut() {
