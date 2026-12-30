@@ -41,6 +41,7 @@ time-format = "%H:%M"
 date-format = "%A, %B %-d, %Y"
 # Appends the tapped external URLs to this file.
 external-urls-queue = "bin/article_fetcher/urls.txt"
+
 # Library to save html docs (e.g., the list of annotations) into
 # If ommited, html docs will be saved in first library
 # If set to "", html docs will be saved in app's install directory
