@@ -1028,7 +1028,7 @@ def sleep_from_another_library():
 
 
 def wake_while_preparing():
-    keeper_read()  # a cover as the sleep screen is reported in the log
+    open_book(KEEPER)  # a cover as the sleep screen is reported in the log
     images, syncs = len(sleep_images()), sleep_syncs()
     press_power()
     press_power()  # queued behind the first one: handled while preparing, however long the drawing
@@ -1040,6 +1040,7 @@ def wake_while_preparing():
     assert s["sleep"] is None and not s["sleep_screen"] and s["light"] > 0, s
     assert sleep_syncs() == syncs, "woken too late: the preparation was over"
     shot("still-awake")
+    close_book()
 
 
 def wake_up():
