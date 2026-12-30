@@ -124,7 +124,19 @@ Tap gestures by region:
 - *SWC* (South-West Corner): toggle the frontlight in normal mode (the table of contents stays reachable from the bars), previous page in search mode.
 - *SEC* (South-East Corner): go to page in normal mode, next page in search mode.
 
-While reading epub or html, tap the bottom edge of the screen to toggle the progress bar.
+While reading EPUB or HTML, tap the bottom edge of the screen to toggle the progress bar.
+
+In an EPUB, tap the number at the right end of the mini progress bar to switch
+between turns left in the chapter (➤, the default) and turns left in the book
+(◆). Hold the number to make that choice the default for other books. reader-kobo
+remembers a different choice for an individual book.
+
+You can also tap or hold the label while it shows `-- ➤` or `--- ◆`. The
+dashes remain until an exact count is available. In chapter mode, the mini
+bar shows the book count for eight seconds when reader-kobo finishes calculating
+it, then returns to the chapter count. Reopening a book with a saved count
+skips the preview. Changing the counter leaves page numbers, bookmarks and
+the progress bar itself unchanged.
 
 Swipe west/east to go to the next/previous page.
 
@@ -181,24 +193,52 @@ These settings are common to all books and saved in the `[reader]` section of `S
 
 ## Bottom bar
 
-In EPUB and HTML books it holds *Aa*, the chapter, the page number and search. Tap the page number to show or hide the page slider above it; on the slider, *n°* asks for a page number. While you drag, the slider shows the page aimed at, redrawn a few times a second at most, and the arrow on its right leads back to the page you left. Pages made on the fly (Wikipedia, list of annotations) have no *Aa*.
+In EPUB and HTML books it holds *Aa*, the chapter, the location and search. Tap the location to show or hide the slider above it; on the slider, *n°* asks for a location. While you drag, the slider shows the location aimed at, redrawn a few times a second at most, and the arrow on its right leads back to the place you left. Pages made on the fly (Wikipedia, list of annotations) have no *Aa*.
 
 In a reader-hub book, a line above this bar tells how the sync goes, as on the home view (*Synchroniser* before there is anything to tell). Tap it to sync. While it is in sight, a sync asked by hand shows no message; close the bars and you are told how it ends. The search hides it.
 
-For EPUBs, the chapter count shows additional page turns to the chapter's last
-screen (zero on that screen). It stays blank when an exact count is unavailable.
-`chapter-endpoint-lookahead-files` under `[reader]` in `Settings.toml` limits extra
-pagination: the default is `3`; `0` uses existing page layouts only. The former
-`chapter-page-count-extra-files` name is still accepted. Continuation
-files and a file containing the next chapter's anchor share this allowance. If
-the whole required gap exceeds it, no extra files are paginated. Reflow clears
-page layouts, so the work may be repeated after changing reading settings.
-Counts that need extra files are calculated after the page is displayed, on a
-separate document worker. The count stays blank until ready, then the footer
-updates. The worker reuses its layouts while the book and reading settings stay
-the same; it never locks the document used for page navigation. Work for an
-older page or layout is cancelled, and its results are discarded. Background
-counting does not show the timer.
+In an EPUB, `ℓ 43.5 / 380` gives your current location to one decimal place
+and the book’s total length rounded to a whole number. One location represents
+2,048 bytes of uncompressed source text, including markup. Locations stay the
+same when you change the font or margins. The table of contents shows the
+starting location of each chapter and subsection on the right. PDF and DjVu
+entries show page numbers.
+
+The expanded bottom bar shows how many page turns remain in the current
+EPUB chapter. It shows zero on the last screen and leaves the count blank
+when the exact number is unknown. The mini progress bar shows dashes instead.
+
+By default, reader-kobo displays the first page, then paginates the EPUB in the
+background. It counts the remaining turns in your current chapter first,
+even when the chapter spans many files. If you jump ahead or back, reader-kobo
+finishes the file in progress, then prioritizes your new chapter. It keeps
+the work already done. Changing the font size or another layout setting
+starts a pass for the new layout.
+
+To disable whole-book pagination, set `idle-pagination = false` under
+`[reader]` in `Settings.toml`. Only in this mode does
+`chapter-endpoint-lookahead-files` limit how many extra files reader-kobo can
+lay out to count chapter turns. The default is `3`. Continuation files
+and the file containing the next chapter's start share this allowance.
+If the gap exceeds it, reader-kobo skips the extra work. Set it to `0` to use
+existing layouts only. The former name `chapter-page-count-extra-files`
+is still accepted.
+
+Full-text search also reuses cached EPUB layouts. You can start searching
+while pagination is still running. When you reopen a fully paginated
+book, reader-kobo reads the saved counts immediately and rebuilds any missing
+layouts as you reach them.
+
+reader-kobo keeps the five most recently used layouts per book, including partial
+layouts. When the library cache exceeds 512 MiB or 33% of free space, reader-kobo
+removes cached layouts one book at a time, starting with the book you opened
+least recently. This leaves your books, bookmarks and reading positions intact.
+
+Each reader-kobo update lays every book out again, at its next opening. After
+replacing fonts, you can clear the layout cache by placing an empty
+file named `INVALIDATE_LAYOUT_CACHE` at the top level of the USB drive.
+On its next launch, reader-kobo clears the layout caches of all available libraries
+and removes the file. reader-kobo rebuilds the layouts as you read.
 
 A centered timer sized to `max(screen width, screen height) / 15` appears before EPUB loading/navigation predicted to take
 roughly 150 ms or longer. The prediction uses uncached HTML size; actual time

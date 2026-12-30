@@ -95,7 +95,7 @@ pub fn kept_position(doc: &mut dyn Document, saved: usize, current: usize) -> us
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub enum Location {
     Exact(usize),
     Previous(usize),
@@ -164,9 +164,19 @@ pub trait Document: Send+Sync {
     fn pages_count(&self) -> usize;
 
     fn toc(&mut self) -> Option<Vec<TocEntry>>;
+    /// Stable source position for a TOC label. Never paginate a link target.
+    fn toc_offset(&mut self, location: &Location) -> Option<usize> {
+        match location {
+            Location::Exact(offset) => Some(*offset),
+            _ => None,
+        }
+    }
     fn chapter<'a>(&mut self, offset: usize, toc: &'a [TocEntry]) -> Option<(&'a TocEntry, f32, f32)>;
     /// Exact additional turns, allowing at most max_extra_files uncached continuation or boundary layouts.
     fn chapter_turns(&mut self, _offset: usize, _toc: &[TocEntry], _max_extra_files: usize) -> Option<usize> { None }
+    /// Rendered spine and page, both zero-based. Never paginate for the footer.
+    fn rendered_position(&self, _offset: usize) -> Option<(usize, usize)> { None }
+    fn cached_page_index(&mut self, _toc: &[TocEntry]) -> Option<epub::PageIndex> { None }
     /// Cheap conservative predictor; may read source metadata, never paginates.
     fn pending_layout_bytes(&mut self, _loc: Location, _toc: &[TocEntry], _max_extra_files: usize) -> usize { 0 }
     fn chapter_relative<'a>(&mut self, offset: usize, dir: CycleDir, toc: &'a [TocEntry]) -> Option<&'a TocEntry>;
@@ -185,6 +195,7 @@ pub trait Document: Send+Sync {
 
     fn pixmap(&mut self, loc: Location, scale: f32, samples: usize) -> Option<(Pixmap, usize)>;
     fn set_layout_cache_root(&mut self, _root: &Path) {}
+    fn record_layout_use(&mut self, _opening: bool) {}
     fn flush_layout_cache(&mut self) {}
     /// Speculative navigation may decline work that would delay foreground use.
     fn prefetch_neighbor(&mut self, loc: Location) -> Option<usize> { self.resolve_location(loc) }

@@ -1,0 +1,369 @@
+use plato_core::battery::FakeBattery;
+use plato_core::color::WHITE;
+use plato_core::context::Context;
+use plato_core::font::Fonts;
+use plato_core::framebuffer::Pixmap;
+use plato_core::frontlight::LightLevels;
+use plato_core::geom::{CycleDir, Point};
+use plato_core::gesture::GestureEvent;
+use plato_core::library::Library;
+use plato_core::settings::{IntermKind, LibraryMode, Settings};
+use plato_core::sleep::suspend_views;
+use plato_core::view::filler::Filler;
+use plato_core::view::intermission::Intermission;
+use plato_core::view::reader::layout_setting::Stepper;
+use plato_core::wifi::{Radio, WifiManager, WifiMode};
+use plato_core::view::{reader::Reader, Bus, Event, Hub, RenderQueue, View};
+use std::{fs, sync::mpsc, time::{Duration, Instant}};
+
+fn send(reader: &mut Reader, context: &mut Context, hub: &Hub, event: Event) {
+    reader.handle_event(
+        &event,
+        hub,
+        &mut Bus::new(),
+        &mut RenderQueue::new(),
+        context,
+    );
+}
+
+fn fixture(name: &str) -> (std::path::PathBuf, Context) {
+    std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
+    let dir = std::env::temp_dir().join(format!("plato-{name}-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    fs::copy("contrib/unicode_test.epub", dir.join("book.epub")).unwrap();
+    let library = Library::new(&dir, LibraryMode::Filesystem).unwrap();
+    let ctx = Context::new(
+        Box::new(Pixmap::new(1072, 1448, 1)),
+        None,
+        library,
+        Settings::default(),
+        Fonts::load().unwrap(),
+        Box::new(FakeBattery::new()),
+        Box::new(LightLevels::default()),
+        WifiManager::new(WifiMode::Off, Duration::from_secs(60), Radio::Off, Instant::now()).0,
+    );
+    (dir, ctx)
+}
+
+#[test]
+fn turn_label_toggles_before_pagination_and_remembers_scope() {
+    let (dir, mut ctx) = fixture("book-turns");
+    let point = Point::new(1000, 1420);
+    let tap = Event::Gesture(GestureEvent::Tap(point));
+    let hold = Event::Gesture(GestureEvent::HoldFingerShort(point, 1));
+    let book = |ctx: &Context| ctx.library.list(&dir, None, false).0.remove(0);
+    let (hub, events) = mpsc::channel();
+    assert!(!ctx.settings.reader.progress_bar.book_turns);
+    let mut reader = Reader::new(ctx.fb.rect(), book(&ctx), &hub, &mut ctx).unwrap();
+    // Change the size from the layout panel before the first count is ready.
+    send(&mut reader, &mut ctx, &hub, events.recv().unwrap());
+    let size = ctx.settings.reader.font_size;
+    send(&mut reader, &mut ctx, &hub, Event::StepLayout(Stepper::FontSize, true));
+    assert!(ctx.settings.reader.font_size > size);
+    // Stop before delivering the count, even on a fast machine.
+    let mut finished = None;
+    for event in events.try_iter() {
+        if matches!(event, Event::PaginationFinished(..)) {
+            finished = Some(event);
+            break;
+        }
+        send(&mut reader, &mut ctx, &hub, event);
+    }
+    send(&mut reader, &mut ctx, &hub, tap.clone());
+    send(&mut reader, &mut ctx, &hub, hold.clone());
+    assert!(ctx.settings.reader.progress_bar.book_turns);
+    send(&mut reader, &mut ctx, &hub, tap.clone());
+    send(&mut reader, &mut ctx, &hub, hold.clone());
+    assert!(!ctx.settings.reader.progress_bar.book_turns);
+    send(&mut reader, &mut ctx, &hub, tap.clone());
+    send(&mut reader, &mut ctx, &hub, Event::Page(CycleDir::Next));
+    let mut pending = Pixmap::new(1072, 1448, 1);
+    reader.render(&mut pending, ctx.fb.rect(), &mut ctx.fonts);
+    // The original pass must survive navigation even without processing any new count requests.
+    loop {
+        let event = finished
+            .take()
+            .unwrap_or_else(|| events.recv_timeout(Duration::from_secs(10)).unwrap());
+        assert!(!matches!(
+            event,
+            Event::Toggle(plato_core::view::ViewId::GoToPage)
+        ));
+        if matches!(event, Event::PaginationFinished(..)) {
+            send(&mut reader, &mut ctx, &hub, event);
+            break;
+        }
+    }
+    let mut fb = Pixmap::new(1072, 1448, 1);
+    reader.render(&mut fb, ctx.fb.rect(), &mut ctx.fonts);
+    assert!(pending
+        .data()
+        .chunks_exact(1072)
+        .zip(fb.data().chunks_exact(1072))
+        .rev()
+        .take(48)
+        .any(|(before, after)| before[980..] != after[980..]));
+    assert!(fb
+        .data()
+        .chunks_exact(1072)
+        .rev()
+        .take(48)
+        .any(|row| row[980..].iter().any(|pixel| *pixel < 64)));
+    send(&mut reader, &mut ctx, &hub, Event::Back);
+    let saved = book(&ctx);
+    assert_eq!(saved.reader.as_ref().unwrap().book_turns, Some(true));
+    assert!(!ctx.settings.reader.progress_bar.book_turns);
+
+    let (hub, events) = mpsc::channel();
+    let mut reopened = Reader::new(ctx.fb.rect(), saved, &hub, &mut ctx).unwrap();
+    send(&mut reopened, &mut ctx, &hub, events.recv().unwrap());
+    send(&mut reopened, &mut ctx, &hub, hold);
+    assert!(ctx.settings.reader.progress_bar.book_turns);
+    send(&mut reopened, &mut ctx, &hub, Event::Back);
+    assert_eq!(book(&ctx).reader.unwrap().book_turns, None);
+
+    // A chapter override must also survive when book turns are the default.
+    let (hub, events) = mpsc::channel();
+    let mut reader = Reader::new(ctx.fb.rect(), book(&ctx), &hub, &mut ctx).unwrap();
+    send(&mut reader, &mut ctx, &hub, events.recv().unwrap());
+    send(&mut reader, &mut ctx, &hub, tap);
+    send(&mut reader, &mut ctx, &hub, Event::Suspend);
+    assert_eq!(book(&ctx).reader.unwrap().book_turns, Some(false));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn label(reader: &Reader, ctx: &mut Context) -> Vec<u8> {
+    let mut fb = Pixmap::new(1072, 1448, 1);
+    reader.render(&mut fb, ctx.fb.rect(), &mut ctx.fonts);
+    fb.data()
+        .chunks_exact(1072)
+        .rev()
+        .take(48)
+        .flat_map(|row| row[980..].iter().copied())
+        .collect()
+}
+
+#[test]
+fn chapter_mode_previews_new_book_count_then_restores_chapter() {
+    let (dir, mut ctx) = fixture("chapter-preview");
+    let tap = Event::Gesture(GestureEvent::Tap(Point::new(1000, 1420)));
+    let book = |ctx: &Context| ctx.library.list(&dir, None, false).0.remove(0);
+    for cold in [true, false] {
+        let (hub, events) = mpsc::channel();
+        let mut reader = Reader::new(ctx.fb.rect(), book(&ctx), &hub, &mut ctx).unwrap();
+        if cold {
+            loop {
+                let event = events.recv_timeout(Duration::from_secs(10)).unwrap();
+                let done = matches!(event, Event::PaginationFinished(..));
+                send(&mut reader, &mut ctx, &hub, event);
+                if done {
+                    break;
+                }
+            }
+        } else {
+            for event in events.try_iter() {
+                assert!(!matches!(
+                    event,
+                    Event::StartPagination(..) | Event::PaginationFinished(..)
+                ));
+                send(&mut reader, &mut ctx, &hub, event);
+            }
+        }
+        let initial = label(&reader, &mut ctx);
+        if cold {
+            let start = Instant::now();
+            loop {
+                let event = events.recv_timeout(Duration::from_secs(11)).unwrap();
+                let expired = matches!(event, Event::EndBookTurnsPreview(..));
+                send(&mut reader, &mut ctx, &hub, event);
+                if expired {
+                    break;
+                }
+            }
+            assert!(start.elapsed() >= Duration::from_millis(7700));
+        }
+        let chapter = label(&reader, &mut ctx);
+        send(&mut reader, &mut ctx, &hub, tap.clone());
+        let whole = label(&reader, &mut ctx);
+        assert_ne!(whole, chapter);
+        assert_eq!(initial, if cold { whole } else { chapter });
+        send(&mut reader, &mut ctx, &hub, tap.clone());
+        send(&mut reader, &mut ctx, &hub, Event::Back);
+        assert_eq!(book(&ctx).reader.unwrap().book_turns, None);
+        assert!(!ctx.settings.reader.progress_bar.book_turns);
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn whole_book_pass_reports_a_long_chapter_before_completion_with_zero_lookahead() {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+
+    let (dir, mut ctx) = fixture("priority-chapter");
+    let path = dir.join("book.epub");
+    let mut archive = zip::ZipWriter::new(fs::File::create(&path).unwrap());
+    let mut add = |name: &str, text: &str| {
+        archive
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(text.as_bytes()).unwrap();
+    };
+    add(
+        "META-INF/container.xml",
+        r#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#,
+    );
+    let mut manifest = String::from(r#"<item id="nav" href="nav.xhtml" properties="nav"/>"#);
+    let mut spine = String::new();
+    for i in 0..10 {
+        manifest.push_str(&format!(r#"<item id="c{i}" href="{i}.xhtml"/>"#));
+        spine.push_str(&format!(r#"<itemref idref="c{i}"/>"#));
+        add(
+            &format!("{i}.xhtml"),
+            "<html><body><p>One page.</p></body></html>",
+        );
+    }
+    add(
+        "book.opf",
+        &format!("<package><manifest>{manifest}</manifest><spine>{spine}</spine></package>"),
+    );
+    add(
+        "nav.xhtml",
+        r#"<html><body><nav epub:type="toc"><ol>
+        <li><a href="0.xhtml">First</a></li><li><a href="7.xhtml">Second</a></li>
+        </ol></nav></body></html>"#,
+    );
+    archive.finish().unwrap();
+
+    assert!(ctx.settings.reader.idle_pagination);
+    ctx.settings.reader.chapter_endpoint_lookahead_files = 0;
+    let (hub, events) = mpsc::channel();
+    let book = ctx.library.list(&dir, None, false).0.remove(0);
+    let mut reader = Reader::new(ctx.fb.rect(), book, &hub, &mut ctx).unwrap();
+    let initial = label(&reader, &mut ctx);
+    let mut started = false;
+    let mut reported = false;
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(10)).unwrap();
+        match &event {
+            Event::StartPagination(..) => {
+                assert!(!started);
+                started = true;
+            }
+            Event::ChapterTurnsReady(_, _, _, turns) => {
+                assert!(started && !reported);
+                assert_eq!(*turns, Some(6));
+                reported = true;
+                send(&mut reader, &mut ctx, &hub, event);
+                assert_ne!(label(&reader, &mut ctx), initial);
+                continue;
+            }
+            Event::PaginationFinished(_, _, index) => {
+                assert!(reported);
+                assert_eq!(index.counts, vec![1; 10]);
+                assert_eq!(index.chapters, Some(vec![0, 7]));
+                send(&mut reader, &mut ctx, &hub, event);
+                break;
+            }
+            _ => (),
+        }
+        send(&mut reader, &mut ctx, &hub, event);
+    }
+    send(&mut reader, &mut ctx, &hub, Event::Back);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn switching_back_to_builtin_serif_reuses_the_opening_layout_and_font() {
+    use plato_core::document::{epub::EpubDocument, Document, Location};
+    use plato_core::settings::DEFAULT_FONT_FAMILY;
+
+    let (dir, _ctx) = fixture("builtin-serif");
+    let mut doc = EpubDocument::new(dir.join("book.epub")).unwrap();
+    doc.set_layout_cache_root(&dir);
+    doc.layout(600, 800, 11.0, 300);
+    let page = Location::Exact(doc.pages_count() - 1);
+    let render = |doc: &mut EpubDocument| doc.pixmap(page.clone(), 1.0, 1).unwrap().0.data;
+    let original = render(&mut doc);
+    doc.flush_layout_cache();
+    for _ in 0..200 {
+        if fs::read_dir(dir.join(".layout-cache"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|d| {
+                fs::read_dir(d.path())
+                    .unwrap()
+                    .flatten()
+                    .any(|e| e.path().extension().is_some_and(|ext| ext == "zst"))
+            })
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    doc.set_font_family("Noto Serif", "fonts");
+    assert!(doc.pending_layout_bytes(page.clone(), &[], 0) > 0);
+    assert!(render(&mut doc) != original);
+    doc.set_font_family(DEFAULT_FONT_FAMILY, "fonts");
+    assert_eq!(doc.pending_layout_bytes(page.clone(), &[], 0), 0);
+    assert!(render(&mut doc) == original);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn no_pass_starts_under_the_sleep_screen_and_waking_starts_it() {
+    let (dir, mut ctx) = fixture("sleep-screen");
+    let (hub, events) = mpsc::channel();
+    let book = ctx.library.list(&dir, None, false).0.remove(0);
+    let mut reader = Reader::new(ctx.fb.rect(), book, &hub, &mut ctx).unwrap();
+    // Asleep before the first pass, as `Sleep::fall_asleep` does it.
+    send(&mut reader, &mut ctx, &hub, Event::Suspend);
+    let screen = Intermission::new(ctx.fb.rect(), IntermKind::Suspend, &ctx);
+    reader.children_mut().push(Box::new(screen));
+    for event in events.try_iter() {
+        send(&mut reader, &mut ctx, &hub, event);
+    }
+    // A minute passes: the clock redraws the page under the sleep screen.
+    send(&mut reader, &mut ctx, &hub, Event::ClockTick);
+    for event in events.try_iter() {
+        send(&mut reader, &mut ctx, &hub, event);
+    }
+    assert!(events.recv_timeout(Duration::from_secs(2)).is_err(), "a pass ran while asleep");
+
+    reader.children_mut().pop();
+    send(&mut reader, &mut ctx, &hub, Event::WakeUp);
+    wait_for_pass(&mut reader, &mut ctx, &hub, &events);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_book_under_another_view_stops_on_sleep_and_resumes_when_shown() {
+    let (dir, mut ctx) = fixture("sleep-under");
+    let (hub, events) = mpsc::channel();
+    let book = ctx.library.list(&dir, None, false).0.remove(0);
+    let reader = Reader::new(ctx.fb.rect(), book, &hub, &mut ctx).unwrap();
+    for event in events.try_iter().collect::<Vec<_>>() {
+        assert!(!matches!(event, Event::PaginationFinished(..)));
+    }
+    let mut under: Vec<Box<dyn View>> = vec![Box::new(reader)];
+    let mut above = Filler::new(ctx.fb.rect(), WHITE);
+    suspend_views(&mut above, under.iter_mut(), &hub, &mut Bus::new(), &mut RenderQueue::new(), &mut ctx);
+    assert!(ctx.library.list(&dir, None, false).0[0].reader.is_some());
+    while events.try_recv().is_ok() {}
+
+    let reader = under[0].downcast_mut::<Reader>().unwrap();
+    send(reader, &mut ctx, &hub, Event::Reseed);
+    wait_for_pass(reader, &mut ctx, &hub, &events);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn wait_for_pass(reader: &mut Reader, context: &mut Context, hub: &Hub, events: &mpsc::Receiver<Event>) {
+    loop {
+        let event = events.recv_timeout(Duration::from_secs(10)).expect("no pass");
+        let done = matches!(event, Event::PaginationFinished(..));
+        send(reader, context, hub, event);
+        if done {
+            break;
+        }
+    }
+}
