@@ -49,7 +49,7 @@ The initial Mac CPU sample put roughly two-thirds of samples inside `Font::plan`
 
 ### Cold opening and the chapter counter
 
-A cold-open comparison used the same Voyage copy of *Long Island Compromise*
+A cold-open comparison used the same copy of *Long Island Compromise*
 with an empty scratch cache for each run. The host harness opened the book,
 handled the initial update and rendered to a pixmap before dispatching any
 queued pagination or prefetch event. The test covered the current reader
@@ -91,4 +91,4 @@ Work is stopped for now. If cold openings again become a frequent problem, recon
 - `45cac68`: glyph bitmap cache (part of point 8).
 - `af4ff65`: cancellable chapter lookahead, renamed setting, and metadata-key layout directories.
 
-The final Kobo and Kindle Voyage binaries from this thread include `af4ff65`. Both were copied to their mounted devices with prior binaries backed up and checksums verified. The Kindle build and package passed host validation; this thread did not record a post-install Kindle reading test for the final build.
+The final Kobo binary from this thread includes `af4ff65`. It was copied to its mounted device with the prior binary backed up and checksums verified.

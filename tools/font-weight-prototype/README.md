@@ -25,5 +25,5 @@ Outputs: `sans.png`, `serif.png`, `mono.png`, `comparison.png`, and
 compiled renderer are retained in the output directory. Individual sheets
 are 1072 x 1920 pixels; view at 100% to judge native rasterization. A scaled
 overview is useful for comparison but resampling changes apparent weight.
-These are desktop grayscale renders, not a simulation of Kindle panel
+These are desktop grayscale renders, not a simulation of e-ink panel
 quantization or refresh behavior. The eventual range needs device testing.

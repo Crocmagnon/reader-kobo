@@ -37,7 +37,7 @@ pub enum FtDriver {}
 pub enum FtMemory {}
 pub enum FtStream {}
 
-#[cfg_attr(not(all(target_arch = "arm", target_env = "musl")), link(name="freetype"))]
+#[link(name="freetype")]
 extern "C" {
     pub fn FT_Init_FreeType(lib: *mut *mut FtLibrary) -> FtError;
     pub fn FT_Done_FreeType(lib: *mut FtLibrary) -> FtError;

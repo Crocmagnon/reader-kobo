@@ -95,11 +95,6 @@ impl Worker {
             // Even a cancelled count can have completed spines. Publish those
             // and release their reservations before waiting for another request.
             if let Some(doc) = &mut document { doc.flush_layout_cache(); }
-            // Release the temporary lookahead display lists on the Voyage.
-            if cfg!(all(target_arch = "arm", target_env = "musl")) {
-                document = None;
-                layout = None;
-            }
             result
         })
     }

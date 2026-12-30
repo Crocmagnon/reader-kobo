@@ -78,11 +78,6 @@ reusing objects built with the wrong configuration.
 ./dist.sh
 ```
 
-## Kindle Voyage
-
-See the [Kindle Voyage build guide](../tools/kindle-build/README.md) for the
-static ARMv7 build, KUAL ZIP, and upgrade steps.
-
 ## Developer Tools
 
 See [Host development](#host-development) for what `cargo test` and the emulator need.
@@ -124,7 +119,7 @@ It checks the packages and installs the commit hooks, for every worktree of the 
 
 | Task | Does |
 |---|---|
-| `mise run lint` | `lint:shell`: shellcheck, Kindle scripts aside. `lint:rust`: Clippy, without its style and complexity groups. |
+| `mise run lint` | `lint:shell`: shellcheck. `lint:rust`: Clippy, without its style and complexity groups. |
 | `mise run test` | `test:rust`: `cargo test --workspace`. `test:scripts`: the Python tests of `contrib/` and `tools/`. |
 | `mise run emulator` | The emulator in a window. `tools/emu-start.sh` starts it headless; `tools/emu` drives it. |
 | `mise run e2e` | The [end-to-end scenarios](../tools/e2e/README.md). |

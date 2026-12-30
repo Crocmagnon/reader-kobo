@@ -52,7 +52,7 @@ mod tests {
     #[test]
     fn either_or_both_markers_clear_only_layouts_once() {
         let root = std::env::temp_dir().join(format!("plato-markers-{}", std::process::id()));
-        let exe = root.join("extensions/plato-voyage/bin/plato");
+        let exe = root.join(".adds/reader-kobo/plato");
         let bin = exe.parent().unwrap();
         fs::create_dir_all(bin).unwrap();
         let libraries = ["books", "articles", "absent"].map(|name| LibrarySettings {

@@ -56,8 +56,7 @@ description = "shellcheck and Clippy"
 depends = ["lint:shell", "lint:rust"]
 
 [tasks."lint:shell"]
-# Without the Kindle scripts, not maintained here.
-run = "git ls-files -z -- '*.sh' ':!thirdparty' ':!tools/kindle-*' | xargs -0 shellcheck -S warning"
+run = "git ls-files -z -- '*.sh' ':!thirdparty' | xargs -0 shellcheck -S warning"
 
 [tasks."lint:rust"]
 depends = ["host-libs"]

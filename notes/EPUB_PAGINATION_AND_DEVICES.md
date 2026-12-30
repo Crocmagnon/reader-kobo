@@ -1,9 +1,8 @@
 # EPUB pagination and device handoff
 
-This work covers the Kobo Libra 2 and Kindle Voyage. The [manual](../doc/MANUAL.md)
-describes reader controls. Implementation details live in [Layout cache](LAYOUT_CACHE.md),
-[EPUB layout optimization](EPUB_LAYOUT_OPTIMIZATION_SUMMARY.md) and the
-[Voyage port notes](KINDLE_VOYAGE_PORT.md).
+This work covers the Kobo Libra 2. The [manual](../doc/MANUAL.md)
+describes reader controls. Implementation details live in [Layout cache](LAYOUT_CACHE.md)
+and [EPUB layout optimization](EPUB_LAYOUT_OPTIMIZATION_SUMMARY.md).
 
 ## Opening a book
 
@@ -64,24 +63,12 @@ retention](LAYOUT_CACHE.md) for details.
   cannot safely distinguish a late refresh from a finished one. Buffer
   reuse still waits for the driver. The reported multi-second dark periods
   stopped during device testing.
-- **Voyage** (`a851665`). Standalone KUAL launch frees memory by stopping
-  the Kindle framework. The framework launch remains available. Tests
-  covered PagePress, light, rotation, inversion, screensaver, idle sleep,
-  resume and restoring the framework on quit.
-- **Voyage USB**. Both cable and menu entry keep the confirmation lit,
-  show Shared and blank the light on export. The supervisor waits for
-  storage to return before restarting Plato. Eject worked with short and
-  long transfers and with the cable left attached. Restart picks up new
-  settings, fonts and the executable. Relaunch through KUAL for launcher
-  or Lua changes. See the [Voyage launcher guide](../tools/kindle-build/README.md).
 
 ## Verification and remaining work
 
-Background pagination and navigation were exercised together on both
-devices. Voyage tests also covered large books, repeated reflows and warm
-reopens. Regression tests cover index recovery, chapter boundaries,
-search, retention and one-shot invalidation. The launcher suite simulates
-executable, settings and font replacement during USB sharing. Release
+Background pagination and navigation were exercised together on the
+device. Regression tests cover index recovery, chapter boundaries,
+search, retention and one-shot invalidation. Release
 builds leave profiling features off and retain failure reports.
 
 **Incremental layout within one XHTML file remains deferred.** In cold
