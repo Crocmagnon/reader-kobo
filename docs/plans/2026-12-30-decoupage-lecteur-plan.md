@@ -1,11 +1,11 @@
 # Découper l'écran de lecture : plan
 
-État : à valider par Gabriel. Issue : #213. Mesures sur `f6cb68f` (`feat/trois-kobo`), après les
+État : validé par Gabriel le 2026-12-30. Issue : #213. Mesures sur `f6cb68f` (`feat/trois-kobo`), après les
 suppressions du hard fork.
 
 > [!TIP]
-> Recommandation : deux PR sur l'écran de lecture, puis s'arrêter. Ne pas découper la boucle
-> principale : elle se lit déjà d'un coup, et son découpage serait la partie la plus risquée.
+> Deux PR sur l'écran de lecture, puis s'arrêter. La boucle principale reste entière
+> (`docs/decisions/2026-12-31-boucle-principale-entiere.md`) et reçoit des tests du câble et de l'extinction.
 
 But : qu'une session trouve et modifie un comportement sans charger tout le fichier, avec moins de
 risque de casse. Rien ne change à l'usage.
@@ -61,8 +61,22 @@ Restent dans `mod.rs` :
 
 ## Étapes
 
-Préalable : la pile de PR du hard fork, jusqu'à #235, fusionnée dans `main`. Avant, chaque PR de la pile qui touche
-`mod.rs` créerait des conflits.
+Préalable aux deux PR sur l'écran de lecture : le remplacement de MuPDF (#212) fusionné, pour éviter les conflits.
+Les tests de la boucle principale n'attendent rien.
+
+### [ ] Tests du câble et de l'extinction dans la boucle principale
+
+Dans `crates/plato/tests/main_loop.rs`, sans changer le code de la boucle. Chaque test est montré en échec quand on
+casse la ligne qu'il protège. Aucun essai sur liseuse : rien de ce qui est installé ne change.
+
+- [ ] Câble d'un ordinateur : la question « Share storage via USB? » s'affiche ; avec `auto-share`, le partage
+  part sans question ; sur la liseuse en veille, elle se réveille.
+- [ ] Chargeur : pas de question, et la liseuse en veille y reste.
+- [ ] Débranchement pendant une veille retenue par la charge : elle s'endort au lieu de se réveiller.
+- [ ] Partage accepté dans un livre : écran de partage affiché, page enregistrée, sortie `Share`.
+- [ ] Bouton d'extinction tenu dans un livre : page enregistrée, écran d'extinction affiché en entier, sortie
+  `PowerOff`.
+- [ ] `CLAUDE.md` et l'ADR du 2026-12-28 : retirer de la liste des essais ce que ces tests couvrent, et cela seulement.
 
 ### [ ] 1. Déplacer les fonctions dans cinq fichiers
 
@@ -94,7 +108,6 @@ Pas de comparaison d'images de l'émulateur avant et après : le script prouve d
 
 ### [ ] Fin
 
-- [ ] ADR : boucle principale laissée entière, et pourquoi.
 - [ ] Titre de l'issue corrigé (« Découper l'écran de lecture »), puis issue fermée.
 
 ## Essai sur liseuse
@@ -131,12 +144,6 @@ sont déjà `wake` et `power_off`.
   redessiner de la même façon.
 - Sortir les cas courts : on lirait deux endroits au lieu d'un.
 - Corriger un défaut au passage : la preuve par comparaison ne tiendrait plus. Il va dans sa propre PR.
-
-## À trancher par Gabriel
-
-**Laisser la boucle principale entière, alors que l'issue prévoit de la découper ?** C'est la partie qui reçoit
-chaque événement et gère la veille, le câble et l'extinction. La découper n'apporterait rien de visible,
-aiderait peu les prochaines sessions, et te demanderait un essai plus long. Recommandation : la laisser.
 
 ## Later
 
