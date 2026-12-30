@@ -1049,6 +1049,13 @@ impl Library {
                 if on_trial() {
                     return true;
                 }
+                // Written before the unread one moves: after a failed write or a power cut it is
+                // still there, and the book does not look new.
+                let new = path.with_extension("json.new");
+                if let Err(e) = save_json(reader_info, &new) {
+                    eprintln!("Can't save reading state: {:#}.", e);
+                    return true;
+                }
                 if let Err(e) = set_aside(&path) {
                     if e.kind() != ErrorKind::NotFound {
                         eprintln!("Can't set aside the unread reading state {fp}: {e}.");
@@ -1056,6 +1063,9 @@ impl Library {
                     }
                 }
                 self.unread_states.remove(fp);
+                return fs::rename(&new, &path)
+                          .map_err(|e| eprintln!("Can't save reading state: {e}."))
+                          .is_err();
             }
             save_json(reader_info, path)
                      .map_err(|e| eprintln!("Can't save reading state: {:#}.", e))
@@ -1407,6 +1417,29 @@ mod tests {
             assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), "{mine", "{theirs}");
             assert_eq!(fs::read_to_string(&other).unwrap(), before, "{theirs}");
         }
+    }
+
+    /// A new state that cannot be written leaves the unreadable one, and the book lost, not new.
+    #[test]
+    fn unreadable_state_stays_until_the_new_one_is_written() {
+        let (home, mut lib) = library("state-unwritable", &["a"]);
+        lib.has_db_changed = true;
+        lib.flush();
+        fs::write(state_file(&home, ""), "{").unwrap();
+        // Directories in the way of the writes.
+        for suffix in [".tmp", ".new"] {
+            fs::create_dir(state_file(&home, suffix)).unwrap();
+        }
+        let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+        lib.sync_reader_info("a", &ReaderInfo { current_page: 7, .. Default::default() });
+        lib.flush();
+        assert!(Library::new(&home, LibraryMode::Database).unwrap().state_lost("a"));
+        for suffix in [".tmp", ".new"] {
+            fs::remove_dir(state_file(&home, suffix)).unwrap();
+        }
+        lib.flush();
+        assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), "{");
+        assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), Some(7));
     }
 
     /// The reading goes on being saved, the unread file kept aside.
