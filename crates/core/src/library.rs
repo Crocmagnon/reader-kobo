@@ -50,6 +50,12 @@ fn recover_reading_state(new: &Path) {
     }
 }
 
+/// Whether the error says the file is no longer there, `NotADirectory` being what remains of a folder
+/// replaced by a file. Anything else may hide a book still on the disk.
+fn is_gone(e: &IoError) -> bool {
+    matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
+}
+
 pub struct Library {
     pub home: PathBuf,
     pub mode: LibraryMode,
@@ -466,11 +472,11 @@ impl Library {
         self.db.retain(|fp, info| {
             let path = home.join(&info.file.path);
             // A book that can't be examined is not a removed one: its state would go with it.
-            if path.try_exists().unwrap_or(true) {
-                true
-            } else {
+            if path.metadata().is_err_and(|e| is_gone(&e)) {
                 println!("Remove entry: {}, {}.", fp, info.file.path.display());
                 false
+            } else {
+                true
             }
         });
 
@@ -895,7 +901,7 @@ impl Library {
             });
             match fp {
                 Ok(fp) => fps.extend(fp),
-                Err(e) if e.kind() == ErrorKind::NotFound => (),
+                Err(e) if is_gone(&e) => (),
                 // Without the fingerprint of a book still there, its state would look orphaned.
                 Err(e) => {
                     eprintln!("Can't clean up: {e}.");
@@ -1675,6 +1681,27 @@ mod tests {
             assert!(!lib.thumbnail_preview("gone.epub").exists());
             assert!(lib.db.is_empty() && lib.reading_states.is_empty());
             assert!(lib.modified_reading_states.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_book_whose_folder_became_a_file_is_removed_with_its_state() {
+        for mode in [LibraryMode::Database, LibraryMode::Filesystem] {
+            let home = TempDir::new("lib-replaced");
+            fs::create_dir(home.join("sub")).unwrap();
+            fs::write(home.join("sub/a.epub"), "book").unwrap();
+            let mut lib = Library::new(&home, mode).unwrap();
+            lib.add_document(info("sub/a.epub"));
+            lib.sync_reader_info("sub/a.epub", &ReaderInfo::default());
+            lib.flush();
+
+            fs::remove_dir_all(home.join("sub")).unwrap();
+            fs::write(home.join("sub"), "not a folder").unwrap();
+            lib.import(&ImportSettings::default());
+            lib.clean_up();
+
+            assert!(lib.db.is_empty());
+            assert_eq!(fs::read_dir(home.join(READING_STATES_DIRNAME)).unwrap().count(), 0);
         }
     }
 
