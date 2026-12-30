@@ -1,7 +1,7 @@
 # Découper l'écran de lecture : plan
 
-État : validé par Gabriel le 2026-12-30. Issue : #213. Mesures sur `f6cb68f` (`feat/trois-kobo`), après les
-suppressions du hard fork.
+État : validé par Gabriel le 2026-12-30. Issue : #213. Mesures sur `289ca18`, après les suppressions
+du hard fork et avant le remplacement de MuPDF (#212) : à refaire au début de la première PR.
 
 > [!TIP]
 > Deux PR sur l'écran de lecture, puis s'arrêter. La boucle principale reste entière
@@ -69,14 +69,21 @@ Les tests de la boucle principale n'attendent rien.
 Dans `crates/plato/tests/main_loop.rs`, sans changer le code de la boucle. Chaque test est montré en échec quand on
 casse la ligne qu'il protège. Aucun essai sur liseuse : rien de ce qui est installé ne change.
 
-- [ ] Câble d'un ordinateur : la question « Share storage via USB? » s'affiche ; avec `auto-share`, le partage
-  part sans question ; sur la liseuse en veille, elle se réveille.
+- [ ] Câble d'un ordinateur, étui ouvert : la question « Share storage via USB? » s'affiche ; avec `auto-share`, le
+  partage part sans question ; sur la liseuse en veille, elle se réveille. Étui fermé : ni question ni réveil.
 - [ ] Chargeur : pas de question, et la liseuse en veille y reste.
-- [ ] Débranchement pendant une veille retenue par la charge : elle s'endort au lieu de se réveiller.
+- [ ] Débranchement pendant une veille retenue par la charge : elle s'endort au lieu de se réveiller. Veille non
+  retenue, étui ouvert : elle se réveille.
 - [ ] Partage accepté dans un livre : écran de partage affiché, page enregistrée, sortie `Share`.
 - [ ] Bouton d'extinction tenu dans un livre : page enregistrée, écran d'extinction affiché en entier, sortie
   `PowerOff`.
 - [ ] `CLAUDE.md` et l'ADR du 2026-12-28 : retirer de la liste des essais ce que ces tests couvrent, et cela seulement.
+
+Deux pièges du banc :
+- le partage exige la variable d'environnement `PLATO_USB_SUPERVISOR`, commune à tout le processus : la retirer
+  après chaque test ;
+- aucune étape du scénario ne voit l'écran de partage ni celui d'extinction, la boucle sort avant : les observer par
+  les mises à jour de l'écran (`run_on`).
 
 ### [ ] 1. Déplacer les fonctions dans cinq fichiers
 
@@ -99,6 +106,8 @@ restent dans la table. Risque : faible ; le piège est un `return` ou une condit
   arrière, ajuster une sélection des deux côtés, et les saisies de « aller à la page » (`12`, `+2`, `-2`,
   `50%`, `(`, `)`, `'nom`). Ils vérifient la sélection, les zones redessinées et la page, passent sur l'ancien
   code, et ne changent plus ensuite. Partir de `crates/core/tests/book_turns.rs`, qui ouvre un vrai EPUB.
+  `Reader::selection` est privé : l'observer par le surlignage enregistré, sans changer de visibilité, et garder la file
+  de rendu, que `send` y jette.
 - [ ] Un commit par cas ; même script, qui compare le corps du cas à celui de la méthode.
 - [ ] `mise run lint`, `mise run test`, scénarios en CI.
 - [ ] Essai sur liseuse (ci-dessous), qui vaut pour les deux PR.
@@ -108,7 +117,7 @@ Pas de comparaison d'images de l'émulateur avant et après : le script prouve d
 
 ### [ ] Fin
 
-- [ ] Titre de l'issue corrigé (« Découper l'écran de lecture »), puis issue fermée.
+- [ ] Issue fermée.
 
 ## Essai sur liseuse
 

@@ -18,4 +18,4 @@ Seul l'écran de lecture est découpé (`docs/plans/2026-12-30-decoupage-lecteur
 ## Consequences
 
 - `run` reste une fonction de plus de 1 000 lignes.
-- Après ces tests, il reste à essayer sur liseuse le matériel lui-même et les scripts de partage USB.
+- Pour le câble et l'extinction, il reste à essayer sur liseuse le matériel lui-même, les scripts de partage USB et les cas que ces tests ne couvrent pas. Les autres cas de la boucle listés dans `CLAUDE.md` (horloge de réveil, gestes à deux doigts, sens des boutons, retour du tramage et de l'inversion) ne changent pas.
