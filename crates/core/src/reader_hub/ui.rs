@@ -776,9 +776,7 @@ mod tests {
     #[test]
     fn a_book_put_back_with_a_lost_state_is_told_to_the_worker_at_once() {
         let dir = crate::reader_hub::test_support::TempDir::new("put-back-lost");
-        let mut manifest = crate::reader_hub::test_support::manifest();
-        // reader-hub has a state to give back.
-        manifest.documents[0].state.status = "reading".into();
+        let manifest = crate::reader_hub::test_support::manifest();
         let info = plato::info_from_manifest_document(&manifest.documents[0]);
         fs::write(dir.join(&info.file.path), "book").unwrap();
         let mut library = Library::new(&*dir, LibraryMode::Database).unwrap();

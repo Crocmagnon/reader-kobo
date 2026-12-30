@@ -10,7 +10,7 @@ use super::domain::file_name;
 use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, record_local, record_save};
 use super::domain::types::{
-    Batch, Candidate, Choice, ClientState, LocalDoc, LocalStatus, NativeDoc, NativePlan, Position,
+    Batch, Candidate, Choice, ClientState, LocalDoc, LocalSnapshot, LocalStatus, NativeDoc, NativePlan, Position,
     Reply, SaveRequest, SyncOutcome, SyncResult, Update,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
@@ -442,9 +442,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     !behind
                 });
                 // A lost state is not an unread. Forgetting what was adopted makes the next
-                // reply a first sight of the document, applied whole.
+                // reply a first sight of the document, applied whole. Unread at reader-hub
+                // there is nothing to take back: only what was recorded here is forgotten.
                 docs.retain(|d| {
-                    if d.lost && self.state.docs.remove(&d.id).is_some() {
+                    let known = self.state.docs.get_mut(&d.id).filter(|_| d.lost);
+                    if let Some(k) = known.filter(|k| k.adopted.as_ref().is_some_and(|a| a.status == "unread")) {
+                        k.local = LocalSnapshot { status: LocalStatus::New, position: None };
+                    } else if d.lost && self.state.docs.remove(&d.id).is_some() {
                         eprintln!("reader-hub: {}: reading state unreadable, taken back from reader-hub", d.id);
                     }
                     !d.lost
@@ -2543,7 +2547,7 @@ mod tests {
             let mut state = r.store.lock().unwrap().clone();
             r.finish();
             let d = state.docs.get_mut("d").unwrap();
-            d.local = crate::reader_hub::domain::types::LocalSnapshot { status: local, position: None };
+            d.local = LocalSnapshot { status: local, position: None };
             d.adopted.as_mut().unwrap().status = status.into();
             let r = rig(&format!("{name}-after"), state, WIFI_WAIT, FakeHub::default());
             fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
@@ -2593,6 +2597,29 @@ mod tests {
         p.read(&pos(0.5));
         let sent = p.sync(&r, m, false);
         assert_eq!(positions(&sent), [Some(position_in(&p.v1, offset_of(&pos(0.5))))]);
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
+    }
+
+    /// The list lost too, the book comes back with the reply: forgetting the adopted unread
+    /// would leave the reading known before, and the book, looking new, would send an unread.
+    #[test]
+    fn an_unread_at_the_hub_is_not_sent_back_after_a_lost_list_and_state() {
+        let (r, mut p) = Plato::rig("lost-list-unread", FakeHub::default());
+        let mut unread = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+        unread.documents[0].state.status = "unread".into();
+        p.lib.flush();
+        fs::write(p.state_file(), "{").unwrap();
+        fs::write(p.lib.home.join(METADATA_FILENAME), "{").unwrap();
+        p.restart();
+        assert!(p.sync(&r, unread, false).updates.is_empty());
+        p.lib.flush();
+        // Another e-reader reads it.
+        let read = listed(&p.v1, 4, "other", position_in(&p.v1, offset_of(&pos(0.5))));
+        for _ in 0..2 {
+            let sent = p.sync(&r, read.clone(), false);
+            assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+            p.lib.flush();
+        }
         assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
     }
 
