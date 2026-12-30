@@ -1,4 +1,5 @@
 use std::fs::{self, File};
+use std::io;
 use std::sync::Mutex;
 use std::str::FromStr;
 use std::time::{SystemTime, Duration};
@@ -577,6 +578,20 @@ impl Library {
         }
     }
 
+    /// An unread state may hold what nothing else does: it is set aside, not erased.
+    fn erase_reading_state(&mut self, fp: Fp) -> io::Result<()> {
+        let path = self.reading_state_path(fp);
+        if path.exists() {
+            if self.unread_states.contains(&fp) {
+                set_aside(&path)?;
+            } else {
+                fs::remove_file(path)?;
+            }
+        }
+        self.unread_states.remove(&fp);
+        Ok(())
+    }
+
     /// Whether the book at `path` looks new only because its reading state can't be read.
     pub fn state_lost<P: AsRef<Path>>(&self, path: P) -> bool {
         self.paths.get(path.as_ref()).is_some_and(|fp| {
@@ -647,10 +662,7 @@ impl Library {
             }
         }
 
-        let rsp = self.reading_state_path(fp);
-        if rsp.exists() {
-            fs::remove_file(rsp)?;
-        }
+        self.erase_reading_state(fp)?;
 
         let tpp = self.thumbnail_preview_path(fp);
         if tpp.exists() {
@@ -667,7 +679,6 @@ impl Library {
         }
 
         self.modified_reading_states.remove(&fp);
-        self.unread_states.remove(&fp);
 
         Ok(())
     }
@@ -955,8 +966,7 @@ impl Library {
                     if let Some(info) = self.db.get_mut(&fp) {
                         info.reader = None;
                     }
-                    fs::remove_file(self.reading_state_path(fp)).ok();
-                    self.unread_states.remove(&fp);
+                    self.erase_reading_state(fp).ok();
                     self.modified_reading_states.remove(&fp);
                 },
                 SimpleStatus::Reading | SimpleStatus::Finished => {
@@ -972,8 +982,7 @@ impl Library {
             match status {
                 SimpleStatus::New => {
                     self.reading_states.remove(&fp);
-                    fs::remove_file(self.reading_state_path(fp)).ok();
-                    self.unread_states.remove(&fp);
+                    self.erase_reading_state(fp).ok();
                     self.modified_reading_states.remove(&fp);
                 },
                 SimpleStatus::Reading | SimpleStatus::Finished => {
@@ -1440,6 +1449,26 @@ mod tests {
         lib.flush();
         assert_eq!(fs::read_to_string(state_file(&home, ".bad")).unwrap(), "{");
         assert_eq!(page_of(&Library::new(&home, LibraryMode::Database).unwrap()), Some(7));
+    }
+
+    #[test]
+    fn an_erased_unreadable_state_is_kept_aside() {
+        for remove in [false, true] {
+            let (home, mut lib) = library("state-erased-kept", &["a"]);
+            lib.has_db_changed = true;
+            lib.flush();
+            fs::write(state_file(&home, ""), "{").unwrap();
+            let mut lib = Library::new(&home, LibraryMode::Database).unwrap();
+            if remove {
+                lib.remove("a").unwrap();
+            } else {
+                lib.set_status("a", SimpleStatus::New);
+                assert!(!lib.state_lost("a"));
+            }
+            assert!(!state_file(&home, "").exists(), "removed: {remove}");
+            let kept = fs::read_to_string(state_file(&home, ".bad")).ok();
+            assert_eq!(kept.as_deref(), Some("{"), "removed: {remove}");
+        }
     }
 
     /// The reading goes on being saved, the unread file kept aside.
