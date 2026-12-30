@@ -49,6 +49,10 @@ pub fn book_margin_px(margin_width: i32, dpi: u16) -> i32 {
 }
 const DEFAULT_HEIGHT: u32 = 1872;
 const HYPHENATION_CACHE_LIMIT: usize = 4096;
+// Each spanned column takes memory, and columns much thinner than this hold no text.
+const MAX_COLSPAN: usize = 100;
+// Far off any page. A dotted or dashed border is one command per dash along its whole length.
+const MAX_BOX_EXTENT: i32 = 16_384;
 
 // Promote explicitly block-styled inline elements into the block layout path.
 // Anonymous wrappers retain mixed inline runs around those blocks.
@@ -534,7 +538,7 @@ impl Engine {
 
                         let colspan = child.attribute("colspan")
                                            .and_then(|v| v.parse().ok())
-                                           .unwrap_or(1).max(1)
+                                           .unwrap_or(1).clamp(1, MAX_COLSPAN)
                                            .min(draw_state.column_widths.len()-index);
                         let column_width = draw_state.column_widths[index..index+colspan]
                                                      .iter().sum::<i32>();
@@ -810,7 +814,7 @@ impl Engine {
             for child in node.children().filter(|c| c.is_element()) {
                 let colspan = child.attribute("colspan")
                                    .and_then(|v| v.parse().ok())
-                                   .unwrap_or(1).max(1);
+                                   .unwrap_or(1).clamp(1, MAX_COLSPAN);
                 let mut display_list = vec![Vec::new()];
                 let artifact = self.build_display_list(child, parent_style, loop_context, stylesheet, root_data, resource_fetcher, draw_state, &mut display_list);
                 let horiz_padding = artifact.sibling_style.padding.left +
@@ -1800,7 +1804,7 @@ impl Engine {
                     }
                 }
             }
-            let start_command_index = page.len();
+            let mut start_command_index = page.len();
 
             for i in last_index..index {
                 match items[i] {
@@ -1933,6 +1937,7 @@ impl Engine {
                                             pt.y = next_baseline - element.height - element.vertical_align;
                                             position.y = next_baseline;
                                             page = start_commands;
+                                            start_command_index = 0;
                                         } else {
                                             for dc in &mut page[start_command_index..] {
                                                 if let Some(pt) = dc.position_mut() {
@@ -2447,6 +2452,8 @@ fn default_fonts(directory: &Path) -> Result<Fonts, Error> {
 // Paint backgrounds before contents; fragmented boxes keep their side borders.
 fn box_commands(style: &StyleData, rect: Rectangle, offset: usize, first: bool, last: bool) -> Vec<DrawCommand> {
     let mut commands = Vec::new();
+    let clamp = |v: i32| v.clamp(-MAX_BOX_EXTENT, MAX_BOX_EXTENT);
+    let rect = rect![clamp(rect.min.x), clamp(rect.min.y), clamp(rect.max.x), clamp(rect.max.y)];
     if rect.max.x <= rect.min.x || rect.max.y <= rect.min.y { return commands; }
     let mut fill = |rect: Rectangle, color| {
         commands.push(DrawCommand::Background(BackgroundCommand { offset, position: rect.min, rect, color }));
@@ -2565,6 +2572,40 @@ mod tests {
         let markup = note_call_markup().replace(r#"<a epub:type="noteref" href="n.xhtml#1">"#, r#"<a class="apnb" epub:type="noteref" href="n.xhtml#1">"#);
         let styled = note_call_sizes_and_baselines(&book_css, &markup);
         assert_eq!(styled["1"], plain["1"], "{styled:?} {plain:?}");
+    }
+
+    fn render(engine: &mut Engine, pages: &[Page]) {
+        for page in pages {
+            engine.render_page(page, 1.0, 1, &mut TestImages).unwrap();
+        }
+    }
+
+    #[test]
+    fn oversized_fonts_are_bounded() {
+        // Past what FreeType accepts, at this resolution.
+        for css in ["p { font-size: 100000px }", "html { font-size: 100000000em }",
+                    "span { font-size: 100000px }", "p::first-letter { font-size: 100000px }"] {
+            let (mut engine, pages) = layout("<html><body><p>A <span>b</span></p></body></html>", css, 200, 0);
+            assert!(texts(&pages).iter().all(|text| text.font_size <= 500 * 64), "{css}");
+            render(&mut engine, &pages);
+        }
+    }
+
+    #[test]
+    fn a_cell_spanning_an_absurd_number_of_columns_is_laid_out() {
+        let (_, pages) = layout(r#"<table><tr><td colspan="1000000000000">a</td><td>b</td></tr></table>"#, "", 200, 0);
+        assert!(texts(&pages).iter().any(|text| text.text == "a"));
+        assert!(texts(&pages).iter().any(|text| text.text == "b"));
+    }
+
+    #[test]
+    fn oversized_boxes_neither_exhaust_memory_nor_stall_the_rendering() {
+        for css in ["p { width: 300000000px; border-top: 1px dotted black }",
+                    "p { border: 300000000px solid black; background-color: red }"] {
+            let (mut engine, pages) = layout("<p>a</p>", css, 200, 0);
+            assert!(pages.iter().map(Vec::len).sum::<usize>() < 100_000, "{css}");
+            render(&mut engine, &pages);
+        }
     }
 
     #[test]

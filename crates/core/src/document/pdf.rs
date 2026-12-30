@@ -486,6 +486,11 @@ impl<'a> PdfPage<'a> {
 
             let width = (*pixmap).w as u32;
             let height = (*pixmap).h as u32;
+            // An image scaled to nothing has no samples to read.
+            if (*pixmap).samples.is_null() {
+                fz_drop_pixmap(self.ctx.0, pixmap);
+                return None;
+            }
             let len = color_samples * (width * height) as usize;
             let pixmap_data = slice::from_raw_parts((*pixmap).samples, len);
             let mut data = Vec::new();
@@ -518,7 +523,7 @@ impl<'a> PdfPage<'a> {
 
     pub fn dims(&self) -> (f32, f32) {
         unsafe {
-            let bounds = fz_bound_page(self.ctx.0, self.page);
+            let bounds = mp_bound_page(self.ctx.0, self.page);
             ((bounds.x1 - bounds.x0) as f32, (bounds.y1 - bounds.y0) as f32)
         }
     }

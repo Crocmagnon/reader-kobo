@@ -405,7 +405,8 @@ impl<'a> CssParser<'a> {
             }
         }
 
-        if supported {
+        // A stylesheet cut inside a selector leaves it without any part to match.
+        if supported && !s.simple_selectors.is_empty() {
             selectors.push(s);
         }
 

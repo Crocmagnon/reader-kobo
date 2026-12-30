@@ -297,4 +297,15 @@ mod tests {
                                                 ("c".to_string(), "7".to_string())].iter().cloned().collect());
         assert_eq!(specified_values(n2, &css), [("b".to_string(), "5".to_string())].iter().cloned().collect());
     }
+
+    #[test]
+    fn stylesheet_cut_inside_a_selector_is_ignored_from_there() {
+        let xml = XmlParser::new("<div><p/></div>").parse();
+        let p = xml.root().first_child().unwrap().first_child().unwrap();
+        for cut in ["p", "div p", "h1, ", "h1,\n  /* trunc", "p::first-letter"] {
+            let css = CssParser::new(&format!("p {{ color: red }} {cut}")).parse();
+            assert_eq!(specified_values(p, &css)["color"], "red", "{cut:?}");
+            super::first_letter_values(p, &css);
+        }
+    }
 }

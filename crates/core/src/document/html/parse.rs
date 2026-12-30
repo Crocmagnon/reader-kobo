@@ -9,6 +9,8 @@ use crate::unit::pt_to_px;
 use crate::unit::{POINTS_PER_INCH, PICAS_PER_INCH, MILLIMETERS_PER_INCH, CENTIMETERS_PER_INCH};
 
 const SIZE_FACTOR: f32 = 1.26;
+// In points, taller than any screen: FreeType refuses far larger sizes and shaping then segfaults.
+const MAX_FONT_SIZE: f32 = 500.0;
 const ABSOLUTE_SIZE_KEYWORDS: [&str; 7] = ["xx-small", "x-small", "small", "medium", "large", "x-large", "xx-large"];
 const RELATIVE_SIZE_KEYWORDS: [&str; 2] = ["smaller", "larger"];
 
@@ -52,7 +54,7 @@ pub fn parse_font_size(value: &str, em: f32, rem: f32) -> Option<f32> {
     } else {
         length_in_points(&value, em, rem)
     };
-    size.filter(|v| v.is_finite() && *v > 0.0)
+    size.filter(|v| v.is_finite() && *v > 0.0).map(|v| v.min(MAX_FONT_SIZE))
 }
 
 pub fn parse_inline_material(value: &str, em: f32, rem: f32, dpi: u16) -> Vec<InlineMaterial> {
