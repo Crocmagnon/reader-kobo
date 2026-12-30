@@ -104,6 +104,15 @@ fn images_among_the_words_of_a_long_paragraph_are_all_shown() {
     }
 }
 
+/// A tag never closed makes the tree deeper at each use, far beyond the limit.
+#[test]
+fn unclosed_images_are_all_shown() {
+    for newline in ["", "\n"] {
+        let paragraphs = format!(r#"<p>Text</p>{newline}<p><img src="i.svg"></p>{newline}"#).repeat(300);
+        assert_eq!(shown_images(&format!("<html><body>{paragraphs}</body></html>"), 60), 300, "{newline:?}");
+    }
+}
+
 #[test]
 fn a_broken_svg_image_is_left_out() {
     let chapter = r#"<html><body><p>before <img src="i.svg"/> after</p></body></html>"#;

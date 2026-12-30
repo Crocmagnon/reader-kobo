@@ -76,7 +76,8 @@ impl<'a> XmlParser<'a> {
     }
 
     /// Appends the element to `parent_id`. When its content follows, returns where it goes: in
-    /// the element, or still in `parent_id` if `nest` is false, the element being left out.
+    /// the element, or still in `parent_id` if `nest` is false, the element then being left out
+    /// unless it shows something by itself.
     fn parse_element(&mut self, tree: &mut XmlTree, parent_id: NodeId, nest: bool) -> Option<NodeId> {
         let offset = self.offset;
         self.advance_while(|&c| c != '>' && c != '/' && !c.is_xml_whitespace());
@@ -96,6 +97,16 @@ impl<'a> XmlParser<'a> {
                     tree.get_mut(parent_id)
                         .append(element(name, offset - 1, attributes))
                 } else {
+                    let local_name = name.rsplit(':').next().unwrap_or(name);
+                    if matches!(local_name, "img" | "br" | "hr") {
+                        tree.get_mut(parent_id)
+                            .append(element(name, offset - 1, attributes));
+                    }
+                    // Without a place to break the line, images in a row would not be laid out.
+                    if local_name == "img" {
+                        tree.get_mut(parent_id)
+                            .append(whitespace(" ", offset - 1));
+                    }
                     parent_id
                 })
             },
