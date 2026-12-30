@@ -252,7 +252,6 @@ mod tests {
     use crate::reader_hub::test_support::TempDir;
     use crate::view::intermission::tests::context;
     use crate::view::reader::bottom_bar::BottomBar;
-    use crate::view::reader::tool_bar::ToolBar;
 
     #[test]
     fn the_back_button_leads_to_the_page_the_drag_left() {
@@ -285,52 +284,32 @@ mod tests {
             has_next_page: true,
         };
         let below = rect![0, 100, 1000, 300];
-        let bars: [Box<dyn View>; 2] = [
-            Box::new(BottomBar::new(
-                below,
-                4,
-                100,
-                String::new(),
-                None,
-                &neighbors,
-                false,
-            )),
-            Box::new(ToolBar::new(below, None)),
-        ];
-        for mut bar in bars {
-            let mut scrubber = Scrubber::new(rect![0, 0, 1000, 100], 4, 100, false, true);
-            let mut bus = Bus::new();
-            for (status, y) in [(FingerStatus::Down, 50), (FingerStatus::Up, 150)] {
-                let event = Event::Device(DeviceEvent::Finger {
-                    id: 0,
-                    status,
-                    position: pt!(400, y),
-                    time: 0.0,
-                });
-                // As the reader does: the bar, added after the slider, is asked first.
-                let mut rq = RenderQueue::new();
-                if !crate::view::handle_event(
-                    bar.as_mut(),
+        let mut bar = BottomBar::new(below, 4, 100, String::new(), None, &neighbors, false);
+        let mut scrubber = Scrubber::new(rect![0, 0, 1000, 100], 4, 100, false, true);
+        let mut bus = Bus::new();
+        for (status, y) in [(FingerStatus::Down, 50), (FingerStatus::Up, 150)] {
+            let event = Event::Device(DeviceEvent::Finger {
+                id: 0,
+                status,
+                position: pt!(400, y),
+                time: 0.0,
+            });
+            // As the reader does: the bar, added after the slider, is asked first.
+            let mut rq = RenderQueue::new();
+            if !crate::view::handle_event(&mut bar, &event, &hub, &mut bus, &mut rq, &mut context) {
+                crate::view::handle_event(
+                    &mut scrubber,
                     &event,
                     &hub,
                     &mut bus,
                     &mut rq,
                     &mut context,
-                ) {
-                    crate::view::handle_event(
-                        &mut scrubber,
-                        &event,
-                        &hub,
-                        &mut bus,
-                        &mut rq,
-                        &mut context,
-                    );
-                }
+                );
             }
-            assert!(
-                matches!(bus.back(), Some(Event::Slider(_, _, FingerStatus::Up))),
-                "{bus:?}"
-            );
         }
+        assert!(
+            matches!(bus.back(), Some(Event::Slider(_, _, FingerStatus::Up))),
+            "{bus:?}"
+        );
     }
 }

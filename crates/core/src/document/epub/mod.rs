@@ -1922,10 +1922,6 @@ impl Document for EpubDocument {
             .map(|child| decode_entities(&child.text()).into_owned())
     }
 
-    fn is_reflowable(&self) -> bool {
-        true
-    }
-
     fn has_synthetic_page_numbers(&self) -> bool {
         true
     }

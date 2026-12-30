@@ -15,14 +15,12 @@ mod results_label;
 mod scrubber;
 mod sync_line;
 mod toc_view;
-mod tool_bar;
 
 use self::bottom_bar::BottomBar;
 use self::layout_panel::LayoutPanel;
 use self::layout_setting::{LayoutSetting, Stepper};
 use self::results_bar::ResultsBar;
 use self::scrubber::Scrubber;
-use self::tool_bar::ToolBar;
 use super::top_bar::TopBar;
 use crate::color::{BLACK, GRAY03, GRAY10, WHITE};
 use crate::context::Context;
@@ -156,13 +154,11 @@ pub struct Reader {
     // Kept across rotations and panel changes, see `relayout_position`.
     relayout_anchor: Option<RelayoutAnchor>,
     pages_count: usize,
-    view_port: ViewPort,
     contrast: Contrast,
     synthetic: bool,
     page_turns: usize,
     pages_since_save: usize,
     marks_changed: bool,
-    reflowable: bool,
     ephemeral: bool,
     finished: bool,
     progress_bar: ProgressBarSettings,
@@ -182,17 +178,6 @@ pub struct Reader {
     prefetch_generation: Id,
     ignore_document_css: bool,
     margin_applied: bool,
-}
-
-#[derive(Debug)]
-struct ViewPort {
-    margin_width: i32,
-}
-
-impl Default for ViewPort {
-    fn default() -> Self {
-        ViewPort { margin_width: 0 }
-    }
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
@@ -268,11 +253,9 @@ impl Default for Contrast {
     }
 }
 
-fn scaling_factor(rect: &Rectangle, screen_margin_width: i32, dims: (f32, f32)) -> f32 {
+fn scaling_factor(rect: &Rectangle, dims: (f32, f32)) -> f32 {
     let (page_width, page_height) = dims;
-    let surface_width = (rect.width() as i32 - 2 * screen_margin_width) as f32;
-    let surface_height = (rect.height() as i32 - 2 * screen_margin_width) as f32;
-    (surface_width / page_width).min(surface_height / page_height)
+    (rect.width() as f32 / page_width).min(rect.height() as f32 / page_height)
 }
 
 impl Reader {
@@ -301,7 +284,6 @@ impl Reader {
         self.children.iter().all(|child| {
             child.is::<TopBar>()
                 || child.is::<BottomBar>()
-                || child.is::<ToolBar>()
                 || child.is::<Scrubber>()
                 || child.is::<ResultsBar>()
                 || child.is::<SearchBar>()
@@ -369,7 +351,6 @@ impl Reader {
             doc.set_font_weight(settings.reader.font_weight);
 
             let synthetic = doc.has_synthetic_page_numbers();
-            let reflowable = doc.is_reflowable();
 
             let mut progress_bar = settings.reader.progress_bar.clone();
             progress_bar.enabled = info
@@ -423,7 +404,6 @@ impl Reader {
                 doc.set_ignore_document_css(true);
             }
 
-            let mut view_port = ViewPort::default();
             let mut contrast = Contrast::default();
             let pages_count = doc.pages_count();
             let current_page;
@@ -439,7 +419,7 @@ impl Reader {
                 }
 
                 // Without synthetic page numbers, a location is a page of the layout it was saved in.
-                if reflowable && !synthetic {
+                if !synthetic {
                     r.current_page = scaled_page(r.current_page, r.pages_count, pages_count);
                     r.pages_count = pages_count;
                 }
@@ -455,13 +435,6 @@ impl Reader {
                 current_page = doc
                     .resolve_location(Location::Exact(r.current_page))
                     .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
-
-                if !doc.is_reflowable() {
-                    view_port.margin_width = mm_to_px(
-                        r.screen_margin_width.unwrap_or(0) as f32,
-                        CURRENT_DEVICE.dpi,
-                    ) as i32;
-                }
 
                 if let Some(exponent) = r.contrast_exponent {
                     contrast.exponent = exponent;
@@ -510,14 +483,12 @@ impl Reader {
                 exact_position,
                 relayout_anchor: None,
                 pages_count,
-                view_port,
                 synthetic,
                 page_turns: 0,
                 pages_since_save: 0,
                 marks_changed: false,
                 contrast,
                 ephemeral: false,
-                reflowable,
                 finished: false,
                 progress_bar,
                 loading_indicator_shown: Cell::new(false),
@@ -611,14 +582,12 @@ impl Reader {
             exact_position: current_page,
             relayout_anchor: None,
             pages_count,
-            view_port: ViewPort::default(),
             synthetic: true,
             page_turns: 0,
             pages_since_save: 0,
             marks_changed: false,
             contrast: Contrast::default(),
             ephemeral: true,
-            reflowable: true,
             finished: false,
             progress_bar,
             loading_indicator_shown: Cell::new(false),
@@ -650,8 +619,7 @@ impl Reader {
 
         let mut doc = self.doc.lock().unwrap();
         let dims = doc.dims(location).unwrap_or((3.0, 4.0));
-        let screen_margin_width = self.view_port.margin_width;
-        let scale = scaling_factor(&self.rect, screen_margin_width, dims);
+        let scale = scaling_factor(&self.rect, dims);
         if let Some((pixmap, _)) = doc.pixmap(
             Location::Exact(location),
             scale,
@@ -1328,24 +1296,6 @@ impl Reader {
         }
     }
 
-    fn update_tool_bar(&mut self, rq: &mut RenderQueue) {
-        if let Some(index) = locate::<ToolBar>(self) {
-            let tool_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<ToolBar>()
-                .unwrap();
-            tool_bar.update_contrast_exponent_slider(self.contrast.exponent, rq);
-            tool_bar.update_contrast_gray_slider(self.contrast.gray, rq);
-            let margin_width = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| r.screen_margin_width)
-                .unwrap_or(0);
-            tool_bar.update_margin_width(margin_width, rq);
-        }
-    }
-
     fn update_results_bar(&mut self, rq: &mut RenderQueue) {
         if self.search.is_none() {
             return;
@@ -1502,13 +1452,12 @@ impl Reader {
 
         self.chunks.clear();
         let location = self.current_page;
-        let smw = self.view_port.margin_width;
 
         self.load_pixmap(location);
         self.load_text(location);
         let Resource { frame, scale, .. } = self.cache[&location];
-        let dx = smw + ((self.rect.width() - frame.width()) as i32 - 2 * smw) / 2;
-        let dy = smw + ((self.rect.height() - frame.height()) as i32 - 2 * smw) / 2;
+        let dx = (self.rect.width() - frame.width()) as i32 / 2;
+        let dy = (self.rect.height() - frame.height()) as i32 / 2;
         self.chunks.push(RenderChunk {
             frame,
             location,
@@ -1899,15 +1848,6 @@ impl Reader {
         }
     }
 
-    fn remove_tool_bar(&mut self, rq: &mut RenderQueue) {
-        if let Some(index) = locate::<ToolBar>(self) {
-            let mut rect = *self.child(index).rect();
-            rect.absorb(self.child(index + 1).rect());
-            self.children.drain(index..=index + 1);
-            rq.add(RenderData::uncover(rect));
-        }
-    }
-
     fn toggle_results_bar(&mut self, enable: bool, rq: &mut RenderQueue, _context: &mut Context) {
         if let Some(index) = locate::<ResultsBar>(self) {
             if enable {
@@ -1986,7 +1926,6 @@ impl Reader {
                 return;
             }
 
-            self.remove_tool_bar(rq);
             self.remove_scrubber(rq);
             // The search bar takes its place and that of its separator, to the pixel.
             if let Some(index) = locate::<SyncLine>(self) {
@@ -2084,7 +2023,7 @@ impl Reader {
                 // overlap wait for each other.
                 let sliders = self.children[top_index..=bottom_index]
                     .iter()
-                    .filter(|child| child.is::<Scrubber>() || child.is::<ToolBar>())
+                    .filter(|child| child.is::<Scrubber>())
                     .map(|child| *child.rect())
                     .reduce(|mut all, rect| {
                         all.absorb(&rect);
@@ -2112,10 +2051,7 @@ impl Reader {
             let dpi = CURRENT_DEVICE.dpi;
             let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
             let (small_thickness, big_thickness) = halves(thickness);
-            let (small_height, big_height) = (
-                scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32,
-                scale_by_dpi(BIG_BAR_HEIGHT, dpi) as i32,
-            );
+            let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
 
             let mut doc = self.doc.lock().unwrap();
             let mut index = 0;
@@ -2214,49 +2150,6 @@ impl Reader {
                         .insert(index, Box::new(search_bar) as Box<dyn View>);
                     index += 1;
                 }
-            } else if !self.reflowable {
-                let med_height = (small_height + big_height) / 2;
-                let mut y_top =
-                    self.rect.max.y - (med_height + small_height) as i32 - big_thickness;
-                let scrubber = Scrubber::new(
-                    rect![
-                        self.rect.min.x,
-                        y_top,
-                        self.rect.max.x,
-                        y_top + med_height as i32
-                    ],
-                    self.current_page,
-                    self.pages_count,
-                    self.synthetic,
-                    false,
-                );
-                self.children
-                    .insert(index, Box::new(scrubber) as Box<dyn View>);
-                index += 1;
-
-                let tb_height = 2 * med_height;
-                y_top -= tb_height as i32;
-                let tool_bar = ToolBar::new(
-                    rect![self.rect.min.x, y_top, self.rect.max.x, y_top + tb_height],
-                    self.info.reader.as_ref(),
-                );
-                self.children
-                    .insert(index, Box::new(tool_bar) as Box<dyn View>);
-                index += 1;
-
-                y_top -= big_thickness + small_thickness;
-                let separator = Filler::new(
-                    rect![
-                        self.rect.min.x,
-                        y_top,
-                        self.rect.max.x,
-                        y_top + small_thickness + big_thickness
-                    ],
-                    BLACK,
-                );
-                self.children
-                    .insert(index, Box::new(separator) as Box<dyn View>);
-                index += 1;
             }
 
             let separator = Filler::new(
@@ -2324,11 +2217,7 @@ impl Reader {
                     self.synthetic,
                 )
                 .search_mode(self.search.is_some());
-                if self.reflowable {
-                    bar.for_book(!self.ephemeral)
-                } else {
-                    bar
-                }
+                bar.for_book(!self.ephemeral)
             };
             self.children
                 .insert(index, Box::new(bottom_bar) as Box<dyn View>);
@@ -2477,11 +2366,10 @@ impl Reader {
 
     fn remove_scrubber(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate::<Scrubber>(self) {
-            // A book's slider comes with its own separator.
-            let end = if self.reflowable { index + 1 } else { index };
+            // The slider comes with its own separator.
             let mut rect = *self.child(index).rect();
-            rect.absorb(self.child(end).rect());
-            self.children.drain(index..=end);
+            rect.absorb(self.child(index + 1).rect());
+            self.children.drain(index..=index + 1);
             rq.add(RenderData::uncover(rect));
         }
     }
@@ -2514,7 +2402,6 @@ impl Reader {
                 return;
             }
 
-            self.remove_tool_bar(rq);
             self.remove_scrubber(rq);
             let go_to_page = NamedInput::new(text.to_string(), id, input_id, 4, context);
             rq.add(RenderData::new(
@@ -3025,156 +2912,6 @@ impl Reader {
         }
     }
 
-    fn toggle_contrast_exponent_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::ContrastExponentMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let entries = (0..=8)
-                .map(|x| {
-                    let e = 1.0 + x as f32 / 2.0;
-                    EntryKind::RadioButton(
-                        format!("{:.1}", e),
-                        EntryId::SetContrastExponent(x),
-                        (e - self.contrast.exponent).abs() < f32::EPSILON,
-                    )
-                })
-                .collect();
-            let contrast_exponent_menu = Menu::new(
-                rect,
-                ViewId::ContrastExponentMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                contrast_exponent_menu.id(),
-                *contrast_exponent_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(contrast_exponent_menu) as Box<dyn View>);
-        }
-    }
-
-    fn toggle_contrast_gray_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::ContrastGrayMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let entries = (1..=6)
-                .map(|x| {
-                    let g = ((1 << 8) - (1 << (8 - x))) as f32;
-                    EntryKind::RadioButton(
-                        format!("{:.1}", g),
-                        EntryId::SetContrastGray(x),
-                        (g - self.contrast.gray).abs() < f32::EPSILON,
-                    )
-                })
-                .collect();
-            let contrast_gray_menu = Menu::new(
-                rect,
-                ViewId::ContrastGrayMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                contrast_gray_menu.id(),
-                *contrast_gray_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(contrast_gray_menu) as Box<dyn View>);
-        }
-    }
-
-    fn toggle_margin_width_menu(
-        &mut self,
-        rect: Rectangle,
-        enable: Option<bool>,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(index) = locate_by_id(self, ViewId::MarginWidthMenu) {
-            if let Some(true) = enable {
-                return;
-            }
-
-            rq.add(RenderData::uncover(*self.child(index).rect()));
-            self.children.remove(index);
-        } else {
-            if let Some(false) = enable {
-                return;
-            }
-
-            let screen_margin_width = self
-                .info
-                .reader
-                .as_ref()
-                .and_then(|r| r.screen_margin_width);
-            let min_margin_width = context.settings.reader.min_margin_width;
-            let max_margin_width = context.settings.reader.max_margin_width;
-            let mut entries: Vec<EntryKind> = (min_margin_width..=max_margin_width)
-                .map(|mw| {
-                    EntryKind::RadioButton(
-                        format!("{}", mw),
-                        EntryId::SetMarginWidth(mw),
-                        screen_margin_width == Some(mw),
-                    )
-                })
-                .collect();
-            entries.push(EntryKind::Separator);
-            entries.push(EntryKind::RadioButton(
-                "Use default (0)".to_string(),
-                EntryId::SetMarginWidth(0),
-                screen_margin_width.is_none(),
-            ));
-            let margin_width_menu = Menu::new(
-                rect,
-                ViewId::MarginWidthMenu,
-                MenuKind::DropDown,
-                entries,
-                context,
-            );
-            rq.add(RenderData::new(
-                margin_width_menu.id(),
-                *margin_width_menu.rect(),
-                UpdateMode::Gui,
-            ));
-            self.children
-                .push(Box::new(margin_width_menu) as Box<dyn View>);
-        }
-    }
-
     fn toggle_page_menu(
         &mut self,
         rect: Rectangle,
@@ -3281,31 +3018,6 @@ impl Reader {
         }
     }
 
-    fn set_margin_width(
-        &mut self,
-        width: i32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if Arc::strong_count(&self.doc) > 1 {
-            return;
-        }
-
-        if let Some(ref mut r) = self.info.reader {
-            r.screen_margin_width = (width != 0).then_some(width);
-        }
-
-        let next_margin_width = mm_to_px(width as f32, CURRENT_DEVICE.dpi) as i32;
-        self.view_port.margin_width = next_margin_width;
-
-        self.text.clear();
-        self.cache.clear();
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq);
-        self.update_bottom_bar(rq);
-    }
-
     fn toggle_bookmark(&mut self, rq: &mut RenderQueue) {
         if let Some(ref mut r) = self.info.reader {
             if !r.bookmarks.insert(self.current_page) {
@@ -3317,36 +3029,6 @@ impl Reader {
         let min = pt!(self.rect.max.x - w, self.rect.min.y);
         let max = pt!(self.rect.max.x, self.rect.min.y + w);
         rq.add(RenderData::new(self.id, rect![min, max], UpdateMode::Gui));
-    }
-
-    fn set_contrast_exponent(
-        &mut self,
-        exponent: f32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(ref mut r) = self.info.reader {
-            r.contrast_exponent = Some(exponent);
-        }
-        self.contrast.exponent = exponent;
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq);
-    }
-
-    fn set_contrast_gray(
-        &mut self,
-        gray: f32,
-        hub: &Hub,
-        rq: &mut RenderQueue,
-        context: &mut Context,
-    ) {
-        if let Some(ref mut r) = self.info.reader {
-            r.contrast_gray = Some(gray);
-        }
-        self.contrast.gray = gray;
-        self.update(Some(UpdateMode::Partial), hub, rq, context);
-        self.update_tool_bar(rq);
     }
 
     fn toggle_inverted(&mut self, rq: &mut RenderQueue, context: &mut Context) {
@@ -3383,8 +3065,6 @@ impl Reader {
             .map_or(usize::MAX, |(entry, _, _)| entry.index);
         let numbers = if self.synthetic {
             Numbers::Locations(Arc::downgrade(&self.doc))
-        } else if self.info.file.kind == "pdf" {
-            Numbers::Pages
         } else {
             Numbers::None
         };
@@ -4702,14 +4382,6 @@ impl Reader {
                 self.toggle_go_to_page(None, ViewId::GoToResultsPage, hub, rq, context);
                 true
             }
-            Event::Slider(SliderId::ContrastExponent, exponent, FingerStatus::Up) => {
-                self.set_contrast_exponent(exponent, hub, rq, context);
-                true
-            }
-            Event::Slider(SliderId::ContrastGray, gray, FingerStatus::Up) => {
-                self.set_contrast_gray(gray, hub, rq, context);
-                true
-            }
             Event::Slider(SliderId::Scrubber, _page, FingerStatus::Down) => {
                 if let Some(index) = locate::<Scrubber>(self) {
                     self.children[index]
@@ -4717,7 +4389,6 @@ impl Reader {
                         .unwrap()
                         .activate(rq);
                 }
-                self.remove_tool_bar(rq);
                 true
             }
             Event::Slider(SliderId::Scrubber, page, FingerStatus::Up) => {
@@ -4767,18 +4438,6 @@ impl Reader {
             }
             Event::ToggleNear(ViewId::TextAlignMenu, rect) => {
                 self.toggle_text_align_menu(rect, None, rq, context);
-                true
-            }
-            Event::ToggleNear(ViewId::MarginWidthMenu, rect) => {
-                self.toggle_margin_width_menu(rect, None, rq, context);
-                true
-            }
-            Event::ToggleNear(ViewId::ContrastExponentMenu, rect) => {
-                self.toggle_contrast_exponent_menu(rect, None, rq, context);
-                true
-            }
-            Event::ToggleNear(ViewId::ContrastGrayMenu, rect) => {
-                self.toggle_contrast_gray_menu(rect, None, rq, context);
                 true
             }
             Event::ToggleNear(ViewId::PageMenu, rect) => {
@@ -5219,20 +4878,6 @@ impl Reader {
                 self.toggle_layout_panel(false, hub, rq, context);
                 true
             }
-            Event::Select(EntryId::SetMarginWidth(width)) => {
-                self.set_margin_width(width, hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::SetContrastExponent(v)) => {
-                let exponent = 1.0 + v as f32 / 2.0;
-                self.set_contrast_exponent(exponent, hub, rq, context);
-                true
-            }
-            Event::Select(EntryId::SetContrastGray(v)) => {
-                let gray = ((1 << 8) - (1 << (8 - v))) as f32;
-                self.set_contrast_gray(gray, hub, rq, context);
-                true
-            }
             Event::Select(EntryId::SetPageName) => {
                 self.toggle_name_page(None, hub, rq, context);
                 true
@@ -5621,7 +5266,7 @@ impl View for Reader {
         let old_rect = self.rect;
         self.rect = rect;
 
-        if self.reflowable {
+        {
             let font_size = context.settings.reader.font_size;
             let mut doc = self.doc.lock().unwrap();
             doc.layout(rect.width(), rect.height(), font_size, CURRENT_DEVICE.dpi);

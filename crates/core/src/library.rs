@@ -1890,6 +1890,7 @@ mod tests {
             r#""scrollMode":"Screen""#.to_string(),
             r#""scrollMode":"Page""#.to_string(),
             r#""pageOffset":{"x":12,"y":340}"#.to_string(),
+            r#""screenMarginWidth":5"#.to_string(),
         ] {
             let dir = TempDir::new("fixed-page-state");
             let path = dir.join("state.json");

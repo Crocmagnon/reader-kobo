@@ -26,7 +26,6 @@ pub mod intermission;
 pub mod key;
 pub mod keyboard;
 pub mod label;
-pub mod labeled_icon;
 pub mod light_gesture;
 pub mod loading;
 pub mod menu;
@@ -591,9 +590,6 @@ pub enum ViewId {
     Frontlight,
     TextAlignMenu,
     FontFamilyMenu,
-    MarginWidthMenu,
-    ContrastExponentMenu,
-    ContrastGrayMenu,
     BookMenu,
     LibraryMenu,
     PageMenu,
@@ -633,8 +629,6 @@ pub enum ViewId {
 pub enum SliderId {
     LightIntensity,
     LightWarmth,
-    ContrastExponent,
-    ContrastGray,
     Scrubber,
 }
 
@@ -643,8 +637,6 @@ impl SliderId {
         match self {
             SliderId::LightIntensity => "Intensity".to_string(),
             SliderId::LightWarmth => "Warmth".to_string(),
-            SliderId::ContrastExponent => "Contrast Exponent".to_string(),
-            SliderId::ContrastGray => "Contrast Gray".to_string(),
             SliderId::Scrubber => "Scrubber".to_string(),
         }
     }
@@ -735,9 +727,6 @@ pub enum EntryId {
     SetButtonScheme(ButtonScheme),
     SetFontFamily(String),
     SetTextAlign(TextAlign),
-    SetMarginWidth(i32),
-    SetContrastExponent(i32),
-    SetContrastGray(i32),
     SetRotationLock(Option<RotationLock>),
     SetSearchTarget(Option<String>),
     SetInputText(ViewId, String),

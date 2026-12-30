@@ -130,8 +130,6 @@ pub struct ReaderInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub margin_width: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub screen_margin_width: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub show_progress_bar: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub book_turns: Option<bool>,
@@ -167,7 +165,6 @@ impl Default for ReaderInfo {
             dithered: false,
             rotation: None,
             margin_width: None,
-            screen_margin_width: None,
             show_progress_bar: None,
             book_turns: None,
             font_family: None,
