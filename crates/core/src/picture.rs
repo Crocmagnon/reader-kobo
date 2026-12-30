@@ -23,6 +23,7 @@ const MAX_RENDERED_PIXELS: u64 = 16 * 1024 * 1024;
 const FONTS_DIRNAME: &str = "fonts";
 
 pub struct Picture {
+    path: String,
     data: Vec<u8>,
     kind: Kind,
     dims: (f32, f32),
@@ -50,7 +51,7 @@ impl Picture {
         fetch: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Option<Picture> {
         guarded(move || match image::guess_format(&data) {
-            Ok(format) => open_raster(format, data),
+            Ok(format) => open_raster(path, format, data),
             Err(_) => open_svg(path, data, fetch),
         })
     }
@@ -78,13 +79,13 @@ impl Picture {
             Kind::Raster {
                 format,
                 orientation,
-            } => render_raster(&self.data, format, orientation, width, height, samples),
+            } => render_raster(self, format, orientation, width, height, samples),
             Kind::Svg {
                 ref linked,
                 unscaled,
             } => {
                 let size = (!unscaled).then_some(self.dims);
-                render_svg(&self.data, linked, size, scale, width, height, samples)
+                render_svg(self, linked, size, scale, width, height, samples)
             }
         })
     }
@@ -108,7 +109,7 @@ fn reader(data: &[u8], format: ImageFormat) -> ImageReader<Cursor<&[u8]>> {
     reader
 }
 
-fn open_raster(format: ImageFormat, data: Vec<u8>) -> Option<Picture> {
+fn open_raster(path: &str, format: ImageFormat, data: Vec<u8>) -> Option<Picture> {
     let (width, height) = reader(&data, format).into_dimensions().ok()?;
     if width == 0 || height == 0 {
         return None;
@@ -131,6 +132,7 @@ fn open_raster(format: ImageFormat, data: Vec<u8>) -> Option<Picture> {
         dims
     };
     Some(Picture {
+        path: path.to_string(),
         data,
         kind: Kind::Raster {
             format,
@@ -435,19 +437,25 @@ fn resize(pixmap: Pixmap, width: u32, height: u32) -> Option<Pixmap> {
 }
 
 fn render_raster(
-    data: &[u8],
+    picture: &Picture,
     format: ImageFormat,
     orientation: Orientation,
     width: u32,
     height: u32,
     samples: usize,
 ) -> Option<Pixmap> {
-    let decoder = reader(data, format).into_decoder().ok()?;
+    let unreadable = |e: image::ImageError| {
+        eprintln!("Can't decode image {}: {:#}.", picture.path, e);
+    };
+    let decoder = reader(&picture.data, format)
+        .into_decoder()
+        .map_err(unreadable)
+        .ok()?;
     if decoder.total_bytes() > MAX_DECODED_BYTES {
         return None;
     }
     let image = DynamicImage::from_decoder(decoder)
-        .map_err(|e| eprintln!("Can't decode image: {:#}.", e))
+        .map_err(unreadable)
         .ok()?;
     // Resized before being turned, so the sides swap when it turns by a quarter.
     let (w, h) = if swaps_sides(orientation) {
@@ -510,12 +518,7 @@ fn svg_options() -> usvg::Options {
 /// whether there is a `viewBox`.
 fn page_size(data: &[u8]) -> Option<((f32, f32), bool)> {
     const PAGE: (f32, f32) = (612.0, 792.0);
-    let options = usvg::roxmltree::ParsingOptions {
-        allow_dtd: true,
-        ..Default::default()
-    };
-    let text = std::str::from_utf8(data).ok()?;
-    let document = usvg::roxmltree::Document::parse_with_options(text, options).ok()?;
+    let document = xml(data)?;
     let root = document.root_element();
     let (width, height) = (root.attribute("width"), root.attribute("height"));
     let relative = |v: Option<&str>| v.is_none_or(|v| v.trim_end().ends_with('%'));
@@ -579,8 +582,96 @@ fn image_kind(data: Arc<Vec<u8>>) -> Option<usvg::ImageKind> {
     }
 }
 
+/// The prefixes SVG editors leave in a file without declaring them.
+const NAMESPACES: [(&str, &str); 3] = [
+    ("xlink", "http://www.w3.org/1999/xlink"),
+    (
+        "sodipodi",
+        "http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd",
+    ),
+    ("inkscape", "http://www.inkscape.org/namespaces/inkscape"),
+];
+
+/// The text in UTF-8, the only encoding `usvg` reads. What is neither UTF-8 nor UTF-16 is taken
+/// for windows-1252, of which ISO-8859-1 is a part.
+fn utf8(data: Vec<u8>) -> Vec<u8> {
+    let (skip, big) = match data.get(..2) {
+        Some([0xfe, 0xff]) => (2, Some(true)),
+        Some([0xff, 0xfe]) => (2, Some(false)),
+        Some([0, b'<']) => (0, Some(true)),
+        Some([b'<', 0]) => (0, Some(false)),
+        _ => (0, None),
+    };
+    if let Some(big) = big {
+        let units = data[skip..].chunks_exact(2).map(|pair| {
+            let pair = [pair[0], pair[1]];
+            if big {
+                u16::from_be_bytes(pair)
+            } else {
+                u16::from_le_bytes(pair)
+            }
+        });
+        return char::decode_utf16(units)
+            .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER))
+            .collect::<String>()
+            .into_bytes();
+    }
+    // Where windows-1252 differs from the first 256 characters of Unicode, from 0x80.
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž',
+        '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}',
+        'ž', 'Ÿ',
+    ];
+    String::from_utf8(data).map_or_else(
+        |e| {
+            e.as_bytes()
+                .iter()
+                .map(|&b| match b {
+                    0x80..=0x9f => HIGH[usize::from(b - 0x80)],
+                    b => char::from(b),
+                })
+                .collect::<String>()
+                .into_bytes()
+        },
+        String::into_bytes,
+    )
+}
+
+fn xml(data: &[u8]) -> Option<usvg::roxmltree::Document<'_>> {
+    let options = usvg::roxmltree::ParsingOptions {
+        allow_dtd: true,
+        ..Default::default()
+    };
+    let text = std::str::from_utf8(data).ok()?;
+    usvg::roxmltree::Document::parse_with_options(text, options).ok()
+}
+
+/// An SVG as `usvg` takes it. MuPDF's parser drew through faults that a strict one refuses: the
+/// frequent ones are repaired.
+fn readable_svg(data: Vec<u8>) -> Vec<u8> {
+    let data = utf8(data);
+    if xml(&data).is_some() {
+        return data;
+    }
+    let mut text = String::from_utf8_lossy(&data)
+        .trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}')
+        .replace("&nbsp;", "&#160;");
+    if let Some(end) = text.rfind("</svg>") {
+        text.truncate(end + "</svg>".len());
+    }
+    for (prefix, uri) in NAMESPACES {
+        if text.contains(&format!("{prefix}:")) && !text.contains(&format!("xmlns:{prefix}=")) {
+            if let Some(at) = text.find("<svg") {
+                text.insert_str(at + "<svg".len(), &format!(r#" xmlns:{prefix}="{uri}""#));
+            }
+        }
+    }
+    text.into_bytes()
+}
+
 /// Parses an SVG, asking `link` for what it links to: never the file system.
 fn parse_svg(
+    path: &str,
     data: &[u8],
     font: &dyn usvg::FontResolver,
     link: impl Fn(&str) -> Option<Arc<Vec<u8>>> + Send + Sync,
@@ -593,7 +684,7 @@ fn parse_svg(
         font,
     };
     usvg::Tree::from_data(data, &svg_options(), &resolvers)
-        .map_err(|e| eprintln!("Can't read SVG: {:#}.", e))
+        .map_err(|e| eprintln!("Can't read SVG {}: {:#}.", path, e))
         .ok()
 }
 
@@ -602,8 +693,9 @@ fn open_svg(
     data: Vec<u8>,
     fetch: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) -> Option<Picture> {
+    let data = readable_svg(data);
     let hrefs = Mutex::new(Vec::new());
-    let tree = parse_svg(&data, usvg::Resolvers::default().font, |href| {
+    let tree = parse_svg(path, &data, usvg::Resolvers::default().font, |href| {
         hrefs.lock().ok()?.push(href.to_string());
         None
     })?;
@@ -618,6 +710,7 @@ fn open_svg(
         }
     }
     Some(Picture {
+        path: path.to_string(),
         data,
         kind: Kind::Svg { linked, unscaled },
         dims,
@@ -625,7 +718,7 @@ fn open_svg(
 }
 
 fn render_svg(
-    data: &[u8],
+    picture: &Picture,
     linked: &HashMap<String, Arc<Vec<u8>>>,
     size: Option<(f32, f32)>,
     scale: f32,
@@ -633,7 +726,9 @@ fn render_svg(
     height: u32,
     samples: usize,
 ) -> Option<Pixmap> {
-    let tree = parse_svg(data, &*SVG_FONTS, |href| linked.get(href).cloned())?;
+    let tree = parse_svg(&picture.path, &picture.data, &*SVG_FONTS, |href| {
+        linked.get(href).cloned()
+    })?;
     let mut canvas = tiny_skia::Pixmap::new(width, height)?;
     canvas.fill(tiny_skia::Color::WHITE);
     // Centered and whole in its size, which is the drawing's own but for `page_size`.
@@ -980,6 +1075,99 @@ mod tests {
         // Only a block of 16 bytes, in a segment of 42 at least.
         assert_eq!(dims(&[(0x3ed, "", &found[..12])]), ignored);
         assert_eq!(dims(&[(0x3ed, "", &[found, &[0; 2]].concat())]), ignored);
+    }
+
+    #[test]
+    fn an_svg_in_another_encoding_is_read() {
+        let text = |declaration: &str| {
+            format!(
+                r#"{declaration}<svg xmlns="http://www.w3.org/2000/svg" width="200" height="60"><text x="10" y="40" font-size="30">Été “œ” 5 €</text></svg>"#
+            )
+        };
+        let draw = |data: Vec<u8>| open(data).map(|p| p.render(1.0, 1).unwrap().data);
+        let expected = draw(text("").into_bytes()).unwrap();
+        let windows_1252 = text(r#"<?xml version="1.0" encoding="windows-1252"?>"#)
+            .chars()
+            .map(|c| match c {
+                '“' => 0x93,
+                '”' => 0x94,
+                'œ' => 0x9c,
+                '€' => 0x80,
+                c => u8::try_from(c).unwrap(),
+            })
+            .collect();
+        assert_eq!(draw(windows_1252).as_ref(), Some(&expected), "windows-1252");
+        let latin_1 = text(r#"<?xml version="1.0" encoding="ISO-8859-1"?>"#)
+            .replace(['“', '”', 'œ', '€'], "")
+            .chars()
+            .map(|c| u8::try_from(c).unwrap())
+            .collect();
+        assert!(draw(latin_1).is_some(), "ISO-8859-1");
+        let utf_16: Vec<u16> = text(r#"<?xml version="1.0" encoding="UTF-16"?>"#)
+            .encode_utf16()
+            .collect();
+        for big in [false, true] {
+            for bom in [false, true] {
+                let data = bom
+                    .then_some(0xfeff)
+                    .into_iter()
+                    .chain(utf_16.iter().copied())
+                    .flat_map(|u| {
+                        if big {
+                            u.to_be_bytes()
+                        } else {
+                            u.to_le_bytes()
+                        }
+                    })
+                    .collect();
+                assert_eq!(draw(data).as_ref(), Some(&expected), "{big} {bom}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_svg_with_a_common_fault_is_drawn() {
+        const ROOT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10""#;
+        const BLACK: &str = r#"<rect width="20" height="10"/>"#;
+        for faulty in [
+            format!(r##"{ROOT}>{BLACK}<use xlink:href="#a"/></svg>"##),
+            format!(r#"{ROOT} sodipodi:docname="a" inkscape:version="1">{BLACK}</svg>"#),
+            format!(r#"{ROOT}>{BLACK}<text>a&nbsp;b</text></svg>"#),
+            format!("\n\n<?xml version=\"1.0\"?>\n{ROOT}>{BLACK}</svg>"),
+            format!("{ROOT}>{BLACK}</svg>\n<script/>junk"),
+        ] {
+            let picture = open(faulty.clone().into_bytes()).expect(&faulty);
+            assert_eq!(picture.dims(), (20.0, 10.0), "{faulty}");
+            assert_eq!(picture.render(1.0, 1).unwrap().data[0], 0, "{faulty}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_shown_is_named() {
+        const CHILD: &str = "PICTURE_ERRORS";
+        if std::env::var_os(CHILD).is_some() {
+            Picture::open("OPS/bad.svg", b"<svg".to_vec(), &mut |_| None);
+            let png = encode(&halves(80, 40), ImageFormat::Png);
+            Picture::open("OPS/cut.png", png[..png.len() / 2].to_vec(), &mut |_| None)
+                .unwrap()
+                .render(1.0, 1);
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "picture::tests::a_file_that_cannot_be_shown_is_named",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains("Can't read SVG OPS/bad.svg: "), "{errors}");
+        assert!(
+            errors.contains("Can't decode image OPS/cut.png: "),
+            "{errors}"
+        );
     }
 
     #[test]
