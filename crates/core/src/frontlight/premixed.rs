@@ -8,11 +8,9 @@ use std::path::Path;
 
 const FRONTLIGHT_WHITE: &str = "/sys/class/backlight/mxc_msp430.0/brightness";
 
-// Forma
-const FRONTLIGHT_ORANGE_A: &str = "/sys/class/backlight/tlc5947_bl/color";
-// Libra H₂O, Clara HD, Libra 2, Clara BW, Libra Colour, Clara Colour
+// Libra H₂O, Libra Colour
 const FRONTLIGHT_ORANGE_B: &str = "/sys/class/backlight/lm3630a_led/color";
-// Sage, Libra 2, Clara 2E, Elipsa 2E
+// Sage
 const FRONTLIGHT_ORANGE_C: &str = "/sys/class/leds/aw99703-bl_FL1/color";
 
 pub struct PremixedFrontlight {
@@ -27,10 +25,8 @@ impl PremixedFrontlight {
         let white = OpenOptions::new().write(true).open(FRONTLIGHT_WHITE)?;
         let orange_path = if Path::new(FRONTLIGHT_ORANGE_C).exists() {
             FRONTLIGHT_ORANGE_C
-        } else if Path::new(FRONTLIGHT_ORANGE_B).exists() {
-            FRONTLIGHT_ORANGE_B
         } else {
-            FRONTLIGHT_ORANGE_A
+            FRONTLIGHT_ORANGE_B
         };
         let orange = OpenOptions::new().write(true).open(orange_path)?;
         Ok(PremixedFrontlight {

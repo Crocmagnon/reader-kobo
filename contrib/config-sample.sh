@@ -1,8 +1,5 @@
 # shellcheck shell=sh
 
-# Don't set the framebuffer's depth.
-# unset PLATO_SET_FRAMEBUFFER_DEPTH
-
 # Don't convert StarDict dictionaries.
 # unset PLATO_CONVERT_DICTIONARIES
 

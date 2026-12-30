@@ -449,8 +449,8 @@ pub(crate) mod tests {
 
     #[test]
     fn an_image_picks_its_own_orientation() {
-        for product in ["monza", "storm", "frost"] {
-            let device = Device::new(product, "");
+        for product in ["monza", "storm", "cadmus"] {
+            let device = Device::new(product);
             let portrait = device.startup_rotation();
             let landscape = device.from_canonical(1);
             for current in 0..4 {
@@ -635,8 +635,13 @@ pub(crate) mod tests {
 
     /// Draws what `render` draws for `id` alone, over an untouched screen.
     fn drawn(view: &Intermission, id: Id, fonts: &mut Fonts) -> Pixmap {
+        drawn_over(view, id, fonts, UNTOUCHED)
+    }
+
+    /// The same, over a screen filled with `under`.
+    fn drawn_over(view: &Intermission, id: Id, fonts: &mut Fonts, under: Color) -> Pixmap {
         let mut fb = Pixmap::new(WIDTH as u32, HEIGHT as u32, 1);
-        fb.draw_rectangle(&view.rect, UNTOUCHED);
+        fb.draw_rectangle(&view.rect, under);
         let mut ids = FxHashMap::default();
         ids.insert(id, vec![view.rect]);
         render(
@@ -666,14 +671,23 @@ pub(crate) mod tests {
         assert_eq!(banner, rect![0, HEIGHT - height, WIDTH, HEIGHT]);
 
         let fb = drawn(&screen, screen.child(0).id(), &mut fonts);
+        // An antialiased letter can take any grey, `UNTOUCHED` included: inside the banner,
+        // what is drawn is what does not depend on the screen underneath.
+        let id = screen.child(0).id();
+        let other = drawn_over(&screen, id, &mut fonts, Color::Gray(0xb2));
         for y in 0..HEIGHT {
             for x in 0..WIDTH {
-                let touched = fb.get_pixel(x as u32, y as u32) != UNTOUCHED;
-                assert_eq!(touched, banner.includes(pt!(x, y)), "{x}, {y}");
+                let pixel = fb.get_pixel(x as u32, y as u32);
+                if banner.includes(pt!(x, y)) {
+                    assert_eq!(pixel, other.get_pixel(x as u32, y as u32), "{x}, {y}");
+                } else {
+                    assert_eq!(pixel, UNTOUCHED, "{x}, {y}");
+                }
             }
         }
         assert_eq!(fb.get_pixel(0, banner.min.y as u32), BLACK, "the line");
         assert_eq!(fb.get_pixel(0, HEIGHT as u32 - 1), WHITE);
+        assert_eq!(fb.get_pixel(WIDTH as u32 - 1, HEIGHT as u32 - 1), WHITE);
         assert!(
             (0..WIDTH).any(|x| fb.get_pixel(x as u32, (HEIGHT - height / 2) as u32) != WHITE),
             "text"

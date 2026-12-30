@@ -1,9 +1,8 @@
 use super::linuxfb_sys::*;
 use super::mxcfb_sys::*;
-use super::transform::*;
 use super::{Framebuffer, Pixmap, UpdateMode};
 use crate::color::Color;
-use crate::device::{Model, CURRENT_DEVICE};
+use crate::device::CURRENT_DEVICE;
 use crate::geom::{Point, Rectangle};
 use anyhow::{Context, Error};
 use std::fs::{File, OpenOptions};
@@ -13,9 +12,6 @@ use std::os::unix::io::AsRawFd;
 use std::path::Path;
 use std::ptr;
 use std::slice;
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
-use std::time::{Duration, Instant};
 
 impl Into<MxcfbRect> for Rectangle {
     fn into(self) -> MxcfbRect {
@@ -41,156 +37,6 @@ fn wait_v2(file: &File, token: u32) -> Result<i32, Error> {
         .context("can't wait for framebuffer update")
 }
 
-fn night_mode_probe(token: u32) -> MxcfbUpdateDataV2 {
-    // In mxc_epdc_fb_send_single_update the driver waits for the previous
-    // night-mode marker *before* queueing a new one. Do that with a small
-    // non-mergeable dry run so even a five-second stall happens while lit.
-    MxcfbUpdateDataV2 {
-        update_region: MxcfbRect {
-            top: 0,
-            left: 0,
-            width: 16,
-            height: 16,
-        },
-        waveform_mode: NTX_WFM_MODE_GLKW16,
-        update_mode: UPDATE_MODE_PARTIAL,
-        update_marker: token,
-        temp: TEMP_USE_AMBIENT,
-        flags: EPDC_FLAG_TEST_COLLISION | EPDC_FLAG_ENABLE_INVERSION,
-        dither_mode: EPDC_FLAG_USE_DITHERING_PASSTHROUGH,
-        quant_bit: 0,
-        alt_buffer_data: MxcfbAltBufferDataV2::default(),
-    }
-}
-
-fn panel_active() -> Option<bool> {
-    let state = std::fs::read_to_string("/sys/class/graphics/fb0/power_state").ok()?;
-    match state.trim() {
-        "on" => Some(true),
-        "powering down" | "off" => Some(false),
-        _ => None,
-    }
-}
-
-fn wait_with_light_deadline(
-    limit: Duration,
-    wait: impl Fn() -> Result<i32, Error> + Sync,
-    mut active: impl FnMut() -> Option<bool>,
-    on_deadline: &mut dyn FnMut(),
-) -> Result<i32, Error> {
-    const POLL: Duration = Duration::from_millis(50);
-    let started = Instant::now();
-    let mut relit = false;
-    let outcome = thread::scope(|scope| {
-        let (done, result) = mpsc::channel();
-        let wait = &wait;
-        if thread::Builder::new()
-            .spawn_scoped(scope, move || {
-                let _ = done.send(wait());
-            })
-            .is_err()
-        {
-            // With no independent waiter, keep the flash covered.
-            return wait();
-        }
-        // An idle panel may still be waiting to start. Only override a missing
-        // marker after seeing the controller turn on and then go idle again.
-        let mut saw_active = false;
-        loop {
-            let remaining = limit.saturating_sub(started.elapsed());
-            let interval = if saw_active && !remaining.is_zero() {
-                remaining
-            } else {
-                POLL
-            };
-            match result.recv_timeout(interval) {
-                Ok(result) => return result,
-                Err(error @ RecvTimeoutError::Disconnected) => return Err(error.into()),
-                Err(RecvTimeoutError::Timeout) => (),
-            }
-            match active() {
-                Some(true) => saw_active = true,
-                Some(false) if saw_active && started.elapsed() >= limit => {
-                    on_deadline();
-                    relit = true;
-                    return result.recv()?;
-                }
-                Some(false) => (),
-                None => return result.recv()?,
-            }
-        }
-    });
-    if outcome.is_err() && !relit {
-        // A failed wait doesn't confirm completion. Cover an immediate error
-        // and allow a late waveform to finish even at the kernel timeout.
-        thread::sleep(limit.saturating_sub(started.elapsed()));
-        let grace = Instant::now();
-        while grace.elapsed() < limit && active() == Some(true) {
-            thread::sleep(POLL);
-        }
-    }
-    outcome
-}
-
-#[cfg(test)]
-mod protected_refresh_tests {
-    use super::*;
-    use std::sync::Mutex;
-
-    #[test]
-    fn completed_marker_returns_without_triggering_deadline() {
-        let result = wait_with_light_deadline(
-            Duration::from_secs(2),
-            || Ok(42),
-            || Some(true),
-            &mut || panic!("unexpected deadline"),
-        );
-        assert_eq!(result.unwrap(), 42);
-    }
-
-    #[test]
-    fn light_deadline_runs_before_stalled_wait_returns_its_error() {
-        let (relit, signal) = mpsc::channel();
-        let signal = Mutex::new(signal);
-        let wait = || {
-            signal
-                .lock()
-                .unwrap()
-                .recv_timeout(Duration::from_secs(2))
-                .unwrap();
-            anyhow::bail!("driver timeout")
-        };
-        let mut states = [false, true, true, false].into_iter();
-        let result = wait_with_light_deadline(Duration::ZERO, wait, || states.next(), &mut || {
-            relit.send(()).unwrap();
-        });
-        assert_eq!(states.len(), 0, "relit before the delayed refresh settled");
-        assert_eq!(result.unwrap_err().to_string(), "driver timeout");
-    }
-
-    #[test]
-    fn probe_uses_a_non_flashing_night_mode_dry_run() {
-        let probe = night_mode_probe(100);
-        assert_eq!(probe.update_marker, 100);
-        assert_eq!(probe.waveform_mode, NTX_WFM_MODE_GLKW16);
-        assert_eq!(probe.update_mode, UPDATE_MODE_PARTIAL);
-        assert_ne!(probe.flags & EPDC_FLAG_TEST_COLLISION, 0);
-    }
-
-    #[test]
-    fn failed_marker_wait_covers_a_still_active_panel() {
-        let mut states = [true, false].into_iter();
-        let result = wait_with_light_deadline(
-            Duration::from_millis(500),
-            || anyhow::bail!("wait failed"),
-            || states.next(),
-            &mut || panic!("relit while driver was reporting failure"),
-        );
-        assert!(result.is_err());
-        assert_eq!(states.len(), 0);
-    }
-}
-
 pub struct KoboFramebuffer1 {
     file: File,
     frame: *mut libc::c_void,
@@ -199,7 +45,6 @@ pub struct KoboFramebuffer1 {
     flags: u32,
     dithered: bool,
     inverted: bool,
-    transform: ColorTransform,
     set_pixel_rgb: SetPixelRgb,
     get_pixel_rgb: GetPixelRgb,
     as_rgb: AsRgb,
@@ -256,17 +101,10 @@ impl KoboFramebuffer1 {
                 file,
                 frame,
                 frame_size,
-                // The EPDC marker list outlives Plato. Avoid reusing stale
-                // low-numbered markers after a USB restart on the Libra 2.
-                token: if CURRENT_DEVICE.model == Model::Libra2 {
-                    (std::process::id() << 16) | 1
-                } else {
-                    1
-                },
+                token: 1,
                 flags: 0,
                 dithered: false,
                 inverted: false,
-                transform: transform_identity,
                 set_pixel_rgb,
                 get_pixel_rgb,
                 as_rgb,
@@ -281,7 +119,7 @@ impl KoboFramebuffer1 {
     }
 
     fn gray_rows(&mut self, rect: Rectangle) -> Option<impl Iterator<Item = &mut [u8]>> {
-        if self.bytes_per_pixel != 1 || (self.dithered && CURRENT_DEVICE.mark() < 7) {
+        if self.bytes_per_pixel != 1 {
             return None;
         }
         let stride = self.fix_info.line_length as usize;
@@ -315,8 +153,7 @@ impl KoboFramebuffer1 {
 
 impl Framebuffer for KoboFramebuffer1 {
     fn set_pixel(&mut self, x: u32, y: u32, color: Color) {
-        let c = (self.transform)(x, y, color);
-        (self.set_pixel_rgb)(self, x, y, c.rgb());
+        (self.set_pixel_rgb)(self, x, y, color.rgb());
     }
 
     fn set_blended_pixel(&mut self, x: u32, y: u32, color: Color, alpha: f32) {
@@ -326,8 +163,7 @@ impl Framebuffer for KoboFramebuffer1 {
         }
         let background = Color::from_rgb(&(self.get_pixel_rgb)(self, x, y));
         let interp = background.lerp(color, alpha);
-        let c = (self.transform)(x, y, interp);
-        (self.set_pixel_rgb)(self, x, y, c.rgb());
+        (self.set_pixel_rgb)(self, x, y, interp.rgb());
     }
 
     fn draw_rectangle(&mut self, rect: &Rectangle, color: Color) {
@@ -432,13 +268,8 @@ impl Framebuffer for KoboFramebuffer1 {
                     (UPDATE_MODE_FULL, HWTCON_WAVEFORM_MODE_GLRC16)
                 } else if mark >= 11 {
                     (UPDATE_MODE_PARTIAL, HWTCON_WAVEFORM_MODE_GLR16)
-                } else if mark >= 7 {
-                    (UPDATE_MODE_PARTIAL, NTX_WFM_MODE_GLR16)
-                } else if CURRENT_DEVICE.model == Model::Aura {
-                    flags |= EPDC_FLAG_USE_AAD;
-                    (UPDATE_MODE_FULL, NTX_WFM_MODE_GLD16)
                 } else {
-                    (UPDATE_MODE_PARTIAL, WAVEFORM_MODE_AUTO)
+                    (UPDATE_MODE_PARTIAL, NTX_WFM_MODE_GLR16)
                 }
             }
             UpdateMode::Full => {
@@ -466,19 +297,11 @@ impl Framebuffer for KoboFramebuffer1 {
             }
         };
 
-        if self.inverted {
-            if mark >= 11 {
-                if waveform_mode == HWTCON_WAVEFORM_MODE_GLR16 {
-                    waveform_mode = HWTCON_WAVEFORM_MODE_GLKW16;
-                } else if waveform_mode == NTX_WFM_MODE_GC16 {
-                    waveform_mode = HWTCON_WAVEFORM_MODE_GCK16;
-                }
-            } else if mark >= 9 {
-                if waveform_mode == NTX_WFM_MODE_GLR16 {
-                    waveform_mode = NTX_WFM_MODE_GLKW16;
-                } else if waveform_mode == NTX_WFM_MODE_GC16 {
-                    waveform_mode = NTX_WFM_MODE_GCK16;
-                }
+        if self.inverted && mark >= 11 {
+            if waveform_mode == HWTCON_WAVEFORM_MODE_GLR16 {
+                waveform_mode = HWTCON_WAVEFORM_MODE_GLKW16;
+            } else if waveform_mode == NTX_WFM_MODE_GC16 {
+                waveform_mode = HWTCON_WAVEFORM_MODE_GCK16;
             }
         }
 
@@ -499,7 +322,7 @@ impl Framebuffer for KoboFramebuffer1 {
                 dither_mode,
             };
             unsafe { send_update_v3(self.file.as_raw_fd(), &update_data) }
-        } else if mark >= 7 {
+        } else {
             let mut quant_bit = 0;
             let mut dither_mode = EPDC_FLAG_USE_DITHERING_PASSTHROUGH;
 
@@ -522,17 +345,6 @@ impl Framebuffer for KoboFramebuffer1 {
                 alt_buffer_data: MxcfbAltBufferDataV2::default(),
             };
             unsafe { send_update_v2(self.file.as_raw_fd(), &update_data) }
-        } else {
-            let update_data = MxcfbUpdateDataV1 {
-                update_region: (*rect).into(),
-                waveform_mode,
-                update_mode,
-                update_marker,
-                temp: TEMP_USE_AMBIENT,
-                flags,
-                alt_buffer_data: MxcfbAltBufferDataV1::default(),
-            };
-            unsafe { send_update_v1(self.file.as_raw_fd(), &update_data) }
         };
 
         match result {
@@ -546,44 +358,7 @@ impl Framebuffer for KoboFramebuffer1 {
 
     // Wait for a specific update to complete.
     fn wait(&self, token: u32) -> Result<i32, Error> {
-        if CURRENT_DEVICE.mark() >= 7 {
-            wait_v2(&self.file, token)
-        } else {
-            unsafe { wait_for_update_v1(self.file.as_raw_fd(), &token) }
-                .context("can't wait for framebuffer update")
-        }
-    }
-
-    fn prepare_protected_refresh(&mut self) -> Result<(), Error> {
-        if CURRENT_DEVICE.model != Model::Libra2 {
-            return Ok(());
-        }
-        let probe = night_mode_probe(self.token);
-        self.token = self.token.wrapping_add(1).max(1);
-        // The probe is best effort. Always proceed with the protected refresh.
-        if unsafe { send_update_v2(self.file.as_raw_fd(), &probe) }.is_ok() {
-            let _ = wait_v2(&self.file, probe.update_marker);
-        }
-        Ok(())
-    }
-
-    fn wait_for_protected_refresh(
-        &self,
-        token: u32,
-        on_deadline: &mut dyn FnMut(),
-    ) -> Result<i32, Error> {
-        if CURRENT_DEVICE.model != Model::Libra2 {
-            return self.wait(token);
-        }
-        // A lost marker can block until the driver's multi-second timeout
-        // even after the panel has settled.
-        let file = &self.file;
-        wait_with_light_deadline(
-            Duration::from_secs(1),
-            || wait_v2(file, token),
-            panel_active,
-            on_deadline,
-        )
+        wait_v2(&self.file, token)
     }
 
     fn save(&self, path: &str) -> Result<(), Error> {
@@ -671,19 +446,7 @@ impl Framebuffer for KoboFramebuffer1 {
     }
 
     fn set_dithered(&mut self, enable: bool) {
-        if enable == self.dithered {
-            return;
-        }
-
         self.dithered = enable;
-
-        if CURRENT_DEVICE.mark() < 7 {
-            if enable {
-                self.transform = transform_dither_g16;
-            } else {
-                self.transform = transform_identity;
-            }
-        }
     }
 
     fn dithered(&self) -> bool {

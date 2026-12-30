@@ -3,7 +3,6 @@
 WORKDIR=$(cd "$(dirname "$0")" && pwd) || exit 1
 cd "$WORKDIR" || exit 1
 
-PLATO_SET_FRAMEBUFFER_DEPTH=1
 PLATO_CONVERT_DICTIONARIES=1
 
 # shellcheck disable=SC1091
@@ -57,29 +56,9 @@ if [ -e "$KOBO_TAG" ] ; then
 	# This is a combination of the information given in `FBInk/fbink_device_id.c`
 	# and `calibre/src/calibre/devices/kobo/driver.py`.
 	case "$MODEL_NUMBER" in
-		3[12]0)  PRODUCT_ID=0x4163 ;; # Touch A/B, Touch C
-		330)     PRODUCT_ID=0x4173 ;; # Glo
-		340)     PRODUCT_ID=0x4183 ;; # Mini
-		350)     PRODUCT_ID=0x4193 ;; # Aura HD
-		360)     PRODUCT_ID=0x4203 ;; # Aura
-		370)     PRODUCT_ID=0x4213 ;; # Aura H₂O
-		371)     PRODUCT_ID=0x4223 ;; # Glo HD
-		372)     PRODUCT_ID=0x4224 ;; # Touch 2.0
-		373|381) PRODUCT_ID=0x4225 ;; # Aura ONE, Aura ONE Limited Edition
-		374)     PRODUCT_ID=0x4227 ;; # Aura H₂O Edition 2
-		375)     PRODUCT_ID=0x4226 ;; # Aura Edition 2
-		376)     PRODUCT_ID=0x4228 ;; # Clara HD
-		377|380) PRODUCT_ID=0x4229 ;; # Forma, Forma 32GB
-		384)     PRODUCT_ID=0x4232 ;; # Libra H₂O
-		382)     PRODUCT_ID=0x4230 ;; # Nia
-		387)     PRODUCT_ID=0x4233 ;; # Elipsa
 		383)     PRODUCT_ID=0x4231 ;; # Sage
-		388)     PRODUCT_ID=0x4234 ;; # Libra 2
-		386)     PRODUCT_ID=0x4235 ;; # Clara 2E
-		389)     PRODUCT_ID=0x4236 ;; # Elipsa 2E
+		384)     PRODUCT_ID=0x4232 ;; # Libra H₂O
 		390)     PRODUCT_ID=0x4237 ;; # Libra Colour
-		393)     PRODUCT_ID=0x4238 ;; # Clara Colour
-		391|395) PRODUCT_ID=0x4239 ;; # Clara BW
 		*)       PRODUCT_ID=0x6666 ;;
 	esac
 
@@ -94,25 +73,11 @@ export LD_LIBRARY_PATH="libs:${LD_LIBRARY_PATH}"
 
 [ "$PLATO_CONVERT_DICTIONARIES" ] && find -L dictionaries -name '*.ifo' -exec ./convert-dictionary.sh {} \;
 
-if [ "$PLATO_SET_FRAMEBUFFER_DEPTH" ] ; then
-	case "${PRODUCT}:${MODEL_NUMBER}" in
-		kraken:*|pixie:*|dragon:*|phoenix:*|dahlia:*|alyssum:*|pika:*|daylight:*|star:375|snow:374|io:388)
-			ORIG_BPP=$(./bin/utils/fbdepth -g)
-			;;
-		*)
-			unset ORIG_BPP
-			;;
-	esac
-fi
-
-[ "$ORIG_BPP" ] && ./bin/utils/fbdepth -q -d 8
-
 # Keep the supervisor off the shared volume. Replacing this shell also
 # releases the open launcher script before Plato can export the volume.
 cd / || exit 1
 exec /bin/sh -c '
 WORKDIR=$1
-ORIG_BPP=$2
 USB_RESULT=
 export PLATO_USB_SUPERVISOR=1
 # Updates (docs/superpowers/specs/2026-12-03-kobo-ota-design.md). Every installed version
@@ -258,8 +223,6 @@ for DIR in "$WORKDIR" "$PREV" "$BAD"; do
 done
 WORKDIR=$DIR
 
-[ "$ORIG_BPP" ] && "$WORKDIR/bin/utils/fbdepth" -q -d "$ORIG_BPP"
-
 if [ -e /tmp/reboot ] ; then
 	reboot
 elif [ -e /tmp/power_off ] ; then
@@ -267,4 +230,4 @@ elif [ -e /tmp/power_off ] ; then
 else
 	(cd "$WORKDIR" && exec ./nickel.sh) &
 fi
-' plato-supervisor "$WORKDIR" "${ORIG_BPP:-}"
+' plato-supervisor "$WORKDIR"

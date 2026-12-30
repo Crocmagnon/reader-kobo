@@ -3,12 +3,9 @@ use plato_core::anyhow::{Context as ResultExt, Error};
 use plato_core::battery::{Battery, KoboBattery};
 use plato_core::chrono::Local;
 use plato_core::context::Context;
-use plato_core::device::FrontlightKind;
 use plato_core::device::CURRENT_DEVICE;
 use plato_core::framebuffer::{Framebuffer, KoboFramebuffer1, KoboFramebuffer2};
-use plato_core::frontlight::{
-    Frontlight, LightLevels, NaturalFrontlight, PremixedFrontlight, StandardFrontlight,
-};
+use plato_core::frontlight::{Frontlight, LightLevels, PremixedFrontlight};
 use plato_core::gesture::gesture_events;
 use plato_core::input::{device_events, raw_events, usb_events, InputEvent};
 use plato_core::rtc::Rtc;
@@ -263,21 +260,9 @@ impl Platform for Kobo {
     }
 
     fn frontlight(&mut self, levels: LightLevels) -> Result<Box<dyn Frontlight>, Error> {
-        let frontlight = match CURRENT_DEVICE.frontlight_kind() {
-            FrontlightKind::Standard => Box::new(
-                StandardFrontlight::new(levels.intensity)
-                    .context("can't create standard frontlight")?,
-            ) as Box<dyn Frontlight>,
-            FrontlightKind::Natural => Box::new(
-                NaturalFrontlight::new(levels.intensity, levels.warmth)
-                    .context("can't create natural frontlight")?,
-            ) as Box<dyn Frontlight>,
-            FrontlightKind::Premixed => Box::new(
-                PremixedFrontlight::new(levels.intensity, levels.warmth)
-                    .context("can't create premixed frontlight")?,
-            ) as Box<dyn Frontlight>,
-        };
-        Ok(frontlight)
+        let frontlight = PremixedFrontlight::new(levels.intensity, levels.warmth)
+            .context("can't create premixed frontlight")?;
+        Ok(Box::new(frontlight))
     }
 
     fn start_inputs(

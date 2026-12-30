@@ -154,7 +154,7 @@ fn label(reader: &Reader, ctx: &mut Context) -> Vec<u8> {
         .chunks_exact(1072)
         .rev()
         .take(48)
-        .flat_map(|row| row[980..].iter().copied())
+        .flat_map(|row| row[880..].iter().copied())
         .collect()
 }
 

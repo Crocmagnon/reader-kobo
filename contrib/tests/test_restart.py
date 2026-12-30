@@ -99,11 +99,11 @@ raise SystemExit(status)
             # Wait for the normal asynchronous Nickel launch before inspecting.
             script += "\nwait\n"
             env = dict(os.environ, WORKDIR=str(workdir), TEST_ROOT=str(root),
-                       TEST_ACTIONS=json.dumps(actions), TEST_USB_STATUS=str(usb_status), ORIG_BPP="",
+                       TEST_ACTIONS=json.dumps(actions), TEST_USB_STATUS=str(usb_status),
                        PATH=str(commands) + os.pathsep + os.environ["PATH"])
             if swap:
                 env["TEST_SWAP"] = "1"
-            launch = 'cd / && exec /bin/sh -c ' + shlex.quote(script) + ' plato-supervisor "$WORKDIR" "$ORIG_BPP"'
+            launch = 'cd / && exec /bin/sh -c ' + shlex.quote(script) + ' plato-supervisor "$WORKDIR"'
             subprocess.run(["sh", "-c", launch], cwd=old, env=env, check=True, timeout=10)
             if log:
                 return (old / "info.log").read_text().splitlines()
