@@ -2274,6 +2274,15 @@ fn assert_start_not_sent_over_it(hub: &ReaderHub) {
     );
 }
 
+/// A sync ended, and saved its state, since this step was made.
+fn sync_ended(library: &Path) -> Step {
+    let before = last_sync(library);
+    let library = library.to_path_buf();
+    until("the end of the sync", move |_| {
+        last_sync(&library) != before
+    })
+}
+
 /// When the sync last ended, as the client state tells.
 fn last_sync(library: &Path) -> serde_json::Value {
     fs::read(library.join(".reader-hub-state.json"))
@@ -2494,6 +2503,7 @@ fn the_collection_chosen_is_shown_again_after_a_restart() {
             send(Event::ToggleSelectDirectory(library.join("G/A"))),
             shows("the collection", &["A"]),
             then(move |_| assert_eq!(fs::read_to_string(&kept).unwrap(), "G/A")),
+            sync_ended(&library),
             send(Event::Select(EntryId::Quit)),
         ],
     );
@@ -2501,6 +2511,8 @@ fn the_collection_chosen_is_shown_again_after_a_restart() {
         &hardware,
         vec![
             shows("the collection after a restart", &["A"]),
+            // Its last save would bring back the state file removed below.
+            sync_ended(&library),
             send(Event::Select(EntryId::Quit)),
         ],
     );
