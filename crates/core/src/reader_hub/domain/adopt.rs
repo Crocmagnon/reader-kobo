@@ -2,7 +2,8 @@
 
 use super::queue::update;
 use super::types::{
-    Candidate, Choice, ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Reply,
+    Candidate, Choice, ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Position,
+    Reply,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -99,6 +100,19 @@ pub fn adopt(
     reply: Reply,
     held: &BTreeMap<String, String>,
     open: &[&str],
+) -> Plan {
+    adopt_applying(state, sent, reply, held, open, |_, _| true)
+}
+
+/// `adopt`, where `applies` says whether Plato can go to a position received for a document.
+/// One it can't is not adopted: the base stays, so that pages read here don't overwrite it.
+pub fn adopt_applying(
+    state: &mut ClientState,
+    sent: &[String],
+    reply: Reply,
+    held: &BTreeMap<String, String>,
+    open: &[&str],
+    mut applies: impl FnMut(&str, &Position) -> bool,
 ) -> Plan {
     let mut plan = Plan::default();
     state.queue.retain(|u| !sent.contains(&u.id));
@@ -228,6 +242,16 @@ pub fn adopt(
         {
             true
         } else if deferred {
+            false
+        } else if !applies(id, &s.position) {
+            eprintln!(
+                "reader-hub: {id}: position not applied, spine {} fraction {:.4} at revision {}",
+                s.position.spine, s.position.fraction, s.position_rev,
+            );
+            if prev.is_none() {
+                next.position_rev = 0;
+                next.position_write_id.clear();
+            }
             false
         } else {
             plan.apply_position.push((id.clone(), s.position.clone()));
