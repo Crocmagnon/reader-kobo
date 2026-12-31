@@ -12,6 +12,7 @@ use super::domain::queue::{ack_saves, mark_sent, record_local, record_save, unma
 use super::domain::types::{
     Batch, Candidate, Choice, ClientState, LocalDoc, LocalSnapshot, LocalStatus, NativeDoc,
     NativePlan, Position, Reply, SaveRequest, ServerDoc, SyncOutcome, SyncResult, Update,
+    UpdateCheck,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
 use crate::document::epub::EpubDocument;
@@ -51,7 +52,7 @@ impl Default for Timing {
             progress_every: Duration::from_secs(2),
             show_after: Duration::from_secs(10),
             tick: Duration::from_secs(2),
-            update_every: Duration::from_secs(3600),
+            update_every: Duration::from_secs(24 * 3600),
             fresh: Duration::from_secs(60),
         }
     }
@@ -283,7 +284,6 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             updates: Updates {
                 firmware: firmware(),
                 dirs,
-                last_check: None,
                 asked: None,
                 restarting: false,
             },
@@ -305,6 +305,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             moved: HashMap::new(),
             rx,
         };
+        w.recall_offer();
         w.run();
     });
     tx
@@ -343,8 +344,6 @@ struct Worker<H, U, S, F> {
 struct Updates<U> {
     firmware: U,
     dirs: Dirs,
-    /// The last check that got an answer; None before the first.
-    last_check: Option<Instant>,
     /// Asked from the menu, for after the next sync.
     asked: Option<UpdateAsk>,
     /// An update is installed and Plato restarts: no sync may write meanwhile.
@@ -784,14 +783,35 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
             }
             Some(UpdateAsk::Check) => self.check(true),
-            None if self
-                .updates
-                .last_check
-                .is_none_or(|t| t.elapsed() >= self.timing.update_every) =>
-            {
-                self.check(false)
-            }
+            None if self.check_due() => self.check(false),
             None => {}
+        }
+    }
+
+    /// A date ahead of the clock, which is wrong or was set back, delays nothing.
+    fn check_due(&self) -> bool {
+        let age = self
+            .state
+            .update_check
+            .as_ref()
+            .and_then(|c| chrono::DateTime::parse_from_rfc3339(&c.at).ok())
+            .and_then(|at| (chrono::Local::now().fixed_offset() - at).to_std().ok());
+        age.is_none_or(|age| age >= self.timing.update_every)
+    }
+
+    /// Announces the update the last check found: the next check may be a day away.
+    fn recall_offer(&self) {
+        let release = self.state.update_check.as_ref();
+        let refused = self.updates.dirs.refused();
+        let offer = release
+            .and_then(|c| c.release.as_ref())
+            .and_then(|(version, size, sha256)| Offer::new(version, *size, sha256))
+            .filter(|o| worth_offering(o, super::VERSION, refused.as_deref()));
+        if offer.is_some() {
+            (self.notify)(Notice::Update(UpdateNotice::Checked {
+                offer,
+                manual: false,
+            }));
         }
     }
 
@@ -800,7 +820,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let refused = self.updates.dirs.refused();
         match self.updates.firmware.latest() {
             Ok(latest) => {
-                self.updates.last_check = Some(Instant::now());
+                self.state.update_check = Some(UpdateCheck {
+                    at: chrono::Local::now().to_rfc3339(),
+                    release: latest
+                        .as_ref()
+                        .map(|o| (o.version().into(), o.size(), o.sha256().into())),
+                });
+                self.save();
                 let offer = latest
                     .clone()
                     .filter(|o| worth_offering(o, super::VERSION, refused.as_deref()));
@@ -1505,7 +1531,7 @@ mod tests {
     use crate::reader_hub::domain::ports::{Downloaded, HubError};
     use crate::reader_hub::domain::queue::{record_local, record_save};
     use crate::reader_hub::domain::types::{
-        Batch, ClientState, Kind, LocalStatus, SaveResult, ServerState,
+        Batch, ClientState, Kind, LocalStatus, SaveResult, ServerState, UpdateCheck,
     };
     use crate::settings::ImportSettings;
     use sha2::Digest;
@@ -4720,6 +4746,86 @@ mod tests {
                 manual: false
             }]
         );
+    }
+
+    /// A state whose last check is `hours` old, negative for a date ahead of the clock.
+    fn checked(hours: i64, release: Option<&Offer>) -> ClientState {
+        ClientState {
+            update_check: Some(UpdateCheck {
+                at: (chrono::Local::now() - chrono::Duration::hours(hours)).to_rfc3339(),
+                release: release.map(|o| (o.version().into(), o.size(), o.sha256().into())),
+            }),
+            ..reading()
+        }
+    }
+
+    /// The checks made by a worker starting from `state`, the notices and the state after `cmd`.
+    fn checks_after(
+        name: &str,
+        state: ClientState,
+        cmd: Command,
+    ) -> (usize, Vec<UpdateNotice>, ClientState) {
+        let r = rig_updates(
+            name,
+            state,
+            FakeHub::default(),
+            FakeFirmware::default(),
+            Timing::default(),
+        );
+        r.send(cmd);
+        let fw = r.firmware.clone();
+        let (notices, state, ..) = r.finish();
+        let checks = *fw.checks.lock().unwrap();
+        (checks, updates(&notices), state)
+    }
+
+    #[test]
+    fn automatic_checks_are_a_day_apart_across_restarts() {
+        assert_eq!(checks_after("update-23h", checked(23, None), AUTO).0, 0);
+        let (checks, _, state) = checks_after("update-25h", checked(25, None), AUTO);
+        assert_eq!(checks, 1);
+        // The new date is saved.
+        assert_eq!(checks_after("update-next", state, AUTO).0, 0);
+    }
+
+    #[test]
+    fn a_check_dated_ahead_of_the_clock_does_not_delay_the_next() {
+        assert_eq!(checks_after("update-ahead", checked(-48, None), AUTO).0, 1);
+    }
+
+    #[test]
+    fn menu_check_ignores_the_saved_date() {
+        assert_eq!(checks_after("update-menu", checked(0, None), UPDATE).0, 1);
+    }
+
+    #[test]
+    fn an_update_found_earlier_is_announced_at_start() {
+        let newer = offer("2099.1.1", b"x");
+        let r = rig_updates(
+            "update-recalled",
+            checked(1, Some(&newer)),
+            FakeHub::default(),
+            FakeFirmware::default(),
+            Timing::default(),
+        );
+        let fw = r.firmware.clone();
+        let (notices, ..) = r.finish();
+        assert_eq!(*fw.checks.lock().unwrap(), 0);
+        assert_eq!(
+            updates(&notices),
+            [UpdateNotice::Checked {
+                offer: Some(newer),
+                manual: false
+            }]
+        );
+    }
+
+    #[test]
+    fn a_saved_release_not_worth_offering_is_not_announced() {
+        // What the running version's own release looks like once installed.
+        let installed = offer("0.0.0", b"x");
+        let (_, notices, _) = checks_after("update-installed", checked(1, Some(&installed)), AUTO);
+        assert_eq!(notices, []);
     }
 
     #[test]
