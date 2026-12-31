@@ -67,7 +67,7 @@ fn specified_values_for(node: NodeRef, stylesheet: &StyleSheet, first_letter: bo
 
     if stylesheet.ignores_book_css() {
         // Without the size its attribute gives, an image is drawn at its natural one.
-        let sizes: Vec<_> = if matches!(node.tag_name(), Some("img" | "svg" | "image")) {
+        let sizes: Vec<_> = if is_image(node) {
             style_attribute
                 .iter()
                 .filter(|d| {
@@ -87,19 +87,36 @@ fn specified_values_for(node: NodeRef, stylesheet: &StyleSheet, first_letter: bo
 
     let mut props = cascade(node, &stylesheet.rules, &style_attribute, first_letter);
 
-    // The book takes back its own hiding: what the reader's sheets say applies again.
     if let Some(end) = stylesheet.filtered_from {
+        let take_back = |props: &mut PropertyMap, name: &str| {
+            match cascade(node, &stylesheet.rules[..end], &[], first_letter).remove(name) {
+                Some(value) => props.insert(name.into(), value),
+                None => props.remove(name),
+            };
+        };
+
+        // The book takes back its own hiding: what the reader's sheets say applies again.
         for name in ["display", "visibility"] {
             if props.get(name).map(String::as_str) == Some(REVERT) {
-                match cascade(node, &stylesheet.rules[..end], &[], first_letter).get(name) {
-                    Some(value) => props.insert(name.into(), value.clone()),
-                    None => props.remove(name),
-                };
+                take_back(&mut props, name);
             }
+        }
+
+        // It raises and lowers text on a line only, not a block, a cell or an image.
+        if props.contains_key("vertical-align")
+            && (node.is_block()
+                || is_image(node)
+                || props.get("display").map(String::as_str) == Some("block"))
+        {
+            take_back(&mut props, "vertical-align");
         }
     }
 
     props
+}
+
+pub fn is_image(node: NodeRef) -> bool {
+    matches!(node.tag_name(), Some("img" | "svg" | "image"))
 }
 
 const REVERT: &str = "revert";

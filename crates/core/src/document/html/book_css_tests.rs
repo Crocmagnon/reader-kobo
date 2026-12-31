@@ -302,3 +302,69 @@ fn a_byte_order_mark_does_not_cost_the_first_rule() {
     let page = lay_out("", "<p>a</p>", "\u{feff}p { font-style: italic }", true);
     assert!(matches!(word(&page, "a").font_style, FontStyle::Italic));
 }
+
+/// Where and how large each word and image is drawn.
+fn boxes(commands: &[DrawCommand]) -> Vec<String> {
+    commands
+        .iter()
+        .filter_map(|command| match command {
+            DrawCommand::Text(text) => Some(format!(
+                "{} {:?} {}",
+                text.text, text.position, text.font_size
+            )),
+            DrawCommand::Image(image) => Some(format!("image {:?}", image.rect)),
+            _ => None,
+        })
+        .collect()
+}
+
+macro_rules! vertical_align_does_nothing {
+    ($($name:ident: $css:expr, $body:expr,)*) => {$(
+        #[test]
+        fn $name() {
+            let (css, value) = $css;
+            let with = ignored(&format!("{css} {value}"), $body);
+            let without = ignored(css, $body);
+            assert_eq!(boxes(&with), boxes(&without));
+        }
+    )*};
+}
+
+vertical_align_does_nothing! {
+    vertical_align_on_a_paragraph: ("", "p {vertical-align:super}"),
+        "<p>un <span>deux</span></p><p>trois</p>",
+    vertical_align_on_a_cell: ("", "td {vertical-align:super}"),
+        "<table><tr><td>un</td><td>deux</td></tr></table>",
+    vertical_align_on_a_div: ("", "div {vertical-align:5px}"),
+        "<div>un <span>deux</span></div>",
+    vertical_align_on_the_body: ("", "body {vertical-align:2px}"),
+        "<p>un deux</p>",
+    vertical_align_on_an_image: ("img {height:1em}", "img {vertical-align:-5px}"),
+        r#"<p>un <img src="i.svg" style="height:1em"/></p>"#,
+}
+
+#[test]
+fn an_image_keeps_its_size_and_line_with_vertical_align_in_its_style_attribute() {
+    let page = |style: &str| {
+        let body = format!(r#"<p>un <img src="i.svg" style="height:1em{style}"/></p>"#);
+        boxes(&ignored("", &body))
+    };
+    assert_eq!(page("; vertical-align:-5px"), page(""));
+}
+
+#[test]
+fn superscripts_stay_reduced_in_headings_cells_and_raised_blocks() {
+    let page = ignored(
+        "p.up {vertical-align:super}",
+        r#"<h2>titre<sup>a</sup></h2><table><tr><td>case<sub>b</sub></td></tr></table>
+        <p class="up">bloc<sup>c</sup></p>"#,
+    );
+    for (text, call) in [("titre", "a"), ("case", "b"), ("bloc", "c")] {
+        let size = word(&page, text).font_size;
+        assert_eq!(
+            word(&page, call).font_size,
+            (size as f32 * 0.83) as u32,
+            "{call}"
+        );
+    }
+}

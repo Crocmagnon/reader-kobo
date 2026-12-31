@@ -18,7 +18,7 @@ use super::parse::{
     parse_width,
 };
 use super::parse::{parse_letter_spacing, parse_word_spacing};
-use super::style::{first_letter_values, specified_values, PropertyMap, StyleSheet};
+use super::style::{first_letter_values, is_image, specified_values, PropertyMap, StyleSheet};
 use super::xml::XmlExt;
 use crate::document::pdf::PdfOpener;
 use crate::document::{Document, Location};
@@ -76,7 +76,7 @@ const SCRIPT_SIZE_RATIO: f32 = 0.83;
 pub fn is_block_for_layout(node: NodeRef, stylesheet: &StyleSheet) -> bool {
     node.is_block()
         || (node.is_element()
-            && !matches!(node.tag_name(), Some("img" | "svg" | "image"))
+            && !is_image(node)
             && specified_values(node, stylesheet)
                 .get("display")
                 .map(String::as_str)
