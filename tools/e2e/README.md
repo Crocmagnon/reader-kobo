@@ -2,7 +2,8 @@
 
 Readeck, reader-hub and reader-kobo (the emulator built from this working tree), all real. Run by
 hand, and by the `end-to-end scenarios` workflow on pull requests that change more than
-documentation: with reader-hub's `main`, whose commit is in its log. A failed run keeps
+documentation: with reader-hub's `main`, whose commit is in its log. reader-hub's pull requests call
+the same workflow to test their branch against this repository's `main`. A failed run keeps
 `target/e2e/shots`, `emu.log` and `up.log` as an artifact.
 
 ```sh
