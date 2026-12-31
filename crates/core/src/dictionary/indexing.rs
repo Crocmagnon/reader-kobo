@@ -245,19 +245,19 @@ impl<R: BufRead + Send> Index<R> {
         entries.shrink_to_fit();
         Ok(entries)
     }
-}
 
-impl<R: BufRead + Send> Index<R> {
-    /// All the entries, sorted by headword, and whether dictfmt wrote the index.
+    /// All the entries of a lazily parsed index, sorted by headword, and whether dictfmt wrote
+    /// it.
     pub fn into_sorted(mut self) -> Result<(Entries, bool), DictError> {
         let metadata = Metadata::of(&self);
-        let normalization = (!self.dictfmt).then_some(&metadata);
-        let mut entries = match self.state.take() {
-            Some(br) => self.load_all(br, normalization)?,
-            None => self.entries,
-        };
-        entries.sort();
-        Ok((entries, self.dictfmt))
+        if let Some(br) = self.state.take() {
+            self.entries = self.load_all(br, (!self.dictfmt).then_some(&metadata))?;
+        }
+        // Normalizing sorts the entries: only dictfmt's are left as written.
+        if self.dictfmt {
+            self.entries.sort();
+        }
+        Ok((self.entries, self.dictfmt))
     }
 }
 
