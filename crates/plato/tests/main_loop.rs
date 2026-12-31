@@ -2123,9 +2123,12 @@ fn never_read_book(dir: &Option<PathBuf>) -> ReaderHub {
     ReaderHub::start(&library, manifest("unread", 0.0, 0))
 }
 
+/// Listed by reader-hub's reply: the import at startup lists the file before it, as a book the
+/// sync does not know by the name "d".
 fn listed() -> Step {
-    until("the book listed", |seen| {
-        seen.context.library.book(Path::new(SYNCED_BOOK)).is_some()
+    until("the book listed by reader-hub", |seen| {
+        let book = seen.context.library.book(Path::new(SYNCED_BOOK));
+        book.is_some_and(|book| book.identifier == "d")
     })
 }
 
