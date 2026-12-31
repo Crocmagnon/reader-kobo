@@ -2071,7 +2071,6 @@ fn mark_entries(path: &Path, status: SimpleStatus) -> Vec<EntryKind> {
     [
         ("Marquer comme lu", SimpleStatus::Finished),
         ("Marquer comme non lu", SimpleStatus::New),
-        ("Marquer comme en cours", SimpleStatus::Reading),
     ]
     .into_iter()
     .filter(|&(_, mark)| mark != status)
