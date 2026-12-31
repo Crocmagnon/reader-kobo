@@ -88,12 +88,8 @@ pub fn answer(state: &mut ClientState, c: &Candidate, choice: Choice) -> bool {
     true
 }
 
-/// Adopts the reconciled manifest the server answered the batch `sent` with. `held`: the
-/// files on disk once the downloads are done.
-///
-/// Only what Plato will apply is adopted: a document whose current file is not held, or
-/// that is in `open` (the reader would overwrite its state on close), keeps its adopted state, so
-/// that its status and position are planned once it is held and closed.
+/// `adopt_applying`, Plato able to go anywhere.
+#[cfg(test)]
 pub fn adopt(
     state: &mut ClientState,
     sent: &[String],
@@ -104,8 +100,14 @@ pub fn adopt(
     adopt_applying(state, sent, reply, held, open, |_, _| true)
 }
 
-/// `adopt`, where `applies` says whether Plato can go to a position received for a document.
-/// One it can't is not adopted: the base stays, so that pages read here don't overwrite it.
+/// Adopts the reconciled manifest the server answered the batch `sent` with. `held`: the
+/// files on disk once the downloads are done.
+///
+/// Only what Plato will apply is adopted: a document whose current file is not held, or
+/// that is in `open` (the reader would overwrite its state on close), keeps its adopted state, so
+/// that its status and position are planned once it is held and closed. `applies` says whether
+/// Plato can go to a position received for a document: one it can't is not adopted either, the
+/// base staying so that pages read here don't overwrite it.
 pub fn adopt_applying(
     state: &mut ClientState,
     sent: &[String],
