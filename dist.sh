@@ -10,10 +10,8 @@
 mkdir -p dist/libs
 mkdir dist/dictionaries
 
+# zlib is for bin/utils (dictzip, dictfmt), which convert-dictionary.sh runs.
 cp libs/libz.so dist/libs/libz.so.1
-cp libs/libbz2.so dist/libs/libbz2.so.1.0
-
-cp libs/libpng16.so dist/libs/libpng16.so.16
 
 cp libs/libfreetype.so dist/libs/libfreetype.so.6
 cp libs/libharfbuzz.so dist/libs/libharfbuzz.so.0

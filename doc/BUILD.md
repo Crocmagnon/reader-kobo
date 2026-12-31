@@ -55,6 +55,8 @@ ln -s arm-unknown-linux-gnueabihf-strip arm-linux-gnueabihf-strip
 ./build.sh
 ```
 
+`build.sh` compiles FreeType from the sources it finds in `PATH` (the directory of its `autogen.sh`), which `mise run build` provides.
+
 ### Distribution
 
 ```sh
@@ -73,7 +75,15 @@ mise run build
 
 It runs `./build.sh` then `./dist.sh` (`tools/kobo-build.sh`) and produces `dist/`. [SSH access](SSH.md#installing-a-build) says how to install it on an e-reader without a cable. It needs [mise](https://mise.jdx.dev), the system packages of [Host development](#host-development) (`mise run` first installs every tool of `mise.toml`), `wget`, `jq` and `unzip`; the toolchain described under « reader-kobo / Preliminary » above is upstream Plato's way and is not needed.
 
-The koxtoolchain `kobov4` (`arm-linux-gnueabihf-*`) and `patchelf` are tools of the `build` task in `mise.toml`, pinned by SHA-256. mise downloads them (about 100 MB) at the first `mise run build`, one copy for all worktrees; `mise install`, the tests and the hooks do not. To move one, change its version, URL and checksum there: Renovate does not.
+The koxtoolchain `kobov4` (`arm-linux-gnueabihf-*`), `patchelf` and the FreeType sources are tools of the `build` task in `mise.toml`, pinned by SHA-256. mise downloads them (about 100 MB) at the first `mise run build`, one copy for all worktrees; `mise install`, the tests and the hooks do not. To move one, change its version, URL and checksum there: Renovate does not.
+
+`dist/libs` holds three C libraries:
+
+- FreeType, compiled by `build.sh` without the system zlib, bzip2 or libpng (it builds its own copy of zlib, for WOFF fonts);
+- HarfBuzz, from Plato's release;
+- zlib, from Plato's release, for `bin/utils/dictzip` and `dictfmt`, which convert the dictionaries on the e-reader.
+
+The computer (emulator, tests) uses the system's FreeType and HarfBuzz.
 
 `READER_KOBO_VERSION=AAAA.M.N` sets the version shown in « À propos » and sent to reader-hub; without it the build is `dev`. `dist.sh` writes `dist/MANIFEST` (`sha256sum` format, every shipped file): the over-the-air update checks the files against it and keeps, as the user's, any file it does not list.
 

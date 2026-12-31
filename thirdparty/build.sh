@@ -2,7 +2,7 @@
 
 set -e
 
-declare -a packages=(zlib bzip2 libpng freetype2 harfbuzz)
+declare -a packages=(zlib harfbuzz)
 
 for name in "${@:-${packages[@]}}" ; do
 	cd "$name"

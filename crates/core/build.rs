@@ -5,9 +5,5 @@ fn main() {
     if env::var("TARGET").unwrap() == "arm-unknown-linux-gnueabihf" {
         println!("cargo:rustc-env=PKG_CONFIG_ALLOW_CROSS=1");
         println!("cargo:rustc-link-search=libs");
-        // What FreeType needs.
-        println!("cargo:rustc-link-lib=z");
-        println!("cargo:rustc-link-lib=bz2");
-        println!("cargo:rustc-link-lib=png16");
     }
 }
