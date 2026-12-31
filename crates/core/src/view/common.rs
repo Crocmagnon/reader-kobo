@@ -7,7 +7,7 @@ use crate::framebuffer::UpdateMode;
 use crate::geom::{Point, Rectangle};
 use crate::settings::{ButtonScheme, RotationLock};
 use crate::wifi::WifiMode;
-use chrono::{Datelike, Local, NaiveDateTime};
+use chrono::{DateTime, Datelike, Local};
 use std::sync::mpsc;
 
 pub fn shift(view: &mut dyn View, delta: Point) {
@@ -287,7 +287,7 @@ pub fn toggle_wifi_menu(
 }
 
 /// The date with French day and month names, which chrono only writes in English.
-fn french_date(date: NaiveDateTime, format: &str) -> String {
+fn french_date(date: DateTime<Local>, format: &str) -> String {
     const DAYS: [&str; 7] = [
         "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
     ];
@@ -334,7 +334,7 @@ pub fn toggle_clock_menu(
         if let Some(false) = enable {
             return;
         }
-        let text = french_date(Local::now().naive_local(), &context.settings.date_format);
+        let text = french_date(Local::now(), &context.settings.date_format);
         let entries = vec![EntryKind::Message(text, None)];
         let clock_menu = Menu::new(
             rect,
@@ -495,6 +495,7 @@ mod tests {
     use crate::ssh::{Ssh, Status};
     use crate::view::intermission::tests::context;
     use crate::view::Event;
+    use chrono::TimeZone;
     use std::sync::mpsc::Sender;
 
     struct FakeSsh;
@@ -528,14 +529,15 @@ mod tests {
 
     #[test]
     fn the_date_is_written_in_french() {
-        let date = chrono::NaiveDate::from_ymd_opt(2026, 8, 2)
-            .unwrap()
-            .and_hms_opt(9, 5, 0)
-            .unwrap();
+        let date = Local.with_ymd_and_hms(2026, 8, 2, 9, 5, 0).unwrap();
         for format in ["%A, %B %-d, %Y", "%A %-d %B %Y"] {
             assert_eq!(french_date(date, format), "dimanche 2 août 2026");
         }
         assert_eq!(french_date(date, "%d/%m %H:%M"), "02/08 09:05");
+        assert_eq!(
+            french_date(date, "%A %:z"),
+            format!("dimanche {}", date.offset())
+        );
     }
 
     const ROTATE: &str = "0, 90, 180, 270";

@@ -2063,10 +2063,7 @@ fn cut_middle(name: &str, mut fits: impl FnMut(&str) -> bool) -> String {
         .unwrap_or_else(|| "…".to_string())
 }
 
-/// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Removed or
-/// renamed (the sync knows it by its file name), such a book comes back at the next sync without its
-/// reading state, and is then reported unread, which resets it on the other e-readers too.
-/// The statuses the book can be given: all but the one it has.
+/// "Read" and "unread", without the one the book already is.
 fn mark_entries(path: &Path, status: SimpleStatus) -> Vec<EntryKind> {
     [
         ("Marquer comme lu", SimpleStatus::Finished),
@@ -2083,6 +2080,9 @@ fn mark_entries(path: &Path, status: SimpleStatus) -> Vec<EntryKind> {
     .collect()
 }
 
+/// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Removed or
+/// renamed (the sync knows it by its file name), such a book comes back at the next sync without its
+/// reading state, and is then reported unread, which resets it on the other e-readers too.
 fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
     if synced {
         return Vec::new();
