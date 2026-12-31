@@ -85,16 +85,20 @@ Deux pièges du banc :
 - aucune étape du scénario ne voit l'écran de partage ni celui d'extinction, la boucle sort avant : les observer par
   les mises à jour de l'écran (`run_on`).
 
-### [ ] 1. Déplacer les fonctions dans cinq fichiers
+### [x] 1. Déplacer les fonctions dans cinq fichiers
 
 `menus.rs`, `selection.rs`, `search.rs`, `chapters.rs`, `layout.rs` : un commit par fichier, ≈ 2 250 lignes
 déplacées, aucune réécrite. Risque : très faible.
 
+Mesuré à nouveau sur `3e3b65b`, avec #241 empilée dessous : `mod.rs` passe de 5 420 lignes (214 Ko) à 3 101
+(128 Ko), `process_event` en garde 1 583. Les 59 fonctions déplacées vont dans `menus.rs` (814 lignes),
+`search.rs` (560), `selection.rs` (395), `chapters.rs` (358) et `layout.rs` (321).
+
 Preuve :
-- [ ] un script jetable extrait chaque fonction avant et après, retire espaces, virgules finales et
+- [x] un script jetable extrait chaque fonction avant et après, retire espaces, virgules finales et
   `pub(super)`, et compare : les deux ensembles sont identiques. Le script et sa sortie vont dans la PR ;
-- [ ] `git diff --color-moved` ne laisse que des `mod`, des `use`, des `impl Reader` et des signatures ;
-- [ ] `mise run lint`, `mise run test`, scénarios en CI.
+- [x] `git diff --color-moved` ne laisse que des `mod`, des `use`, des `impl Reader` et des signatures ;
+- [x] `mise run lint`, `mise run test`, scénarios en CI.
 
 ### [ ] 2. Sortir les six gros cas de `process_event`
 
