@@ -1301,12 +1301,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let position = match (d.status, d.offset) {
             // The library is behind a position already known in the new version: its page is
             // not one the reader turned to.
-            (LocalStatus::Reading, Some(_))
+            (LocalStatus::Reading | LocalStatus::Finished, Some(_))
                 if old && known.is_some_and(|k| listed.is_some_and(|s| s.file == k.file)) =>
             {
                 known.cloned()
             }
-            (LocalStatus::Reading, Some(offset)) => self
+            (LocalStatus::Reading | LocalStatus::Finished, Some(offset)) => self
                 .positions
                 .to_protocol(&d.id, &version, offset, known, server),
             _ => None,

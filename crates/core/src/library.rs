@@ -298,8 +298,7 @@ impl Library {
 
     /// Get the current metadata for a previously opened book.
     pub fn resume_book(&self, path: &Path) -> Option<Info> {
-        self.book(path)
-            .filter(|info| info.reading().is_some_and(|reader| !reader.finished))
+        self.book(path).filter(|info| info.reading().is_some())
     }
 
     pub fn list<P: AsRef<Path>>(

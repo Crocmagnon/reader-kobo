@@ -62,7 +62,20 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
             d.local.position = None;
             state.queue.push(u);
         }
-        if l.status != LocalStatus::New && l.position.is_some() && l.position != d.local.position {
+        // A finished document's position is sent once it moves from a known page: neither its
+        // start, which stands for no position, nor a page of another file says it was read there.
+        let still = l.status == LocalStatus::Finished
+            && (l.position.as_ref().is_some_and(is_start)
+                || (old == LocalStatus::Finished
+                    && !d.local.position.as_ref().is_some_and(|known| {
+                        !is_start(known)
+                            && l.position.as_ref().is_some_and(|p| p.file == known.file)
+                    })));
+        if l.status != LocalStatus::New
+            && !still
+            && l.position.is_some()
+            && l.position != d.local.position
+        {
             let mut u = update(d, &l.id, Kind::SetPosition, l.position.clone());
             let unsent = state.queue.iter_mut().find(|q| {
                 q.document_id == l.id
@@ -86,6 +99,10 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
             position: l.position.clone().filter(|_| l.status != LocalStatus::New),
         };
     }
+}
+
+fn is_start(p: &Position) -> bool {
+    p.spine == 0 && p.fraction == 0.0
 }
 
 fn new_id() -> String {
@@ -177,6 +194,36 @@ mod tests {
             vec![Kind::MarkRead, Kind::MarkUnread, Kind::SetPosition]
         );
         assert_eq!(s.queue[2].position, Some(pos(0.3)));
+    }
+
+    #[test]
+    fn a_finished_document_sends_only_a_page_turned_to() {
+        // As the library holds it after finishing here or elsewhere: no position known, or the
+        // start. The page it reopens on is not a page turned to.
+        for known in [None, Some(0.0)] {
+            let mut s = reading();
+            let d = s.docs.get_mut("d").unwrap();
+            d.local = LocalSnapshot {
+                status: LocalStatus::Finished,
+                position: known.map(pos),
+            };
+            record_local(&mut s, &local(LocalStatus::Finished, Some(1.0)));
+            record_local(&mut s, &local(LocalStatus::Finished, Some(1.0)));
+            assert_eq!(s.queue, vec![], "{known:?}");
+
+            record_local(&mut s, &local(LocalStatus::Finished, Some(0.8)));
+            assert_eq!(s.queue.len(), 1);
+            assert_eq!(s.queue[0].kind, Kind::SetPosition);
+            assert_eq!(s.queue[0].position, Some(pos(0.8)));
+            assert_eq!(s.docs["d"].local.status, LocalStatus::Finished);
+        }
+
+        // Marked read without ever being opened here.
+        let mut s = reading();
+        s.docs.get_mut("d").unwrap().local.position = None;
+        record_local(&mut s, &local(LocalStatus::Finished, Some(0.0)));
+        assert_eq!(s.queue.len(), 1);
+        assert_eq!(s.queue[0].kind, Kind::MarkRead);
     }
 
     #[test]

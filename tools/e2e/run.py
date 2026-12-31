@@ -360,13 +360,25 @@ def read_then_close():
 def finish_archives():
     bid = bookmark(ORCHARD)["id"]
     count = state()["titles"].count(ORCHARD)
+    # Offline: the book stays listed, and what it queues stays to be read.
+    stop_hub()
     open_book(ORCHARD)
     for _ in range(10):
         if state()["view"] != "reader":
             break
+        last = state()["page"]
         forward()
     assert state()["view"] == "home", "still reading after 10 pages"
     shot("finished")
+    queued = wait(lambda: client_state()["queue"], "the reading to be queued")
+    assert any(u["kind"] == "MarkRead" for u in queued), queued
+    # Reopened: on its last page, and closing it queues nothing.
+    open_book(ORCHARD)
+    assert state()["page"] == last, state()
+    back_home()
+    assert [u["id"] for u in client_state()["queue"]] == [u["id"] for u in queued], client_state()["queue"]
+    start_hub()
+    sync_from_menu()
     wait(lambda: readeck().get(bid)["is_archived"], "Readeck to archive it")
     sync_from_menu()
     assert state()["titles"].count(ORCHARD) == count - 1, state()

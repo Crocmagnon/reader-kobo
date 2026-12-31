@@ -40,7 +40,7 @@ pub fn info_from_manifest_document(doc: &ServerDoc) -> Info {
 pub fn native_doc(doc: &ServerDoc, reader: Option<&ReaderInfo>) -> NativeDoc {
     let (status, offset) = match reader.filter(|r| !r.unread) {
         None => (LocalStatus::New, None),
-        Some(r) if r.finished => (LocalStatus::Finished, None),
+        Some(r) if r.finished => (LocalStatus::Finished, Some(r.current_page)),
         Some(r) => (LocalStatus::Reading, Some(r.current_page)),
     };
     NativeDoc {
@@ -593,7 +593,10 @@ mod tests {
         r.current_page = 900;
         r.finished = true;
         let done = super::native_doc(d1, Some(&r));
-        assert_eq!((done.status, done.offset), (LocalStatus::Finished, None));
+        assert_eq!(
+            (done.status, done.offset),
+            (LocalStatus::Finished, Some(900))
+        );
         r.finished = false;
         let reading = super::native_doc(d1, Some(&r));
         assert_eq!(

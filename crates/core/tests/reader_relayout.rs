@@ -8,6 +8,7 @@ use plato_core::frontlight::LightLevels;
 use plato_core::geom::{CycleDir, Point};
 use plato_core::gesture::GestureEvent;
 use plato_core::library::Library;
+use plato_core::metadata::SimpleStatus;
 use plato_core::settings::Settings;
 use plato_core::view::reader::layout_setting::Stepper;
 use plato_core::view::reader::Reader;
@@ -152,6 +153,39 @@ impl Book {
 
     fn page(&self) -> usize {
         self.reader.location().1
+    }
+
+    fn turn_to_the_end(&mut self) {
+        loop {
+            let page = self.page();
+            self.send(Event::Page(CycleDir::Next));
+            if self.page() == page {
+                break;
+            }
+        }
+    }
+
+    fn reopen(&mut self) {
+        let info = self
+            .context
+            .library
+            .list(&self.dir, None, false)
+            .0
+            .remove(0);
+        self.reader =
+            Reader::new(self.context.fb.rect(), info, &self.hub, &mut self.context).unwrap();
+        self.drain();
+    }
+
+    fn is_finished(&mut self) -> bool {
+        self.send(Event::SaveReading);
+        let info = self
+            .context
+            .library
+            .list(&self.dir, None, false)
+            .0
+            .remove(0);
+        info.reader.unwrap().finished
     }
 
     fn saved_page(&mut self) -> usize {
@@ -383,4 +417,45 @@ fn a_page_turned_and_turned_back_forgets_the_held_place() {
     book.send(Event::Page(CycleDir::Previous));
     assert_eq!(book.page(), shown);
     book.assert_a_size_change_follows_the_page_shown(false);
+}
+
+#[test]
+fn a_finished_book_reopens_on_its_last_page_and_stays_finished() {
+    let mut book = Book::open("finished");
+    book.turn_to_the_end();
+    let last = book.page();
+    assert!(book.is_finished());
+
+    book.reopen();
+    assert_eq!(book.page(), last);
+    assert!(book.is_finished());
+    // Left open at a reboot, it comes back.
+    let resumed = book.context.library.resume_book(Path::new("book.epub"));
+    assert!(resumed.is_some());
+
+    book.send(Event::Page(CycleDir::Previous));
+    let back = book.page();
+    assert!(back < last);
+    assert!(book.is_finished());
+    book.reopen();
+    assert_eq!(book.page(), back);
+    assert!(book.is_finished());
+}
+
+#[test]
+fn a_book_finished_without_a_position_opens_on_its_last_page() {
+    let mut book = Book::open("finished-elsewhere");
+    let first = book.page();
+    book.turn_to_the_end();
+    let last = book.page();
+    let path = Path::new("book.epub");
+    book.context.library.set_status(path, SimpleStatus::New);
+    book.context
+        .library
+        .set_status(path, SimpleStatus::Finished);
+
+    book.reopen();
+    assert_ne!(last, first);
+    assert_eq!(book.page(), last);
+    assert!(book.is_finished());
 }
