@@ -2692,13 +2692,17 @@ mod tests {
             FakeHub::default(),
             &[reply.clone(), reply.clone(), reply],
         );
+        let mut notices = vec![];
         r.send(AUTO);
+        wait_synced(&r, &mut notices);
         r.send(applied_page(offset_of(&local)));
         r.send(AUTO);
+        wait_synced(&r, &mut notices);
         let next = article_at(offset_of(&pos(0.3)));
         r.send(applied_page(offset_of(&next)));
         r.send(AUTO);
-        let (notices, state, hub, _dir) = r.finish();
+        let (last, state, hub, _dir) = r.finish();
+        notices.extend(last);
 
         assert!(plans(&notices)
             .iter()
