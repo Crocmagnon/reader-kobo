@@ -191,12 +191,15 @@ pub fn adopt_applying(
             }
         }
 
-        // Server restored from a backup: its revisions went back, or came back to the same
-        // number for another write. The one adopted means nothing to it any more.
+        // Server restored from a backup: its cycle or its revisions went back, or a revision
+        // came back to the same number for another write. The one adopted means nothing to it
+        // any more. The cycle counts on its own: a pass over an open book adopts the server's
+        // revision and keeps the later cycle.
         let restored_after = prev
             .as_ref()
             .filter(|p| {
-                s.position_rev < p.position_rev
+                s.cycle < p.cycle
+                    || s.position_rev < p.position_rev
                     || (s.position_rev == p.position_rev
                         && s.position_write_id != p.position_write_id)
             })

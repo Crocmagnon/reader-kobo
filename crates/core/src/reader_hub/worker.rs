@@ -3564,6 +3564,31 @@ mod tests {
         }
     }
 
+    /// reader-hub restored to a backup of the cycle before the one known here, first seen with
+    /// the book open: the page read next ends up in the restored cycle.
+    #[test]
+    fn a_restored_earlier_cycle_seen_with_the_book_open_gets_the_page_read_next() {
+        let (r, mut p) = Plato::rig("restored-cycle-open", FakeHub::default());
+        let mut unread = listed(&p.v1, 4, "other", position_in(&p.v1, 0));
+        (
+            unread.documents[0].state.status,
+            unread.documents[0].state.cycle,
+        ) = ("unread".into(), 2);
+        p.sync(&r, unread, false);
+        let restored = listed(&p.v1, 3, "w0", position_in(&p.v1, offset_of(&pos(0.25))));
+        p.sync(&r, restored.clone(), true);
+
+        p.read(&pos(0.81));
+        // Sent in the newer cycle, which the server ignores; then in the server's.
+        p.sync(&r, restored.clone(), false);
+        let sent = p.sync(&r, restored, false);
+        assert_eq!(
+            positions(&sent),
+            [Some(position_in(&p.v1, offset_of(&pos(0.81))))]
+        );
+        assert_eq!(sent.updates[0].cycle, Some(1));
+    }
+
     /// The library is read before the reply of the sync in flight reaches it: the position the
     /// reply brings must not be answered by the old page, nor a page turned later be lost.
     #[test]
