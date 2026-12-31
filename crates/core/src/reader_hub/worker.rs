@@ -3438,6 +3438,36 @@ mod tests {
         }
     }
 
+    /// The worker records the unread at once: the disk must not still hold the old reading,
+    /// taken at the next start for a new gesture.
+    #[test]
+    fn an_unread_of_an_annotated_book_survives_a_stop_without_flush() {
+        for (name, finished) in [
+            ("annotated-unread-stop-reading", false),
+            ("annotated-unread-stop-finished", true),
+        ] {
+            let (r, mut p) = Plato::rig(name, FakeHub::default());
+            p.set_reader(ReaderInfo {
+                current_page: offset_of(&pos(0.6)),
+                finished,
+                annotations: vec![Default::default()],
+                ..ReaderInfo::default()
+            });
+            let known = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+            p.sync(&r, known.clone(), false);
+            p.lib.flush();
+
+            let path = p.path();
+            p.lib.set_status(path, SimpleStatus::New);
+            r.send(p.snapshot());
+            p.restart();
+
+            let sent = p.sync(&r, known, false);
+            let kinds: Vec<_> = sent.updates.iter().map(|u| u.kind.clone()).collect();
+            assert_eq!(kinds, [Kind::MarkUnread], "{name}");
+        }
+    }
+
     /// reader-hub says unread: nothing comes back, and the book is still not told unread.
     #[test]
     fn an_unreadable_state_of_a_book_unread_elsewhere_stays_untold() {
