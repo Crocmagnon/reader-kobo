@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The worker's delays.
 #[derive(Debug, Clone, Copy)]
@@ -43,6 +43,10 @@ pub(crate) struct Timing {
     pub update_every: Duration,
     /// A book opened this soon after a successful sync starts none.
     pub fresh: Duration,
+    /// How long a failed Wi-Fi wait pauses automatic syncs.
+    pub pause: Duration,
+    /// The wall clock, which pauses are timed by: `Instant` stops while the device sleeps.
+    pub clock: fn() -> SystemTime,
 }
 
 impl Default for Timing {
@@ -54,6 +58,8 @@ impl Default for Timing {
             tick: Duration::from_secs(2),
             update_every: Duration::from_secs(24 * 3600),
             fresh: Duration::from_secs(60),
+            pause: Duration::from_secs(4 * 3600),
+            clock: SystemTime::now,
         }
     }
 }
@@ -300,7 +306,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             ticker: None,
             replied: None,
             last_status: None,
-            paused: false,
+            paused_at: None,
             adopted: 0,
             moved: HashMap::new(),
             rx,
@@ -329,9 +335,9 @@ struct Worker<H, U, S, F> {
     replied: Option<chrono::DateTime<chrono::Local>>,
     /// The status the last pass ended on.
     last_status: Option<StatusLine>,
-    /// Automatic syncs that may ask for Wi-Fi send nothing after a failed Wi-Fi wait; never
-    /// saved, so a restart lifts it.
-    paused: bool,
+    /// When the last Wi-Fi wait failed: for `timing.pause` from then, automatic syncs that may
+    /// ask for Wi-Fi send nothing. Never saved, so a restart lifts the pause.
+    paused_at: Option<SystemTime>,
     /// Replies adopted since the start: the number of the last `NativePlan`.
     adopted: u32,
     /// The last `NativePlan` that changed each document. In a snapshot older than it, the
@@ -482,11 +488,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             Command::Sync {
                 manual: false,
                 may_ask_wifi: true,
-            } if self.paused => {
+            } if self.pausing() => {
                 (self.notify)(Notice::Status(StatusLine::Paused(self.queued())));
             }
             Command::Sleep { seq, may_ask_wifi }
-                if self.updates.restarting || (may_ask_wifi && self.paused) =>
+                if self.updates.restarting || (may_ask_wifi && self.pausing()) =>
             {
                 let (why, status) = if self.updates.restarting {
                     ("restarting", StatusLine::UpdateRestarting)
@@ -497,7 +503,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 (self.notify)(Notice::SleepDone(seq, status));
             }
             Command::Sleep { seq, may_ask_wifi } => {
-                self.paused = false;
+                self.paused_at = None;
                 return Some(Ask {
                     manual: false,
                     may_ask_wifi,
@@ -515,9 +521,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     if !told {
                         self.propose_known(&open);
                     }
-                } else if may_ask_wifi && self.paused {
+                } else if may_ask_wifi && self.pausing() {
                     eprintln!("reader-hub: sync not started for the book opened: paused");
                 } else {
+                    self.paused_at = None;
                     return Some(Ask {
                         manual: false,
                         may_ask_wifi,
@@ -533,23 +540,24 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 manual,
                 may_ask_wifi,
             } => {
-                self.paused = false;
+                self.paused_at = None;
                 return Some(Ask::full(manual, may_ask_wifi));
             }
-            Command::NetUp { may_ask_wifi } if self.paused => {
-                self.paused = false;
+            // Even past its time: the network back is an occasion of its own.
+            Command::NetUp { may_ask_wifi } if self.paused_at.is_some() => {
+                self.paused_at = None;
                 return Some(Ask::full(false, may_ask_wifi));
             }
             Command::NetUp { .. } => {}
             Command::ModeChanged { may_ask_wifi: true } => {
-                self.paused = false;
+                self.paused_at = None;
                 return Some(Ask::full(false, true));
             }
             Command::ModeChanged {
                 may_ask_wifi: false,
             } => {
                 let n = self.queued();
-                if std::mem::take(&mut self.paused) || n > 0 {
+                if self.paused_at.take().is_some() || n > 0 {
                     (self.notify)(Notice::Status(StatusLine::WifiOff(n)));
                 }
             }
@@ -617,7 +625,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 if install.is_some() || !matches!(self.updates.asked, Some(UpdateAsk::Install(_))) {
                     self.updates.asked = Some(install.map_or(UpdateAsk::Check, UpdateAsk::Install));
                 }
-                self.paused = false;
+                self.paused_at = None;
                 return Some(Ask::full(true, may_ask_wifi));
             }
         }
@@ -958,6 +966,15 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         }
     }
 
+    /// A clock set back since the failed wait ends the pause: it can't be timed any more.
+    fn pausing(&self) -> bool {
+        self.paused_at.is_some_and(|at| {
+            (self.timing.clock)()
+                .duration_since(at)
+                .is_ok_and(|age| age < self.timing.pause)
+        })
+    }
+
     /// Updates and links waiting for the next successful sync.
     fn queued(&self) -> usize {
         self.state.queue.len() + self.state.pending_links.len()
@@ -976,7 +993,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             (false, true) => StatusLine::Paused(n),
             (false, false) => StatusLine::WifiOff(n),
         };
-        self.paused = ask.may_ask_wifi;
+        self.paused_at = ask.may_ask_wifi.then(|| (self.timing.clock)());
         self.finish(SyncResult::Offline, status);
         (SyncResult::Offline, error)
     }
@@ -1543,6 +1560,7 @@ mod tests {
     use std::fs;
     use std::io;
     use std::path::Path;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::mpsc::{self, Receiver};
     use std::sync::{Arc, Mutex};
 
@@ -2451,6 +2469,78 @@ mod tests {
                 Notice::Status(StatusLine::WifiOff(1)),
             ]
         );
+    }
+
+    const HOUR: u64 = 3600;
+
+    /// A rig paused at noon of a clock of its own, moved by storing seconds in `$now`.
+    macro_rules! paused_on_clock {
+        ($name:expr, $now:ident) => {{
+            static $now: AtomicU64 = AtomicU64::new(12 * HOUR);
+            let timing = Timing {
+                wifi_wait: Duration::from_millis(20),
+                clock: || SystemTime::UNIX_EPOCH + Duration::from_secs($now.load(Ordering::SeqCst)),
+                ..Timing::default()
+            };
+            let r = rig_timing($name, queued(), offline_hub_n(2), timing);
+            r.send(AUTO);
+            wait_for(&r, StatusLine::Paused(1));
+            (r, &$now)
+        }};
+    }
+
+    #[test]
+    fn pause_ends_after_four_hours_and_a_failed_retry_renews_it() {
+        let (r, now) = paused_on_clock!("pause-expires", NOW);
+        now.store(16 * HOUR - 1, Ordering::SeqCst);
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Paused(1));
+        assert_eq!(sent(&r), 1);
+        now.store(16 * HOUR, Ordering::SeqCst);
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        wait_for(&r, StatusLine::Paused(1));
+        assert_eq!(sent(&r), 2);
+        now.store(20 * HOUR - 1, Ordering::SeqCst);
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Paused(1));
+        assert_eq!(sent(&r), 2);
+        now.store(20 * HOUR, Ordering::SeqCst);
+        r.send(AUTO);
+        wait_for(&r, synced());
+        assert_eq!(sent(&r), 3);
+    }
+
+    #[test]
+    fn sleep_after_a_long_suspend_retries() {
+        let (r, now) = paused_on_clock!("pause-long-sleep", NOW);
+        now.store(72 * HOUR, Ordering::SeqCst);
+        r.send(Command::Sleep {
+            seq: 1,
+            may_ask_wifi: true,
+        });
+        wait_for(&r, StatusLine::Connecting(None));
+        wait_for(&r, StatusLine::Paused(1));
+        assert_eq!(sent(&r), 2);
+    }
+
+    #[test]
+    fn book_opened_after_the_pause_retries() {
+        let (r, now) = paused_on_clock!("pause-opened", NOW);
+        now.store(16 * HOUR, Ordering::SeqCst);
+        reader_opens_d(&r);
+        let (_, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn clock_set_back_ends_the_pause() {
+        let (r, now) = paused_on_clock!("pause-clock-back", NOW);
+        now.store(HOUR, Ordering::SeqCst);
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        wait_for(&r, StatusLine::Paused(1));
+        assert_eq!(sent(&r), 2);
     }
 
     #[test]
