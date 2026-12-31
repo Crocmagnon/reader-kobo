@@ -1569,6 +1569,7 @@ impl View for Home {
                     Dir::North => {
                         let path = context.library.home.clone();
                         self.select_directory(&path, hub, rq, context);
+                        context.library.remember_dir(&self.current_directory);
                     }
                     Dir::South => self.toggle_search_bar(None, true, hub, rq, context),
                 };

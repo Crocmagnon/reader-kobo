@@ -29,7 +29,7 @@ use plato_core::document::TextLocation;
 use plato_core::font::Fonts;
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
-use plato_core::geom::{CycleDir, DiagDir, Rectangle};
+use plato_core::geom::{CycleDir, DiagDir, Dir, Point, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent, PowerSource};
 use plato_core::library::Library;
@@ -2519,6 +2519,21 @@ fn the_collection_chosen_is_shown_again_after_a_restart() {
         &hardware,
         vec![
             shows("the collection once the manifest is back", &["A"]),
+            // Up across the shelf, back to everything.
+            send(Event::Gesture(GestureEvent::Arrow {
+                dir: Dir::North,
+                start: Point::new(600, 1200),
+                end: Point::new(600, 800),
+            })),
+            shows("everything again", &["A", "C"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    run(
+        &hardware,
+        vec![
+            synced(),
+            shows("everything after a restart", &["A", "C"]),
             send(Event::Select(EntryId::Quit)),
         ],
     );
