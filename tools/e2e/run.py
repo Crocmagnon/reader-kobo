@@ -1308,6 +1308,16 @@ def question_after_waking():
     q = question()
     assert state()["page"] == turned, state()
     answer(q["stay"])
+    # Woken with reader-hub down: the first banner is the sync's end, not the Wi-Fi's.
+    wait_no_message()
+    press_power()
+    wait_sleep("suspending", 30)
+    stop_hub()
+    wake_up()
+    banner = wait(lambda: state()["notification"], "a banner")
+    assert banner == "Serveur injoignable", banner
+    shot("unreachable")
+    start_hub()
     close_book()
 
 
