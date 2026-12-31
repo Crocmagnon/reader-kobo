@@ -2049,6 +2049,32 @@ mod tests {
     }
 
     #[test]
+    fn an_offline_sync_keeps_the_mark_of_a_lost_reply() {
+        let hub = FakeHub::default();
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::Unreachable));
+        let mut before = reading();
+        record_local(&mut before, &local(LocalStatus::Reading, Some(0.6)));
+        let r = rig("lost-then-offline", before, WIFI_WAIT, hub);
+        r.send(AUTO);
+        let (_, mut state, _, _dir) = r.finish();
+        let lost = state.queue[0].id.clone();
+
+        record_local(&mut state, &local(LocalStatus::Reading, Some(0.4)));
+        let r = rig("offline-after-lost", state, WIFI_WAIT, offline_hub());
+        r.send(AUTO_NO_WIFI);
+        let (_, mut state, _, _dir) = r.finish();
+
+        record_local(&mut state, &local(LocalStatus::Reading, Some(0.2)));
+        assert_eq!(state.queue.len(), 2);
+        assert!(state.queue[0].sent);
+        assert_eq!(state.queue[0].id, lost);
+        assert_eq!(state.queue[1].prev_write_id, lost);
+    }
+
+    #[test]
     fn worker_reports_unauthorized_on_401() {
         let hub = FakeHub::default();
         hub.replies
