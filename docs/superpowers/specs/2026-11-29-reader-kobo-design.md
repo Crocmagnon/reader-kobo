@@ -222,7 +222,11 @@ The rules are the server design's ("Reading state and reconciliation"); the clie
   applied yet does not advance the base.
 - **Server restored from backup**: if the manifest's `position_rev` is lower than the adopted one,
   the client queues its local position again as a fresh set_position with `base_rev` = the
-  manifest's revision.
+  manifest's revision. A document never read here has nothing to queue.
+- **A status "reading" never comes without its position**: when a reply turns a document never
+  read here, or read in an earlier cycle, into "reading", the server's position is applied with it,
+  even at a revision that is not newer (a restored server). The start, or the earlier cycle's page,
+  would otherwise be sent over it.
 
 ### Positions
 

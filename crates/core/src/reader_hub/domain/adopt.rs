@@ -141,6 +141,10 @@ pub fn adopt(
             }
         }
         let prev = d.adopted.clone();
+        let never_read = d.local.status == LocalStatus::New;
+        // Turned "reading" by this reply, from unread or from an earlier cycle: no page read
+        // here goes with that status, so the server's position must, whatever its revision.
+        let mut started = false;
         let mut next = s.clone();
         let deferred = held.get(id) != Some(&doc.file) || open.contains(&id.as_str());
         if deferred && prev.is_none() {
@@ -154,7 +158,10 @@ pub fn adopt(
             }
             _ => {
                 let status = local_status(&s.status);
-                if prev.as_ref().is_some_and(|p| s.cycle > p.cycle) {
+                let new_cycle = prev.as_ref().is_some_and(|p| s.cycle > p.cycle);
+                started =
+                    !position_queued && status == LocalStatus::Reading && (never_read || new_cycle);
+                if new_cycle {
                     d.local = LocalSnapshot {
                         status,
                         position: None,
@@ -172,15 +179,15 @@ pub fn adopt(
         let restored = prev
             .as_ref()
             .is_some_and(|p| s.position_rev < p.position_rev);
-        let adopt_position = if restored
-            || (!d.last_write_id.is_empty() && s.position_write_id == d.last_write_id)
-        {
+        let own = !d.last_write_id.is_empty() && s.position_write_id == d.last_write_id;
+        let adopt_position = if !started && (restored || own) {
             true
         } else if position_queued {
             false
-        } else if prev
-            .as_ref()
-            .is_some_and(|p| p.position_rev == s.position_rev)
+        } else if !started
+            && prev
+                .as_ref()
+                .is_some_and(|p| p.position_rev == s.position_rev)
         {
             true
         } else if deferred {
@@ -197,7 +204,20 @@ pub fn adopt(
         }
         d.adopted = Some(next);
 
-        // Server restored from a backup: resend our position as a current update.
+        if let Some(p) = prev
+            .as_ref()
+            .filter(|p| restored || (started && s.position_rev == p.position_rev))
+        {
+            eprintln!(
+                "reader-hub: {id}: restored server, revision {} after {}{}",
+                s.position_rev,
+                p.position_rev,
+                if started { ", its position taken" } else { "" },
+            );
+        }
+
+        // Server restored from a backup: resend our position as a current update, if it was
+        // read here.
         if restored {
             if position_queued {
                 for u in &mut state.queue {
@@ -205,7 +225,7 @@ pub fn adopt(
                         u.base_rev = s.position_rev;
                     }
                 }
-            } else if d.local.position.is_some() {
+            } else if !never_read && !started && d.local.position.is_some() {
                 let u = update(d, id, Kind::SetPosition, d.local.position.clone());
                 d.last_write_id = u.id.clone();
                 state.queue.push(u);
@@ -366,6 +386,65 @@ mod tests {
         adopt(&mut s, &[], m, &held(), &[]);
         let p = s.queue[0].position.as_ref().unwrap();
         assert_eq!((p.format, p.approximate, p.fraction), (1, true, 0.7));
+    }
+
+    /// Doc "d" never read here, adopted unread at revision 3: its start was recorded as its
+    /// position, as on a first sight.
+    fn never_read() -> ClientState {
+        let mut s = client(server_state(2, "unread", 0.0, 3, "u"));
+        s.docs.get_mut("d").unwrap().local = LocalSnapshot {
+            status: LocalStatus::New,
+            position: Some(pos(0.0)),
+        };
+        s
+    }
+
+    /// Adopts a reply where another device is reading "d" at 50 %, in `cycle` at `rev`: the
+    /// position is taken, nothing is sent back, and what is then read here is.
+    fn assert_takes_their_position(mut s: ClientState, cycle: i64, rev: i64) {
+        let m = manifest(vec![doc(
+            "d",
+            server_state(cycle, "reading", 0.5, rev, "other"),
+        )]);
+        let plan = adopt(&mut s, &[], m, &held(), &[]);
+        assert_eq!(
+            plan.apply_status,
+            vec![("d".to_string(), LocalStatus::Reading)]
+        );
+        assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.5))]);
+        assert!(s.queue.is_empty(), "{:?}", s.queue);
+
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.5)));
+        assert!(s.queue.is_empty(), "{:?}", s.queue);
+
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.6)));
+        assert_eq!(s.queue.len(), 1);
+        assert_eq!(s.queue[0].position, Some(pos(0.6)));
+        assert_eq!((s.queue[0].base_rev, s.queue[0].cycle), (rev, Some(cycle)));
+    }
+
+    #[test]
+    fn restored_server_does_not_get_the_start_of_a_book_never_read() {
+        assert_takes_their_position(never_read(), 2, 2);
+    }
+
+    #[test]
+    fn restored_server_at_the_same_revision_gives_its_position() {
+        assert_takes_their_position(never_read(), 2, 3);
+    }
+
+    #[test]
+    fn restored_server_in_a_later_cycle_does_not_get_the_page_of_the_earlier_one() {
+        assert_takes_their_position(reading(), 2, 2);
+    }
+
+    /// Nothing to restore, even while the server calls it unread too.
+    #[test]
+    fn restored_server_gets_no_position_of_a_book_never_read() {
+        let mut s = never_read();
+        let m = manifest(vec![doc("d", server_state(2, "unread", 0.0, 2, "old"))]);
+        adopt(&mut s, &[], m, &held(), &[]);
+        assert!(s.queue.is_empty(), "{:?}", s.queue);
     }
 
     #[test]
