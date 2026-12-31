@@ -18,4 +18,4 @@ Un livre « non lu » était un livre sans état de lecture, et passer à « non
 
 ## Consequences
 
-- Une version antérieure de reader-kobo (retour arrière après une mise à jour) lit un état `unread` comme une lecture à la première page, annotations gardées, et envoie une seule fois cette position, que reader-hub tient pour « non lu » : l'écart reste sur la Kobo. Non testé : revenir ensuite à la nouvelle version pourrait envoyer un « non lu » qui effacerait une position avancée ailleurs entre-temps.
+- Une version antérieure de reader-kobo (retour arrière après une mise à jour) lit un état `unread` comme une lecture à la première page, annotations gardées, et envoie une seule fois cette position, que reader-hub tient pour « non lu » : l'écart reste sur la Kobo. Confirmé par un essai : si la version antérieure a synchronisé un « non lu » annoté sans que le livre soit rouvert, revenir à la nouvelle version envoie un « non lu » (`MarkUnread`), qui remet à zéro une position avancée ailleurs entre-temps.

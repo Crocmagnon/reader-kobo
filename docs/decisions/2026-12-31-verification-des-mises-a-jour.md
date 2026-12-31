@@ -12,7 +12,8 @@ vivait qu'en mémoire : sans nouvelle vérification au lancement, elle disparais
 ## Decision
 
 - Le fichier d'état garde la date (heure murale) de la dernière vérification qui a eu une réponse, du
-  menu comprise, et la version que reader-hub avait alors.
+  menu comprise, et la version que reader-hub avait alors. Une vérification en échec ne compte pas :
+  elle est retentée à la synchro complète réussie suivante.
 - Au lancement, cette version est annoncée comme après une vérification, sans interroger reader-hub,
   si elle vaut toujours d'être proposée (plus récente que l'installée, pas refusée par un retour
   arrière).

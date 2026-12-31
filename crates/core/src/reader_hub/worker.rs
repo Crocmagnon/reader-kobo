@@ -3982,7 +3982,7 @@ mod tests {
                 "{name}"
             );
 
-            // « Mark as New » by the reader is still told.
+            // « Marquer comme non lu » by the reader is still told.
             let path = p.path();
             p.lib.set_status(path, SimpleStatus::New);
             let sent = p.sync(&r, known, false);
