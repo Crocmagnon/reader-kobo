@@ -1126,6 +1126,26 @@ mod tests {
         let nothing = |_: &mut Context| {};
         let shown = end(&mut context, nothing, StatusLine::Unreachable);
         assert_eq!(shown.as_deref(), Some("Serveur injoignable"));
+        let synced = StatusLine::SyncedAt("19 h 26".to_string(), 0);
+        let shown = end(&mut context, nothing, synced.clone());
+        assert_eq!(shown.as_deref(), Some("Synchronisé à 19 h 26"));
+        // The position question tells enough.
+        let asking = |context: &mut Context| {
+            context.reader_hub.as_mut().unwrap().pending = Some(Proposal {
+                candidate: crate::reader_hub::domain::types::Candidate {
+                    id: "d".into(),
+                    position: serde_json::from_str(
+                        r#"{"format":1,"file":"v1","spine":0,"fraction":0.5,"approximate":false}"#,
+                    )
+                    .unwrap(),
+                    position_rev: 1,
+                    write_id: "w".into(),
+                },
+                offset: 0,
+            });
+        };
+        assert_eq!(end(&mut context, asking, synced), None);
+        context.reader_hub.as_mut().unwrap().pending = None;
         for status in [StatusLine::Paused(1), StatusLine::WifiOff(1)] {
             assert_eq!(end(&mut context, nothing, status), None);
         }
