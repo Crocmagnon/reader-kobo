@@ -70,7 +70,7 @@ impl FrontlightWindow {
                 rect.max.x - small_height,
                 rect.min.y + small_height
             ],
-            "Frontlight".to_string(),
+            "Éclairage".to_string(),
             Align::Center,
         );
 
@@ -78,7 +78,7 @@ impl FrontlightWindow {
 
         let max_label_width = {
             let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
-            ["Intensity", "Warmth"]
+            ["Luminosité", "Chaleur"]
                 .iter()
                 .map(|t| font.plan(t, None, None).width)
                 .max()
@@ -135,7 +135,7 @@ impl FrontlightWindow {
                 rect.max.x - thickness,
                 min_y + small_height
             ],
-            Face::Inversion("Invert Colors".to_string()),
+            Face::Inversion("Inverser les couleurs".to_string()),
             Some(Event::Select(EntryId::ToggleInverted)),
         );
         children.push(Box::new(invert) as Box<dyn View>);

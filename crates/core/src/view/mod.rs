@@ -639,8 +639,8 @@ pub enum SliderId {
 impl SliderId {
     pub fn label(self) -> String {
         match self {
-            SliderId::LightIntensity => "Intensity".to_string(),
-            SliderId::LightWarmth => "Warmth".to_string(),
+            SliderId::LightIntensity => "Luminosité".to_string(),
+            SliderId::LightWarmth => "Chaleur".to_string(),
             SliderId::Scrubber => "Scrubber".to_string(),
         }
     }
