@@ -246,6 +246,18 @@ fn scaling_factor(rect: &Rectangle, dims: (f32, f32)) -> f32 {
     (rect.width() as f32 / page_width).min(rect.height() as f32 / page_height)
 }
 
+/// The first word of the book, else the start of its first page. A position received as "the
+/// start" lands there, past the page's own offset when an image comes first.
+fn first_word(doc: &mut dyn Document) -> usize {
+    let page = doc.resolve_location(Location::Exact(0)).unwrap_or(0);
+    doc.words(Location::Exact(page))
+        .and_then(|(words, _)| match words.first()?.location {
+            TextLocation::Dynamic(offset) => Some(offset),
+            TextLocation::Static(..) => None,
+        })
+        .unwrap_or(page)
+}
+
 impl Reader {
     /// The document's path, current page and page count (read by the emulator's `state` command).
     pub fn location(&self) -> (&std::path::Path, usize, usize) {
@@ -428,11 +440,14 @@ impl Reader {
                     .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
 
                 finished = r.finished;
-                // Finished with no position: elsewhere, or by "Mark As".
-                if finished && Some(current_page) == doc.resolve_location(Location::Exact(0)) {
-                    if let Some(last) =
-                        doc.resolve_location(Location::Exact(pages_count.saturating_sub(1)))
-                    {
+                // Finished with no position, elsewhere or by "Mark As": nothing past the first
+                // word of the book is saved.
+                if finished && r.current_page <= first_word(&mut *doc) {
+                    let end = Location::Exact(pages_count.saturating_sub(1));
+                    if super::loading::likely_slow(doc.pending_layout_bytes(end.clone(), &[], 0)) {
+                        super::loading::show(context);
+                    }
+                    if let Some(last) = doc.resolve_location(end) {
                         current_page = last;
                         exact_position = last;
                         r.current_page = last;

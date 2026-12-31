@@ -60,7 +60,7 @@ pub fn candidate(
 
 /// Makes `c` the adopted position, whichever the choice, and drops the positions queued before
 /// the answer. `Stay` forgets the local position, so that the next `record_local` sends the
-/// current page over `c`. False, with no effect, if the state has moved past `c`.
+/// current page over `c` (a finished document's, once it has moved again). False, with no effect, if the state has moved past `c`.
 pub fn answer(state: &mut ClientState, c: &Candidate, choice: Choice) -> bool {
     let Some(d) = state.docs.get_mut(&c.id) else {
         return false;

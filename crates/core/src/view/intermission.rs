@@ -63,18 +63,30 @@ impl Intermission {
         let message = match path.to_str() {
             Some(LOGO_SPECIAL_PATH) => Message::Text(kind.text().to_string()),
             Some(special @ (COVER_SPECIAL_PATH | COVER_FILL_SPECIAL_PATH)) => {
-                let query = BookQuery {
-                    reading: Some(true),
-                    ..Default::default()
-                };
-                let (mut files, _) =
-                    context
-                        .library
-                        .list(&context.library.home, Some(&query), false);
-                sort(&mut files, SortMethod::Opened, true);
-                if !files.is_empty() {
+                // The book left open, finished or not, else the last one in progress.
+                let open = context
+                    .settings
+                    .last_book
+                    .as_ref()
+                    .filter(|last| {
+                        context.settings.resume_in_book && last.library == context.library.home
+                    })
+                    .and_then(|last| context.library.resume_book(&last.path));
+                let book = open.or_else(|| {
+                    let query = BookQuery {
+                        reading: Some(true),
+                        ..Default::default()
+                    };
+                    let (mut files, _) =
+                        context
+                            .library
+                            .list(&context.library.home, Some(&query), false);
+                    sort(&mut files, SortMethod::Opened, true);
+                    files.into_iter().next()
+                });
+                if let Some(book) = book {
                     Message::Image {
-                        path: context.library.home.join(&files[0].file.path),
+                        path: context.library.home.join(&book.file.path),
                         fill: special == COVER_FILL_SPECIAL_PATH,
                     }
                 } else {
@@ -403,14 +415,53 @@ pub(crate) mod tests {
     use crate::frontlight::LightLevels;
     use crate::gesture::GestureEvent;
     use crate::library::Library;
+    use crate::metadata::ReaderInfo;
+    use crate::reader_hub::test_support::TempDir;
     use crate::reader_hub::worker::{Notice, StatusLine};
-    use crate::settings::Settings;
+    use crate::settings::{LastBook, Settings};
     use crate::view::filler::Filler;
     use crate::view::{process_render_queue, render};
     use crate::wifi::{Radio, WifiManager, WifiMode};
     use fxhash::FxHashMap;
+    use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn asleep_in_a_finished_book_its_cover_shows() {
+        let dir = TempDir::new("sleep-finished-cover");
+        let mut context = context(&dir);
+        fs::write(context.library.home.join("open.epub"), "finished").unwrap();
+        fs::write(context.library.home.join("other.epub"), "in progress").unwrap();
+        context.library.import(&Settings::default().import);
+        for (name, finished) in [("open.epub", true), ("other.epub", false)] {
+            let reader = ReaderInfo {
+                finished,
+                ..Default::default()
+            };
+            context.library.sync_reader_info(name, &reader);
+        }
+        let shown = |context: &Context| match Intermission::new(
+            context.fb.rect(),
+            IntermKind::Suspend,
+            context,
+        )
+        .message
+        {
+            Message::Image { path, .. } => path.file_name().unwrap().to_owned(),
+            _ => panic!("no cover"),
+        };
+
+        context.settings.last_book = Some(LastBook {
+            library: context.library.home.clone(),
+            path: PathBuf::from("open.epub"),
+        });
+        context.settings.resume_in_book = true;
+        assert_eq!(shown(&context), "open.epub");
+        // Back on the shelf, the book in progress.
+        context.settings.resume_in_book = false;
+        assert_eq!(shown(&context), "other.epub");
+    }
 
     #[test]
     fn background_updates_pass_the_sleep_screen() {

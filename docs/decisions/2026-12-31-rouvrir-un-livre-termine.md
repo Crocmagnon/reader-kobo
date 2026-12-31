@@ -11,9 +11,9 @@ Ouvrir un livre terminé le remettait à la première page et « en cours » : �
 Comme la X4 Pro :
 
 - Un livre terminé le reste, quoi qu'on y fasse. Relire passe par « Marquer comme non lu ».
-- Il s'ouvre à sa dernière position, donc à la dernière page s'il a été terminé en lisant. Sans position connue (première page), à la dernière page.
+- Il s'ouvre à sa dernière position, donc à la dernière page s'il a été terminé en lisant. Sans position connue (rien au-delà du premier mot du livre), à la dernière page.
 - Une page tournée dans un livre terminé est envoyée à reader-hub, qui le garde « lu ».
-- Laissé ouvert à l'extinction, il est rouvert au démarrage.
+- Laissé ouvert à l'extinction, il est rouvert au démarrage ; en veille, c'est sa couverture qui s'affiche.
 
 ## Rejected options and why
 
@@ -24,4 +24,5 @@ Comme la X4 Pro :
 ## Consequences
 
 - Sur un livre terminé, la première position vue par la synchro sert de repère : seules les suivantes, différentes, sont envoyées.
-- Un livre terminé refermé sur sa première page se rouvre à la dernière.
+- Un livre terminé refermé au tout début se rouvre à la dernière page. La position déjà connue est gardée au passage par le début.
+- Si le début est la seule position connue (reçu de reader-hub), la première page tournée ensuite sert de repère et n'est pas envoyée.

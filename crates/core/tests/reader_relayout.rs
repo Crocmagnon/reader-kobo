@@ -8,7 +8,7 @@ use plato_core::frontlight::LightLevels;
 use plato_core::geom::{CycleDir, Point};
 use plato_core::gesture::GestureEvent;
 use plato_core::library::Library;
-use plato_core::metadata::SimpleStatus;
+use plato_core::metadata::{ReaderInfo, SimpleStatus};
 use plato_core::settings::Settings;
 use plato_core::view::reader::layout_setting::Stepper;
 use plato_core::view::reader::Reader;
@@ -458,4 +458,24 @@ fn a_book_finished_without_a_position_opens_on_its_last_page() {
     assert_ne!(last, first);
     assert_eq!(book.page(), last);
     assert!(book.is_finished());
+}
+
+#[test]
+fn a_finished_book_left_within_its_first_page_opens_there() {
+    let mut book = Book::open("finished-first-page");
+    let first = book.page();
+    book.send(Event::Page(CycleDir::Next));
+    let within = (first + book.page()) / 2;
+    book.context.library.sync_reader_info(
+        "book.epub",
+        &ReaderInfo {
+            current_page: within,
+            finished: true,
+            ..Default::default()
+        },
+    );
+
+    book.reopen();
+    assert_eq!(book.page(), first);
+    assert_eq!(book.saved_page(), within);
 }

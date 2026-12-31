@@ -3210,11 +3210,17 @@ mod tests {
     impl Plato {
         /// The rig adopted that page at revision 3.
         fn rig(name: &str, hub: FakeHub) -> (Rig, Plato) {
+            Plato::rig_with(name, hub, |_| {})
+        }
+
+        /// `rig`, the worker's state first put through `change`.
+        fn rig_with(name: &str, hub: FakeHub, change: fn(&mut ClientState)) -> (Rig, Plato) {
             let v1 = article_version();
             let read = position_in(&v1, offset_of(&pos(0.1)));
             let known = listed(&v1, 3, "w0", read.clone());
             let mut state = read_at(read);
             state.manifest = Some(known.clone());
+            change(&mut state);
             let r = rig(name, state, WIFI_WAIT, hub);
             fs::copy(ARTICLE, r.dir.join(file_name("d", &v1))).unwrap();
             let lib = Library::new(&r.dir).unwrap();
@@ -3296,6 +3302,37 @@ mod tests {
 
     fn positions(batch: &Batch) -> Vec<Option<Position>> {
         batch.updates.iter().map(|u| u.position.clone()).collect()
+    }
+
+    #[test]
+    fn a_page_turned_back_to_in_a_finished_book_is_sent() {
+        // As the previous version left a finished book: no position.
+        let (r, mut p) = Plato::rig_with("finished-turned-back", FakeHub::default(), |s| {
+            let d = s.docs.get_mut("d").unwrap();
+            d.local = LocalSnapshot {
+                status: LocalStatus::Finished,
+                position: None,
+            };
+            d.adopted.as_mut().unwrap().status = "read".into();
+        });
+        let mut reply = p.manifest.clone();
+        reply.documents[0].state.status = "read".into();
+        let finished_at = |fraction| ReaderInfo {
+            current_page: offset_of(&pos(fraction)),
+            finished: true,
+            ..ReaderInfo::default()
+        };
+
+        p.set_reader(finished_at(0.9));
+        let sent = p.sync(&r, reply.clone(), false);
+        assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+
+        p.set_reader(finished_at(0.5));
+        let sent = p.sync(&r, reply, false);
+        assert_eq!(
+            positions(&sent),
+            [Some(position_in(&p.v1, offset_of(&pos(0.5))))]
+        );
     }
 
     /// The library is read before the reply of the sync in flight reaches it: the position the
