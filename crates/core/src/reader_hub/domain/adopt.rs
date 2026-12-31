@@ -140,7 +140,7 @@ pub fn adopt(
                 a.cycle = n;
             }
         }
-        let prev = d.adopted.clone();
+        let mut prev = d.adopted.clone();
         let never_read = d.local.status == LocalStatus::New;
         // Turned "reading" by this reply, from unread or from an earlier cycle: no page read
         // here goes with that status, so the server's position must, whatever its revision.
@@ -176,13 +176,43 @@ pub fn adopt(
             }
         }
 
-        let restored = prev
-            .as_ref()
-            .is_some_and(|p| s.position_rev < p.position_rev);
         let own = !d.last_write_id.is_empty() && s.position_write_id == d.last_write_id;
-        let adopt_position = if !started && (restored || own) {
+        // Server restored from a backup: its revisions went back, or came back to the same
+        // number for another write. The one adopted means nothing to it any more.
+        let restored_after = prev
+            .as_ref()
+            .filter(|p| {
+                s.position_rev < p.position_rev
+                    || (s.position_rev == p.position_rev
+                        && s.position_write_id != p.position_write_id)
+            })
+            .map(|p| p.position_rev);
+        if let (Some(_), Some(p)) = (restored_after, &mut prev) {
+            // Base 0: neither position is known to follow the other, the server keeps the
+            // furthest. Between two cycles that says nothing: the later one, ours, wins.
+            let base = if own || s.cycle < p.cycle {
+                s.position_rev
+            } else {
+                0
+            };
+            p.position_rev = base;
+            p.position_write_id = s.position_write_id.clone();
+            for u in &mut state.queue {
+                if &u.document_id == id && u.kind == Kind::SetPosition {
+                    u.base_rev = base;
+                }
+            }
+        }
+        // Our position goes back to the restored server, if it was read here.
+        let resend = restored_after.is_some()
+            && !own
+            && !position_queued
+            && !never_read
+            && !started
+            && d.local.position.is_some();
+        let adopt_position = if !started && own {
             true
-        } else if position_queued {
+        } else if position_queued || resend {
             false
         } else if !started
             && prev
@@ -204,32 +234,23 @@ pub fn adopt(
         }
         d.adopted = Some(next);
 
-        if let Some(p) = prev
-            .as_ref()
-            .filter(|p| restored || (started && s.position_rev == p.position_rev))
-        {
+        if let Some(rev) = restored_after {
             eprintln!(
-                "reader-hub: {id}: restored server, revision {} after {}{}",
+                "reader-hub: {id}: restored server, revision {} after {rev}{}",
                 s.position_rev,
-                p.position_rev,
-                if started { ", its position taken" } else { "" },
+                if started {
+                    ", its position taken"
+                } else if resend {
+                    ", ours sent back"
+                } else {
+                    ""
+                },
             );
         }
-
-        // Server restored from a backup: resend our position as a current update, if it was
-        // read here.
-        if restored {
-            if position_queued {
-                for u in &mut state.queue {
-                    if &u.document_id == id && u.kind == Kind::SetPosition {
-                        u.base_rev = s.position_rev;
-                    }
-                }
-            } else if !never_read && !started && d.local.position.is_some() {
-                let u = update(d, id, Kind::SetPosition, d.local.position.clone());
-                d.last_write_id = u.id.clone();
-                state.queue.push(u);
-            }
+        if resend {
+            let u = update(d, id, Kind::SetPosition, d.local.position.clone());
+            d.last_write_id = u.id.clone();
+            state.queue.push(u);
         }
     }
 
@@ -253,7 +274,7 @@ fn local_status(status: &str) -> LocalStatus {
 mod tests {
     use super::super::fixtures::*;
     use super::super::queue::record_local;
-    use super::super::types::{Choice, ClientState};
+    use super::super::types::{Choice, ClientState, LocalDoc, Position, ServerState};
     use super::*;
 
     #[test]
@@ -447,6 +468,110 @@ mod tests {
         assert!(s.queue.is_empty(), "{:?}", s.queue);
     }
 
+    /// Exchanges with a server restored to `server`, by reader-hub's rules (its
+    /// `reconcile.go`), until the client has nothing left to send. `open`: the book is on
+    /// screen for the first exchange only, and `read` is what Plato then reports on closing.
+    /// Returns the positions applied.
+    fn settle(
+        s: &mut ClientState,
+        server: &mut ServerState,
+        open: bool,
+        read: Option<Vec<LocalDoc>>,
+    ) -> Vec<(String, Position)> {
+        let mut applied = vec![];
+        let mut read = read;
+        for exchange in 0..4 {
+            let sent = ids(s);
+            for u in s.queue.iter().filter(|u| u.kind == Kind::SetPosition) {
+                let position = u.position.clone().unwrap();
+                let current = u.base_rev == server.position_rev
+                    || (!u.prev_write_id.is_empty() && u.prev_write_id == server.position_write_id);
+                if u.cycle == Some(server.cycle)
+                    && (current || position.fraction > server.position.fraction)
+                {
+                    server.position = position;
+                    server.position_rev += 1;
+                    server.position_write_id = u.id.clone();
+                }
+            }
+            let on_screen: &[&str] = if open && exchange == 0 { &["d"] } else { &[] };
+            let m = manifest(vec![doc("d", server.clone())]);
+            let plan = adopt(s, &sent, m, &held(), on_screen);
+            applied.extend(plan.apply_position);
+            if let Some(read) = read.take() {
+                record_local(s, &read);
+            }
+        }
+        assert!(s.queue.is_empty(), "{:?}", s.queue);
+        let d = &s.docs["d"];
+        assert_eq!(
+            d.adopted.as_ref().unwrap().position_rev,
+            server.position_rev
+        );
+        applied
+    }
+
+    /// Tracked at 10 % (revision 3), never opened here; another device went on to 80 % on the
+    /// restored server.
+    #[test]
+    fn restored_server_keeps_a_further_position() {
+        for rev in [2, 3] {
+            let mut s = reading();
+            let mut server = server_state(1, "reading", 0.8, rev, "other");
+            let applied = settle(&mut s, &mut server, false, None);
+            assert_eq!(server.position.fraction, 0.8, "revision {rev}");
+            assert_eq!(applied, vec![("d".to_string(), pos(0.8))]);
+        }
+    }
+
+    #[test]
+    fn restored_server_gets_back_a_further_position() {
+        for rev in [2, 3] {
+            let mut s = reading();
+            let mut server = server_state(1, "reading", 0.05, rev, "old");
+            let applied = settle(&mut s, &mut server, false, None);
+            assert_eq!(server.position.fraction, 0.1, "revision {rev}");
+            assert!(applied.is_empty(), "{applied:?}");
+        }
+    }
+
+    /// Never read here, on screen when the other reading arrives, then closed on its start.
+    #[test]
+    fn start_of_a_book_open_during_the_sync_does_not_replace_a_restored_position() {
+        for rev in [2, 3] {
+            let mut s = never_read();
+            record_local(&mut s, &local(LocalStatus::New, None));
+            let mut server = server_state(2, "reading", 0.5, rev, "other");
+            let closed = local(LocalStatus::Reading, Some(0.0));
+            let applied = settle(&mut s, &mut server, true, Some(closed));
+            assert_eq!(server.position.fraction, 0.5, "revision {rev}");
+            assert_eq!(applied, vec![("d".to_string(), pos(0.5))]);
+        }
+    }
+
+    /// Never read here, opened and closed on its start before the restored server is seen.
+    #[test]
+    fn start_of_a_book_opened_offline_does_not_replace_a_restored_position() {
+        let mut s = never_read();
+        record_local(&mut s, &local(LocalStatus::New, None));
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.0)));
+        let mut server = server_state(2, "reading", 0.5, 2, "other");
+        let applied = settle(&mut s, &mut server, false, None);
+        assert_eq!(server.position.fraction, 0.5);
+        assert_eq!(applied, vec![("d".to_string(), pos(0.5))]);
+    }
+
+    /// The restored server is back in the cycle before the one read here: how far each went
+    /// does not compare.
+    #[test]
+    fn restored_server_in_an_earlier_cycle_gets_back_the_later_reading() {
+        let mut s = client(server_state(2, "reading", 0.1, 5, "w0"));
+        let mut server = server_state(1, "read", 1.0, 3, "old");
+        let applied = settle(&mut s, &mut server, false, None);
+        assert_eq!(server.position.fraction, 0.1);
+        assert!(applied.is_empty(), "{applied:?}");
+    }
+
     #[test]
     fn own_unread_adopted_silently() {
         let mut s = reading();
@@ -474,9 +599,9 @@ mod tests {
         let u = &s.queue[0];
         assert_eq!(u.kind, Kind::SetPosition);
         assert_eq!(u.position, Some(pos(0.1)));
-        assert_eq!((u.base_rev, u.prev_write_id.as_str()), (1, "w0"));
+        assert_eq!((u.base_rev, u.prev_write_id.as_str()), (0, "w0"));
         assert_eq!(s.docs["d"].last_write_id, u.id);
-        assert_eq!(s.docs["d"].adopted.as_ref().unwrap().position_rev, 1);
+        assert_eq!(s.docs["d"].adopted.as_ref().unwrap().position_rev, 0);
     }
 
     #[test]
