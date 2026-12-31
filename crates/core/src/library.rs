@@ -238,6 +238,24 @@ impl Library {
         (files, dirs)
     }
 
+    /// The directory to show for `dir`: the first of it, its parents and `home` that has a
+    /// document, downloaded or not. When none has one, the first that still exists.
+    pub fn fallback_dir(&self, dir: &Path) -> PathBuf {
+        let up = || dir.ancestors().take_while(|d| d.starts_with(&self.home));
+        let found = match &self.virtual_dirs {
+            Some(vd) => {
+                let under = |dir: &Path| {
+                    let relat = dir.strip_prefix(&self.home).unwrap_or(dir).to_path_buf();
+                    vd.order.iter().filter(move |(d, _)| d.starts_with(&relat))
+                };
+                up().find(|d| under(d).any(|(_, documents)| !documents.is_empty()))
+                    .or_else(|| up().find(|d| under(d).next().is_some()))
+            }
+            None => up().find(|d| d.is_dir()),
+        };
+        found.unwrap_or(&self.home).to_path_buf()
+    }
+
     /// Get the current metadata for a book.
     pub fn book(&self, path: &Path) -> Option<Info> {
         use std::path::Component;
@@ -913,6 +931,24 @@ mod tests {
             .map(|n| lib.home.join(n))
             .collect();
         assert_eq!(dirs, expected);
+    }
+
+    #[test]
+    fn a_directory_gone_or_empty_falls_back_to_its_group_then_home() {
+        let (_tmp, mut lib) = library("fallback", &[]);
+        let home = lib.home.clone();
+        let fallback = |lib: &Library, dir: &str| lib.fallback_dir(&home.join(dir));
+        lib.set_virtual_dirs(Some(vd(&[("G/A", &[]), ("G/B", &["b"]), ("C", &["c"])])));
+        assert_eq!(fallback(&lib, "G/B"), home.join("G/B"));
+        assert_eq!(fallback(&lib, "G/A"), home.join("G"));
+        assert_eq!(fallback(&lib, "G/Gone"), home.join("G"));
+        assert_eq!(fallback(&lib, "Gone/A"), home);
+        lib.set_virtual_dirs(Some(vd(&[("G/A", &[]), ("C", &["c"])])));
+        assert_eq!(fallback(&lib, "G/A"), home);
+        // Nothing to show anywhere: no reason to leave a directory that is still there.
+        lib.set_virtual_dirs(Some(vd(&[("G/A", &[])])));
+        assert_eq!(fallback(&lib, "G/A"), home.join("G/A"));
+        assert_eq!(fallback(&lib, "G/Gone"), home.join("G"));
     }
 
     #[test]
