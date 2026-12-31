@@ -6,6 +6,7 @@
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::time::Instant;
 
 use super::errors::DictError;
 use super::indexing::{self, within_one_edit, Entry, IndexReader};
@@ -115,7 +116,14 @@ fn parse(line: &[u8]) -> Result<Entry, DictError> {
 
 impl IndexReader for SortedIndex {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, _: &Metadata) -> Vec<Entry> {
-        self.find(headword, fuzzy)
+        let start = Instant::now();
+        let entries = self.find(headword, fuzzy);
+        eprintln!(
+            "Dictionary index searched on disk in {:.3} s ({}).",
+            start.elapsed().as_secs_f32(),
+            if fuzzy { "approximate" } else { "exact" }
+        );
+        entries
     }
 
     fn find(&self, headword: &str, fuzzy: bool) -> Vec<Entry> {
