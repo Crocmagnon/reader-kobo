@@ -29,6 +29,8 @@ impl StyleSheet {
             for rule in &mut book.rules {
                 rule.declarations = keep_emphasis(std::mem::take(&mut rule.declarations));
             }
+            // Matching them against every node costs a fifth of the layout time.
+            book.rules.retain(|rule| !rule.declarations.is_empty());
         }
         self.append(&mut book, true);
     }

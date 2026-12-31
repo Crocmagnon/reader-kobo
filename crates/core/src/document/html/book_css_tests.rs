@@ -1,6 +1,8 @@
 //! What is left of a book's CSS when it is ignored (issue #243, rule shared with reader-xteink).
 
+use super::css::CssParser;
 use super::layout::{DrawCommand, FontKind, FontStyle, FontWeight, ImageCommand, TextCommand};
+use super::style::StyleSheet;
 use super::HtmlDocument;
 use crate::document::Document;
 use crate::reader_hub::test_support::TempDir;
@@ -367,4 +369,12 @@ fn superscripts_stay_reduced_in_headings_cells_and_raised_blocks() {
             "{call}"
         );
     }
+}
+
+#[test]
+fn rules_left_without_declarations_are_dropped() {
+    let book = CssParser::new("p {margin: 1em} .a, .b {color: red} i {font-style: normal}").parse();
+    let mut stylesheet = StyleSheet::new();
+    stylesheet.append_book(book, true);
+    assert_eq!(stylesheet.rules.len(), 1);
 }
