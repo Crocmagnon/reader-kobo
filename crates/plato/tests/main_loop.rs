@@ -9,12 +9,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::env;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use plato_app::app::{self, ExitStatus};
@@ -74,6 +76,8 @@ struct Hardware {
     status: Rc<Cell<Status>>,
     light: Rc<Cell<LightLevels>>,
     calls: Rc<RefCell<Vec<Call>>>,
+    /// Run once, by the next reading of the battery: the home view makes one as it is built.
+    on_battery: Rc<RefCell<Option<Box<dyn FnOnce()>>>>,
 }
 
 impl Hardware {
@@ -83,6 +87,7 @@ impl Hardware {
             status: Rc::new(Cell::new(Status::Discharging)),
             light: Rc::default(),
             calls: Rc::default(),
+            on_battery: Rc::default(),
         }
     }
 
@@ -99,6 +104,9 @@ struct TestBattery(Hardware);
 
 impl Battery for TestBattery {
     fn capacity(&mut self) -> Result<Vec<f32>, Error> {
+        if let Some(hook) = self.0.on_battery.take() {
+            hook();
+        }
         Ok(vec![self.0.capacity.get()])
     }
 
@@ -209,6 +217,8 @@ struct BlankScreen {
     last: Rc<RefCell<Option<Shown>>>,
     /// Kept here: a pixmap has no inversion.
     inverted: bool,
+    /// Sees each update while the loop is busy making it.
+    on_update: Box<dyn FnMut(&Rectangle)>,
 }
 
 impl BlankScreen {
@@ -220,6 +230,7 @@ impl BlankScreen {
             updates,
             last: Rc::default(),
             inverted: false,
+            on_update: Box::new(|_| ()),
         }
     }
 }
@@ -235,6 +246,7 @@ impl Framebuffer for BlankScreen {
             .gray();
         self.updates.borrow_mut().push((*rect, corner));
         *self.last.borrow_mut() = Some((*rect, mode, self.pixmap.data.clone()));
+        (self.on_update)(rect);
         self.pixmap.update(rect, mode)
     }
     fn wait(&self, token: u32) -> Result<i32, Error> {
@@ -1967,4 +1979,339 @@ fn a_reading_held_back_by_a_trial_is_saved_once_validated() {
     assert!(fs::read_to_string(&state)
         .unwrap()
         .contains("\"currentPage\": 7"));
+}
+
+/// What the fake reader-hub serves and has received.
+#[derive(Default)]
+struct Server {
+    reply: serde_json::Value,
+    /// Requests are received, not answered.
+    hold: bool,
+    requests: Vec<serde_json::Value>,
+}
+
+/// A reader-hub on this computer: its address, and what it serves.
+#[derive(Clone)]
+struct ReaderHub {
+    url: String,
+    server: Arc<(Mutex<Server>, Condvar)>,
+}
+
+impl ReaderHub {
+    /// Adds `[reader-hub]` to the settings, its library the test's one.
+    fn start(library: &Path, reply: serde_json::Value) -> ReaderHub {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let hub = ReaderHub {
+            url: format!("http://{}", listener.local_addr().unwrap()),
+            server: Arc::default(),
+        };
+        hub.server.0.lock().unwrap().reply = reply;
+        let server = hub.server.clone();
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                serve(stream.unwrap(), &server);
+            }
+        });
+        let mut settings = File::options().append(true).open("Settings.toml").unwrap();
+        write!(
+            settings,
+            "\n[reader-hub]\nurl = \"{}\"\ntoken = \"t\"\nlibrary-path = \"{}\"\n",
+            hub.url,
+            library.display()
+        )
+        .unwrap();
+        hub
+    }
+
+    fn requests(&self) -> usize {
+        self.server.0.lock().unwrap().requests.len()
+    }
+
+    /// Holds the requests to come, to be answered with `reply`.
+    fn hold(&self, reply: serde_json::Value) {
+        let mut server = self.server.0.lock().unwrap();
+        server.reply = reply;
+        server.hold = true;
+    }
+
+    fn release(&self) {
+        self.server.0.lock().unwrap().hold = false;
+        self.server.1.notify_all();
+    }
+
+    /// The positions received: (base revision, fraction).
+    fn positions(&self) -> Vec<(i64, f64)> {
+        let server = self.server.0.lock().unwrap();
+        server
+            .requests
+            .iter()
+            .flat_map(|r| r["updates"].as_array().unwrap())
+            .filter(|u| u["kind"] == "set_position")
+            .map(|u| {
+                (
+                    u["base_rev"].as_i64().unwrap(),
+                    u["position"]["fraction"].as_f64().unwrap(),
+                )
+            })
+            .collect()
+    }
+}
+
+/// One request per connection: anything but a sync is not found.
+fn serve(stream: TcpStream, server: &(Mutex<Server>, Condvar)) {
+    let mut reader = BufReader::new(stream);
+    let (mut head, mut length) = (String::new(), 0);
+    reader.read_line(&mut head).unwrap();
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        if line.trim().is_empty() {
+            break;
+        }
+        let line = line.to_ascii_lowercase();
+        if let Some(value) = line.strip_prefix("content-length:") {
+            length = value.trim().parse().unwrap();
+        }
+    }
+    let mut body = vec![0; length];
+    reader.read_exact(&mut body).unwrap();
+    let (status, reply) = if head.starts_with("POST /api/v1/sync ") {
+        let mut state = server.0.lock().unwrap();
+        state.requests.push(serde_json::from_slice(&body).unwrap());
+        while state.hold {
+            state = server.1.wait(state).unwrap();
+        }
+        ("200 OK", state.reply.to_string())
+    } else {
+        ("404 Not Found", String::new())
+    };
+    write!(
+        reader.get_mut(),
+        "HTTP/1.1 {status}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{reply}",
+        reply.len()
+    )
+    .ok();
+}
+
+const SYNCED_BOOK: &str = "d-v1.epub";
+
+/// reader-hub's reply about its one book, "d".
+fn manifest(status: &str, fraction: f64, revision: i64) -> serde_json::Value {
+    serde_json::json!({
+        "libraries": [], "tokens": {}, "count": 1, "complete": true,
+        "documents": [{
+            "id": "d", "source": "s", "title": "D", "site": "", "lang": "en",
+            "description": "", "authors": [], "labels": [],
+            "added_at": "2026-11-01T10:00:00Z", "file": "v1", "file_size": 1, "ranks": {},
+            "state": {
+                "cycle": 1, "status": status, "position_rev": revision,
+                "position_write_id": "other",
+                "position": {
+                    "format": 1, "file": "v1", "spine": 0, "fraction": fraction,
+                    "approximate": true
+                }
+            }
+        }]
+    })
+}
+
+/// reader-hub with a long book never read, on the reader already.
+fn never_read_book(dir: &Option<PathBuf>) -> ReaderHub {
+    let library = dir.as_ref().unwrap().join("library");
+    text_book(dir);
+    fs::rename(library.join("book.epub"), library.join(SYNCED_BOOK)).unwrap();
+    ReaderHub::start(&library, manifest("unread", 0.0, 0))
+}
+
+fn listed() -> Step {
+    until("the book listed", |seen| {
+        seen.context.library.book(Path::new(SYNCED_BOOK)).is_some()
+    })
+}
+
+fn open_listed() -> Step {
+    Step::SendSeen(Box::new(|seen| {
+        let book = seen.context.library.book(Path::new(SYNCED_BOOK));
+        Event::Open(Box::new(book.unwrap()))
+    }))
+}
+
+/// Syncs by hand, the request held: reader-hub answers `reply` once released.
+fn sync_held(hub: &ReaderHub, reply: serde_json::Value) -> [Step; 3] {
+    let before = Rc::new(Cell::new(0));
+    let (hub, seen_before, held) = (hub.clone(), before.clone(), hub.clone());
+    [
+        then(move |_| {
+            seen_before.set(hub.requests());
+            hub.hold(reply.clone());
+        }),
+        send(Event::Select(EntryId::ReaderHubSync)),
+        until("the request held", move |_| held.requests() > before.get()),
+    ]
+}
+
+/// Leaves the book and waits for the sync that follows.
+fn close_and_sync(hub: &ReaderHub) -> [Step; 3] {
+    let before = Rc::new(Cell::new(0));
+    let (hub, seen_before, synced) = (hub.clone(), before.clone(), hub.clone());
+    [
+        then(move |_| seen_before.set(hub.requests())),
+        device(DeviceEvent::Button {
+            time: 0.0,
+            code: ButtonCode::Home,
+            status: ButtonStatus::Pressed,
+        }),
+        until("the sync that follows the closing", move |seen| {
+            seen.page().is_none() && synced.requests() > before.get()
+        }),
+    ]
+}
+
+/// The library holds the position received, far from the first page.
+fn position_applied() -> Step {
+    until("the position received in the library", |seen| {
+        let book = seen.context.library.book(Path::new(SYNCED_BOOK));
+        book.and_then(|book| book.reader)
+            .is_some_and(|reader| reader.current_page > 1000)
+    })
+}
+
+/// Lets the held request be answered, and returns once the sync has dealt with the reply.
+fn answered(hub: &ReaderHub, library: &Path) {
+    let before = last_sync(library);
+    hub.release();
+    let started = Instant::now();
+    while last_sync(library) == before {
+        assert!(started.elapsed() < STEP_LIMIT, "the reply is not handled");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Revision 3 was never on screen: citing it would replace it with the start.
+fn assert_start_not_sent_over_it(hub: &ReaderHub) {
+    let positions = hub.positions();
+    assert!(
+        positions.iter().all(|&(base, _)| base == 0),
+        "{positions:?}"
+    );
+}
+
+/// When the sync last ended, as the client state tells.
+fn last_sync(library: &Path) -> serde_json::Value {
+    fs::read(library.join(".reader-hub-state.json"))
+        .ok()
+        .and_then(|state| serde_json::from_slice::<serde_json::Value>(&state).ok())
+        .map(|state| state["last_sync"]["at"].clone())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_reply_arriving_while_a_book_opens_is_not_overwritten_by_its_old_position() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let hub = never_read_book(&dir);
+    // The loading timer is drawn inside the opening of the book: the reply arrives then, and
+    // the opening goes on once the sync has dealt with it.
+    let timer = plato_core::view::loading::draw_timer(&mut Pixmap::new(1264, 1680, 1));
+    let armed = Rc::new(Cell::new(false));
+    let mut screen = BlankScreen::new(Rc::default());
+    let (server, opening) = (hub.clone(), armed.clone());
+    screen.on_update = Box::new(move |rect| {
+        if *rect != timer || !opening.replace(false) {
+            return;
+        }
+        answered(&server, &library);
+    });
+
+    let mut steps = vec![listed()];
+    steps.extend(sync_held(&hub, manifest("reading", 0.5, 3)));
+    steps.extend([
+        then(move |_| armed.set(true)),
+        open_listed(),
+        until("the question about the position received", |seen| {
+            locate_by_id(seen.view, ViewId::PositionDialog).is_some()
+        }),
+    ]);
+    steps.extend(close_and_sync(&hub));
+    steps.extend([position_applied(), send(Event::Select(EntryId::Quit))]);
+    run_on(Box::new(screen), &hardware, steps);
+
+    assert_start_not_sent_over_it(&hub);
+}
+
+#[test]
+fn a_reply_arriving_while_a_book_reopens_at_startup_is_not_overwritten() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let hub = never_read_book(&dir);
+    let mut steps = vec![listed(), open_listed()];
+    steps.extend([
+        until("the book", |seen| seen.page().is_some()),
+        // Quitting from the book: it reopens at the next start.
+        send(Event::Select(EntryId::Quit)),
+    ]);
+    run(&hardware, steps);
+
+    hub.hold(manifest("reading", 0.5, 3));
+    let server = hub.clone();
+    *hardware.on_battery.borrow_mut() = Some(Box::new(move || answered(&server, &library)));
+    let mut steps = vec![until("the book", |seen| seen.page().is_some())];
+    steps.extend(close_and_sync(&hub));
+    steps.push(send(Event::Select(EntryId::Quit)));
+    run(&hardware, steps);
+
+    assert_start_not_sent_over_it(&hub);
+}
+
+#[test]
+fn a_book_that_fails_to_open_is_not_left_declared_open() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    never_read_book(&dir);
+    let damaged = library.join(SYNCED_BOOK);
+    run(
+        &hardware,
+        vec![
+            listed(),
+            then(move |_| fs::write(&damaged, "not an EPUB").unwrap()),
+            open_listed(),
+            then(|seen| {
+                assert!(seen.page().is_none(), "the book opened");
+                assert!(!plato_core::reader_hub::ui::book_open(seen.context));
+            }),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+}
+
+#[test]
+fn a_tap_handled_after_a_reply_was_applied_opens_the_position_received() {
+    let (dir, hardware) = reader();
+    let hub = never_read_book(&dir);
+    // What the home view held when tapped, before the reply.
+    let tapped: Rc<RefCell<Option<Info>>> = Rc::default();
+    let (seen_tapped, sent_tapped) = (tapped.clone(), tapped.clone());
+    let server = hub.clone();
+    let mut steps = vec![
+        listed(),
+        then(move |seen| {
+            *seen_tapped.borrow_mut() = seen.context.library.book(Path::new(SYNCED_BOOK));
+            server.hold(manifest("reading", 0.5, 3));
+            server.release();
+        }),
+        send(Event::Select(EntryId::ReaderHubSync)),
+        position_applied(),
+        Step::SendSeen(Box::new(move |_| {
+            Event::Open(Box::new(sent_tapped.borrow_mut().take().unwrap()))
+        })),
+        then(|seen| {
+            // Half of the book, far from the first page.
+            assert!(seen.page().unwrap() > 1000, "not the page received");
+        }),
+    ];
+    steps.extend(close_and_sync(&hub));
+    steps.push(send(Event::Select(EntryId::Quit)));
+    run(&hardware, steps);
+
+    assert_start_not_sent_over_it(&hub);
 }

@@ -330,6 +330,10 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
         wait_for_all(&mut updating, &mut context);
     }
     reader_hub::start(&mut context, &tx);
+    // Its first sync may be answered before the book's `Open` is handled.
+    if let Some(book) = &startup_book {
+        reader_hub::opened(&mut context, &book.file.path);
+    }
     let mut view: Box<dyn View> =
         Box::new(Home::new(context.fb.rect(), &tx, &mut rq, &mut context)?);
     if startup_book.is_some() {
@@ -866,7 +870,13 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
             {
                 sleep.hold_opening(evt);
             }
-            Event::Open(info) => {
+            Event::Open(mut info) => {
+                // The sync may have applied another position since the tap.
+                if reader_hub::is_synced(&context, &info) {
+                    if let Some(current) = context.library.book(&info.file.path) {
+                        *info = current;
+                    }
+                }
                 let open_toc = info.reader.is_none() && context.settings.open_new_books_at_toc;
                 let rotation = context.display.rotation;
                 let dithered = context.fb.dithered();
@@ -898,6 +908,8 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 }
                 let path = info.file.path.clone();
                 let kind = info.file.kind.clone();
+                // Before the book is built: a reply arriving meanwhile must leave it alone.
+                let open_before = reader_hub::opened(&mut context, &path);
                 if let Some(mut r) = Reader::new(context.fb.rect(), *info, &tx, &mut context) {
                     if open_toc {
                         r.open_toc_on_first_open();
@@ -907,7 +919,6 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         library: context.library.home.clone(),
                         path: path.clone(),
                     });
-                    reader_hub::opened(&mut context, &path);
                     let mut next_view = Box::new(r) as Box<dyn View>;
                     transfer_notifications(
                         view.as_mut(),
@@ -922,6 +933,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     });
                     view = next_view;
                 } else {
+                    reader_hub::not_opened(&context, open_before);
                     if !matches!(kind.as_str(), "epub" | "html" | "htm") {
                         context.notices.push(format!(
                             "Format non pris en charge : {}.",
