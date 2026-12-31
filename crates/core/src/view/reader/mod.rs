@@ -139,7 +139,8 @@ pub struct Reader {
     /// The position found on opening, or received since, which can point within a page. Kept
     /// apart from the last one saved, which reading on writes over.
     exact_position: usize,
-    // Kept across rotations and panel changes, see `relayout_position`.
+    // Kept across rotations and panel changes, see `relayout_position`. Every move in the book
+    // drops it, even one that ends on the page already shown.
     relayout_anchor: Option<RelayoutAnchor>,
     pages_count: usize,
     contrast: Contrast,
@@ -301,6 +302,7 @@ impl Reader {
     pub fn keep_received(&mut self, offset: usize, context: &mut Context) {
         if let Some(ref mut r) = self.info.reader {
             self.exact_position = offset;
+            self.relayout_anchor = None;
             r.current_page = offset;
             context.library.sync_reader_info(&self.info.file.path, r);
         }
@@ -700,7 +702,7 @@ impl Reader {
             }
 
             self.current_page = location;
-            self.current_page = location;
+            self.relayout_anchor = None;
             let mode = self.get_update_mode(true, context);
             self.update(Some(mode), hub, rq, context);
             self.update_bottom_bar(rq);
@@ -796,6 +798,7 @@ impl Reader {
 
                 self.carry_chapter_count(current_page, location, dir);
                 self.current_page = location;
+                self.relayout_anchor = None;
                 let mode = self.get_update_mode(true, context);
                 self.update(Some(mode), hub, rq, context);
                 self.update_bottom_bar(rq);

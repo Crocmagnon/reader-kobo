@@ -43,6 +43,7 @@ impl Reader {
         }
         if let Some(location) = loc {
             self.current_page = location;
+            self.relayout_anchor = None;
             self.selection = None;
             self.state = State::Idle;
             self.update_results_bar(rq);
@@ -75,6 +76,7 @@ impl Reader {
                 s.current_page = s.highlights.range(..=location).count().saturating_sub(1);
             }
             self.current_page = location;
+            self.relayout_anchor = None;
             self.update_results_bar(rq);
             self.update_bottom_bar(rq);
             self.update(None, hub, rq, context);
