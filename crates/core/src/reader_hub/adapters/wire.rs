@@ -4,7 +4,10 @@ use crate::reader_hub::domain::ports::{Hub, HubError};
 use crate::reader_hub::domain::types::{self as domain, Batch, Reply};
 use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::fs::File;
+use std::io::{self, Write};
 use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -208,16 +211,58 @@ impl Hub for HttpHub {
         parse_reply(&body)
     }
 
-    fn fetch(&self, version: &str, dest: &Path) -> Result<(), HubError> {
-        let r = self
-            .client()?
+    fn fetch(&self, version: &str, size: u64, dest: &Path) -> Result<(), String> {
+        let mut r = self
+            .client()
+            .map_err(|_| "no HTTP client")?
             .get(format!("{}/api/v1/files/{}", self.url, version))
             .bearer_auth(&self.token)
-            .send();
-        let mut r = checked(r)?;
-        let mut f = std::fs::File::create(dest).map_err(|_| HubError::Unreachable)?;
-        r.copy_to(&mut f).map_err(|_| HubError::Unreachable)?;
-        f.sync_all().map_err(|_| HubError::Unreachable)
+            .send()
+            .map_err(|e| format!("{:?}", e.without_url()))?;
+        if !r.status().is_success() {
+            return Err(format!("HTTP {}", r.status()));
+        }
+        let mut f = Hashed {
+            file: File::create(dest).map_err(|e| format!("{}: {e}", dest.display()))?,
+            hasher: Sha256::new(),
+            size: 0,
+        };
+        // Its errors are the network's as well as the disk's, a full one for instance.
+        io::copy(&mut r, &mut f).map_err(|e| format!("cut after {} bytes: {e:?}", f.size))?;
+        f.file.sync_all().map_err(|e| format!("sync: {e}"))?;
+        if f.size != size {
+            return Err(format!("{} bytes instead of {size}", f.size));
+        }
+        let sha256: String = f
+            .hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        if sha256 != version {
+            return Err(format!("SHA-256 {sha256} instead of {version}"));
+        }
+        Ok(())
+    }
+}
+
+/// A file, and the hash and size of what was written to it.
+struct Hashed {
+    file: File,
+    hasher: Sha256,
+    size: u64,
+}
+
+impl Write for Hashed {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.file.write(buf)?;
+        self.hasher.update(&buf[..n]);
+        self.size += n as u64;
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
     }
 }
 
@@ -661,29 +706,46 @@ mod tests {
         );
     }
 
+    /// SHA-256 of "epub bytes".
+    const EPUB_SHA: &str = "227dae38658f29c3a8494e65302e70b406162c2f581845339dfa19cbfad839d4";
+
     #[test]
     fn http_fetch_downloads_or_fails_on_cut_body() {
         let dir = TempDir::new("fetch");
         let dest = dir.join("f.part");
 
         let (url, req) = serve(http("200 OK", "epub bytes"));
-        HttpHub::new(&url, "tok").fetch("v1", &dest).unwrap();
+        HttpHub::new(&url, "tok")
+            .fetch(EPUB_SHA, 10, &dest)
+            .unwrap();
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "epub bytes");
         let req = req.recv().unwrap();
         assert!(
-            req.starts_with("GET /api/v1/files/v1 HTTP/1.1\r\n"),
+            req.starts_with(&format!("GET /api/v1/files/{EPUB_SHA} HTTP/1.1\r\n")),
             "{req}"
         );
         assert!(req
             .to_ascii_lowercase()
             .contains("authorization: bearer tok\r\n"));
+    }
 
+    #[test]
+    fn a_fetch_refuses_what_is_not_the_file() {
+        let dir = TempDir::new("wire-refused");
+        let dest = dir.join("f");
         let cut =
             b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhalf".to_vec();
-        let (url, _req) = serve(cut);
-        assert_eq!(
-            HttpHub::new(&url, "t").fetch("v1", &dest),
-            Err(HubError::Unreachable)
-        );
+        for (response, why) in [
+            (cut, "cut after"),
+            (http("404 Not Found", ""), "HTTP 404"),
+            (http("200 OK", "epub"), "4 bytes instead of 10"),
+            (http("200 OK", "epub BYTES"), "SHA-256"),
+        ] {
+            let (url, _req) = serve(response);
+            let err = HttpHub::new(&url, "t")
+                .fetch(EPUB_SHA, 10, &dest)
+                .unwrap_err();
+            assert!(err.contains(why), "{why}: {err}");
+        }
     }
 }

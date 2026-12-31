@@ -11,7 +11,7 @@ use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, mark_sent, record_local, record_save, unmark_sent};
 use super::domain::types::{
     Batch, Candidate, Choice, ClientState, LocalDoc, LocalSnapshot, LocalStatus, NativeDoc,
-    NativePlan, Position, Reply, SaveRequest, SyncOutcome, SyncResult, Update,
+    NativePlan, Position, Reply, SaveRequest, ServerDoc, SyncOutcome, SyncResult, Update,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
 use crate::document::epub::EpubDocument;
@@ -186,8 +186,8 @@ pub enum StatusLine {
         done: usize,
         total: usize,
     },
-    /// Local time, like "19 h 26".
-    SyncedAt(String),
+    /// Local time, like "19 h 26", and the listed documents whose file is still to download.
+    SyncedAt(String, usize),
     /// Updates still queued.
     Offline(usize),
     /// Automatic syncs are paused after a failed Wi-Fi wait; updates still queued.
@@ -216,7 +216,8 @@ impl fmt::Display for StatusLine {
             StatusLine::Connecting(None) => write!(f, "Connexion au Wi-Fi…"),
             StatusLine::Connecting(Some(s)) => write!(f, "Connexion au Wi-Fi… {s} s"),
             StatusLine::Downloading { done, total } => write!(f, "Téléchargement {done}/{total}"),
-            StatusLine::SyncedAt(t) => write!(f, "Synchronisé à {t}"),
+            StatusLine::SyncedAt(t, 0) => write!(f, "Synchronisé à {t}"),
+            StatusLine::SyncedAt(t, n) => write!(f, "Synchronisé à {t}, {n} à télécharger"),
             StatusLine::Offline(n) => write!(f, "Hors ligne · {n} en attente"),
             StatusLine::Paused(n) => write!(f, "En pause · {n} en attente"),
             StatusLine::WifiOff(n) => write!(f, "Wi-Fi éteint · {n} en attente"),
@@ -1092,6 +1093,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let open = self.opened();
         self.open.lock().unwrap().received.clear();
         let open: Vec<&str> = open.iter().map(String::as_str).collect();
+        let missing = downloads(&manifest, &held, &open).len();
         let mut native = HashMap::new();
         let applies = |id: &str, pos: &Position| {
             let offset = manifest
@@ -1128,7 +1130,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         };
         (self.notify)(Notice::Applied(plan, manifest));
         let status = if refused.is_empty() {
-            StatusLine::SyncedAt(chrono::Local::now().format("%-H h %M").to_string())
+            let at = chrono::Local::now().format("%-H h %M").to_string();
+            StatusLine::SyncedAt(at, missing)
         } else {
             StatusLine::SaveRefused(refused.join(" ; "))
         };
@@ -1241,7 +1244,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// Downloads `todo`, showing the progress at start, at the end, and at most every
     /// `timing.progress_every` in between.
-    fn download_all(&self, todo: &[(String, String)]) {
+    fn download_all(&self, todo: &[&ServerDoc]) {
         if todo.is_empty() {
             return;
         }
@@ -1250,8 +1253,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let show = |done| (self.notify)(Notice::Status(StatusLine::Downloading { done, total }));
         show(0);
         let mut shown = Instant::now();
-        for (i, (id, version)) in todo.iter().enumerate() {
-            self.download(id, version);
+        for (i, doc) in todo.iter().enumerate() {
+            self.download(doc);
             if i + 1 < total && shown.elapsed() >= self.timing.progress_every {
                 show(i + 1);
                 shown = Instant::now();
@@ -1260,12 +1263,18 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         show(total);
     }
 
-    /// Downloads to a `.part` file renamed once complete; a failure is fetched next time.
-    fn download(&self, id: &str, version: &str) {
-        let name = self.dir.join(file_name(id, version));
+    /// Downloads to a `.part` file, renamed once checked. A failure is logged and leaves nothing:
+    /// the next sync fetches it again.
+    fn download(&self, doc: &ServerDoc) {
+        let name = self.dir.join(file_name(&doc.id, &doc.file));
         let mut part = name.clone().into_os_string();
         part.push(".part");
-        if self.hub.fetch(version, part.as_ref()).is_err() || fs::rename(&part, &name).is_err() {
+        let done = self
+            .hub
+            .fetch(&doc.file, doc.file_size, part.as_ref())
+            .and_then(|()| fs::rename(&part, &name).map_err(|e| format!("rename: {e}")));
+        if let Err(why) = done {
+            eprintln!("reader-hub: {}: download failed: {why}", name.display());
             let _ = fs::remove_file(&part);
         }
     }
@@ -1542,7 +1551,7 @@ mod tests {
                 .unwrap_or_else(|| Ok(fixture()))
         }
 
-        fn fetch(&self, version: &str, dest: &Path) -> Result<(), HubError> {
+        fn fetch(&self, version: &str, _: u64, dest: &Path) -> Result<(), String> {
             pass_gate(&self.fetch_gate);
             let pass = self.sent.lock().unwrap().len();
             self.fetched
@@ -1551,7 +1560,7 @@ mod tests {
                 .push((pass, version.to_string()));
             if self.cut.lock().unwrap().remove(version) {
                 fs::write(dest, "half").unwrap();
-                return Err(HubError::Unreachable);
+                return Err("cut".into());
             }
             fs::write(dest, format!("epub {version}")).unwrap();
             Ok(())
@@ -1707,8 +1716,8 @@ mod tests {
         notices
             .iter()
             .filter_map(|n| match n {
-                Notice::Status(StatusLine::SyncedAt(_)) => {
-                    Some(StatusLine::SyncedAt(String::new()))
+                Notice::Status(StatusLine::SyncedAt(_, missing)) => {
+                    Some(StatusLine::SyncedAt(String::new(), *missing))
                 }
                 Notice::Status(s) => Some(s.clone()),
                 _ => None,
@@ -1839,7 +1848,7 @@ mod tests {
     }
 
     fn synced() -> StatusLine {
-        StatusLine::SyncedAt(String::new())
+        StatusLine::SyncedAt(String::new(), 0)
     }
 
     fn downloading(done: usize, total: usize) -> StatusLine {
@@ -1909,8 +1918,12 @@ mod tests {
             "Connexion au Wi-Fi… 12 s"
         );
         assert_eq!(
-            StatusLine::SyncedAt("19 h 26".into()).to_string(),
+            StatusLine::SyncedAt("19 h 26".into(), 0).to_string(),
             "Synchronisé à 19 h 26"
+        );
+        assert_eq!(
+            StatusLine::SyncedAt("19 h 26".into(), 2).to_string(),
+            "Synchronisé à 19 h 26, 2 à télécharger"
         );
         assert_eq!(
             StatusLine::Offline(3).to_string(),
@@ -2011,7 +2024,7 @@ mod tests {
         for _ in 0..3 {
             r.send(AUTO);
             loop {
-                if let Notice::Status(s @ (StatusLine::SyncedAt(_) | StatusLine::SaveRefused(_))) =
+                if let Notice::Status(s @ (StatusLine::SyncedAt(..) | StatusLine::SaveRefused(_))) =
                     r.notices.recv().unwrap()
                 {
                     ends.push(s);
@@ -2038,12 +2051,12 @@ mod tests {
             "not kept in the stored manifest"
         );
         // A refusal is shown once, in place of the sync time.
-        assert!(matches!(ends[0], StatusLine::SyncedAt(_)));
+        assert!(matches!(ends[0], StatusLine::SyncedAt(..)));
         assert_eq!(
             ends[1],
             StatusLine::SaveRefused("Lien non pris en charge".into())
         );
-        assert!(matches!(ends[2], StatusLine::SyncedAt(_)));
+        assert!(matches!(ends[2], StatusLine::SyncedAt(..)));
     }
 
     #[test]
@@ -2659,6 +2672,16 @@ mod tests {
         r.send(AUTO);
         let (notices, _, hub, dir) = r.finish();
 
+        let ends: Vec<_> = statuses(&notices)
+            .into_iter()
+            .filter(|s| matches!(s, StatusLine::SyncedAt(..)))
+            .collect();
+        assert_eq!(ends, [StatusLine::SyncedAt(String::new(), 1), synced()]);
+        let fetched = hub.fetched.lock().unwrap().clone();
+        assert_eq!(
+            fetched,
+            [(1, "v1".into()), (1, "v2".into()), (2, "v2".into())]
+        );
         let sent = hub.sent.lock().unwrap().clone();
         assert_eq!(sent.len(), 2);
         assert!(sent[0].held.is_empty());
@@ -2694,14 +2717,14 @@ mod tests {
         let (notices, _, _, dir) = r.finish();
         assert!(dir.join("d1-v1.epub").exists());
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "no .part, no d2");
-        // Failures count as done.
+        // The progress counts attempts; the end of the sync says what is still missing.
         assert_eq!(
             statuses(&notices),
             vec![
                 StatusLine::Syncing(None),
                 downloading(0, 2),
                 downloading(2, 2),
-                synced()
+                StatusLine::SyncedAt(String::new(), 1)
             ]
         );
     }
@@ -4422,7 +4445,7 @@ mod tests {
         notices
             .iter()
             .filter_map(|n| match n {
-                Notice::ManualDone(StatusLine::SyncedAt(_)) => Some(synced()),
+                Notice::ManualDone(StatusLine::SyncedAt(..)) => Some(synced()),
                 Notice::ManualDone(s) => Some(s.clone()),
                 _ => None,
             })
@@ -4661,7 +4684,7 @@ mod tests {
     fn wait_synced(r: &Rig, seen: &mut Vec<Notice>) {
         loop {
             let n = r.notices.recv_timeout(Duration::from_secs(5)).unwrap();
-            let done = matches!(n, Notice::Status(StatusLine::SyncedAt(_)));
+            let done = matches!(n, Notice::Status(StatusLine::SyncedAt(..)));
             seen.push(n);
             if done {
                 return;
@@ -5167,7 +5190,7 @@ mod tests {
         type Ends = fn(&StatusLine) -> bool;
         let cases: [(_, _, _, Ends); 5] = [
             ("slept-ok", None, true, |s| {
-                matches!(s, StatusLine::SyncedAt(_))
+                matches!(s, StatusLine::SyncedAt(..))
             }),
             (
                 "slept-unreachable",

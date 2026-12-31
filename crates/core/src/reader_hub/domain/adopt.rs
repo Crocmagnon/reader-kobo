@@ -3,22 +3,21 @@
 use super::queue::update;
 use super::types::{
     Candidate, Choice, ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Position,
-    Reply,
+    Reply, ServerDoc,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The files to download for `reply`: missing or held in an older version, except those of
 /// the documents in `open`, replaced once closed.
-pub fn downloads(
-    reply: &Reply,
+pub fn downloads<'a>(
+    reply: &'a Reply,
     held: &BTreeMap<String, String>,
     open: &[&str],
-) -> Vec<(String, String)> {
+) -> Vec<&'a ServerDoc> {
     reply
         .documents
         .iter()
         .filter(|d| held.get(&d.id) != Some(&d.file) && !open.contains(&d.id.as_str()))
-        .map(|d| (d.id.clone(), d.file.clone()))
         .collect()
 }
 
@@ -698,14 +697,14 @@ mod tests {
         let st = || server_state(1, "unread", 0.0, 0, "");
         let m = manifest(vec![doc("old", st()), doc("same", st()), doc("new", st())]);
 
-        assert_eq!(
-            downloads(&m, &held, &[]),
-            vec![("old".into(), "v1".into()), ("new".into(), "v1".into())]
-        );
-        assert_eq!(
-            downloads(&m, &held, &["old"]),
-            vec![("new".into(), "v1".into())]
-        );
+        let ids = |open: &[&str]| -> Vec<&str> {
+            downloads(&m, &held, open)
+                .iter()
+                .map(|d| d.id.as_str())
+                .collect()
+        };
+        assert_eq!(ids(&[]), ["old", "new"]);
+        assert_eq!(ids(&["old"]), ["new"]);
 
         let mut s = ClientState::default();
         adopt(&mut s, &[], m.clone(), &held, &[]);
