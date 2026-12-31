@@ -21,7 +21,7 @@ use crate::document::TocEntry;
 mod retention;
 use self::retention::prune;
 
-const CACHE_FORMAT: u32 = 6;
+const CACHE_FORMAT: u32 = 7;
 const MAX_SPINE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_DECODED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;

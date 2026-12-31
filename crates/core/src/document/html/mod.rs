@@ -10,6 +10,8 @@ pub mod xml;
 mod book_css_tests;
 #[cfg(test)]
 mod decoration_tests;
+#[cfg(test)]
+mod dialogue_tests;
 
 use self::css::CssParser;
 use self::dom::{NodeRef, XmlTree};
