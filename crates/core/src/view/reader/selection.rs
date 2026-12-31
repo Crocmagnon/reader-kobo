@@ -491,4 +491,118 @@ impl Reader {
         }
         true
     }
+
+    pub(super) fn adjust_selection(&mut self, center: Point, rq: &mut RenderQueue) -> bool {
+        let mut found = None;
+        let mut dmin = u32::MAX;
+        let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
+        let mut rects = Vec::new();
+
+        for chunk in &self.chunks {
+            for word in &self.text[&chunk.location] {
+                let rect = (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+                rects.push((rect, word.location));
+                let d = center.rdist2(&rect);
+                if d < dmax && d < dmin {
+                    dmin = d;
+                    found = Some((word.clone(), rects.len() - 1));
+                }
+            }
+        }
+
+        let selection = self.selection.as_mut().unwrap();
+
+        if let Some((word, index)) = found {
+            let old_start = selection.start;
+            let old_end = selection.end;
+
+            let (start, end) = if word.location <= old_start {
+                (word.location, old_end)
+            } else if word.location >= old_end {
+                (old_start, word.location)
+            } else {
+                let (start_index, end_index) = (
+                    rects.iter().position(|(_, loc)| *loc == old_start),
+                    rects.iter().position(|(_, loc)| *loc == old_end),
+                );
+                match (start_index, end_index) {
+                    (Some(s), Some(e)) => {
+                        if index - s > e - index {
+                            (old_start, word.location)
+                        } else {
+                            (word.location, old_end)
+                        }
+                    }
+                    (Some(..), None) => (word.location, old_end),
+                    (None, Some(..)) => (old_start, word.location),
+                    (None, None) => (old_start, old_end),
+                }
+            };
+
+            if start == old_start && end == old_end {
+                return true;
+            }
+
+            let (start_low, start_high) = old_start.min_max(start);
+            let (end_low, end_high) = old_end.min_max(end);
+
+            if start_low != start_high {
+                if let Some(mut i) = rects.iter().position(|(_, loc)| *loc == start_low) {
+                    let mut rect = rects[i].0;
+                    while i < rects.len() - 1 && rects[i].1 < start_high {
+                        let next_rect = rects[i + 1].0;
+                        if rect.min.y < next_rect.max.y && next_rect.min.y < rect.max.y {
+                            if rects[i + 1].1 == start_high {
+                                if rect.min.x < next_rect.min.x {
+                                    rect.max.x = next_rect.min.x;
+                                } else {
+                                    rect.min.x = next_rect.max.x;
+                                }
+                                rect.min.y = rect.min.y.min(next_rect.min.y);
+                                rect.max.y = rect.max.y.max(next_rect.max.y);
+                            } else {
+                                rect.absorb(&next_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = next_rect;
+                        }
+                        i += 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            if end_low != end_high {
+                if let Some(mut i) = rects.iter().rposition(|(_, loc)| *loc == end_high) {
+                    let mut rect = rects[i].0;
+                    while i > 0 && rects[i].1 > end_low {
+                        let prev_rect = rects[i - 1].0;
+                        if rect.min.y < prev_rect.max.y && prev_rect.min.y < rect.max.y {
+                            if rects[i - 1].1 == end_low {
+                                if rect.min.x > prev_rect.min.x {
+                                    rect.min.x = prev_rect.max.x;
+                                } else {
+                                    rect.max.x = prev_rect.min.x;
+                                }
+                                rect.min.y = rect.min.y.min(prev_rect.min.y);
+                                rect.max.y = rect.max.y.max(prev_rect.max.y);
+                            } else {
+                                rect.absorb(&prev_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = prev_rect;
+                        }
+                        i -= 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            selection.start = start;
+            selection.end = end;
+        }
+        true
+    }
 }
