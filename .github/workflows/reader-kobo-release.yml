@@ -162,8 +162,12 @@ jobs:
           else
             where=(--target "$SHA")
           fi
+          # GitHub's own choice skips a release made from the same commit, so name it.
+          previous="$(gh release list --exclude-drafts --json tagName \
+            -q '[.[].tagName | select(startswith("kobo-"))][0]')"
           gh release create "kobo-$VERSION" --draft --title "$VERSION" \
-            --notes "reader-kobo $VERSION, built from ${SHA}." "${where[@]}" \
+            --notes "reader-kobo $VERSION, built from ${SHA}." \
+            --generate-notes --notes-start-tag "$previous" "${where[@]}" \
             "reader-kobo-${VERSION}-kobo.zip" SHA256SUMS
 
       - name: Publish the release

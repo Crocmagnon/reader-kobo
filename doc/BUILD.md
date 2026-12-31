@@ -81,7 +81,7 @@ The koxtoolchain `kobov4` (`arm-linux-gnueabihf-*`) and `patchelf` are tools of 
 
 `.github/workflows/reader-kobo-release.yml` builds the package on GitHub with `mise run build`, so with the Rust, cross toolchain and `patchelf` of `mise.toml`; the workflow pins mise itself, without cache, and Plato's `0.9.45` release by SHA-256, checks it with `tools/release_check.py` (ARM hard-float, GLIBC ≤ 2.18, no `.note.ABI-tag`, needed libraries shipped, version in the binary, `MANIFEST` matching), and publishes `reader-kobo-<version>-kobo.zip` (the contents of `dist/`) and `SHA256SUMS`. reader-hub offers it to the e-readers (board `kobo`).
 
-- Release: tag a commit of `main` with `kobo-AAAA.M.N` (greater than the latest release) and push the tag. The release is published once built. Push one tag at a time: GitHub keeps only one waiting run, and cancels the others.
+- Release: tag a commit of `main` with `kobo-AAAA.M.N` (greater than the latest release) and push the tag. The release is published once built, its notes listing the pull requests merged since the previous one. Push one tag at a time: GitHub keeps only one waiting run, and cancels the others.
 - Dry run: run the workflow by hand with a version; it builds `main` and leaves a draft release, to delete by hand before tagging that version.
 - The `build` job turns off, in `MISE_DISABLE_TOOLS`, the tools of `mise.toml` that only the tests and the hooks need: add a new one there.
 - A pull request touching the build scripts, `mise.toml` or the workflow builds the package without releasing it (artifact `release`).
