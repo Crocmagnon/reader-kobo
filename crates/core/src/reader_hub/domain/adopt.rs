@@ -176,7 +176,6 @@ pub fn adopt(
             }
         }
 
-        let own = !d.last_write_id.is_empty() && s.position_write_id == d.last_write_id;
         // Server restored from a backup: its revisions went back, or came back to the same
         // number for another write. The one adopted means nothing to it any more.
         let restored_after = prev
@@ -187,6 +186,14 @@ pub fn adopt(
                         && s.position_write_id != p.position_write_id)
             })
             .map(|p| p.position_rev);
+        // The server holds our last write. From a backup, it may be older than a position
+        // adopted from elsewhere since.
+        let own = !d.last_write_id.is_empty()
+            && s.position_write_id == d.last_write_id
+            && (restored_after.is_none()
+                || prev
+                    .as_ref()
+                    .is_some_and(|p| p.position_write_id == d.last_write_id));
         if let (Some(_), Some(p)) = (restored_after, &mut prev) {
             // Base 0: neither position is known to follow the other, the server keeps the
             // furthest. Between two cycles that says nothing: the later one, ours, wins.
@@ -522,6 +529,19 @@ mod tests {
             assert_eq!(server.position.fraction, 0.8, "revision {rev}");
             assert_eq!(applied, vec![("d".to_string(), pos(0.8))]);
         }
+    }
+
+    /// The backup holds our own last write, 30 %, but we had since adopted 80 % from elsewhere.
+    #[test]
+    fn restored_server_holding_our_last_write_gets_back_the_position_adopted_since() {
+        let mut s = client(server_state(1, "reading", 0.8, 5, "other"));
+        let d = s.docs.get_mut("d").unwrap();
+        d.local.position = Some(pos(0.8));
+        d.last_write_id = "ours".into();
+        let mut server = server_state(1, "reading", 0.3, 4, "ours");
+        let applied = settle(&mut s, &mut server, false, None);
+        assert_eq!(server.position.fraction, 0.8);
+        assert!(applied.is_empty(), "{applied:?}");
     }
 
     #[test]
