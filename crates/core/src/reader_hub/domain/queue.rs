@@ -93,18 +93,10 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
             }
             d.last_write_id = u.id;
         }
-        // A document marked New has no reading position, whatever offset Plato reports. A
-        // finished one keeps the known position while at its start.
-        let passing = l.status == LocalStatus::Finished
-            && l.position.as_ref().is_some_and(is_start)
-            && d.local.position.is_some();
+        // A document marked New has no reading position, whatever offset Plato reports.
         d.local = LocalSnapshot {
             status: l.status,
-            position: if passing {
-                d.local.position.take()
-            } else {
-                l.position.clone().filter(|_| l.status != LocalStatus::New)
-            },
+            position: l.position.clone().filter(|_| l.status != LocalStatus::New),
         };
     }
 }
@@ -235,17 +227,16 @@ mod tests {
     }
 
     #[test]
-    fn passing_by_the_start_of_a_finished_document_keeps_its_known_position() {
+    fn a_finished_document_closed_at_its_start_is_not_then_sent_at_its_end() {
+        // Closed at the start, it reopens on its last page.
         let mut s = reading();
         s.docs.get_mut("d").unwrap().local = LocalSnapshot {
             status: LocalStatus::Finished,
-            position: Some(pos(1.0)),
+            position: Some(pos(0.5)),
         };
         record_local(&mut s, &local(LocalStatus::Finished, Some(0.0)));
+        record_local(&mut s, &local(LocalStatus::Finished, Some(0.99)));
         assert_eq!(s.queue, vec![]);
-        record_local(&mut s, &local(LocalStatus::Finished, Some(0.4)));
-        assert_eq!(s.queue.len(), 1);
-        assert_eq!(s.queue[0].position, Some(pos(0.4)));
     }
 
     #[test]

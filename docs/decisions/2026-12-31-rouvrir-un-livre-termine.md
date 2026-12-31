@@ -24,5 +24,5 @@ Comme la X4 Pro :
 ## Consequences
 
 - Sur un livre terminé, la première position vue par la synchro sert de repère : seules les suivantes, différentes, sont envoyées.
-- Un livre terminé refermé au tout début se rouvre à la dernière page. La position déjà connue est gardée au passage par le début.
-- Si le début est la seule position connue (reçu de reader-hub), la première page tournée ensuite sert de repère et n'est pas envoyée.
+- Un livre terminé refermé au tout début se rouvre à la dernière page.
+- Passer par le début d'un livre terminé, avec une synchro, une veille ou une fermeture à ce moment, fait oublier la position connue : la page suivante sert de repère et n'est pas envoyée. De même quand le début est reçu de reader-hub. La garder ferait envoyer la dernière page, à la réouverture, par-dessus la position connue : une page non envoyée vaut mieux qu'une position écrasée.

@@ -2,6 +2,7 @@
 
 use plato_core::battery::FakeBattery;
 use plato_core::context::Context;
+use plato_core::document::epub::EpubDocument;
 use plato_core::font::Fonts;
 use plato_core::framebuffer::Pixmap;
 use plato_core::frontlight::LightLevels;
@@ -9,6 +10,8 @@ use plato_core::geom::{CycleDir, Point};
 use plato_core::gesture::GestureEvent;
 use plato_core::library::Library;
 use plato_core::metadata::{ReaderInfo, SimpleStatus};
+use plato_core::reader_hub::adapters::epub::to_native;
+use plato_core::reader_hub::domain::types::Position;
 use plato_core::settings::Settings;
 use plato_core::view::reader::layout_setting::Stepper;
 use plato_core::view::reader::Reader;
@@ -79,6 +82,41 @@ fn write_epub(path: &Path) {
     archive.finish().unwrap();
 }
 
+/// One file: a picture filling the first page, then the text.
+fn write_picture_first_epub(path: &Path) {
+    let mut picture = Vec::new();
+    let mut encoder = png::Encoder::new(&mut picture, 1000, 1400);
+    encoder.set_color(png::ColorType::Grayscale);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&vec![128; 1000 * 1400]).unwrap();
+    writer.finish().unwrap();
+
+    let body: String = (0..100)
+        .map(|i| format!("<p>Paragraph {i} fills the book.</p>"))
+        .collect();
+    let mut archive = zip::ZipWriter::new(fs::File::create(path).unwrap());
+    let mut add = |name: &str, data: &[u8]| {
+        archive
+            .start_file(name, SimpleFileOptions::default())
+            .unwrap();
+        archive.write_all(data).unwrap();
+    };
+    add(
+        "META-INF/container.xml",
+        br#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#,
+    );
+    add(
+        "book.opf",
+        br#"<package><manifest><item id="c" href="c.xhtml"/><item id="p" href="p.png"/></manifest><spine><itemref idref="c"/></spine></package>"#,
+    );
+    add("p.png", &picture);
+    add(
+        "c.xhtml",
+        format!(r#"<html><body><img src="p.png"/>{body}</body></html>"#).as_bytes(),
+    );
+    archive.finish().unwrap();
+}
+
 struct Book {
     reader: Reader,
     context: Context,
@@ -90,11 +128,15 @@ struct Book {
 
 impl Book {
     fn open(name: &str) -> Book {
+        Book::open_written(name, write_epub)
+    }
+
+    fn open_written(name: &str, write: fn(&Path)) -> Book {
         enter_a_working_directory_of_its_own();
         let dir =
             std::env::temp_dir().join(format!("plato-relayout-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        write_epub(&dir.join("book.epub"));
+        write(&dir.join("book.epub"));
         let mut library = Library::new(&dir).unwrap();
         library.import(&Settings::default().import);
         let mut context = Context::new(
@@ -478,4 +520,34 @@ fn a_finished_book_left_within_its_first_page_opens_there() {
     book.reopen();
     assert_eq!(book.page(), first);
     assert_eq!(book.saved_page(), within);
+}
+
+#[test]
+fn a_finished_book_at_the_first_word_of_its_text_opens_on_its_last_page() {
+    let mut book = Book::open_written("finished-picture", write_picture_first_epub);
+    let first = book.page();
+    book.turn_to_the_end();
+    let last = book.page();
+    // Where a position received as "the start" lands.
+    let mut doc = EpubDocument::new(book.dir.join("book.epub")).unwrap();
+    let start = Position {
+        format: 1,
+        file: "v1".into(),
+        spine: 0,
+        fraction: 0.0,
+        approximate: true,
+    };
+    let word = to_native(&mut doc, &start).unwrap();
+    assert!(word > first);
+    book.context.library.sync_reader_info(
+        "book.epub",
+        &ReaderInfo {
+            current_page: word,
+            finished: true,
+            ..Default::default()
+        },
+    );
+
+    book.reopen();
+    assert_eq!(book.page(), last);
 }
