@@ -10,7 +10,19 @@ mod indexing;
 use std::path::Path;
 
 use self::dictreader::DictReader;
-use self::indexing::IndexReader;
+use self::indexing::{Entry, IndexReader};
+
+const APOSTROPHES: [char; 2] = ['\'', '’'];
+const ELIDED_WORDS: [&str; 13] = [
+    "l", "d", "j", "m", "t", "s", "n", "c", "qu", "jusqu", "lorsqu", "puisqu", "quoiqu",
+];
+
+// What follows the French elided word `word` starts with, if any.
+fn strip_elision(word: &str) -> Option<&str> {
+    let (elided, rest) = word.split_once(APOSTROPHES)?;
+    let elided = elided.to_lowercase();
+    (!rest.is_empty() && ELIDED_WORDS.contains(&elided.as_str())).then_some(rest)
+}
 
 /// A dictionary wrapper.
 ///
@@ -42,6 +54,47 @@ impl Dictionary {
         word: &str,
         fuzzy: bool,
     ) -> Result<Vec<[String; 2]>, errors::DictError> {
+        let entries = self.find_entries(word, fuzzy);
+        let mut results = Vec::new();
+        for entry in entries.into_iter() {
+            results.push([
+                entry.original.unwrap_or(entry.headword),
+                self.content.fetch_definition(entry.offset, entry.size)?,
+            ]);
+        }
+        Ok(results)
+    }
+
+    // A word behind an elided one (« l'homme ») is looked up whole, then on its own. The whole
+    // word has to be spelled with its apostrophe: without it, « l'homme » would be « Lhomme ».
+    fn find_entries(&mut self, word: &str, fuzzy: bool) -> Vec<Entry> {
+        let Some(rest) = strip_elision(word) else {
+            return self.find_word(word, fuzzy);
+        };
+        let straight = word.replace('’', "'");
+        for spelling in [straight.replace('\'', "’"), straight] {
+            let mut entries = self.find_word(&spelling, false);
+            // An index written by dictfmt has dropped the apostrophes for good.
+            entries.retain(|entry| {
+                (self.index.is_dictfmt() && entry.original.is_none())
+                    || entry
+                        .original
+                        .as_ref()
+                        .unwrap_or(&entry.headword)
+                        .contains(APOSTROPHES)
+            });
+            if !entries.is_empty() {
+                return if fuzzy {
+                    self.find_word(word, true)
+                } else {
+                    entries
+                };
+            }
+        }
+        self.find_word(rest, fuzzy)
+    }
+
+    fn find_word(&mut self, word: &str, fuzzy: bool) -> Vec<Entry> {
         let mut query = word.to_string();
         if !self.metadata.case_sensitive {
             query = query.to_lowercase();
@@ -52,15 +105,7 @@ impl Dictionary {
                 .filter(|c| c.is_alphanumeric() || c.is_whitespace())
                 .collect();
         }
-        let entries = self.index.load_and_find(&query, fuzzy, &self.metadata);
-        let mut results = Vec::new();
-        for entry in entries.into_iter() {
-            results.push([
-                entry.original.unwrap_or(entry.headword),
-                self.content.fetch_definition(entry.offset, entry.size)?,
-            ]);
-        }
-        Ok(results)
+        self.index.load_and_find(&query, fuzzy, &self.metadata)
     }
 
     /// Retreive metadata from the dictionaries.
@@ -210,5 +255,135 @@ mod tests {
         assert_eq!(search.len(), 1);
         assert_eq!(search[0][0], "Bar");
         assert!(search[0][1].contains("test for case-sensitivity"));
+    }
+
+    struct NoContent;
+
+    impl DictReader for NoContent {
+        fn fetch_definition(&mut self, _: u64, _: u64) -> Result<String, errors::DictError> {
+            Ok(String::new())
+        }
+    }
+
+    fn dictionary_of(metadata: &[&str], headwords: &[&str]) -> Dictionary {
+        let lines: String = metadata
+            .iter()
+            .chain(headwords)
+            .map(|headword| format!("{headword}\tA\tB\n"))
+            .collect();
+        let index = indexing::parse_index(std::io::Cursor::new(lines), true).unwrap();
+        load_dictionary(Box::new(NoContent), Box::new(index))
+    }
+
+    fn found(dict: &mut Dictionary, word: &str, fuzzy: bool) -> Vec<String> {
+        let results = dict.lookup(word, fuzzy).unwrap();
+        results.into_iter().map(|[headword, _]| headword).collect()
+    }
+
+    const FRENCH: &[&str] = &[
+        "abord",
+        "aujourd’hui",
+        "Dun",
+        "d'abord",
+        "elle",
+        "est",
+        "homme",
+        "hui",
+        "il",
+        "Lhomme",
+        "Nest",
+        "Quil",
+        "un",
+    ];
+
+    // As reader.dict's: not written by dictfmt, so the original spellings are known.
+    #[test]
+    fn test_lookup_behind_an_elision() {
+        let mut dict = dictionary_of(&["00-database-short"], FRENCH);
+        for (word, headword) in [
+            ("l'homme", "homme"),
+            ("l’homme", "homme"),
+            ("L'homme", "homme"),
+            ("L’HOMME", "homme"),
+            ("d'un", "un"),
+            ("n'est", "est"),
+            ("qu'il", "il"),
+            ("Qu’il", "il"),
+            ("lorsqu'elle", "elle"),
+            ("Jusqu’il", "il"),
+            ("puisqu'elle", "elle"),
+            ("quoiqu'il", "il"),
+            ("j'est", "est"),
+            ("m'est", "est"),
+            ("t'est", "est"),
+            ("s'il", "il"),
+            ("c'est", "est"),
+        ] {
+            assert_eq!(found(&mut dict, word, false), [headword], "{word}");
+        }
+    }
+
+    #[test]
+    fn test_a_whole_word_wins_over_the_word_behind_its_elision() {
+        let mut dict = dictionary_of(&["00-database-short"], FRENCH);
+        for (word, headword) in [
+            ("d'abord", "d'abord"),
+            ("D’abord", "d'abord"),
+            ("aujourd'hui", "aujourd’hui"),
+            ("lhomme", "Lhomme"),
+            ("Dun", "Dun"),
+        ] {
+            assert_eq!(found(&mut dict, word, false), [headword], "{word}");
+        }
+    }
+
+    #[test]
+    fn test_fuzzy_lookup_behind_an_elision() {
+        let mut dict = dictionary_of(&["00-database-short"], FRENCH);
+        assert_eq!(found(&mut dict, "l'hommme", false), Vec::<String>::new());
+        assert_eq!(found(&mut dict, "l'hommme", true), ["homme"]);
+    }
+
+    #[test]
+    fn test_lookup_leaves_other_apostrophes_alone() {
+        let mut dict = dictionary_of(
+            &["00-database-short"],
+            &["don't", "it's", "s", "t", "O'Brien", "Brien"],
+        );
+        for (word, headword) in [
+            ("don't", "don't"),
+            ("Don’t", "don't"),
+            ("it's", "it's"),
+            ("O'Brien", "O'Brien"),
+        ] {
+            assert_eq!(found(&mut dict, word, false), [headword], "{word}");
+        }
+    }
+
+    #[test]
+    fn test_lookup_behind_an_elision_when_apostrophes_are_indexed() {
+        let mut dict = dictionary_of(
+            &["00-database-allchars"],
+            &["aujourd'hui", "d’abord", "abord", "homme"],
+        );
+        for (word, headword) in [
+            ("L’homme", "homme"),
+            ("d'abord", "d’abord"),
+            ("d’abord", "d’abord"),
+        ] {
+            assert_eq!(found(&mut dict, word, false), [headword], "{word}");
+        }
+    }
+
+    // dictfmt drops the apostrophes from the index: a whole word can't be told apart from a
+    // word written without one.
+    #[test]
+    fn test_lookup_behind_an_elision_in_a_dictfmt_index() {
+        let mut dict = dictionary_of(
+            &["00databasedictfmt1130", "00databaseshort"],
+            &["abord", "dabord", "homme"],
+        );
+        assert_eq!(found(&mut dict, "l'homme", false), ["homme"]);
+        assert_eq!(found(&mut dict, "d'abord", false), ["dabord"]);
     }
 }
