@@ -1,15 +1,19 @@
-use super::Reader;
+use super::{Reader, Selection, State, RECT_DIST_JITTER};
 use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
 use crate::document::TextLocation;
 use crate::framebuffer::UpdateMode;
 use crate::geom::CycleDir;
+use crate::geom::Point;
 use crate::geom::Rectangle;
 use crate::metadata::Annotation;
+use crate::unit::scale_by_dpi;
 use crate::view::common::locate_by_id;
 use crate::view::menu::{Menu, MenuKind};
 use crate::view::named_input::NamedInput;
 use crate::view::{EntryId, EntryKind, ViewId};
 use crate::view::{Event, Hub, RenderData, RenderQueue, View};
+use chrono::Local;
 
 impl Reader {
     pub(super) fn text_location_range(&self) -> Option<[TextLocation; 2]> {
@@ -391,5 +395,345 @@ impl Reader {
                 .iter_mut()
                 .find(|a| a.selection[0] == sel[0] && a.selection[1] == sel[1])
         })
+    }
+
+    pub(super) fn extend_selection(&mut self, position: Point, rq: &mut RenderQueue) -> bool {
+        let mut nearest_word = None;
+        let mut dmin = u32::MAX;
+        let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
+        let mut rects = Vec::new();
+
+        for chunk in &self.chunks {
+            for word in &self.text[&chunk.location] {
+                let rect = (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+                rects.push((rect, word.location));
+                let d = position.rdist2(&rect);
+                if d < dmax && d < dmin {
+                    dmin = d;
+                    nearest_word = Some(word.clone());
+                }
+            }
+        }
+
+        let selection = self.selection.as_mut().unwrap();
+
+        if let Some(word) = nearest_word {
+            let old_start = selection.start;
+            let old_end = selection.end;
+            let (start, end) = word.location.min_max(selection.anchor);
+
+            if start == old_start && end == old_end {
+                return true;
+            }
+
+            let (start_low, start_high) = old_start.min_max(start);
+            let (end_low, end_high) = old_end.min_max(end);
+
+            if start_low != start_high {
+                if let Some(mut i) = rects.iter().position(|(_, loc)| *loc == start_low) {
+                    let mut rect = rects[i].0;
+                    while rects[i].1 < start_high {
+                        let next_rect = rects[i + 1].0;
+                        if rect.max.y.min(next_rect.max.y) - rect.min.y.max(next_rect.min.y)
+                            > rect.height().min(next_rect.height()) as i32 / 2
+                        {
+                            if rects[i + 1].1 == start_high {
+                                if rect.min.x < next_rect.min.x {
+                                    rect.max.x = next_rect.min.x;
+                                } else {
+                                    rect.min.x = next_rect.max.x;
+                                }
+                                rect.min.y = rect.min.y.min(next_rect.min.y);
+                                rect.max.y = rect.max.y.max(next_rect.max.y);
+                            } else {
+                                rect.absorb(&next_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = next_rect;
+                        }
+                        i += 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            if end_low != end_high {
+                if let Some(mut i) = rects.iter().rposition(|(_, loc)| *loc == end_high) {
+                    let mut rect = rects[i].0;
+                    while rects[i].1 > end_low {
+                        let prev_rect = rects[i - 1].0;
+                        if rect.max.y.min(prev_rect.max.y) - rect.min.y.max(prev_rect.min.y)
+                            > rect.height().min(prev_rect.height()) as i32 / 2
+                        {
+                            if rects[i - 1].1 == end_low {
+                                if rect.min.x > prev_rect.min.x {
+                                    rect.min.x = prev_rect.max.x;
+                                } else {
+                                    rect.max.x = prev_rect.min.x;
+                                }
+                                rect.min.y = rect.min.y.min(prev_rect.min.y);
+                                rect.max.y = rect.max.y.max(prev_rect.max.y);
+                            } else {
+                                rect.absorb(&prev_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = prev_rect;
+                        }
+                        i -= 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            selection.start = start;
+            selection.end = end;
+        }
+        true
+    }
+
+    pub(super) fn adjust_selection(&mut self, center: Point, rq: &mut RenderQueue) -> bool {
+        let mut found = None;
+        let mut dmin = u32::MAX;
+        let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
+        let mut rects = Vec::new();
+
+        for chunk in &self.chunks {
+            for word in &self.text[&chunk.location] {
+                let rect = (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+                rects.push((rect, word.location));
+                let d = center.rdist2(&rect);
+                if d < dmax && d < dmin {
+                    dmin = d;
+                    found = Some((word.clone(), rects.len() - 1));
+                }
+            }
+        }
+
+        let selection = self.selection.as_mut().unwrap();
+
+        if let Some((word, index)) = found {
+            let old_start = selection.start;
+            let old_end = selection.end;
+
+            let (start, end) = if word.location <= old_start {
+                (word.location, old_end)
+            } else if word.location >= old_end {
+                (old_start, word.location)
+            } else {
+                let (start_index, end_index) = (
+                    rects.iter().position(|(_, loc)| *loc == old_start),
+                    rects.iter().position(|(_, loc)| *loc == old_end),
+                );
+                match (start_index, end_index) {
+                    (Some(s), Some(e)) => {
+                        if index - s > e - index {
+                            (old_start, word.location)
+                        } else {
+                            (word.location, old_end)
+                        }
+                    }
+                    (Some(..), None) => (word.location, old_end),
+                    (None, Some(..)) => (old_start, word.location),
+                    (None, None) => (old_start, old_end),
+                }
+            };
+
+            if start == old_start && end == old_end {
+                return true;
+            }
+
+            let (start_low, start_high) = old_start.min_max(start);
+            let (end_low, end_high) = old_end.min_max(end);
+
+            if start_low != start_high {
+                if let Some(mut i) = rects.iter().position(|(_, loc)| *loc == start_low) {
+                    let mut rect = rects[i].0;
+                    while i < rects.len() - 1 && rects[i].1 < start_high {
+                        let next_rect = rects[i + 1].0;
+                        if rect.min.y < next_rect.max.y && next_rect.min.y < rect.max.y {
+                            if rects[i + 1].1 == start_high {
+                                if rect.min.x < next_rect.min.x {
+                                    rect.max.x = next_rect.min.x;
+                                } else {
+                                    rect.min.x = next_rect.max.x;
+                                }
+                                rect.min.y = rect.min.y.min(next_rect.min.y);
+                                rect.max.y = rect.max.y.max(next_rect.max.y);
+                            } else {
+                                rect.absorb(&next_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = next_rect;
+                        }
+                        i += 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            if end_low != end_high {
+                if let Some(mut i) = rects.iter().rposition(|(_, loc)| *loc == end_high) {
+                    let mut rect = rects[i].0;
+                    while i > 0 && rects[i].1 > end_low {
+                        let prev_rect = rects[i - 1].0;
+                        if rect.min.y < prev_rect.max.y && prev_rect.min.y < rect.max.y {
+                            if rects[i - 1].1 == end_low {
+                                if rect.min.x > prev_rect.min.x {
+                                    rect.min.x = prev_rect.max.x;
+                                } else {
+                                    rect.max.x = prev_rect.min.x;
+                                }
+                                rect.min.y = rect.min.y.min(prev_rect.min.y);
+                                rect.max.y = rect.max.y.max(prev_rect.max.y);
+                            } else {
+                                rect.absorb(&prev_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = prev_rect;
+                        }
+                        i -= 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            selection.start = start;
+            selection.end = end;
+        }
+        true
+    }
+
+    pub(super) fn on_hold(
+        &mut self,
+        center: Point,
+        id: i32,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> bool {
+        if self.on_turn_label(center, &mut context.fonts) {
+            if self.book_turns.end_preview() {
+                self.refresh_footer(rq);
+            }
+            let book = self.progress_bar.book_turns;
+            context.settings.reader.progress_bar.book_turns = book;
+            let unit = if book { "book" } else { "chapter" };
+            hub.send(Event::Notify(format!(
+                "Default set to turns left in {unit}"
+            )))
+            .ok();
+            return true;
+        }
+        if self.focus.is_some() {
+            return true;
+        }
+
+        let mut found = None;
+        let mut dmin = u32::MAX;
+        let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
+
+        if let Some(rect) = self.selection_rect() {
+            let d = center.rdist2(&rect);
+            if d < dmax {
+                self.state = State::Idle;
+                let radius = scale_by_dpi(24.0, CURRENT_DEVICE.dpi) as i32;
+                self.toggle_selection_menu(
+                    Rectangle::from_disk(center, radius),
+                    Some(true),
+                    rq,
+                    context,
+                );
+            }
+            return true;
+        }
+
+        if self.open_image_at(center, rq, context) {
+            return true;
+        }
+
+        for chunk in &self.chunks {
+            for word in &self.text[&chunk.location] {
+                let rect = (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+                let d = center.rdist2(&rect);
+                if d < dmax && d < dmin {
+                    dmin = d;
+                    found = Some((word.clone(), rect));
+                }
+            }
+        }
+
+        if let Some((nearest_word, rect)) = found {
+            let anchor = nearest_word.location;
+            if let Some(annot) = self
+                .annotations
+                .values()
+                .flatten()
+                .find(|annot| anchor >= annot.selection[0] && anchor <= annot.selection[1])
+                .cloned()
+            {
+                let radius = scale_by_dpi(24.0, CURRENT_DEVICE.dpi) as i32;
+                self.toggle_annotation_menu(
+                    &annot,
+                    Rectangle::from_disk(center, radius),
+                    Some(true),
+                    rq,
+                    context,
+                );
+            } else {
+                self.selection = Some(Selection {
+                    start: anchor,
+                    end: anchor,
+                    anchor,
+                });
+                self.state = State::Selection(id);
+                rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+            }
+        }
+
+        true
+    }
+
+    pub(super) fn save_note(
+        &mut self,
+        note: &str,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> bool {
+        let selection = self.selection.take().map(|sel| [sel.start, sel.end]);
+
+        if let Some(sel) = selection {
+            let text = self.text_excerpt(sel).unwrap();
+            if let Some(r) = self.info.reader.as_mut() {
+                r.annotations.push(Annotation {
+                    selection: sel,
+                    note: note.to_string(),
+                    text,
+                    modified: Local::now().naive_local(),
+                });
+            }
+            if let Some(rect) = self.text_rect(sel) {
+                rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
+            }
+        } else {
+            if let Some(sel) = self.target_annotation.take() {
+                if let Some(annot) = self.find_annotation_mut(sel) {
+                    annot.note = note.to_string();
+                    annot.modified = Local::now().naive_local();
+                }
+                if let Some(rect) = self.text_rect(sel) {
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
+                }
+            }
+        }
+
+        self.marks_changed = true;
+        self.update_annotations();
+        self.toggle_keyboard(false, None, hub, rq, context);
+        true
     }
 }

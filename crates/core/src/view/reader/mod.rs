@@ -1,5 +1,4 @@
 pub mod search_results;
-use self::footnote_popup::{FootnotePopup, NoteStyle};
 use self::search_results::{Hit, SearchResults};
 use self::sync_line::SyncLine;
 mod bottom_bar;
@@ -18,6 +17,7 @@ mod scrubber;
 mod search;
 mod selection;
 mod sync_line;
+mod taps;
 mod toc_view;
 
 use self::bottom_bar::BottomBar;
@@ -38,7 +38,7 @@ use crate::document::{
 use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::{BorderSpec, Boundary, CornerSpec, Point, Rectangle};
-use crate::geom::{CycleDir, DiagDir, Dir, LinearDir, Region};
+use crate::geom::{CycleDir, DiagDir, Dir, LinearDir};
 use crate::gesture::GestureEvent;
 use crate::helpers::{first_n_words, trim_non_alphanumeric};
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
@@ -48,11 +48,7 @@ use crate::metadata::{DEFAULT_CONTRAST_EXPONENT, DEFAULT_CONTRAST_GRAY};
 use crate::picture::Picture;
 use crate::reader_hub;
 use crate::reader_hub::domain::types::Choice;
-use crate::reader_hub::qr::QrOverlay;
-use crate::settings::{
-    BottomRightGestureAction, EastStripAction, FinishedAction, ProgressBarSettings,
-    SouthEastCornerAction, SouthStripAction, WestStripAction,
-};
+use crate::settings::{BottomRightGestureAction, FinishedAction, ProgressBarSettings};
 use crate::settings::{
     DEFAULT_FONT_FAMILY, DEFAULT_LINE_HEIGHT, DEFAULT_MARGIN_WIDTH, DEFAULT_TEXT_ALIGN,
 };
@@ -75,8 +71,6 @@ use crate::view::{AppCmd, Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{EntryId, Id, SliderId, ViewId, ID_FEEDER};
 use chrono::Local;
 use fxhash::{FxHashMap, FxHashSet};
-use rand_core::RngCore;
-use regex::Regex;
 use septem::Digit;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};
@@ -1239,103 +1233,7 @@ impl Reader {
                 status: FingerStatus::Motion,
                 id,
                 ..
-            }) if self.state == State::Selection(id) => {
-                let mut nearest_word = None;
-                let mut dmin = u32::MAX;
-                let dmax =
-                    (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
-                let mut rects = Vec::new();
-
-                for chunk in &self.chunks {
-                    for word in &self.text[&chunk.location] {
-                        let rect =
-                            (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
-                        rects.push((rect, word.location));
-                        let d = position.rdist2(&rect);
-                        if d < dmax && d < dmin {
-                            dmin = d;
-                            nearest_word = Some(word.clone());
-                        }
-                    }
-                }
-
-                let selection = self.selection.as_mut().unwrap();
-
-                if let Some(word) = nearest_word {
-                    let old_start = selection.start;
-                    let old_end = selection.end;
-                    let (start, end) = word.location.min_max(selection.anchor);
-
-                    if start == old_start && end == old_end {
-                        return true;
-                    }
-
-                    let (start_low, start_high) = old_start.min_max(start);
-                    let (end_low, end_high) = old_end.min_max(end);
-
-                    if start_low != start_high {
-                        if let Some(mut i) = rects.iter().position(|(_, loc)| *loc == start_low) {
-                            let mut rect = rects[i].0;
-                            while rects[i].1 < start_high {
-                                let next_rect = rects[i + 1].0;
-                                if rect.max.y.min(next_rect.max.y) - rect.min.y.max(next_rect.min.y)
-                                    > rect.height().min(next_rect.height()) as i32 / 2
-                                {
-                                    if rects[i + 1].1 == start_high {
-                                        if rect.min.x < next_rect.min.x {
-                                            rect.max.x = next_rect.min.x;
-                                        } else {
-                                            rect.min.x = next_rect.max.x;
-                                        }
-                                        rect.min.y = rect.min.y.min(next_rect.min.y);
-                                        rect.max.y = rect.max.y.max(next_rect.max.y);
-                                    } else {
-                                        rect.absorb(&next_rect);
-                                    }
-                                } else {
-                                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                                    rect = next_rect;
-                                }
-                                i += 1;
-                            }
-                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                        }
-                    }
-
-                    if end_low != end_high {
-                        if let Some(mut i) = rects.iter().rposition(|(_, loc)| *loc == end_high) {
-                            let mut rect = rects[i].0;
-                            while rects[i].1 > end_low {
-                                let prev_rect = rects[i - 1].0;
-                                if rect.max.y.min(prev_rect.max.y) - rect.min.y.max(prev_rect.min.y)
-                                    > rect.height().min(prev_rect.height()) as i32 / 2
-                                {
-                                    if rects[i - 1].1 == end_low {
-                                        if rect.min.x > prev_rect.min.x {
-                                            rect.min.x = prev_rect.max.x;
-                                        } else {
-                                            rect.max.x = prev_rect.min.x;
-                                        }
-                                        rect.min.y = rect.min.y.min(prev_rect.min.y);
-                                        rect.max.y = rect.max.y.max(prev_rect.max.y);
-                                    } else {
-                                        rect.absorb(&prev_rect);
-                                    }
-                                } else {
-                                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                                    rect = prev_rect;
-                                }
-                                i -= 1;
-                            }
-                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                        }
-                    }
-
-                    selection.start = start;
-                    selection.end = end;
-                }
-                true
-            }
+            }) if self.state == State::Selection(id) => self.extend_selection(position, rq),
             Event::Device(DeviceEvent::Finger {
                 status: FingerStatus::Up,
                 position,
@@ -1355,442 +1253,15 @@ impl Reader {
             Event::Gesture(GestureEvent::Tap(center))
                 if self.state == State::AdjustSelection && self.rect.includes(center) =>
             {
-                let mut found = None;
-                let mut dmin = u32::MAX;
-                let dmax =
-                    (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
-                let mut rects = Vec::new();
-
-                for chunk in &self.chunks {
-                    for word in &self.text[&chunk.location] {
-                        let rect =
-                            (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
-                        rects.push((rect, word.location));
-                        let d = center.rdist2(&rect);
-                        if d < dmax && d < dmin {
-                            dmin = d;
-                            found = Some((word.clone(), rects.len() - 1));
-                        }
-                    }
-                }
-
-                let selection = self.selection.as_mut().unwrap();
-
-                if let Some((word, index)) = found {
-                    let old_start = selection.start;
-                    let old_end = selection.end;
-
-                    let (start, end) = if word.location <= old_start {
-                        (word.location, old_end)
-                    } else if word.location >= old_end {
-                        (old_start, word.location)
-                    } else {
-                        let (start_index, end_index) = (
-                            rects.iter().position(|(_, loc)| *loc == old_start),
-                            rects.iter().position(|(_, loc)| *loc == old_end),
-                        );
-                        match (start_index, end_index) {
-                            (Some(s), Some(e)) => {
-                                if index - s > e - index {
-                                    (old_start, word.location)
-                                } else {
-                                    (word.location, old_end)
-                                }
-                            }
-                            (Some(..), None) => (word.location, old_end),
-                            (None, Some(..)) => (old_start, word.location),
-                            (None, None) => (old_start, old_end),
-                        }
-                    };
-
-                    if start == old_start && end == old_end {
-                        return true;
-                    }
-
-                    let (start_low, start_high) = old_start.min_max(start);
-                    let (end_low, end_high) = old_end.min_max(end);
-
-                    if start_low != start_high {
-                        if let Some(mut i) = rects.iter().position(|(_, loc)| *loc == start_low) {
-                            let mut rect = rects[i].0;
-                            while i < rects.len() - 1 && rects[i].1 < start_high {
-                                let next_rect = rects[i + 1].0;
-                                if rect.min.y < next_rect.max.y && next_rect.min.y < rect.max.y {
-                                    if rects[i + 1].1 == start_high {
-                                        if rect.min.x < next_rect.min.x {
-                                            rect.max.x = next_rect.min.x;
-                                        } else {
-                                            rect.min.x = next_rect.max.x;
-                                        }
-                                        rect.min.y = rect.min.y.min(next_rect.min.y);
-                                        rect.max.y = rect.max.y.max(next_rect.max.y);
-                                    } else {
-                                        rect.absorb(&next_rect);
-                                    }
-                                } else {
-                                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                                    rect = next_rect;
-                                }
-                                i += 1;
-                            }
-                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                        }
-                    }
-
-                    if end_low != end_high {
-                        if let Some(mut i) = rects.iter().rposition(|(_, loc)| *loc == end_high) {
-                            let mut rect = rects[i].0;
-                            while i > 0 && rects[i].1 > end_low {
-                                let prev_rect = rects[i - 1].0;
-                                if rect.min.y < prev_rect.max.y && prev_rect.min.y < rect.max.y {
-                                    if rects[i - 1].1 == end_low {
-                                        if rect.min.x > prev_rect.min.x {
-                                            rect.min.x = prev_rect.max.x;
-                                        } else {
-                                            rect.max.x = prev_rect.min.x;
-                                        }
-                                        rect.min.y = rect.min.y.min(prev_rect.min.y);
-                                        rect.max.y = rect.max.y.max(prev_rect.max.y);
-                                    } else {
-                                        rect.absorb(&prev_rect);
-                                    }
-                                } else {
-                                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                                    rect = prev_rect;
-                                }
-                                i -= 1;
-                            }
-                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                        }
-                    }
-
-                    selection.start = start;
-                    selection.end = end;
-                }
-                true
+                self.adjust_selection(center, rq)
             }
             Event::Gesture(GestureEvent::Tap(center)) if self.rect.includes(center) => {
-                if self.focus.is_some() {
-                    return true;
-                }
-
-                if self.on_turn_label(center, &mut context.fonts) {
-                    self.book_turns.end_preview();
-                    self.progress_bar.book_turns = !self.progress_bar.book_turns;
-                    self.refresh_footer(rq);
-                    return true;
-                }
-
-                let mut nearest_link = None;
-                let mut dmin = u32::MAX;
-                let dmax =
-                    (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
-
-                for chunk in &self.chunks {
-                    let (links, _) = self
-                        .doc
-                        .lock()
-                        .ok()
-                        .and_then(|mut doc| doc.links(Location::Exact(chunk.location)))
-                        .unwrap_or((Vec::new(), 0));
-                    for link in links {
-                        let rect =
-                            (link.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
-                        let d = center.rdist2(&rect);
-                        if d < dmax && d < dmin {
-                            dmin = d;
-                            nearest_link = Some(link.clone());
-                        }
-                    }
-                }
-
-                if let Some(link) = nearest_link.take() {
-                    let pdf_page = Regex::new(r"^#page=(\d+).*$").unwrap();
-                    let toc_page = Regex::new(r"^@(.+)$").unwrap();
-                    if let Some(caps) = toc_page.captures(&link.text) {
-                        let loc_opt = if caps[1].chars().all(|c| c.is_digit(10)) {
-                            caps[1].parse::<usize>().map(Location::Exact).ok()
-                        } else {
-                            Some(Location::Uri(caps[1].to_string()))
-                        };
-                        if let Some(location) = loc_opt {
-                            self.quit(context);
-                            hub.send(Event::Back).ok();
-                            hub.send(Event::GoToLocation(location)).ok();
-                        }
-                    } else if let Some(caps) = pdf_page.captures(&link.text) {
-                        if let Ok(index) = caps[1].parse::<usize>() {
-                            self.go_to_page(index.saturating_sub(1), true, hub, rq, context);
-                        }
-                    } else {
-                        let note = self
-                            .doc
-                            .lock()
-                            .unwrap()
-                            .note_html(self.current_page, &link.text);
-                        if let Some(note) = note {
-                            let defaults = &context.settings.reader;
-                            let font_family = defaults.font_family.clone();
-                            let style = NoteStyle {
-                                font_size: self.font_size,
-                                font_family: &font_family,
-                                font_weight: defaults.font_weight,
-                                margin_width: defaults.margin_width,
-                            };
-                            if let Some(popup) =
-                                FootnotePopup::new(self.rect, &note, &style, rq, context)
-                            {
-                                eprintln!(
-                                    "Note ouverte : {} ({} octets de HTML, image {:?}, {} pages).",
-                                    link.text,
-                                    note.html.len(),
-                                    note.image,
-                                    popup.pages()
-                                );
-                                self.children.push(Box::new(popup) as Box<dyn View>);
-                                return true;
-                            }
-                            eprintln!(
-                                "Note {} : aucun texte à afficher, saut vers la cible.",
-                                link.text
-                            );
-                        }
-                        let loc = Location::LocalUri(self.current_page, link.text.clone());
-                        self.show_loading_for(loc.clone(), rq, context);
-                        let mut doc = self.doc.lock().unwrap();
-                        if let Some(location) = doc.resolve_location(loc) {
-                            hub.send(Event::GoTo(location)).ok();
-                        } else {
-                            if context.reader_hub.is_some()
-                                && (link.text.starts_with("https:")
-                                    || link.text.starts_with("http:"))
-                            {
-                                let qr = QrOverlay::new(self.rect, link.text.clone(), rq);
-                                self.children.push(Box::new(qr) as Box<dyn View>);
-                            } else {
-                                eprintln!("Can't resolve URI: {}.", link.text);
-                            }
-                        }
-                    }
-                    return true;
-                }
-
-                match Region::from_point(
-                    center,
-                    self.rect,
-                    context.settings.reader.strip_width,
-                    context.settings.reader.corner_width,
-                ) {
-                    Region::Corner(diag_dir) => match diag_dir {
-                        DiagDir::NorthWest => self.go_to_last_page(hub, rq, context),
-                        DiagDir::NorthEast => {
-                            if self.search.is_some() {
-                                let running = self
-                                    .search
-                                    .as_ref()
-                                    .is_some_and(|s| s.running.load(AtomicOrdering::Relaxed));
-                                hub.send(if running {
-                                    Event::StopListSearch
-                                } else {
-                                    Event::CloseListSearch
-                                })
-                                .ok();
-                            } else if self.ephemeral {
-                                self.quit(context);
-                                hub.send(Event::Back).ok();
-                            } else {
-                                self.toggle_bookmark(rq);
-                            }
-                        }
-                        DiagDir::SouthEast => {
-                            if self.search.is_none() {
-                                match context.settings.reader.south_east_corner {
-                                    SouthEastCornerAction::GoToPage => {
-                                        hub.send(Event::Toggle(ViewId::GoToPage)).ok();
-                                    }
-                                    SouthEastCornerAction::NextPage => {
-                                        self.go_to_neighbor(CycleDir::Next, hub, rq, context);
-                                    }
-                                }
-                            } else {
-                                self.go_to_neighbor(CycleDir::Next, hub, rq, context);
-                            }
-                        }
-                        DiagDir::SouthWest => {
-                            if self.search.is_none() {
-                                if self.ephemeral {
-                                    self.quit(context);
-                                    hub.send(Event::Back).ok();
-                                } else {
-                                    hub.send(Event::ToggleFrontlight).ok();
-                                }
-                            } else {
-                                self.go_to_neighbor(CycleDir::Previous, hub, rq, context);
-                            }
-                        }
-                    },
-                    Region::Strip(dir) => match dir {
-                        Dir::West => {
-                            if self.search.is_none() {
-                                match context.settings.reader.west_strip {
-                                    WestStripAction::PreviousPage => {
-                                        self.go_to_neighbor(CycleDir::Previous, hub, rq, context);
-                                    }
-                                    WestStripAction::NextPage => {
-                                        self.go_to_neighbor(CycleDir::Next, hub, rq, context);
-                                    }
-                                    WestStripAction::None => (),
-                                }
-                            } else {
-                                self.go_to_results_neighbor(CycleDir::Previous, hub, rq, context);
-                            }
-                        }
-                        Dir::East => {
-                            if self.search.is_none() {
-                                match context.settings.reader.east_strip {
-                                    EastStripAction::PreviousPage => {
-                                        self.go_to_neighbor(CycleDir::Previous, hub, rq, context);
-                                    }
-                                    EastStripAction::NextPage => {
-                                        self.go_to_neighbor(CycleDir::Next, hub, rq, context);
-                                    }
-                                    EastStripAction::None => (),
-                                }
-                            } else {
-                                self.go_to_results_neighbor(CycleDir::Next, hub, rq, context);
-                            }
-                        }
-                        Dir::South => {
-                            if self.synthetic
-                                && center.y
-                                    > self.rect.max.y
-                                        - scale_by_dpi(70.0, CURRENT_DEVICE.dpi) as i32
-                            {
-                                self.progress_bar.enabled = !self.progress_bar.enabled;
-                                if let Some(ref mut r) = self.info.reader {
-                                    r.show_progress_bar = Some(self.progress_bar.enabled);
-                                }
-                                let margin_width = context.settings.reader.margin_width;
-                                self.apply_layout(
-                                    LayoutSetting::MarginWidth(margin_width),
-                                    hub,
-                                    rq,
-                                    context,
-                                );
-                            } else {
-                                match context.settings.reader.south_strip {
-                                    SouthStripAction::ToggleBars => {
-                                        self.toggle_bars(None, hub, rq, context);
-                                    }
-                                    SouthStripAction::NextPage => {
-                                        self.go_to_neighbor(CycleDir::Next, hub, rq, context);
-                                    }
-                                }
-                            }
-                        }
-                        Dir::North => {
-                            if let Some(_) = locate::<TopBar>(self) {
-                                self.toggle_bars(None, hub, rq, context);
-                            } else {
-                                self.toggle_title_menu(
-                                    rect![center, center],
-                                    Some(true),
-                                    rq,
-                                    context,
-                                );
-                            }
-                        }
-                    },
-                    Region::Center => self.toggle_bars(None, hub, rq, context),
-                }
-
-                true
+                self.on_tap(center, hub, rq, context)
             }
             Event::Gesture(GestureEvent::HoldFingerShort(center, id))
                 if self.rect.includes(center) =>
             {
-                if self.on_turn_label(center, &mut context.fonts) {
-                    if self.book_turns.end_preview() {
-                        self.refresh_footer(rq);
-                    }
-                    let book = self.progress_bar.book_turns;
-                    context.settings.reader.progress_bar.book_turns = book;
-                    let unit = if book { "book" } else { "chapter" };
-                    hub.send(Event::Notify(format!(
-                        "Default set to turns left in {unit}"
-                    )))
-                    .ok();
-                    return true;
-                }
-                if self.focus.is_some() {
-                    return true;
-                }
-
-                let mut found = None;
-                let mut dmin = u32::MAX;
-                let dmax =
-                    (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
-
-                if let Some(rect) = self.selection_rect() {
-                    let d = center.rdist2(&rect);
-                    if d < dmax {
-                        self.state = State::Idle;
-                        let radius = scale_by_dpi(24.0, CURRENT_DEVICE.dpi) as i32;
-                        self.toggle_selection_menu(
-                            Rectangle::from_disk(center, radius),
-                            Some(true),
-                            rq,
-                            context,
-                        );
-                    }
-                    return true;
-                }
-
-                if self.open_image_at(center, rq, context) {
-                    return true;
-                }
-
-                for chunk in &self.chunks {
-                    for word in &self.text[&chunk.location] {
-                        let rect =
-                            (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
-                        let d = center.rdist2(&rect);
-                        if d < dmax && d < dmin {
-                            dmin = d;
-                            found = Some((word.clone(), rect));
-                        }
-                    }
-                }
-
-                if let Some((nearest_word, rect)) = found {
-                    let anchor = nearest_word.location;
-                    if let Some(annot) = self
-                        .annotations
-                        .values()
-                        .flatten()
-                        .find(|annot| anchor >= annot.selection[0] && anchor <= annot.selection[1])
-                        .cloned()
-                    {
-                        let radius = scale_by_dpi(24.0, CURRENT_DEVICE.dpi) as i32;
-                        self.toggle_annotation_menu(
-                            &annot,
-                            Rectangle::from_disk(center, radius),
-                            Some(true),
-                            rq,
-                            context,
-                        );
-                    } else {
-                        self.selection = Some(Selection {
-                            start: anchor,
-                            end: anchor,
-                            anchor,
-                        });
-                        self.state = State::Selection(id);
-                        rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
-                    }
-                }
-
-                true
+                self.on_hold(center, id, hub, rq, context)
             }
             Event::Gesture(GestureEvent::HoldFingerLong(center, _))
                 if self.rect.includes(center) =>
@@ -1921,51 +1392,7 @@ impl Reader {
                 true
             }
             Event::Submit(ViewId::GoToPageInput, ref text) => {
-                let re = Regex::new(r#"^([-+'])?(.+)$"#).unwrap();
-                if let Some(caps) = re.captures(text) {
-                    let prefix = caps.get(1).map(|m| m.as_str());
-                    if prefix == Some("'") {
-                        if let Some(location) = self.find_page_by_name(&caps[2]) {
-                            self.go_to_page(location, true, hub, rq, context);
-                        }
-                    } else {
-                        if text == "_" {
-                            let location =
-                                (context.rng.next_u64() % self.pages_count as u64) as usize;
-                            self.go_to_page(location, true, hub, rq, context);
-                        } else if text == "(" {
-                            self.go_to_page(0, true, hub, rq, context);
-                        } else if text == ")" {
-                            self.go_to_page(
-                                self.pages_count.saturating_sub(1),
-                                true,
-                                hub,
-                                rq,
-                                context,
-                            );
-                        } else if let Some(percent) = text.strip_suffix('%') {
-                            if let Ok(number) = percent.parse::<f64>() {
-                                let location =
-                                    (number.max(0.0).min(100.0) / 100.0 * self.pages_count as f64)
-                                        .round() as usize;
-                                self.go_to_page(location, true, hub, rq, context);
-                            }
-                        } else if let Ok(number) = caps[2].parse::<f64>() {
-                            let location = {
-                                let bpp = if self.synthetic { BYTES_PER_PAGE } else { 1.0 };
-                                let mut index = (number * bpp).max(0.0).round() as usize;
-                                match prefix {
-                                    Some("-") => index = self.current_page.saturating_sub(index),
-                                    Some("+") => index += self.current_page,
-                                    _ => index = index.saturating_sub(1 / (bpp as usize)),
-                                }
-                                index
-                            };
-                            self.go_to_page(location, true, hub, rq, context);
-                        }
-                    }
-                }
-                true
+                self.go_to_typed_page(text, hub, rq, context)
             }
             Event::Submit(ViewId::GoToResultsPageInput, ref text) => {
                 if let Ok(index) = text.parse::<usize>() {
@@ -1983,37 +1410,7 @@ impl Reader {
                 true
             }
             Event::Submit(ViewId::EditNoteInput, ref note) => {
-                let selection = self.selection.take().map(|sel| [sel.start, sel.end]);
-
-                if let Some(sel) = selection {
-                    let text = self.text_excerpt(sel).unwrap();
-                    if let Some(r) = self.info.reader.as_mut() {
-                        r.annotations.push(Annotation {
-                            selection: sel,
-                            note: note.to_string(),
-                            text,
-                            modified: Local::now().naive_local(),
-                        });
-                    }
-                    if let Some(rect) = self.text_rect(sel) {
-                        rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
-                    }
-                } else {
-                    if let Some(sel) = self.target_annotation.take() {
-                        if let Some(annot) = self.find_annotation_mut(sel) {
-                            annot.note = note.to_string();
-                            annot.modified = Local::now().naive_local();
-                        }
-                        if let Some(rect) = self.text_rect(sel) {
-                            rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
-                        }
-                    }
-                }
-
-                self.marks_changed = true;
-                self.update_annotations();
-                self.toggle_keyboard(false, None, hub, rq, context);
-                true
+                self.save_note(note, hub, rq, context)
             }
             Event::Submit(ViewId::ReaderSearchInput, ref text) => {
                 match make_query(text) {
