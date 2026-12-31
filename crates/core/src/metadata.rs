@@ -2,6 +2,8 @@ use crate::document::epub::EpubDocument;
 use crate::document::html::HtmlDocument;
 use crate::document::{Document, SimpleTocEntry, TextLocation};
 use crate::helpers::datetime_format;
+use crate::reader_hub::adapters::plato::is_ours;
+use crate::search::{is_blank, Pattern};
 use chrono::{Local, NaiveDateTime};
 use fxhash::FxHashMap;
 use lazy_static::lazy_static;
@@ -345,9 +347,7 @@ impl Info {
 }
 
 pub fn make_query(text: &str) -> Option<Regex> {
-    let any = Regex::new(r"^(\.*|\s)$").unwrap();
-
-    if any.is_match(text) {
+    if is_blank(text) {
         return None;
     }
 
@@ -367,17 +367,17 @@ pub fn make_query(text: &str) -> Option<Regex> {
 
 #[derive(Debug, Clone, Default)]
 pub struct BookQuery {
-    pub free: Option<Regex>,
-    pub title: Option<Regex>,
-    pub subtitle: Option<Regex>,
-    pub author: Option<Regex>,
-    pub year: Option<Regex>,
-    pub language: Option<Regex>,
-    pub publisher: Option<Regex>,
-    pub series: Option<Regex>,
-    pub edition: Option<Regex>,
-    pub volume: Option<Regex>,
-    pub number: Option<Regex>,
+    pub free: Option<Pattern>,
+    pub title: Option<Pattern>,
+    pub subtitle: Option<Pattern>,
+    pub author: Option<Pattern>,
+    pub year: Option<Pattern>,
+    pub language: Option<Pattern>,
+    pub publisher: Option<Pattern>,
+    pub series: Option<Pattern>,
+    pub edition: Option<Pattern>,
+    pub volume: Option<Pattern>,
+    pub number: Option<Pattern>,
     pub reading: Option<bool>,
     pub new: Option<bool>,
     pub finished: Option<bool>,
@@ -403,52 +403,52 @@ impl BookQuery {
                     match chars.next() {
                         Some('t') => {
                             buf.reverse();
-                            query.title = make_query(&buf.join(" "));
+                            query.title = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('u') => {
                             buf.reverse();
-                            query.subtitle = make_query(&buf.join(" "));
+                            query.subtitle = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('a') => {
                             buf.reverse();
-                            query.author = make_query(&buf.join(" "));
+                            query.author = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('y') => {
                             buf.reverse();
-                            query.year = make_query(&buf.join(" "));
+                            query.year = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('l') => {
                             buf.reverse();
-                            query.language = make_query(&buf.join(" "));
+                            query.language = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('p') => {
                             buf.reverse();
-                            query.publisher = make_query(&buf.join(" "));
+                            query.publisher = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('s') => {
                             buf.reverse();
-                            query.series = make_query(&buf.join(" "));
+                            query.series = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('e') => {
                             buf.reverse();
-                            query.edition = make_query(&buf.join(" "));
+                            query.edition = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('v') => {
                             buf.reverse();
-                            query.volume = make_query(&buf.join(" "));
+                            query.volume = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('n') => {
                             buf.reverse();
-                            query.number = make_query(&buf.join(" "));
+                            query.number = Pattern::new(&buf.join(" "));
                             buf.clear();
                         }
                         Some('R') => query.reading = Some(!invert),
@@ -484,7 +484,7 @@ impl BookQuery {
             }
         }
         buf.reverse();
-        query.free = make_query(&buf.join(" "));
+        query.free = Pattern::new(&buf.join(" "));
         if query.free.is_none()
             && query.title.is_none()
             && query.subtitle.is_none()
@@ -512,27 +512,24 @@ impl BookQuery {
 
     #[inline]
     pub fn is_match(&self, info: &Info) -> bool {
-        self.free.as_ref().map(|re| {
-            re.is_match(&info.title)
-                || re.is_match(&info.subtitle)
-                || re.is_match(&info.author)
-                || re.is_match(&info.series)
-                || info.file.path.to_str().map_or(false, |s| re.is_match(s))
+        self.free.as_ref().map(|p| {
+            p.is_match(&info.title)
+                || p.is_match(&info.subtitle)
+                || p.is_match(&info.author)
+                || p.is_match(&info.series)
+                // A reader-hub file is named after ids, which match at random.
+                || (!is_ours(info) && info.file.path.to_str().map_or(false, |s| p.is_match(s)))
         }) != Some(false)
-            && self.title.as_ref().map(|re| re.is_match(&info.title)) != Some(false)
-            && self.subtitle.as_ref().map(|re| re.is_match(&info.subtitle)) != Some(false)
-            && self.author.as_ref().map(|re| re.is_match(&info.author)) != Some(false)
-            && self.year.as_ref().map(|re| re.is_match(&info.year)) != Some(false)
-            && self.language.as_ref().map(|re| re.is_match(&info.language)) != Some(false)
-            && self
-                .publisher
-                .as_ref()
-                .map(|re| re.is_match(&info.publisher))
-                != Some(false)
-            && self.series.as_ref().map(|re| re.is_match(&info.series)) != Some(false)
-            && self.edition.as_ref().map(|re| re.is_match(&info.edition)) != Some(false)
-            && self.volume.as_ref().map(|re| re.is_match(&info.volume)) != Some(false)
-            && self.number.as_ref().map(|re| re.is_match(&info.number)) != Some(false)
+            && self.title.as_ref().map(|p| p.is_match(&info.title)) != Some(false)
+            && self.subtitle.as_ref().map(|p| p.is_match(&info.subtitle)) != Some(false)
+            && self.author.as_ref().map(|p| p.is_match(&info.author)) != Some(false)
+            && self.year.as_ref().map(|p| p.is_match(&info.year)) != Some(false)
+            && self.language.as_ref().map(|p| p.is_match(&info.language)) != Some(false)
+            && self.publisher.as_ref().map(|p| p.is_match(&info.publisher)) != Some(false)
+            && self.series.as_ref().map(|p| p.is_match(&info.series)) != Some(false)
+            && self.edition.as_ref().map(|p| p.is_match(&info.edition)) != Some(false)
+            && self.volume.as_ref().map(|p| p.is_match(&info.volume)) != Some(false)
+            && self.number.as_ref().map(|p| p.is_match(&info.number)) != Some(false)
             && self
                 .reading
                 .as_ref()
