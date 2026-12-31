@@ -223,13 +223,16 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
 
     for (id, status) in &plan.apply_status {
         // The reader would overwrite it on close; the domain plans it again then.
-        if open != Some(id.as_str()) {
+        if open == Some(id.as_str()) {
+            log_not_applied(id);
+        } else {
             set_status(lib, manifest, id, *status);
         }
     }
 
     for (id, offset, pages_count) in &plan.apply_position {
         if open == Some(id.as_str()) {
+            log_not_applied(id);
             continue;
         }
         let Some(path) = current.get(id.as_str()) else {
@@ -245,6 +248,12 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
     }
 
     lib.set_virtual_dirs(Some(virtual_dirs(manifest)));
+}
+
+/// The worker leaves the open document out of its plans: it opened after the plan was made, and
+/// what it was to take is adopted without being applied.
+fn log_not_applied(id: &str) {
+    eprintln!("reader-hub: {id}: opened while its reply was on the way, not applied");
 }
 
 /// Makes ours the files of older versions that a rebuilt list lost, or holds under the EPUB's

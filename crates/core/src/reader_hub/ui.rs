@@ -579,11 +579,23 @@ fn snapshot(s: &Session, library: &Library) {
     }
 }
 
-/// A reader opened the document at `path` (relative to the library).
-pub fn opened(context: &mut Context, path: &Path) {
+/// A reader is opening the document at `path` (relative to the library): the sync leaves it
+/// alone from now on. Returns what `not_opened` needs if it fails.
+pub fn opened(context: &mut Context, path: &Path) -> Option<String> {
     let id = active(context).and_then(|_| plato::document_id(&context.library, path));
-    if let (Some(s), Some(id)) = (&context.reader_hub, id) {
-        *s.open.lock().unwrap() = Some(id);
+    let mut open = context.reader_hub.as_ref()?.open.lock().unwrap();
+    let before = open.clone();
+    if id.is_some() {
+        open.clone_from(&id);
+    }
+    // At startup the book is declared twice.
+    before.filter(|b| Some(b) != id.as_ref())
+}
+
+/// The opening failed: `before`, what `opened` returned, is open again.
+pub fn not_opened(context: &Context, before: Option<String>) {
+    if let Some(s) = &context.reader_hub {
+        *s.open.lock().unwrap() = before;
     }
 }
 
