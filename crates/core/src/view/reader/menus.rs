@@ -7,6 +7,7 @@ use super::{sync_line, Reader};
 use crate::color::BLACK;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
+use crate::document::BYTES_PER_PAGE;
 use crate::document::{Location, Neighbors};
 use crate::document::{SimpleTocEntry, TocEntry, TocLocation};
 use crate::framebuffer::UpdateMode;
@@ -25,6 +26,8 @@ use crate::view::top_bar::TopBar;
 use crate::view::{EntryId, EntryKind, ViewId};
 use crate::view::{Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{BIG_BAR_HEIGHT, SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
+use rand_core::RngCore;
+use regex::Regex;
 use septem::prelude::*;
 use septem::Roman;
 use std::mem::drop;
@@ -810,5 +813,52 @@ impl Reader {
                 None
             }
         })
+    }
+
+    pub(super) fn go_to_typed_page(
+        &mut self,
+        text: &str,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> bool {
+        let re = Regex::new(r#"^([-+'])?(.+)$"#).unwrap();
+        if let Some(caps) = re.captures(text) {
+            let prefix = caps.get(1).map(|m| m.as_str());
+            if prefix == Some("'") {
+                if let Some(location) = self.find_page_by_name(&caps[2]) {
+                    self.go_to_page(location, true, hub, rq, context);
+                }
+            } else {
+                if text == "_" {
+                    let location = (context.rng.next_u64() % self.pages_count as u64) as usize;
+                    self.go_to_page(location, true, hub, rq, context);
+                } else if text == "(" {
+                    self.go_to_page(0, true, hub, rq, context);
+                } else if text == ")" {
+                    self.go_to_page(self.pages_count.saturating_sub(1), true, hub, rq, context);
+                } else if let Some(percent) = text.strip_suffix('%') {
+                    if let Ok(number) = percent.parse::<f64>() {
+                        let location = (number.max(0.0).min(100.0) / 100.0
+                            * self.pages_count as f64)
+                            .round() as usize;
+                        self.go_to_page(location, true, hub, rq, context);
+                    }
+                } else if let Ok(number) = caps[2].parse::<f64>() {
+                    let location = {
+                        let bpp = if self.synthetic { BYTES_PER_PAGE } else { 1.0 };
+                        let mut index = (number * bpp).max(0.0).round() as usize;
+                        match prefix {
+                            Some("-") => index = self.current_page.saturating_sub(index),
+                            Some("+") => index += self.current_page,
+                            _ => index = index.saturating_sub(1 / (bpp as usize)),
+                        }
+                        index
+                    };
+                    self.go_to_page(location, true, hub, rq, context);
+                }
+            }
+        }
+        true
     }
 }
