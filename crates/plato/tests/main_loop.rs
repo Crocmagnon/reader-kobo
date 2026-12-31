@@ -2465,3 +2465,62 @@ fn a_collection_gone_after_a_sync_gives_way_to_its_group_then_to_everything() {
         ],
     );
 }
+
+#[test]
+fn the_collection_chosen_is_shown_again_after_a_restart() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    text_book(&dir);
+    for name in ["a-v1.epub", "c-v1.epub"] {
+        fs::copy(library.join("book.epub"), library.join(name)).unwrap();
+    }
+    fs::remove_file(library.join("book.epub")).unwrap();
+    let reply = collections(&[("A", "g", &["a"]), ("C", "", &["c"])]);
+    let hub = ReaderHub::start(&library, reply);
+    let synced = || {
+        let group = library.join("G");
+        until("the manifest", move |seen| {
+            let library = &seen.context.library;
+            library.list(&library.home, None, true).1.contains(&group)
+        })
+    };
+
+    // Kept as soon as it is chosen: a power cut saves nothing on its way out.
+    let kept = library.join(".current-directory");
+    run(
+        &hardware,
+        vec![
+            shows("everything", &["A", "C"]),
+            send(Event::SelectDirectory(library.join("G/A"))),
+            shows("the collection", &["A"]),
+            then(move |_| assert_eq!(fs::read_to_string(&kept).unwrap(), "G/A")),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    run(
+        &hardware,
+        vec![
+            shows("the collection after a restart", &["A"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+
+    // Without a cached manifest there is no collection to show, and the choice outlives it.
+    fs::remove_file(library.join(".reader-hub-state.json")).unwrap();
+    run(
+        &hardware,
+        vec![
+            synced(),
+            shows("everything, without a manifest", &["A", "C"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    run(
+        &hardware,
+        vec![
+            shows("the collection once the manifest is back", &["A"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    drop(hub);
+}

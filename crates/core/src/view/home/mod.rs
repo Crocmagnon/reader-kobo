@@ -92,12 +92,12 @@ impl Home {
         let selected_library = context.settings.selected_library;
         let library_settings = &context.settings.libraries[selected_library];
 
-        let current_directory = context.library.home.clone();
         let sort_method = library_settings.sort_method;
         let reverse_order = sort_method.reverse_order();
 
         context.library.sort(sort_method, reverse_order);
 
+        let current_directory = context.library.remembered_dir();
         let (visible_books, dirs) = context.library.list(&current_directory, None, false);
         let count = visible_books.len();
         let current_page = 0;
@@ -206,7 +206,7 @@ impl Home {
             pages_count,
             &library_settings.name,
             count,
-            false,
+            current_directory != context.library.home,
         );
         children.push(Box::new(bottom_bar) as Box<dyn View>);
 
@@ -1453,8 +1453,14 @@ impl Home {
             shelf.set_library_view(library_settings.library_view);
         }
 
-        let home = context.library.home.clone();
-        self.select_directory(&home, hub, rq, context);
+        if let Some(index) = locate::<NavigationBar>(self) {
+            self.children[index]
+                .downcast_mut::<NavigationBar>()
+                .unwrap()
+                .clear();
+        }
+        let dir = context.library.remembered_dir();
+        self.select_directory(&dir, hub, rq, context);
     }
 
     fn import(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
@@ -1691,6 +1697,10 @@ impl View for Home {
                     let shown = mem::take(&mut self.current_directory);
                     let dir = context.library.fallback_dir(&shown);
                     let page = if dir == shown { self.current_page } else { 0 };
+                    // Only a change: home shown for lack of a manifest keeps the choice.
+                    if dir != shown {
+                        context.library.remember_dir(&dir);
+                    }
                     if let Some(index) = locate::<NavigationBar>(self) {
                         self.children[index]
                             .downcast_mut::<NavigationBar>()
@@ -1788,10 +1798,12 @@ impl View for Home {
             Event::SelectDirectory(ref path)
             | Event::Select(EntryId::SelectDirectory(ref path)) => {
                 self.select_directory(path, hub, rq, context);
+                context.library.remember_dir(&self.current_directory);
                 true
             }
             Event::ToggleSelectDirectory(ref path) => {
                 self.toggle_select_directory(path, hub, rq, context);
+                context.library.remember_dir(&self.current_directory);
                 true
             }
             Event::Select(EntryId::SearchAuthor(ref author)) => {
