@@ -15,7 +15,8 @@ La liseuse ne rallumant pas le Wi-Fi d'elle-même, rentrer à portée ne suffisa
 - Aucune minuterie : rien ne réveille la liseuse ni n'allume le Wi-Fi en dehors de ces occasions.
 - Le délai se mesure à l'horloge murale : `Instant` (`CLOCK_MONOTONIC`) n'avance pas pendant la
   veille sous Linux.
-- Une horloge reculée avant le début de la pause la termine.
+- Une horloge reculée avant le début de la pause la termine. La X4 Pro (reader-xteink #157),
+  elle, repart alors pour 4 h.
 
 ## Rejected options and why
 

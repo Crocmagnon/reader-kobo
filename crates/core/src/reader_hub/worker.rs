@@ -2534,6 +2534,33 @@ mod tests {
     }
 
     #[test]
+    fn network_back_after_four_hours_syncs_at_once() {
+        let (r, now) = paused_on_clock!("pause-net-up-late", NOW);
+        now.store(17 * HOUR, Ordering::SeqCst);
+        r.send(NET_UP);
+        wait_for(&r, StatusLine::Connecting(None));
+        assert_eq!(sent(&r), 2);
+    }
+
+    #[test]
+    fn book_opened_after_the_pause_ends_it_for_good() {
+        let (r, now) = paused_on_clock!("pause-opened-ends", NOW);
+        now.store(16 * HOUR, Ordering::SeqCst);
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        wait_for(&r, StatusLine::Paused(1));
+        now.store(20 * HOUR, Ordering::SeqCst);
+        reader_opens_d(&r);
+        // A sync for an opened book downloads neither of the two documents.
+        wait_for(&r, StatusLine::SyncedAt(String::new(), 2));
+        assert_eq!(sent(&r), 3);
+        // Nothing is left to catch up on.
+        r.send(NET_UP);
+        let (_, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 3);
+    }
+
+    #[test]
     fn clock_set_back_ends_the_pause() {
         let (r, now) = paused_on_clock!("pause-clock-back", NOW);
         now.store(HOUR, Ordering::SeqCst);
