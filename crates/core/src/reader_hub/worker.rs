@@ -665,6 +665,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
             trigger(ask)
         );
+        // A document open at some point of the pass stays so until its end: the reader records
+        // it on close, and the sync that follows settles it. Not reset at the retry after a
+        // Wi-Fi wait: a page recorded during the wait is still queued behind it.
+        {
+            let mut screen = self.open.lock().unwrap();
+            screen.opened = screen.book.iter().cloned().collect();
+        }
         let mut asked = false;
         let mut interrupted = false;
         let (result, error) = match self.post(ask) {
@@ -1021,12 +1028,6 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// `None` for lack of a network, nothing finished; otherwise the finished outcome.
     fn post(&mut self, ask: Ask) -> Option<(SyncResult, Option<HubError>)> {
-        // A document open at some point of the pass stays so until its end: the reader records
-        // it on close, and the sync that follows settles it.
-        {
-            let mut screen = self.open.lock().unwrap();
-            screen.opened = screen.book.iter().cloned().collect();
-        }
         let held = self
             .state
             .manifest
@@ -4191,6 +4192,41 @@ mod tests {
         r.send(NET_UP);
         let (notices, ..) = r.finish();
         assert_eq!(proposals(&notices), 1, "{notices:?}");
+    }
+
+    /// `NetUp` queued before the book closes: the request goes out again ahead of its page.
+    #[test]
+    fn book_closed_before_the_retry_after_a_wifi_wait_keeps_its_page() {
+        let (hub, entered, release) = gated();
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::NoNetwork));
+        let local = pos(0.1);
+        let turned = offset_of(&pos(0.3));
+        let reply = moved_elsewhere(pos(0.5));
+        let r = rig_holding_d("close-retry", read_at(local), hub, &[reply.clone(), reply]);
+        open_d(&r);
+        r.send(AUTO);
+        entered.recv().unwrap();
+        r.send(NET_UP);
+        close(&r);
+        r.send(page(turned));
+        r.send(AUTO);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, _, hub, _dir) = r.finish();
+
+        let plan = &plans(&notices)[0];
+        assert!(
+            plan.apply_position.iter().all(|(id, ..)| id != "d"),
+            "{plan:?}"
+        );
+        let sent = hub.sent.lock().unwrap();
+        let last = &sent.last().unwrap().updates;
+        assert_eq!(last.len(), 1, "{last:?}");
+        assert_eq!(last[0].base_rev, 3);
+        assert_eq!(offset_of(last[0].position.as_ref().unwrap()), turned);
     }
 
     #[test]
