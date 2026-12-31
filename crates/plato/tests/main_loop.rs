@@ -2443,6 +2443,8 @@ fn a_reply_arriving_while_a_book_reopens_at_startup_is_not_overwritten() {
     let mut steps = vec![listed(), open_listed()];
     steps.extend([
         until("the book", |seen| seen.page().is_some()),
+        // The worker outlives this run, and must not write its state over the next one's.
+        sync_ended(&library),
         // Quitting from the book: it reopens at the next start.
         send(Event::Select(EntryId::Quit)),
     ]);
