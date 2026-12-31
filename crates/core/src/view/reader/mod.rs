@@ -1931,7 +1931,7 @@ impl Reader {
                         if let Some(index) = library_index {
                             context.reimport(index);
                         }
-                        format!("Saved {}.", path)
+                        format!("Enregistré : {}.", path)
                     }
                 };
                 context.notices.push(msg);

@@ -707,7 +707,7 @@ fn a_computer_cable_wakes_the_reader_and_asks_to_share_unless_the_cover_is_close
                 assert!(!seen.sleep_screen());
                 assert_eq!(
                     seen.question(),
-                    Some(&["Share storage via USB?".to_string()][..])
+                    Some(&["Activer le lecteur USB ?".to_string()][..])
                 );
             }),
             plug(),
@@ -1033,7 +1033,7 @@ fn a_book_opened_at_the_wake_up_has_the_position_synced_meanwhile() {
 
 #[test]
 fn a_low_battery_warns_then_powers_off() {
-    const WARNING: &str = "The battery capacity is getting low.";
+    const WARNING: &str = "Batterie faible.";
     let (_dir, hardware) = reader();
     let [low, empty] = [(); 2].map(|_| hardware.clone());
     let status = run(

@@ -529,7 +529,7 @@ const HWINFO_KEYS: [&str; 19] = [
 ];
 
 pub fn sys_info_as_html() -> String {
-    let mut buf = "<html>\n\t<head>\n\t\t<title>System Info</title>\n\t\t\
+    let mut buf = "<html>\n\t<head>\n\t\t<title>Informations système</title>\n\t\t\
                    <link rel=\"stylesheet\" type=\"text/css\" \
                    href=\"css/sysinfo.css\"/>\n\t</head>\n\t<body>\n"
         .to_string();
@@ -537,7 +537,7 @@ pub fn sys_info_as_html() -> String {
     buf.push_str("\t\t<table>\n");
 
     buf.push_str("\t\t\t<tr>\n");
-    buf.push_str("\t\t\t\t<td class=\"key\">Model name</td>\n");
+    buf.push_str("\t\t\t\t<td class=\"key\">Modèle</td>\n");
     buf.push_str(&format!(
         "\t\t\t\t<td class=\"value\">{}</td>\n",
         CURRENT_DEVICE.model
@@ -545,7 +545,7 @@ pub fn sys_info_as_html() -> String {
     buf.push_str("\t\t\t</tr>\n");
 
     buf.push_str("\t\t\t<tr>\n");
-    buf.push_str("\t\t\t\t<td class=\"key\">Hardware</td>\n");
+    buf.push_str("\t\t\t\t<td class=\"key\">Matériel</td>\n");
     buf.push_str(&format!(
         "\t\t\t\t<td class=\"value\">Mark {}</td>\n",
         CURRENT_DEVICE.mark()
@@ -554,9 +554,9 @@ pub fn sys_info_as_html() -> String {
     buf.push_str("\t\t\t<tr class=\"sep\"></tr>\n");
 
     for (name, var) in [
-        ("Code name", "PRODUCT"),
-        ("Model number", "MODEL_NUMBER"),
-        ("Firmware version", "FIRMWARE_VERSION"),
+        ("Nom de code", "PRODUCT"),
+        ("Numéro de modèle", "MODEL_NUMBER"),
+        ("Version du firmware", "FIRMWARE_VERSION"),
     ]
     .iter()
     {
@@ -581,7 +581,7 @@ pub fn sys_info_as_html() -> String {
         .filter(|stdout| !stdout.is_empty())
     {
         buf.push_str("\t\t\t<tr>\n");
-        buf.push_str("\t\t\t\t<td>IP Address</td>\n");
+        buf.push_str("\t\t\t\t<td>Adresse IP</td>\n");
         buf.push_str(&format!("\t\t\t\t<td>{}</td>\n", stdout));
         buf.push_str("\t\t\t</tr>\n");
     }
@@ -591,7 +591,7 @@ pub fn sys_info_as_html() -> String {
         let free = info.blocks_free() as u64 * fbs;
         let total = info.blocks() as u64 * fbs;
         buf.push_str("\t\t\t<tr>\n");
-        buf.push_str("\t\t\t\t<td>Storage (Free / Total)</td>\n");
+        buf.push_str("\t\t\t\t<td>Stockage (libre / total)</td>\n");
         buf.push_str(&format!(
             "\t\t\t\t<td>{} / {}</td>\n",
             free.human_size(),
@@ -603,7 +603,7 @@ pub fn sys_info_as_html() -> String {
     #[cfg(target_os = "linux")]
     if let Ok(info) = sysinfo::sysinfo() {
         buf.push_str("\t\t\t<tr>\n");
-        buf.push_str("\t\t\t\t<td>Memory (Free / Total)</td>\n");
+        buf.push_str("\t\t\t\t<td>Mémoire (libre / total)</td>\n");
         buf.push_str(&format!(
             "\t\t\t\t<td>{} / {}</td>\n",
             info.ram_unused().human_size(),
@@ -612,7 +612,7 @@ pub fn sys_info_as_html() -> String {
         buf.push_str("\t\t\t</tr>\n");
         let load = info.load_average();
         buf.push_str("\t\t\t<tr>\n");
-        buf.push_str("\t\t\t\t<td>Load Average</td>\n");
+        buf.push_str("\t\t\t\t<td>Charge moyenne</td>\n");
         buf.push_str(&format!(
             "\t\t\t\t<td>{:.1}% {:.1}% {:.1}%</td>\n",
             load.0 * 100.0,
