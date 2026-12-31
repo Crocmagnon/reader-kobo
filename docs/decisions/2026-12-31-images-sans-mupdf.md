@@ -22,6 +22,8 @@ servait plus qu'aux images des livres, aux icônes et aux polices de secours.
 - Accepté par Gabriel le 2026-12-31 : la perte des autres écritures (tamoul, bengali, amharique,
   tibétain…) et des images de plus de 56 Mpx environ. Aucun des 79 EPUB vérifiables de sa
   bibliothèque n'en contient (plus grande image : 9,5 Mpx).
+- Un seul caractère de ces 79 livres perd son dessin : « ￡ » (U+FFE1, livre sterling pleine
+  chasse), une fois, affiché en carré vide.
 
 ## Écarté
 
