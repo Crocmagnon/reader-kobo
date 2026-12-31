@@ -1,6 +1,6 @@
 ## Naming pages
 
-To name a page, hold the current page indicator and select the *Name* entry. A page name can be an uppercase ASCII letter, a lowercase roman numeral or an arabic numeral.
+To name a page, hold the current page indicator and select the *Nommer* entry. A page name can be an uppercase ASCII letter, a lowercase roman numeral or an arabic numeral.
 
 Once a page is named, you can jump to any page above it in the same category. For example if you've defined page 15 as *vi*, by entering *'ix*, in the *Aller à la page* input field, you'll jump to page 18.
 
