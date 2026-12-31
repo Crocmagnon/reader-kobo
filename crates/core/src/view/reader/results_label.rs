@@ -32,11 +32,16 @@ impl ResultsLabel {
     }
 
     fn text(&self) -> String {
-        if self.completed {
-            format!("« {} results", self.count)
-        } else {
-            format!("« {} found...", self.count)
-        }
+        format!("« {}", count_text(self.count, self.completed))
+    }
+}
+
+pub(super) fn count_text(count: usize, completed: bool) -> String {
+    let plural = if count > 1 { "s" } else { "" };
+    if completed {
+        format!("{count} résultat{plural}")
+    } else {
+        format!("{count} trouvé{plural}…")
     }
 }
 
@@ -98,11 +103,13 @@ mod tests {
     #[test]
     fn count_text_tracks_search_completion() {
         let mut label = ResultsLabel::new(rect![0, 0, 400, 80], 0, false);
-        assert_eq!(label.text(), "« 0 found...");
+        assert_eq!(label.text(), "« 0 trouvé…");
         let mut rq = RenderQueue::new();
         label.update(12, false, &mut rq);
-        assert_eq!(label.text(), "« 12 found...");
+        assert_eq!(label.text(), "« 12 trouvés…");
         label.update(12, true, &mut rq);
-        assert_eq!(label.text(), "« 12 results");
+        assert_eq!(label.text(), "« 12 résultats");
+        label.update(1, true, &mut rq);
+        assert_eq!(label.text(), "« 1 résultat");
     }
 }

@@ -185,7 +185,7 @@ impl View for SearchResults {
         draw(
             fb,
             fonts,
-            &format!("Search: {}", self.query),
+            &format!("Recherche : {}", self.query),
             left,
             self.rect.min.y + u * 2 / 3,
             self.rect.width() as i32 - u - pad * 2,
@@ -313,11 +313,7 @@ impl View for SearchResults {
             draw(
                 fb,
                 fonts,
-                &if self.complete {
-                    "No matches found"
-                } else {
-                    ""
-                },
+                &if self.complete { "Aucun résultat" } else { "" },
                 left,
                 self.rect.min.y + 2 * u,
                 width,
@@ -329,7 +325,7 @@ impl View for SearchResults {
         draw(
             fb,
             fonts,
-            "‹ Prev",
+            "‹ Préc.",
             left,
             y,
             screen_width * 15 / 100 - pad,
@@ -339,32 +335,27 @@ impl View for SearchResults {
             fb,
             fonts,
             &format!(
-                "{}{}   {} / {}",
-                self.hits.len(),
-                if self.complete {
-                    " results"
-                } else {
-                    " found …"
-                },
+                "{}   {} / {}",
+                super::results_label::count_text(self.hits.len(), self.complete),
                 self.page + 1,
                 ((self.hits.len() + self.capacity() - 1) / self.capacity()).max(1)
             ),
             self.rect.min.x + screen_width * 15 / 100,
             y,
-            screen_width * 30 / 100,
+            screen_width * 35 / 100,
             false,
         );
         draw(
             fb,
             fonts,
-            "Next ›",
+            "Suiv. ›",
             self.rect.min.x + screen_width * 50 / 100,
             y,
             screen_width * 13 / 100,
             false,
         );
         let font = font_from_style(fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
-        let query = font.plan("Book »", Some(screen_width * 42 / 100 - pad), None);
+        let query = font.plan("Livre »", Some(screen_width * 42 / 100 - pad), None);
         font.render(
             fb,
             BLACK,

@@ -191,26 +191,26 @@ impl Reader {
 
             if annot.note.is_empty() {
                 entries.push(EntryKind::Command(
-                    "Remove Highlight".to_string(),
+                    "Supprimer le surlignage".to_string(),
                     EntryId::RemoveAnnotation(sel),
                 ));
                 entries.push(EntryKind::Separator);
                 entries.push(EntryKind::Command(
-                    "Add Note".to_string(),
+                    "Ajouter une note".to_string(),
                     EntryId::EditAnnotationNote(sel),
                 ));
             } else {
                 entries.push(EntryKind::Command(
-                    "Remove Annotation".to_string(),
+                    "Supprimer l'annotation".to_string(),
                     EntryId::RemoveAnnotation(sel),
                 ));
                 entries.push(EntryKind::Separator);
                 entries.push(EntryKind::Command(
-                    "Edit Note".to_string(),
+                    "Modifier la note".to_string(),
                     EntryId::EditAnnotationNote(sel),
                 ));
                 entries.push(EntryKind::Command(
-                    "Remove Note".to_string(),
+                    "Supprimer la note".to_string(),
                     EntryId::RemoveAnnotationNote(sel),
                 ));
             }
@@ -251,8 +251,8 @@ impl Reader {
                 return;
             }
             let mut entries = vec![
-                EntryKind::Command("Define".to_string(), EntryId::DefineSelection),
-                EntryKind::Command("Search".to_string(), EntryId::SearchForSelection),
+                EntryKind::Command("Dictionnaire".to_string(), EntryId::DefineSelection),
+                EntryKind::Command("Rechercher".to_string(), EntryId::SearchForSelection),
             ];
 
             if self
@@ -262,18 +262,21 @@ impl Reader {
                 .map_or(false, |r| !r.page_names.is_empty())
             {
                 entries.push(EntryKind::Command(
-                    "Go To".to_string(),
+                    "Aller à".to_string(),
                     EntryId::GoToSelectedPageName,
                 ));
             }
 
             entries.push(EntryKind::Separator);
             entries.push(EntryKind::SubMenu(
-                "Annotate".to_string(),
+                "Annoter".to_string(),
                 vec![
-                    EntryKind::Command("Highlight".to_string(), EntryId::HighlightSelection),
-                    EntryKind::Command("Add Note".to_string(), EntryId::AnnotateSelection),
-                    EntryKind::Command("Adjust Selection".to_string(), EntryId::AdjustSelection),
+                    EntryKind::Command("Surligner".to_string(), EntryId::HighlightSelection),
+                    EntryKind::Command("Ajouter une note".to_string(), EntryId::AnnotateSelection),
+                    EntryKind::Command(
+                        "Ajuster la sélection".to_string(),
+                        EntryId::AdjustSelection,
+                    ),
                 ],
             ));
 
@@ -621,9 +624,9 @@ impl Reader {
             }
             let book = self.progress_bar.book_turns;
             context.settings.reader.progress_bar.book_turns = book;
-            let unit = if book { "book" } else { "chapter" };
+            let unit = if book { "du livre" } else { "du chapitre" };
             hub.send(Event::Notify(format!(
-                "Default set to turns left in {unit}"
+                "Par défaut : pages restantes {unit}"
             )))
             .ok();
             return true;

@@ -487,7 +487,7 @@ impl View for TocView {
         };
         draw(
             fb,
-            "Table of Contents",
+            "Sommaire",
             self.rect.min.x + pad,
             self.rect.min.y,
             header,
@@ -653,9 +653,9 @@ impl View for TocView {
             );
         }
         let labels = [
-            "- All".to_string(),
-            "All +".to_string(),
-            format!("Page {} of {}", self.page + 1, self.pages_count()),
+            "- Tout".to_string(),
+            "Tout +".to_string(),
+            format!("Page {} sur {}", self.page + 1, self.pages_count()),
         ];
         let plans = labels
             .iter()
