@@ -4230,6 +4230,65 @@ mod tests {
     }
 
     #[test]
+    fn automatic_sync_after_an_opening_during_a_wifi_wait_stays_silent() {
+        let reply = moved_elsewhere(pos(0.5));
+        let r = rig_holding_d(
+            "opened-wait-then-auto",
+            reading(),
+            offline_hub(),
+            &[reply.clone(), reply],
+        );
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        reader_opens_d(&r);
+        r.send(NET_UP);
+        let mut seen = Vec::new();
+        wait_synced(&r, &mut seen);
+        assert_eq!(proposals(&seen), 1, "{seen:?}");
+        r.send(AUTO);
+        let (notices, ..) = r.finish();
+        assert_eq!(proposals(&notices), 0, "{notices:?}");
+    }
+
+    #[test]
+    fn the_open_book_is_asked_about_before_the_others_are_looked_at() {
+        let mut state = reading();
+        let other = state.docs["d"].clone();
+        state.docs.insert("c".into(), other);
+        let mut reply = moved_elsewhere(pos(0.5));
+        let mut moved = reply.documents[0].clone();
+        moved.id = "c".into();
+        reply.documents.insert(0, moved);
+
+        // How many positions of other books are already worked out when the question goes.
+        let screen = Arc::new(std::sync::OnceLock::<Open>::new());
+        let before = Arc::new(Mutex::new(None));
+        let (open, seen) = (screen.clone(), before.clone());
+        let hub = FakeHub::default();
+        hub.replies.lock().unwrap().push_back(Ok(reply));
+        let r = rig_hooked(
+            "open-first",
+            state,
+            hub,
+            FakeFirmware::default(),
+            Timing::default(),
+            move |n, _| {
+                if let Notice::Proposed(_) = n {
+                    let screen = open.get().unwrap().lock().unwrap();
+                    *seen.lock().unwrap() = Some(screen.received.len());
+                }
+            },
+        );
+        screen.set(r.open.clone()).unwrap();
+        for id in ["c", "d"] {
+            fs::copy(ARTICLE, r.dir.join(format!("{id}-v1.epub"))).unwrap();
+        }
+        reader_opens_d(&r);
+        r.finish();
+        assert_eq!(*before.lock().unwrap(), Some(0));
+    }
+
+    #[test]
     fn opening_while_paused_or_closed_again_sends_nothing() {
         let r = paused("opened-paused");
         let before = sent(&r);
