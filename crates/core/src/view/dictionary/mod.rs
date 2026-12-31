@@ -159,6 +159,11 @@ fn query_to_content(request: &Request, fuzzy: bool, wanted: &Weak<()>) -> String
         }
 
         let mut dict = dict.lock().unwrap_or_else(PoisonError::into_inner);
+        // Given up on while another search was reading this dictionary.
+        if wanted.strong_count() == 0 {
+            return content;
+        }
+
         if let Some(results) = dict
             .lookup(query, fuzzy)
             .map_err(|e| eprintln!("Can't search dictionary: {:#}.", e))
@@ -1223,7 +1228,9 @@ impl View for Dictionary {
 #[cfg(test)]
 mod tests {
     use super::waiting::Waiting;
-    use super::{close_void_elements, language_matches, Dictionary, Source};
+    use super::{
+        close_void_elements, language_matches, query_to_content, Dictionary, Request, Source,
+    };
     use crate::context::Context;
     use crate::dictionary::load_dictionary_from_file;
     use crate::document::html::HtmlDocument;
@@ -1235,6 +1242,7 @@ mod tests {
     use crate::view::{Event, Hub, RenderQueue, View};
     use std::collections::VecDeque;
     use std::sync::{mpsc, Arc, Mutex};
+    use std::thread;
     use std::time::Duration;
 
     const WIKDICT_BODY: &str = "<div>/<font color=\"gray\">dɹæb</font>/<br>\n<div><font class=\"grammar\" color=\"green\">adjective</font></div><ol><li>brownish yellow<ol><li><div>beigeâtre</div></li></ol></li></ol></div>";
@@ -1406,5 +1414,24 @@ mod tests {
         let mut fb = Pixmap::new(800, 600, 1);
         view.children[4].render(&mut fb, turned, &mut context.fonts);
         drop(held);
+    }
+
+    #[test]
+    fn a_search_given_up_while_waiting_for_a_dictionary_does_not_read_it() {
+        let dir = TempDir::new("dictionary-given-up");
+        let (hub, _events) = mpsc::channel();
+        let (context, _view, source, _rq) = searching(&dir, &hub);
+        let request = Request::new("word", "", None, &context);
+        let wanted = Arc::new(());
+        let still_wanted = Arc::downgrade(&wanted);
+
+        let held = source.lock().unwrap();
+        let search = thread::spawn(move || query_to_content(&request, false, &still_wanted));
+        // Long enough for the search to be waiting for the dictionary.
+        thread::sleep(Duration::from_millis(200));
+        drop(wanted);
+        drop(held);
+
+        assert_eq!(search.join().unwrap(), "");
     }
 }
