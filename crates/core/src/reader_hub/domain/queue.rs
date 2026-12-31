@@ -71,7 +71,12 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
                         !is_start(known)
                             && l.position.as_ref().is_some_and(|p| p.file == known.file)
                     })));
+        let reference = d.awaits_reference && l.position.is_some();
+        if reference || l.status == LocalStatus::New {
+            d.awaits_reference = false;
+        }
         if l.status != LocalStatus::New
+            && !reference
             && !still
             && l.position.is_some()
             && l.position != d.local.position

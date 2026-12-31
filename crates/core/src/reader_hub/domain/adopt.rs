@@ -142,6 +142,7 @@ pub fn adopt_applying(
                 position: None,
             },
             pending_cycle_token: None,
+            awaits_reference: false,
         });
         // Our own unread: its cycle is ours, not a newer one.
         if let Some(&n) = d
@@ -252,10 +253,12 @@ pub fn adopt_applying(
                 next.position_rev = 0;
                 next.position_write_id.clear();
             }
+            d.awaits_reference |= started && prev.is_some();
             false
         } else {
             plan.apply_position.push((id.clone(), s.position.clone()));
             d.local.position = Some(s.position.clone());
+            d.awaits_reference = false;
             true
         };
         if let (false, Some(p)) = (adopt_position, &prev) {

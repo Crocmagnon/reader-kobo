@@ -3505,6 +3505,65 @@ mod tests {
         );
     }
 
+    /// Marked unread then read elsewhere, at a position this Kobo can't convert: the page left
+    /// on screen is not sent into that new cycle, a page turned there is.
+    #[test]
+    fn an_unappliable_position_of_a_new_cycle_is_not_answered_by_the_current_page() {
+        for (finished, restart) in [(false, false), (true, false), (false, true), (true, true)] {
+            let case = format!("finished: {finished}, restart: {restart}");
+            let (mut r, mut p) = Plato::rig(
+                &format!("new-cycle-{finished}-{restart}"),
+                FakeHub::default(),
+            );
+            p.set_reader(ReaderInfo {
+                current_page: offset_of(&pos(0.9)),
+                finished,
+                ..ReaderInfo::default()
+            });
+            let mut known = p.manifest.clone();
+            if finished {
+                known.documents[0].state.status = "read".into();
+            }
+            p.sync(&r, known, false);
+
+            let elsewhere = Position {
+                format: 2,
+                ..position_in(&p.v1, offset_of(&pos(0.3)))
+            };
+            let mut reply = listed(&p.v1, 9, "other", elsewhere);
+            reply.documents[0].state.cycle = 2;
+            p.sync(&r, reply.clone(), false);
+            let _dir;
+            if restart {
+                let (_, state, _, dir) = r.finish();
+                _dir = dir;
+                r = rig(
+                    &format!("new-cycle-{finished}-after"),
+                    state,
+                    WIFI_WAIT,
+                    FakeHub::default(),
+                );
+                fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
+                p.lib.flush();
+                p.restart();
+            }
+            for _ in 0..2 {
+                let sent = p.sync(&r, reply.clone(), false);
+                assert!(sent.updates.is_empty(), "{case}: {:?}", sent.updates);
+            }
+
+            p.read(&pos(0.5));
+            let sent = p.sync(&r, reply, false);
+            assert_eq!(
+                positions(&sent),
+                [Some(position_in(&p.v1, offset_of(&pos(0.5))))],
+                "{case}"
+            );
+            assert_eq!(sent.updates[0].cycle, Some(2), "{case}");
+            assert_eq!(sent.updates[0].base_rev, 3, "{case}");
+        }
+    }
+
     /// The library is read before the reply of the sync in flight reaches it: the position the
     /// reply brings must not be answered by the old page, nor a page turned later be lost.
     #[test]
