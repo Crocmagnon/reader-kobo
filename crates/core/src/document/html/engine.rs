@@ -83,6 +83,28 @@ pub fn is_block_for_layout(node: NodeRef, stylesheet: &StyleSheet) -> bool {
                 == Some("block"))
 }
 
+/// A paragraph that opens with a dialogue dash, right after one that opens with a dash or a quote.
+fn continues_dialogue(node: NodeRef) -> bool {
+    let first_characters = |paragraph: NodeRef| {
+        let text = paragraph.text();
+        let decoded = decode_entities(&text);
+        let mut characters = decoded.trim_start().chars().fuse();
+        (characters.next(), characters.next())
+    };
+    let dash = |start: (Option<char>, Option<char>)| match start {
+        (Some('—' | '–' | '―'), _) => true,
+        (Some('-'), Some(next)) => next.is_whitespace(),
+        _ => false,
+    };
+    node.tag_name() == Some("p")
+        && dash(first_characters(node))
+        && node.previous_sibling_element().is_some_and(|previous| {
+            let start = first_characters(previous);
+            previous.tag_name() == Some("p")
+                && (dash(start) || matches!(start.0, Some('«' | '“' | '„' | '"')))
+        })
+}
+
 // The book's sizes are ignored: the reader shrinks its superscripts and subscripts, once.
 fn script_font_size(
     node: NodeRef,
@@ -640,9 +662,13 @@ impl Engine {
 
             style.margin_top_strut = MarginStrut::new(style.margin.top);
             style.margin_bottom_strut = MarginStrut::new(style.margin.bottom);
-            style
-                .margin_top_strut
-                .merge(loop_context.sibling_style.bottom_margin);
+            if stylesheet.ignores_book_css() && continues_dialogue(node) {
+                style.margin_top_strut = MarginStrut::default();
+            } else {
+                style
+                    .margin_top_strut
+                    .merge(loop_context.sibling_style.bottom_margin);
+            }
             style.margin.top = style.margin_top_strut.value();
 
             // Collapse the top margin of the first child and its parent.
