@@ -739,34 +739,32 @@ impl EpubDocument {
             stylesheet.append(&mut css, true);
         }
 
-        if !self.ignore_document_css {
-            let mut inner_css = StyleSheet::new();
-            if let Some(head) = root.root().find("head") {
-                for child in head.children() {
-                    if child.tag_name() == Some("link")
-                        && child.attribute("rel") == Some("stylesheet")
-                    {
-                        if let Some(href) = child.attribute("href") {
-                            if let Some(name) = spine_dir.join(href).normalize().to_str() {
-                                let mut text = String::new();
-                                if let Ok(mut zf) = self.archive.by_name(name) {
-                                    zf.read_to_string(&mut text).ok();
-                                    let mut css = CssParser::new(&text).parse();
-                                    inner_css.append(&mut css, false);
-                                }
+        let mut inner_css = StyleSheet::new();
+        if let Some(head) = root.root().find("head") {
+            for child in head.children() {
+                if child.tag_name() == Some("link") && child.attribute("rel") == Some("stylesheet")
+                {
+                    if let Some(href) = child.attribute("href") {
+                        if let Some(name) = spine_dir.join(href).normalize().to_str() {
+                            let mut text = String::new();
+                            if let Ok(mut zf) = self.archive.by_name(name) {
+                                zf.read_to_string(&mut text).ok();
+                                let mut css = CssParser::new(&text).parse();
+                                inner_css.append(&mut css, false);
                             }
                         }
-                    } else if child.tag_name() == Some("style")
-                        && child.attribute("type") == Some("text/css")
-                    {
-                        let mut css = CssParser::new(&child.text()).parse();
-                        inner_css.append(&mut css, false);
                     }
+                } else if child.tag_name() == Some("style")
+                    && (child.attribute("type") == Some("text/css")
+                        || self.ignore_document_css && child.attribute("type").is_none())
+                {
+                    let mut css = CssParser::new(&child.text()).parse();
+                    inner_css.append(&mut css, false);
                 }
             }
-
-            stylesheet.append(&mut inner_css, true);
         }
+
+        stylesheet.append_book(inner_css, self.ignore_document_css);
 
         root.wrap_lost_inlines_with(|node| is_block_for_layout(node, &stylesheet));
         let mut display_list = Vec::new();

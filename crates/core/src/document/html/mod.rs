@@ -6,6 +6,9 @@ pub mod parse;
 pub mod style;
 pub mod xml;
 
+#[cfg(test)]
+mod book_css_tests;
+
 use self::css::CssParser;
 use self::dom::{NodeRef, XmlTree};
 use self::engine::{image_at, Engine, Page, ResourceFetcher};
@@ -185,35 +188,33 @@ impl HtmlDocument {
             stylesheet.append(&mut css, true);
         }
 
-        if !self.ignore_document_css {
-            let mut inner_css = StyleSheet::new();
+        let mut inner_css = StyleSheet::new();
 
-            if let Some(head) = self.content.root().find("head") {
-                for child in head.children() {
-                    if child.tag_name() == Some("link")
-                        && child.attribute("rel") == Some("stylesheet")
-                    {
-                        if let Some(href) = child.attribute("href") {
-                            if let Some(name) = spine_dir.join(href).normalize().to_str() {
-                                if let Ok(buf) = self.parent.fetch(name) {
-                                    if let Ok(text) = String::from_utf8(buf) {
-                                        let mut css = CssParser::new(&text).parse();
-                                        inner_css.append(&mut css, false);
-                                    }
+        if let Some(head) = self.content.root().find("head") {
+            for child in head.children() {
+                if child.tag_name() == Some("link") && child.attribute("rel") == Some("stylesheet")
+                {
+                    if let Some(href) = child.attribute("href") {
+                        if let Some(name) = spine_dir.join(href).normalize().to_str() {
+                            if let Ok(buf) = self.parent.fetch(name) {
+                                if let Ok(text) = String::from_utf8(buf) {
+                                    let mut css = CssParser::new(&text).parse();
+                                    inner_css.append(&mut css, false);
                                 }
                             }
                         }
-                    } else if child.tag_name() == Some("style")
-                        && child.attribute("type") == Some("text/css")
-                    {
-                        let mut css = CssParser::new(&child.text()).parse();
-                        inner_css.append(&mut css, false);
                     }
+                } else if child.tag_name() == Some("style")
+                    && (child.attribute("type") == Some("text/css")
+                        || self.ignore_document_css && child.attribute("type").is_none())
+                {
+                    let mut css = CssParser::new(&child.text()).parse();
+                    inner_css.append(&mut css, false);
                 }
             }
-
-            stylesheet.append(&mut inner_css, true);
         }
+
+        stylesheet.append_book(inner_css, self.ignore_document_css);
 
         let mut pages = Vec::new();
 
