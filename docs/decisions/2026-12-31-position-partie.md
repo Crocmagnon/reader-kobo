@@ -12,8 +12,9 @@ serveur ne le reconnaissait pas comme la suite de sa dernière écriture.
 
 Comme la X4 Pro : chaque mise à jour est marquée « partie » et l'état enregistré avant l'envoi ;
 une position marquée reste en file et la suivante la cite (`prev_write_id`). La marque est
-reprise quand la connexion n'a pas pu s'établir : rien n'a quitté la liseuse, et c'est le cas
-ordinaire hors ligne.
+reprise quand la requête n'a rien pu appliquer : connexion qui n'a pas pu s'établir (rien n'a
+quitté la liseuse, c'est le cas ordinaire hors ligne) ou jeton refusé (reader-hub répond 401
+avant de lire le corps).
 
 ## Options écartées
 
@@ -22,6 +23,6 @@ ordinaire hors ligne.
 
 ## Conséquences
 
-Après un échec ambigu (délai dépassé, réponse coupée, jeton refusé), la file peut tenir plusieurs
+Après un échec ambigu (délai dépassé, réponse coupée), la file peut tenir plusieurs
 positions d'un même livre. Si la première n'était jamais arrivée et qu'elle est plus avancée que
 la position d'une autre liseuse, la suivante, même en arrière, l'emporte aussi.

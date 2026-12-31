@@ -32,7 +32,7 @@ pub fn mark_sent(state: &mut ClientState) -> Vec<String> {
         .collect()
 }
 
-/// Takes back the marks of a request that never left.
+/// Takes back the marks of a request the server cannot have applied.
 pub fn unmark_sent(state: &mut ClientState, ids: &[String]) {
     for u in state.queue.iter_mut().filter(|u| ids.contains(&u.id)) {
         u.sent = false;

@@ -986,7 +986,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 }
                 return None;
             }
+            // reader-hub checks the token before reading the body: nothing was applied.
             Err(HubError::Unauthorized) => {
+                // `finish` saves.
+                unmark_sent(&mut self.state, &marked);
                 self.finish(SyncResult::Unauthorized, StatusLine::Unauthorized);
                 return Some((SyncResult::Unauthorized, Some(HubError::Unauthorized)));
             }
@@ -2052,10 +2055,9 @@ mod tests {
             .lock()
             .unwrap()
             .push_back(Err(HubError::Unauthorized));
-        let mut before = queued();
+        let before = queued();
         let r = rig("unauthorized", before.clone(), WIFI_WAIT, hub);
         r.send(AUTO);
-        mark_sent(&mut before);
         let (notices, state, _, _dir) = r.finish();
         assert_eq!(state.queue, before.queue);
         assert_eq!(
