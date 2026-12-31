@@ -12,8 +12,9 @@ use crate::metadata::Info;
 use crate::settings::{FirstColumn, LibraryView};
 use crate::unit::scale_by_dpi;
 use crate::view::filler::Filler;
+use crate::view::label::Label;
 use crate::view::BIG_BAR_HEIGHT;
-use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
+use crate::view::{Align, Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 use lazy_static::lazy_static;
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -127,6 +128,7 @@ impl Shelf {
     pub fn update(
         &mut self,
         metadata: &[Info],
+        empty_text: &str,
         hub: &Hub,
         rq: &mut RenderQueue,
         context: &Context,
@@ -145,6 +147,11 @@ impl Shelf {
                 WHITE,
             );
             self.children.push(Box::new(filler) as Box<dyn View>);
+        }
+
+        if metadata.is_empty() {
+            let label = Label::new(self.rect, empty_text.to_string(), Align::Center);
+            self.children.push(Box::new(label) as Box<dyn View>);
         }
 
         if self.library_view == LibraryView::Cover {

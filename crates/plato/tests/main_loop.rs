@@ -2321,3 +2321,75 @@ fn a_tap_handled_after_a_reply_was_applied_opens_the_position_received() {
 
     assert_start_not_sent_over_it(&hub);
 }
+
+/// reader-hub's reply listing, for each collection, its group and its documents.
+fn collections(libraries: &[(&str, &str, &[&str])]) -> serde_json::Value {
+    let mut reply = manifest("unread", 0.0, 0);
+    let doc = reply["documents"][0].take();
+    let mut documents = Vec::new();
+    for (name, _, ids) in libraries {
+        for id in *ids {
+            let mut doc = doc.clone();
+            doc["id"] = (*id).into();
+            doc["title"] = id.to_uppercase().into();
+            doc["ranks"] = serde_json::json!({ *name: 1 });
+            documents.push(doc);
+        }
+    }
+    reply["libraries"] = libraries
+        .iter()
+        .map(|(name, group, _)| {
+            serde_json::json!({"id": name, "name": name, "group": group, "sources": [],
+                "labels": [], "status": "unread", "sort": []})
+        })
+        .collect();
+    reply["groups"] = serde_json::json!([{"id": "g", "name": "G"}]);
+    reply["count"] = documents.len().into();
+    reply["documents"] = documents.into();
+    reply
+}
+
+fn shows(what: &'static str, titles: &'static [&str]) -> Step {
+    until(what, move |seen| {
+        let home = seen.view.downcast_ref::<Home>();
+        home.is_some_and(|home| {
+            let mut shown: Vec<_> = home.visible_books().iter().map(|b| &b.title).collect();
+            shown.sort();
+            shown == titles
+        })
+    })
+}
+
+#[test]
+fn a_collection_gone_after_a_sync_gives_way_to_its_group_then_to_everything() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    text_book(&dir);
+    for name in ["a-v1.epub", "b-v1.epub", "c-v1.epub"] {
+        fs::copy(library.join("book.epub"), library.join(name)).unwrap();
+    }
+    fs::remove_file(library.join("book.epub")).unwrap();
+    let all: &[(&str, &str, &[&str])] =
+        &[("A", "g", &["a"]), ("B", "g", &["b"]), ("C", "", &["c"])];
+    let hub = ReaderHub::start(&library, collections(all));
+    let answer = |reply: serde_json::Value| {
+        let hub = hub.clone();
+        then(move |_| hub.server.0.lock().unwrap().reply = reply.clone())
+    };
+
+    run(
+        &hardware,
+        vec![
+            shows("everything", &["A", "B", "C"]),
+            send(Event::SelectDirectory(library.join("G/A"))),
+            shows("the collection", &["A"]),
+            answer(collections(&all[1..])),
+            send(Event::Select(EntryId::ReaderHubSync)),
+            shows("the group of the collection gone", &["B"]),
+            answer(collections(&all[2..])),
+            send(Event::Select(EntryId::ReaderHubSync)),
+            shows("everything, the group gone", &["C"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+}
