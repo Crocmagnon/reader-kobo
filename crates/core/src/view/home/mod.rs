@@ -176,7 +176,7 @@ impl Home {
 
         shelf.update(
             &visible_books[index_lower..index_upper],
-            empty_text(&context.library, &current_directory, false),
+            empty_text(&context.library, &visible_books, &current_directory, false),
             hub,
             &mut RenderQueue::new(),
             context,
@@ -476,6 +476,7 @@ impl Home {
             &self.visible_books[index_lower..index_upper],
             empty_text(
                 &context.library,
+                &self.visible_books,
                 &self.current_directory,
                 self.query.is_some(),
             ),
@@ -2088,9 +2089,12 @@ fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
     ]
 }
 
-/// What an empty shelf says.
-fn empty_text(library: &Library, dir: &Path, searching: bool) -> &'static str {
-    if searching {
+/// What the shelf says when `books` is empty.
+fn empty_text(library: &Library, books: &[Info], dir: &Path, searching: bool) -> &'static str {
+    // Telling why lists the library again.
+    if !books.is_empty() {
+        ""
+    } else if searching {
         "Aucun document ne correspond à cette recherche"
     } else if dir != library.home && library.list(dir, None, true).1.is_empty() {
         "Aucun document de cette collection sur la liseuse"
