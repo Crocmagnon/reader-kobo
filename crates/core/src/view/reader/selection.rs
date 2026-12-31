@@ -13,6 +13,7 @@ use crate::view::menu::{Menu, MenuKind};
 use crate::view::named_input::NamedInput;
 use crate::view::{EntryId, EntryKind, ViewId};
 use crate::view::{Event, Hub, RenderData, RenderQueue, View};
+use chrono::Local;
 
 impl Reader {
     pub(super) fn text_location_range(&self) -> Option<[TextLocation; 2]> {
@@ -693,6 +694,46 @@ impl Reader {
             }
         }
 
+        true
+    }
+
+    pub(super) fn save_note(
+        &mut self,
+        note: &str,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) -> bool {
+        let selection = self.selection.take().map(|sel| [sel.start, sel.end]);
+
+        if let Some(sel) = selection {
+            let text = self.text_excerpt(sel).unwrap();
+            if let Some(r) = self.info.reader.as_mut() {
+                r.annotations.push(Annotation {
+                    selection: sel,
+                    note: note.to_string(),
+                    text,
+                    modified: Local::now().naive_local(),
+                });
+            }
+            if let Some(rect) = self.text_rect(sel) {
+                rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
+            }
+        } else {
+            if let Some(sel) = self.target_annotation.take() {
+                if let Some(annot) = self.find_annotation_mut(sel) {
+                    annot.note = note.to_string();
+                    annot.modified = Local::now().naive_local();
+                }
+                if let Some(rect) = self.text_rect(sel) {
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
+                }
+            }
+        }
+
+        self.marks_changed = true;
+        self.update_annotations();
+        self.toggle_keyboard(false, None, hub, rq, context);
         true
     }
 }

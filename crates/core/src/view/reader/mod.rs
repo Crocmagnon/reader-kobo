@@ -1410,37 +1410,7 @@ impl Reader {
                 true
             }
             Event::Submit(ViewId::EditNoteInput, ref note) => {
-                let selection = self.selection.take().map(|sel| [sel.start, sel.end]);
-
-                if let Some(sel) = selection {
-                    let text = self.text_excerpt(sel).unwrap();
-                    if let Some(r) = self.info.reader.as_mut() {
-                        r.annotations.push(Annotation {
-                            selection: sel,
-                            note: note.to_string(),
-                            text,
-                            modified: Local::now().naive_local(),
-                        });
-                    }
-                    if let Some(rect) = self.text_rect(sel) {
-                        rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
-                    }
-                } else {
-                    if let Some(sel) = self.target_annotation.take() {
-                        if let Some(annot) = self.find_annotation_mut(sel) {
-                            annot.note = note.to_string();
-                            annot.modified = Local::now().naive_local();
-                        }
-                        if let Some(rect) = self.text_rect(sel) {
-                            rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
-                        }
-                    }
-                }
-
-                self.marks_changed = true;
-                self.update_annotations();
-                self.toggle_keyboard(false, None, hub, rq, context);
-                true
+                self.save_note(note, hub, rq, context)
             }
             Event::Submit(ViewId::ReaderSearchInput, ref text) => {
                 match make_query(text) {
