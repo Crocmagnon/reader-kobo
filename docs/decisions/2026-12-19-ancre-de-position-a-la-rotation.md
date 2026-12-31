@@ -25,3 +25,10 @@ Le lecteur garde `relayout_anchor: Option<(ancre, page obtenue)>`. `relayout_pos
 ## Complément du 2026-12-29 : le panneau de mise en page
 
 L'ancre sert aussi aux changements faits dans le panneau de mise en page. Elle est oubliée à l'ouverture du panneau, puis réutilisée à chaque changement : la page de référence est celle affichée à l'ouverture, et cinq « + » suivis de cinq « − » y reviennent. Tourner une page panneau ouvert fait de la nouvelle page la référence. Le recul après les autres relayouts (retouches CSS) reste tel que décrit ci-dessus.
+
+## Complément du 2026-12-31 : l'ancre survit à la fermeture du panneau (#214)
+
+Remplace l'oubli à l'ouverture décrit au complément précédent : changer la taille, fermer le panneau puis recommencer faisait reculer le livre, chaque ouverture prenant pour référence le début de la page déjà reculée. L'ancre n'est plus effacée : elle ne sert que tant que la page affichée est celle qu'elle a produite, donc un saut ou une page tournée la remplacent au relayout suivant. Revenu sur cette page sans relayout entre-temps, on retrouve l'ancre, qui est bien sur la page affichée.
+
+L'ancre reste propre à la session. Fermer le livre à une autre taille, le rouvrir et revenir à la taille précédente peut encore faire reculer : la position enregistrée est alors le début d'une page de l'autre mise en page.
+

@@ -48,8 +48,6 @@ impl Reader {
             }
         } else if open {
             self.toggle_bars(Some(false), hub, rq, context);
-            // The page shown now is the one every change of the panel comes back to.
-            self.relayout_anchor = None;
             let rect = LayoutPanel::rect_in(self.rect);
             let panel = LayoutPanel::new(rect, &context.settings.reader, context);
             rq.add(RenderData::new(panel.id(), *panel.rect(), UpdateMode::Gui));
