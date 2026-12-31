@@ -10,8 +10,11 @@ use plato_core::geom::{CycleDir, Point};
 use plato_core::gesture::GestureEvent;
 use plato_core::library::Library;
 use plato_core::metadata::{ReaderInfo, SimpleStatus};
-use plato_core::reader_hub::adapters::epub::to_native;
-use plato_core::reader_hub::domain::types::Position;
+use plato_core::reader_hub::adapters::epub::{to_native, to_protocol};
+use plato_core::reader_hub::domain::queue::record_local;
+use plato_core::reader_hub::domain::types::{
+    ClientState, DocState, LocalDoc, LocalSnapshot, LocalStatus, Position,
+};
 use plato_core::settings::Settings;
 use plato_core::view::reader::layout_setting::Stepper;
 use plato_core::view::reader::Reader;
@@ -82,8 +85,8 @@ fn write_epub(path: &Path) {
     archive.finish().unwrap();
 }
 
-/// One file: a picture filling the first page, then the text.
-fn write_picture_first_epub(path: &Path) {
+/// One XHTML file per body, in order, and `p.png`, a picture filling a page.
+fn write_files_epub(path: &Path, bodies: &[&str]) {
     let mut picture = Vec::new();
     let mut encoder = png::Encoder::new(&mut picture, 1000, 1400);
     encoder.set_color(png::ColorType::Grayscale);
@@ -91,9 +94,6 @@ fn write_picture_first_epub(path: &Path) {
     writer.write_image_data(&vec![128; 1000 * 1400]).unwrap();
     writer.finish().unwrap();
 
-    let body: String = (0..100)
-        .map(|i| format!("<p>Paragraph {i} fills the book.</p>"))
-        .collect();
     let mut archive = zip::ZipWriter::new(fs::File::create(path).unwrap());
     let mut add = |name: &str, data: &[u8]| {
         archive
@@ -105,16 +105,33 @@ fn write_picture_first_epub(path: &Path) {
         "META-INF/container.xml",
         br#"<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"#,
     );
+    let items: String = (0..bodies.len())
+        .map(|i| format!(r#"<item id="c{i}" href="c{i}.xhtml"/>"#))
+        .collect();
+    let spine: String = (0..bodies.len())
+        .map(|i| format!(r#"<itemref idref="c{i}"/>"#))
+        .collect();
     add(
         "book.opf",
-        br#"<package><manifest><item id="c" href="c.xhtml"/><item id="p" href="p.png"/></manifest><spine><itemref idref="c"/></spine></package>"#,
+        format!(
+            r#"<package><manifest>{items}<item id="p" href="p.png"/></manifest><spine>{spine}</spine></package>"#
+        )
+        .as_bytes(),
     );
     add("p.png", &picture);
-    add(
-        "c.xhtml",
-        format!(r#"<html><body><img src="p.png"/>{body}</body></html>"#).as_bytes(),
-    );
+    for (i, body) in bodies.iter().enumerate() {
+        add(
+            &format!("c{i}.xhtml"),
+            format!("<html><body>{body}</body></html>").as_bytes(),
+        );
+    }
     archive.finish().unwrap();
+}
+
+fn paragraphs() -> String {
+    (0..100)
+        .map(|i| format!("<p>Paragraph {i} fills the book.</p>"))
+        .collect()
 }
 
 struct Book {
@@ -131,7 +148,7 @@ impl Book {
         Book::open_written(name, write_epub)
     }
 
-    fn open_written(name: &str, write: fn(&Path)) -> Book {
+    fn open_written(name: &str, write: impl FnOnce(&Path)) -> Book {
         enter_a_working_directory_of_its_own();
         let dir =
             std::env::temp_dir().join(format!("plato-relayout-{name}-{}", std::process::id()));
@@ -217,6 +234,56 @@ impl Book {
         self.reader =
             Reader::new(self.context.fb.rect(), info, &self.hub, &mut self.context).unwrap();
         self.drain();
+    }
+
+    /// Where a position received as "the start" lands.
+    fn received_start(&self) -> usize {
+        let mut doc = EpubDocument::new(self.dir.join("book.epub")).unwrap();
+        let start = Position {
+            format: 1,
+            file: "v1".into(),
+            spine: 0,
+            fraction: 0.0,
+            approximate: true,
+        };
+        to_native(&mut doc, &start).unwrap()
+    }
+
+    fn finish_at(&mut self, offset: usize) {
+        self.context.library.sync_reader_info(
+            "book.epub",
+            &ReaderInfo {
+                current_page: offset,
+                finished: true,
+                ..Default::default()
+            },
+        );
+    }
+
+    /// Closes the book and hands what was saved to the sync, as the worker does.
+    fn close_and_record(&mut self, state: &mut ClientState) {
+        self.send(Event::SaveReading);
+        let info = self
+            .context
+            .library
+            .list(&self.dir, None, false)
+            .0
+            .remove(0);
+        let reader = info.reader.unwrap();
+        let mut doc = EpubDocument::new(self.dir.join("book.epub")).unwrap();
+        let status = if reader.finished {
+            LocalStatus::Finished
+        } else {
+            LocalStatus::Reading
+        };
+        record_local(
+            state,
+            &[LocalDoc {
+                id: "d".into(),
+                status,
+                position: to_protocol(&mut doc, "v1", reader.current_page),
+            }],
+        );
     }
 
     fn is_finished(&mut self) -> bool {
@@ -524,30 +591,77 @@ fn a_finished_book_left_within_its_first_page_opens_there() {
 
 #[test]
 fn a_finished_book_at_the_first_word_of_its_text_opens_on_its_last_page() {
-    let mut book = Book::open_written("finished-picture", write_picture_first_epub);
+    let body = format!(r#"<img src="p.png"/>{}"#, paragraphs());
+    let mut book = Book::open_written("finished-picture", |path| write_files_epub(path, &[&body]));
     let first = book.page();
     book.turn_to_the_end();
     let last = book.page();
-    // Where a position received as "the start" lands.
-    let mut doc = EpubDocument::new(book.dir.join("book.epub")).unwrap();
-    let start = Position {
-        format: 1,
-        file: "v1".into(),
-        spine: 0,
-        fraction: 0.0,
-        approximate: true,
-    };
-    let word = to_native(&mut doc, &start).unwrap();
+    let word = book.received_start();
     assert!(word > first);
-    book.context.library.sync_reader_info(
-        "book.epub",
-        &ReaderInfo {
-            current_page: word,
-            finished: true,
-            ..Default::default()
-        },
-    );
+    book.finish_at(word);
 
     book.reopen();
     assert_eq!(book.page(), last);
+}
+
+#[test]
+fn reopening_a_finished_book_left_at_its_start_sends_nothing() {
+    for (name, head) in [
+        ("blank-paragraph", "<p>&nbsp;</p>"),
+        ("blank-before-text", "<p>&nbsp;Start</p>"),
+        ("hidden", r#"<p style="display:none">Cover</p>"#),
+    ] {
+        let body = format!("{head}{}", paragraphs());
+        let mut book = Book::open_written(name, |path| write_files_epub(path, &[&body]));
+        let mut state = ClientState::default();
+        state.docs.insert(
+            "d".into(),
+            DocState {
+                adopted: None,
+                last_write_id: String::new(),
+                local: LocalSnapshot {
+                    status: LocalStatus::Reading,
+                    position: None,
+                },
+                pending_cycle_token: None,
+            },
+        );
+        book.turn_to_the_end();
+        book.close_and_record(&mut state);
+        book.reopen();
+        loop {
+            let page = book.page();
+            book.send(Event::Page(CycleDir::Previous));
+            if book.page() == page {
+                break;
+            }
+        }
+        book.close_and_record(&mut state);
+        state.queue.clear();
+
+        book.reopen();
+        book.close_and_record(&mut state);
+        assert_eq!(state.queue, [], "{name}");
+    }
+}
+
+#[test]
+fn a_finished_book_received_at_a_start_without_words_opens_on_its_last_page() {
+    for (name, cover) in [
+        ("cover-blank", r#"<img src="p.png"/><p>&#160;</p>"#),
+        (
+            "cover-hidden",
+            r#"<img src="p.png"/><p style="display:none">Cover</p>"#,
+        ),
+    ] {
+        let text = paragraphs();
+        let mut book = Book::open_written(name, |path| write_files_epub(path, &[cover, &text]));
+        book.turn_to_the_end();
+        let last = book.page();
+        let start = book.received_start();
+        book.finish_at(start);
+
+        book.reopen();
+        assert_eq!(book.page(), last, "{name}");
+    }
 }

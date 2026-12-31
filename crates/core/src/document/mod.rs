@@ -226,6 +226,9 @@ pub trait Document: Send + Sync {
     fn same_file(&self, _a: usize, _b: usize) -> bool {
         true
     }
+    /// Whether `offset` is where a position received as "the start" lands, or before: the sync
+    /// takes it for no position. Never lays out.
+    fn is_start(&mut self, offset: usize) -> bool;
     fn chapter_relative<'a>(
         &mut self,
         offset: usize,

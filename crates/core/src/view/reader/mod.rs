@@ -246,28 +246,6 @@ fn scaling_factor(rect: &Rectangle, dims: (f32, f32)) -> f32 {
     (rect.width() as f32 / page_width).min(rect.height() as f32 / page_height)
 }
 
-/// The first word of the first file, else the start of the book. A position received as "the
-/// start" lands there, a page further when a picture fills the first one.
-fn first_word(doc: &mut dyn Document) -> usize {
-    let start = doc.resolve_location(Location::Exact(0)).unwrap_or(0);
-    let mut page = start;
-    loop {
-        let word =
-            doc.words(Location::Exact(page))
-                .and_then(|(words, _)| match words.first()?.location {
-                    TextLocation::Dynamic(offset) => Some(offset),
-                    TextLocation::Static(..) => None,
-                });
-        if let Some(word) = word {
-            return word;
-        }
-        match doc.resolve_location(Location::Next(page)) {
-            Some(next) if doc.same_file(next, start) => page = next,
-            _ => return start,
-        }
-    }
-}
-
 impl Reader {
     /// The document's path, current page and page count (read by the emulator's `state` command).
     pub fn location(&self) -> (&std::path::Path, usize, usize) {
@@ -450,12 +428,8 @@ impl Reader {
                     .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
 
                 finished = r.finished;
-                // Finished with no position, elsewhere or by "Mark As": nothing past the first
-                // word of the book is saved.
-                if finished
-                    && doc.same_file(r.current_page, 0)
-                    && r.current_page <= first_word(&mut *doc)
-                {
+                // At the start, so no position: finished elsewhere or by "Mark As".
+                if finished && doc.is_start(r.current_page) {
                     let end = Location::Exact(pages_count.saturating_sub(1));
                     if super::loading::likely_slow(doc.pending_layout_bytes(end.clone(), &[], 0)) {
                         super::loading::show(context);
