@@ -33,7 +33,7 @@ use plato_core::geom::{CycleDir, DiagDir, Dir, Point, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent, PowerSource};
 use plato_core::library::Library;
-use plato_core::metadata::{FileInfo, Info, ReaderInfo, SimpleStatus};
+use plato_core::metadata::{Annotation, FileInfo, Info, ReaderInfo, SimpleStatus};
 use plato_core::rtc::Rtc;
 use plato_core::settings::{ImportSettings, IntermKind};
 use plato_core::sleep::{Delays, Stage};
@@ -1803,6 +1803,79 @@ path = "book.pdf"
     assert_eq!((kept.current_page, kept.pages_count), (3, 9));
 }
 
+/// Cuts an EPUB short, as an interrupted copy does: it loses the directory at its end.
+fn truncate(path: &Path) {
+    let file = File::options().write(true).open(path).unwrap();
+    file.set_len(file.metadata().unwrap().len() / 2).unwrap();
+}
+
+const DOES_NOT_OPEN: &str = "Impossible d'ouvrir ce livre.";
+
+/// A truncated EPUB, already read: resumed at startup, then tapped.
+#[test]
+fn a_truncated_epub_says_it_does_not_open_and_keeps_its_state() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let file = text_book(&dir).file;
+    let path = library.join(&file.path);
+    truncate(&path);
+    let file = FileInfo {
+        size: fs::metadata(&path).unwrap().len(),
+        ..file
+    };
+    let mut listed = Library::new(&library).unwrap();
+    listed.add_document(Info {
+        file: file.clone(),
+        reader: Some(ReaderInfo {
+            current_page: 3,
+            pages_count: 9,
+            bookmarks: [2].into(),
+            annotations: vec![Annotation::default()],
+            ..ReaderInfo::default()
+        }),
+        ..Info::default()
+    });
+    listed.flush();
+    let state = || {
+        let info = Library::new(&library).unwrap().book(&file.path);
+        serde_json::to_value(info.expect("still listed").reader).unwrap()
+    };
+    let before = state();
+    let settings = fs::read_to_string("Settings.toml").unwrap();
+    fs::write(
+        "Settings.toml",
+        format!(
+            r#"
+resume-in-book = true
+
+[last-book]
+library = "{}"
+path = "book.epub"
+{settings}"#,
+            library.display()
+        ),
+    )
+    .unwrap();
+
+    let failed = || {
+        [
+            until("the message", |seen| {
+                seen.context.notices.message() == Some(DOES_NOT_OPEN)
+            }),
+            then(|seen| assert!(seen.view.is::<Home>(), "not on the list")),
+            send(Event::Select(EntryId::Quit)),
+        ]
+    };
+    run(&hardware, failed().into());
+    assert_eq!(state(), before, "resumed at startup");
+
+    let tapped = Library::new(&library).unwrap().book(&file.path).unwrap();
+    let mut steps = vec![send(Event::Open(Box::new(tapped)))];
+    steps.extend(failed());
+    run(&hardware, steps);
+    assert_eq!(state(), before, "tapped");
+}
+
 /// The books `names` in the test library, each listed with its reading state and a thumbnail.
 /// Returns the two files of each.
 fn read_books(library: &Path, names: &[&str]) -> Vec<[PathBuf; 2]> {
@@ -2369,6 +2442,36 @@ fn a_book_that_fails_to_open_is_not_left_declared_open() {
             send(Event::Select(EntryId::Quit)),
         ],
     );
+}
+
+#[test]
+fn a_truncated_book_sends_nothing_to_reader_hub() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let hub = never_read_book(&dir);
+    let damaged = library.join(SYNCED_BOOK);
+    let (server, synced) = (hub.clone(), hub.clone());
+    let before = Rc::new(Cell::new(0));
+    let seen_before = before.clone();
+    run(
+        &hardware,
+        vec![
+            listed(),
+            then(move |_| truncate(&damaged)),
+            open_listed(),
+            until("the message", |seen| {
+                seen.context.notices.message() == Some(DOES_NOT_OPEN)
+            }),
+            then(move |_| seen_before.set(server.requests())),
+            send(Event::Select(EntryId::ReaderHubSync)),
+            until("the sync", move |_| synced.requests() > before.get()),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    let server = hub.server.0.lock().unwrap();
+    for request in &server.requests {
+        assert_eq!(request["updates"], serde_json::json!([]), "{request}");
+    }
 }
 
 #[test]
