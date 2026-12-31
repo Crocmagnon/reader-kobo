@@ -64,20 +64,20 @@ Restent dans `mod.rs` :
 Préalable aux deux PR sur l'écran de lecture : le remplacement de MuPDF (#212) fusionné, pour éviter les conflits.
 Les tests de la boucle principale n'attendent rien.
 
-### [ ] Tests du câble et de l'extinction dans la boucle principale
+### [x] Tests du câble et de l'extinction dans la boucle principale
 
 Dans `crates/plato/tests/main_loop.rs`, sans changer le code de la boucle. Chaque test est montré en échec quand on
 casse la ligne qu'il protège. Aucun essai sur liseuse : rien de ce qui est installé ne change.
 
-- [ ] Câble d'un ordinateur, étui ouvert : la question « Share storage via USB? » s'affiche ; avec `auto-share`, le
+- [x] Câble d'un ordinateur, étui ouvert : la question « Share storage via USB? » s'affiche ; avec `auto-share`, le
   partage part sans question ; sur la liseuse en veille, elle se réveille. Étui fermé : ni question ni réveil.
-- [ ] Chargeur : pas de question, et la liseuse en veille y reste.
-- [ ] Débranchement pendant une veille retenue par la charge : elle s'endort au lieu de se réveiller. Veille non
+- [x] Chargeur : pas de question, et la liseuse en veille y reste.
+- [x] Débranchement pendant une veille retenue par la charge : elle s'endort au lieu de se réveiller. Veille non
   retenue, étui ouvert : elle se réveille.
-- [ ] Partage accepté dans un livre : écran de partage affiché, page enregistrée, sortie `Share`.
-- [ ] Bouton d'extinction tenu dans un livre : page enregistrée, écran d'extinction affiché en entier, sortie
+- [x] Partage accepté dans un livre : écran de partage affiché, page enregistrée, sortie `Share`.
+- [x] Bouton d'extinction tenu dans un livre : page enregistrée, écran d'extinction affiché en entier, sortie
   `PowerOff`.
-- [ ] `CLAUDE.md` et l'ADR du 2026-12-28 : retirer de la liste des essais ce que ces tests couvrent, et cela seulement.
+- [x] `CLAUDE.md` et l'ADR du 2026-12-28 : retirer de la liste des essais ce que ces tests couvrent, et cela seulement.
 
 Deux pièges du banc :
 - le partage exige la variable d'environnement `PLATO_USB_SUPERVISOR`, commune à tout le processus : la retirer
