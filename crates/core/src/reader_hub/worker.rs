@@ -807,9 +807,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             .and_then(|c| c.release.as_ref())
             .and_then(|(version, size, sha256)| Offer::new(version, *size, sha256))
             .filter(|o| worth_offering(o, super::VERSION, refused.as_deref()));
-        if offer.is_some() {
+        if let Some(offer) = offer {
+            eprintln!(
+                "reader-hub: update: {} found by an earlier check, announced again",
+                offer.version()
+            );
             (self.notify)(Notice::Update(UpdateNotice::Checked {
-                offer,
+                offer: Some(offer),
                 manual: false,
             }));
         }
@@ -4826,6 +4830,32 @@ mod tests {
         let installed = offer("0.0.0", b"x");
         let (_, notices, _) = checks_after("update-installed", checked(1, Some(&installed)), AUTO);
         assert_eq!(notices, []);
+    }
+
+    #[test]
+    fn a_saved_release_refused_since_is_not_announced() {
+        let announced = |refused: &str| {
+            let dir = TempDir::new(&format!("update-refused-since-{refused}"));
+            let installed = dir.join("adds/reader-kobo");
+            fs::create_dir_all(&installed).unwrap();
+            fs::write(installed.join(".update-refused"), refused).unwrap();
+            let state = checked(1, Some(&offer("2099.1.1", b"x")));
+            let (ntx, notices) = mpsc::channel();
+            let tx = spawn_with(
+                || Arc::new(FakeHub::default()),
+                || Arc::new(FakeFirmware::default()),
+                Arc::new(Mutex::new(state)),
+                dir.to_path_buf(),
+                Dirs::beside(installed),
+                Open::default(),
+                Timing::default(),
+                move |n| drop(ntx.send(n)),
+            );
+            drop(tx);
+            updates(&notices.iter().collect::<Vec<_>>()).len()
+        };
+        assert_eq!(announced("2099.1.1"), 0);
+        assert_eq!(announced("2099.1.0"), 1);
     }
 
     #[test]

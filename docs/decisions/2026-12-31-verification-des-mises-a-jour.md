@@ -27,4 +27,5 @@ vivait qu'en mémoire : sans nouvelle vérification au lancement, elle disparais
 
 Une version publiée juste après une vérification n'est annoncée que le lendemain ; le menu la trouve
 aussitôt. L'annonce au lancement peut nommer une version remplacée depuis : le menu revérifie avant
-de demander confirmation.
+de demander confirmation. Elle s'affiche aussi quand une autre bibliothèque que celle de reader-hub
+est choisie, où le menu n'a pas d'entrée de mise à jour.
