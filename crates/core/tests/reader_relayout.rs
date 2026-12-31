@@ -84,6 +84,7 @@ struct Book {
     hub: Hub,
     events: mpsc::Receiver<Event>,
     dir: PathBuf,
+    search_finished: bool,
 }
 
 impl Book {
@@ -121,12 +122,25 @@ impl Book {
             hub,
             events,
             dir,
+            search_finished: false,
         };
         book.drain();
         book
     }
 
     fn send(&mut self, event: Event) {
+        self.handle(event);
+        self.drain();
+    }
+
+    fn drain(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            self.handle(event);
+        }
+    }
+
+    fn handle(&mut self, event: Event) {
+        self.search_finished |= matches!(event, Event::SearchFinished(..));
         self.reader.handle_event(
             &event,
             &self.hub,
@@ -134,19 +148,6 @@ impl Book {
             &mut RenderQueue::new(),
             &mut self.context,
         );
-        self.drain();
-    }
-
-    fn drain(&mut self) {
-        while let Ok(event) = self.events.try_recv() {
-            self.reader.handle_event(
-                &event,
-                &self.hub,
-                &mut Bus::new(),
-                &mut RenderQueue::new(),
-                &mut self.context,
-            );
-        }
     }
 
     fn page(&self) -> usize {
@@ -208,18 +209,15 @@ impl Book {
     }
 
     fn search(&mut self, text: &str) {
+        self.search_finished = false;
         self.send(Event::Show(ViewId::SearchBar));
         self.send(Event::Submit(ViewId::ReaderSearchInput, text.to_string()));
-        loop {
+        while !self.search_finished {
             let event = self
                 .events
                 .recv_timeout(Duration::from_secs(10))
                 .expect("search unfinished");
-            let done = matches!(event, Event::SearchFinished(..));
             self.send(event);
-            if done {
-                break;
-            }
         }
     }
 
