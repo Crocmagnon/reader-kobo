@@ -23,7 +23,9 @@ si elle était automatique (issue #280).
 Pendant une passe, le worker ne lit pas ses commandes. L'état partagé avec l'interface porte donc,
 avec le livre ouvert, les positions reçues pour les autres, et tout livre ouvert à un moment de la
 passe : celui ouvert sur une position reçue est interrogé aussitôt, et aucun n'est modifié avant la
-passe suivante.
+passe suivante. L'attente du Wi-Fi fait partie de la passe : la requête relancée après elle ne
+repart pas d'une liste vide, car la page enregistrée pendant l'attente peut être encore en file
+derrière la connexion.
 
 ## Options écartées
 
@@ -36,7 +38,11 @@ passe suivante.
 ## Conséquences
 
 - Un livre ouvert pendant une passe puis refermé n'est pas repositionné par elle, position reçue
-  ou non.
+  ou non. Sa page part avec l'ancienne base et le serveur arbitre.
+- Contrepartie acceptée : cela vaut aussi pour un livre fermé pendant l'attente du Wi-Fi ; la
+  position d'une autre liseuse reste en attente jusqu'à la synchro ou l'ouverture suivante.
+- Un livre fermé sans répondre à la question puis rouvert pendant les téléchargements de la même
+  passe ne revoit la question qu'après eux. Rien n'est perdu.
 - Une position reçue mais non proposable (autre version du fichier, nouveau cycle de lecture,
   position illisible) n'est pas demandée à l'ouverture.
 - Hors de portée, ouvrir un livre allume le Wi-Fi là où le mode le permet puis, après l'échec, met
