@@ -10,6 +10,14 @@ b, strong {
 	font-weight: bold;
 }
 
+u, ins {
+	text-decoration: underline;
+}
+
+s, del, strike {
+	text-decoration: line-through;
+}
+
 h1 {
 	font-size: 2em;
 	margin: 0.67em 0;

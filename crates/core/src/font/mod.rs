@@ -1476,6 +1476,26 @@ impl Font {
         unsafe { (*(*self.face).size).metrics.descender as i32 / 64 }
     }
 
+    /// Where the underline sits below the baseline and how thick it is, in pixels at the size set.
+    pub fn underline_metrics(&self) -> (i32, i32) {
+        unsafe {
+            let face = &*self.face;
+            let em = (*face.size).metrics.y_ppem as f32;
+            let units = face.units_per_em as f32;
+            let px = |value: i16, fallback: f32| {
+                if value == 0 || units == 0.0 {
+                    (em * fallback).round() as i32
+                } else {
+                    (value as f32 * em / units).round() as i32
+                }
+            };
+            (
+                px(-face.underline_position, 0.1),
+                px(face.underline_thickness, 0.05),
+            )
+        }
+    }
+
     pub fn line_height(&self) -> i32 {
         unsafe { (*(*self.face).size).metrics.height as i32 / 64 }
     }
