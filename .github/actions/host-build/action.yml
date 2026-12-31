@@ -15,3 +15,7 @@ runs:
     - uses: jdx/mise-action@52c224d3fd1306f28093070a2459b5ad26d3fcf7 # v5.8.0
 
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        # Its own key leaves out the profiles of Cargo.toml: after a change there, it would restore
+        # dependencies built otherwise and never save the new ones.
+        key: ${{ hashFiles('Cargo.toml') }}
