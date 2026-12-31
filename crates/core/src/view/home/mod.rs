@@ -1699,10 +1699,6 @@ impl View for Home {
                     let shown = mem::take(&mut self.current_directory);
                     let dir = context.library.fallback_dir(&shown);
                     let page = if dir == shown { self.current_page } else { 0 };
-                    // Only a change: home shown for lack of a manifest keeps the choice.
-                    if dir != shown {
-                        context.library.remember_dir(&dir);
-                    }
                     if let Some(index) = locate::<NavigationBar>(self) {
                         self.children[index]
                             .downcast_mut::<NavigationBar>()

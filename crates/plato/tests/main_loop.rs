@@ -2491,7 +2491,7 @@ fn the_collection_chosen_is_shown_again_after_a_restart() {
         &hardware,
         vec![
             shows("everything", &["A", "C"]),
-            send(Event::SelectDirectory(library.join("G/A"))),
+            send(Event::ToggleSelectDirectory(library.join("G/A"))),
             shows("the collection", &["A"]),
             then(move |_| assert_eq!(fs::read_to_string(&kept).unwrap(), "G/A")),
             send(Event::Select(EntryId::Quit)),

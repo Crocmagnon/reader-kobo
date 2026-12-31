@@ -22,4 +22,5 @@ repli de la collection disparue ([repli](2026-12-31-repli-collection.md)).
 ## Conséquences
 
 Une collection renommée sur reader-hub n'est pas retrouvée. Sans manifeste en cache, tout est
-affiché et le choix reste pour le démarrage suivant.
+affiché et le choix reste pour le démarrage suivant. Seul un geste du lecteur écrit le fichier, pas
+un repli après synchro : une collection vidée puis remplie est retrouvée au redémarrage.
