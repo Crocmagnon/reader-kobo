@@ -762,6 +762,8 @@ impl Dictionary {
                 UpdateMode::Gui,
             ));
             self.children[4] = previous;
+            // The screen may have turned since they were drawn.
+            self.go_to_location(Location::Exact(self.location), rq);
         }
     }
 
@@ -1226,6 +1228,7 @@ mod tests {
     use crate::dictionary::load_dictionary_from_file;
     use crate::document::html::HtmlDocument;
     use crate::document::{Document, Location};
+    use crate::framebuffer::Pixmap;
     use crate::geom::Rectangle;
     use crate::reader_hub::test_support::TempDir;
     use crate::view::intermission::tests::context;
@@ -1381,6 +1384,27 @@ mod tests {
         assert!(!view.has_content);
         // It was asked from the book, with nothing to show: back to it.
         assert!(events.try_iter().any(|event| matches!(event, Event::Back)));
+        drop(held);
+    }
+
+    // The definitions hidden by the waiting screen were drawn for the screen before it turned.
+    #[test]
+    fn cancelling_after_a_rotation_draws_the_definitions_again() {
+        let dir = TempDir::new("dictionary-rotation");
+        let (hub, _events) = mpsc::channel();
+        let (mut context, mut view, source, mut rq) = searching(&dir, &hub);
+        view.define(None, &hub, &mut rq, &mut context);
+        assert!(view.has_content);
+
+        let held = source.lock().unwrap();
+        view.define(None, &hub, &mut rq, &mut context);
+        assert!(is_waiting(&view));
+        let turned = rect![0, 0, 800, 600];
+        view.resize(turned, &hub, &mut rq, &mut context);
+        send(&mut view, Event::Cancel, &hub, &mut context);
+
+        let mut fb = Pixmap::new(800, 600, 1);
+        view.children[4].render(&mut fb, turned, &mut context.fonts);
         drop(held);
     }
 }
