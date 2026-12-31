@@ -357,7 +357,7 @@ Tap and hold inside an input field to bring up the input history menu.
 	C '   Ć       U :   Ü       ' 2   ″       
 	N '   Ń       Y :   Ÿ       [ [   ⟦       
 
-Menus use the available space above or below their anchor, with a small screen-edge clearance. Additional columns and a “More” submenu appear only when entries exceed the available height and width.
+Menus use the available space above or below their anchor, with a small screen-edge clearance. Additional columns and a “Plus” submenu appear only when entries exceed the available height and width.
 
 ### Search results list
 
@@ -378,7 +378,7 @@ stops or finishes, it becomes Close; tapping Close exits search mode and returns
 to the book. Search results remain interactive while scanning continues.
 
 In book search mode, the top status bar and ordinary page arrows are hidden.
-The results bar shows **nn found...** while scanning and **nn results** when
+The results bar shows **nn trouvés…** while scanning and **nn résultats** when
 stopped or complete. Page labels use lowercase **page** and omit percentages.
 Stop/Close appears immediately at the upper right. The search input bar retains
 its original smaller X.

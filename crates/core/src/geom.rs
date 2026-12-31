@@ -24,17 +24,6 @@ impl Dir {
     }
 }
 
-impl fmt::Display for Dir {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            Dir::North => write!(f, "north"),
-            Dir::East => write!(f, "east"),
-            Dir::South => write!(f, "south"),
-            Dir::West => write!(f, "west"),
-        }
-    }
-}
-
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum DiagDir {
     NorthWest,
@@ -50,17 +39,6 @@ impl DiagDir {
             DiagDir::NorthEast => DiagDir::SouthWest,
             DiagDir::SouthEast => DiagDir::NorthWest,
             DiagDir::SouthWest => DiagDir::NorthEast,
-        }
-    }
-}
-
-impl fmt::Display for DiagDir {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        match self {
-            DiagDir::NorthWest => write!(f, "northwest"),
-            DiagDir::NorthEast => write!(f, "northeast"),
-            DiagDir::SouthEast => write!(f, "southeast"),
-            DiagDir::SouthWest => write!(f, "southwest"),
         }
     }
 }
