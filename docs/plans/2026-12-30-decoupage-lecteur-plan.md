@@ -106,14 +106,17 @@ PR empilée sur la première, ≈ 620 lignes. Chaque cas devient une méthode qu
 `taps.rs` (`on_tap`), `selection.rs` (quatre) ou `menus.rs` (`go_to_typed_page`). Le motif et sa condition
 restent dans la table. Risque : faible ; le piège est un `return` ou une condition perdus.
 
-- [ ] Premier commit, avant toute sortie : des tests pour ce qui n'en a aucun. Glisser le doigt en avant puis en
+Fait : `process_event` passe de 1 583 à 986 lignes et `mod.rs` à 2 498 (98 Ko). Les tests sont dans
+`crates/core/tests/reader_gestures.rs`, les zones redessinées comparées une à une.
+
+- [x] Premier commit, avant toute sortie : des tests pour ce qui n'en a aucun. Glisser le doigt en avant puis en
   arrière, ajuster une sélection des deux côtés, et les saisies de « aller à la page » (`12`, `+2`, `-2`,
   `50%`, `(`, `)`, `'nom`). Ils vérifient la sélection, les zones redessinées et la page, passent sur l'ancien
   code, et ne changent plus ensuite. Partir de `crates/core/tests/book_turns.rs`, qui ouvre un vrai EPUB.
   `Reader::selection` est privé : l'observer par le surlignage enregistré, sans changer de visibilité, et garder la file
   de rendu, que `send` y jette.
-- [ ] Un commit par cas ; même script, qui compare le corps du cas à celui de la méthode.
-- [ ] `mise run lint`, `mise run test`, scénarios en CI.
+- [x] Un commit par cas ; même script, qui compare le corps du cas à celui de la méthode.
+- [x] `mise run lint`, `mise run test`, scénarios en CI.
 - [ ] Essai sur liseuse (ci-dessous), qui vaut pour les deux PR.
 
 Pas de comparaison d'images de l'émulateur avant et après : le script prouve déjà que le code est le même, et
