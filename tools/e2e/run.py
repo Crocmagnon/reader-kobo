@@ -55,9 +55,10 @@ SSH_COMMAND = (960, 787)      # in SSH's own: "Activer" or "Désactiver"
 CHAPTER_LABEL = (400, 1622)   # in the bottom bar: opens the table of contents
 CLOSE_TOC = (1206, 57)
 LAYOUT_BUTTON = (55, 1622)    # "Aa" in the bottom bar: opens the layout panel
-SIZE_DOWN = (873, 1069)       # on that panel, "Taille −"
-SIZE_UP = (1197, 1069)        # and "Taille +"
-SIZE_VALUE = (1035, 1069)     # and its value
+SIZE_DOWN = (873, 958)        # on that panel, "Taille −"
+SIZE_UP = (1197, 958)         # and "Taille +"
+SIZE_VALUE = (1035, 958)      # and its value
+BOOK_STYLE = (632, 1624)      # and "Style du livre", its last row
 KEY_1 = (117, 1256)            # on the keyboard it opens
 KEY_RETURN = (1146, 1490)
 ABOVE_PANEL = (632, 250)
@@ -1392,12 +1393,28 @@ def notification_over_the_toc():
     close_book()
 
 
+def toggle_book_style(on):
+    emu("tap", *BOOK_STYLE)
+    wait(lambda: state()["layout"]["ignore_document_css"] != on, f"the book's style: {on}")
+
+
 def layout_for_every_book():
     open_at_start(KEEPER)
     forward()
     page, size = state()["page"], font_size()
     open_layout_panel()
     assert state()["page"] == page, state()
+
+    # Readeck's style sheet moves the page breaks: the third page starts elsewhere without it.
+    forward()
+    third = state()["page"]
+    toggle_book_style(False)
+    shot("without-the-book-style")
+    assert state()["page"] != third, state()
+    toggle_book_style(True)
+    assert state()["page"] == third, (third, state())
+    emu("button", "backward")
+    wait(lambda: state()["page"] == page, "the second page")
 
     # Tapped without waiting: none is lost, and going back gives the same page.
     for _ in range(3):
@@ -1418,12 +1435,15 @@ def layout_for_every_book():
     step_size(SIZE_UP, size + 0.5)
     assert state()["page"] == page, (page, state())
 
+    toggle_book_style(False)
+    page = state()["page"]
     close_layout_panel()
     pause()
     shot("closed")
     assert state()["page"] == page, (page, state())
     saved = (WORK / "Settings.toml").read_text()
     assert f"\nfont-size = {size + 0.5}\n" in saved, saved
+    assert "\nignore-document-css = true\n" in saved, saved
 
     # Another book, with a size of its own left by an earlier version: ignored.
     close_book()
@@ -1442,10 +1462,12 @@ def layout_for_every_book():
     pause()
     open_at_start(CLOCKMAKER)
     assert (state()["path"], font_size()) == (path, size + 0.5), state()
+    assert state()["layout"]["ignore_document_css"], state()
     forward()
     assert state()["page"] == page, (page, state())
 
     open_layout_panel()
+    toggle_book_style(True)
     # Typed, back to the size the other scenarios expect.
     assert size == 11, size
     for key in (SIZE_VALUE, KEY_1, KEY_1, KEY_RETURN):

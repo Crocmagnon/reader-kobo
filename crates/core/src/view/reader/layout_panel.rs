@@ -1,4 +1,4 @@
-use super::layout_setting::Stepper;
+use super::layout_setting::{book_style_text, Stepper};
 use crate::color::{BLACK, WHITE};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
@@ -14,7 +14,7 @@ use crate::view::stepper_row::{Face, StepperRow, TouchZone};
 use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
 use crate::view::{SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
 
-const ROWS: i32 = 6;
+const ROWS: i32 = 7;
 
 /// The `[reader]` settings, changed over the open book.
 pub struct LayoutPanel {
@@ -33,6 +33,11 @@ fn columns(screen: Rectangle) -> i32 {
     }
 }
 
+/// The rows of the tallest column.
+fn rows(columns: i32) -> i32 {
+    (ROWS + columns - 1) / columns
+}
+
 fn thickness() -> i32 {
     scale_by_dpi(THICKNESS_MEDIUM, CURRENT_DEVICE.dpi) as i32
 }
@@ -40,7 +45,7 @@ fn thickness() -> i32 {
 impl LayoutPanel {
     /// The bottom of `screen`, half of it at most.
     pub fn rect_in(screen: Rectangle) -> Rectangle {
-        let rows = ROWS / columns(screen);
+        let rows = rows(columns(screen));
         let row = (scale_by_dpi(SMALL_BAR_HEIGHT, CURRENT_DEVICE.dpi) as i32)
             .min((screen.height() as i32 / 2 - thickness()) / rows);
         rect![
@@ -73,7 +78,7 @@ impl LayoutPanel {
         let rect = self.rect;
         let top = rect.min.y + thickness();
         let columns = self.columns;
-        let rows = ROWS / columns;
+        let rows = rows(columns);
         let height = (rect.max.y - top) / rows;
         let width = rect.width() as i32 / columns;
         let cell = |n: i32| {
@@ -135,10 +140,19 @@ impl LayoutPanel {
             ];
             children.push(Box::new(TouchZone::new(
                 rect,
-                Face::Choice(label.to_string(), value),
+                // « › » says that a list opens.
+                Face::Choice(label.to_string(), format!("{value}  ›")),
                 Some(Event::ToggleNear(menu, shown)),
             )));
         }
+        children.push(Box::new(TouchZone::new(
+            cell(6),
+            Face::Choice(
+                "Style du livre".to_string(),
+                book_style_text(settings).to_string(),
+            ),
+            Some(Event::ToggleBookStyle),
+        )));
         self.children = children;
     }
 }
@@ -202,10 +216,27 @@ impl View for LayoutPanel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::intermission::tests::context;
+
+    /// The H₂O and the Libra Colour share their screen; the Sage is larger.
+    const SCREENS: [(i32, i32); 4] = [(1264, 1680), (1680, 1264), (1440, 1920), (1920, 1440)];
+
+    fn panel(screen: Rectangle, settings: &ReaderSettings) -> LayoutPanel {
+        let mut panel = LayoutPanel {
+            id: ID_FEEDER.next(),
+            rect: LayoutPanel::rect_in(screen),
+            columns: columns(screen),
+            children: Vec::new(),
+        };
+        panel.lay_out(settings);
+        panel
+    }
 
     #[test]
     fn the_panel_sticks_to_the_bottom_and_takes_half_the_screen_at_most() {
-        for screen in [rect![0, 0, 1264, 1680], rect![0, 0, 1680, 1264]] {
+        for (width, height) in SCREENS {
+            let screen = rect![0, 0, width, height];
             let panel = LayoutPanel::rect_in(screen);
             assert_eq!(
                 (panel.min.x, panel.max.x, panel.max.y),
@@ -214,5 +245,44 @@ mod tests {
             assert!(panel.height() <= screen.height() / 2, "{panel}");
             assert!(panel.height() > screen.height() / 8, "{panel}");
         }
+    }
+
+    #[test]
+    fn seven_rows_fit_apart_in_the_panel_and_stay_large_enough_to_touch() {
+        for (width, height) in SCREENS {
+            let panel = panel(rect![0, 0, width, height], &ReaderSettings::default());
+            // The line along the top, then the rows.
+            let rows: Vec<Rectangle> = panel.children[1..].iter().map(|c| *c.rect()).collect();
+            assert_eq!(rows.len(), 7);
+            for (n, row) in rows.iter().enumerate() {
+                assert!(panel.rect.contains(row), "{width}×{height}: {row}");
+                // Not squeezed: as high as any bar, on the three e-readers.
+                assert_eq!(row.height(), 111, "{width}×{height}: {row}");
+                for other in &rows[n + 1..] {
+                    assert!(!row.overlaps(other), "{width}×{height}: {row} {other}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_tap_on_the_last_row_toggles_the_book_style() {
+        let screen = rect![0, 0, 1264, 1680];
+        let mut panel = panel(screen, &ReaderSettings::default());
+        let last = *panel.children.last().unwrap().rect();
+        let library = TempDir::new("layout-panel");
+        let mut context = context(&library);
+        let (hub, _events) = std::sync::mpsc::channel();
+        let mut bus = Bus::new();
+        crate::view::handle_event(
+            &mut panel,
+            &Event::Gesture(GestureEvent::Tap(last.center())),
+            &hub,
+            &mut bus,
+            &mut RenderQueue::new(),
+            &mut context,
+        );
+        let sent: Vec<String> = bus.iter().map(|event| format!("{event:?}")).collect();
+        assert_eq!(sent, ["ToggleBookStyle"]);
     }
 }

@@ -97,7 +97,7 @@ another left.
 | `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |
 | `notifications_take_turns` | With Keeper open, the bars' sync line reads the status line; a tap on it shows "Synchronisation…" then "Synchronisé à …" there, without any message. A sync asked on that line, the bars closed before it ends, shows "Synchronisé à …", then nothing; during a message, a swipe up the left edge shows the light level in the top banner without changing the bottom one, and a tap on the bottom banner turns the page. A message follows a rotation and the return home; going to sleep during one leaves nothing at wake-up. |
 | `notification_over_the_toc` | With reader-hub frozen, "Synchroniser", then the table of contents, which closes the bars; once the sync ends, "Synchronisé à …" shows over the table, in place of its footer. |
-| `layout_for_every_book` | With Keeper on its second page, "Aa" opens the panel: three "+" on the size without waiting make it 1.5 larger, three "−" give back the same page; after a "+", a page turned with the panel open, "−" then "+" come back to that page. A tap above the panel closes it without turning the page, and `Settings.toml` has the new size. A second book, whose reading state is given another size (the emulator restarted), opens with the common one. There, the size is typed after tapping its value. With that input open again, a rotation closes the panel and leaves no keyboard. |
+| `layout_for_every_book` | With Keeper on its second page, "Aa" opens the panel: three "+" on the size without waiting make it 1.5 larger, three "−" give back the same page; after a "+", a page turned with the panel open, "−" then "+" come back to that page. "Style du livre" set to "Non" moves the start of the third page and "Oui" brings it back. A tap above the panel closes it without turning the page, and `Settings.toml` has the new size and the style left at "Non", which the restart keeps. A second book, whose reading state is given another size (the emulator restarted), opens with the common one. There, the size is typed after tapping its value. With that input open again, a rotation closes the panel and leaves no keyboard. |
 
 ## Adding a scenario
 
@@ -121,7 +121,7 @@ limit, and it is measured on the workstation: the CI is slower.
 ```
 $ tools/emu state
 ok {"dirs":["Flux","Livres","Readeck"],"level":null,"light":50.0,"notification":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"level":null,"light":50.0,"notification":null,"page":876,"pages":3360,"layout":{"font_size":11.0,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","sync_line":"Synchronisé à 22 h 44","view":"reader"}
+ok {"level":null,"light":50.0,"notification":null,"page":876,"pages":3360,"layout":{"font_size":11.0,"ignore_document_css":true,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","sync_line":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
 `view` is `home`, `reader` or `other`. `notification` and `level` are the texts of the bottom and top

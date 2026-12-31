@@ -114,7 +114,7 @@ impl View for TouchZone {
                 let label = font.plan(label, None, None);
                 font.render(fb, foreground, &label, pt!(self.rect.min.x + padding, y));
                 let max_width = self.rect.width() as i32 - label.width - 3 * padding;
-                let value = font.plan(&format!("{value}  ›"), Some(max_width), None);
+                let value = font.plan(value, Some(max_width), None);
                 font.render(
                     fb,
                     foreground,
