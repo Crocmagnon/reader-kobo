@@ -54,9 +54,9 @@ class RestartTests(unittest.TestCase):
         return subprocess.run([str(SCRIPT), "e-reader"], env=dict(self.env, **env),
                               capture_output=True, text=True, timeout=30)
 
-    def restart(self):
+    def restart(self, **env):
         self.assertEqual(self.local().returncode, 0)
-        return subprocess.run(["sh", "-c", (self.root / "remote").read_text()], env=self.env,
+        return subprocess.run(["sh", "-c", (self.root / "remote").read_text()], env=dict(self.env, **env),
                               capture_output=True, text=True, timeout=30)
 
     def supervise(self, old):
@@ -91,7 +91,7 @@ class RestartTests(unittest.TestCase):
 
     def test_fails_when_plato_does_not_quit(self):
         self.plato("ignores")
-        result = self.restart()
+        result = self.restart(WAIT="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("has not quit", result.stderr)
 
@@ -100,7 +100,7 @@ class RestartTests(unittest.TestCase):
         thread = threading.Thread(target=lambda: (old.wait(), self.pid_file.write_text("")))
         thread.start()
         self.addCleanup(thread.join)
-        result = self.restart()
+        result = self.restart(WAIT="1")
         self.assertEqual(result.returncode, 1)
         self.assertIn("has not started again", result.stderr)
 

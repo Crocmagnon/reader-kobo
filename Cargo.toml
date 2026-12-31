@@ -6,6 +6,10 @@ members = [
   "crates/emulator",
 ]
 
+# Line numbers in backtraces, without the variables a debugger shows: quicker to link.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.release-minsized]
 inherits = "release"
 panic = "abort"
