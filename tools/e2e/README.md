@@ -121,7 +121,7 @@ limit, and it is measured on the workstation: the CI is slower.
 ```
 $ tools/emu state
 ok {"dirs":["Flux","Livres","Readeck"],"level":null,"light":50.0,"notification":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","titles":["Notes from an Abandoned Orchard", …],"view":"home"}
-ok {"level":null,"light":50.0,"notification":null,"page":876,"pages":3360,"layout":{"font_size":11.0,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","sync_line":"Synchronisé à 22 h 44","view":"reader"}
+ok {"level":null,"light":50.0,"notification":null,"page":876,"pages":3360,"layout":{"font_size":11.0,"ignore_document_css":true,"line_height":1.2,"margin_width":8},"panel":false,"path":"b5310f4b…-a3a094a5ad0b.epub","question":null,"radio":"off","sleep":null,"sleep_screen":false,"sleep_status":null,"status":"Synchronisé à 22 h 44","sync_line":"Synchronisé à 22 h 44","view":"reader"}
 ```
 
 `view` is `home`, `reader` or `other`. `notification` and `level` are the texts of the bottom and top
