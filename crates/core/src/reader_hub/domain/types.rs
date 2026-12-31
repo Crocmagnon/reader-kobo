@@ -45,6 +45,9 @@ pub struct Update {
     pub new_cycle_token: Option<String>,
     pub base_rev: i64,
     pub prev_write_id: String,
+    /// It left in a request: the server may have applied it, even with its reply lost.
+    #[serde(default)]
+    pub sent: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -246,6 +249,18 @@ mod tests {
         });
         let s: ClientState = serde_json::from_value(v).unwrap();
         assert!(s.pending_links.is_empty());
+    }
+
+    #[test]
+    fn a_queued_update_without_its_sent_mark_loads_unsent() {
+        let v = serde_json::json!({
+            "queue": [{"id": "u", "document_id": "d", "cycle": 1, "cycle_token": null,
+                "kind": "MarkRead", "position": null, "new_cycle_token": null,
+                "base_rev": 3, "prev_write_id": "w0"}],
+            "docs": {}, "tokens": {}, "manifest": null, "last_sync": null
+        });
+        let s: ClientState = serde_json::from_value(v).unwrap();
+        assert!(!s.queue[0].sent);
     }
 
     #[test]

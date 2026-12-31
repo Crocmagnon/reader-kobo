@@ -21,6 +21,24 @@ pub fn ack_saves(state: &mut ClientState, results: &[SaveResult]) -> Vec<String>
     results.iter().filter_map(|r| r.error.clone()).collect()
 }
 
+/// Marks the queue as leaving in a request; returns the IDs not marked before.
+pub fn mark_sent(state: &mut ClientState) -> Vec<String> {
+    let unsent = state.queue.iter_mut().filter(|u| !u.sent);
+    unsent
+        .map(|u| {
+            u.sent = true;
+            u.id.clone()
+        })
+        .collect()
+}
+
+/// Takes back the marks of a request that never left.
+pub fn unmark_sent(state: &mut ClientState, ids: &[String]) {
+    for u in state.queue.iter_mut().filter(|u| ids.contains(&u.id)) {
+        u.sent = false;
+    }
+}
+
 /// Queues the updates that bring the server to Plato's view of `docs`.
 pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
     for l in docs {
@@ -48,6 +66,7 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
             let mut u = update(d, &l.id, Kind::SetPosition, l.position.clone());
             let unsent = state.queue.iter_mut().find(|q| {
                 q.document_id == l.id
+                    && !q.sent
                     && q.kind == Kind::SetPosition
                     && q.cycle == u.cycle
                     && q.cycle_token == u.cycle_token
@@ -95,6 +114,7 @@ pub(super) fn update(d: &DocState, id: &str, kind: Kind, position: Option<Positi
         new_cycle_token: None,
         base_rev: d.adopted.as_ref().map_or(0, |a| a.position_rev),
         prev_write_id: d.last_write_id.clone(),
+        sent: false,
     }
 }
 
@@ -190,6 +210,19 @@ mod tests {
         assert_eq!(u.position, Some(pos(0.5)));
         assert_eq!((u.base_rev, u.prev_write_id.as_str()), (3, "w0"));
         assert_eq!(s.docs["d"].last_write_id, u.id);
+    }
+
+    #[test]
+    fn a_sent_position_is_not_coalesced() {
+        let mut s = reading();
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.4)));
+        let sent = mark_sent(&mut s);
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.5)));
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.2)));
+        assert_eq!(s.queue.len(), 2);
+        assert_eq!(s.queue[1].position, Some(pos(0.2)));
+        assert_eq!(s.queue[1].prev_write_id, sent[0]);
+        assert_eq!(s.queue[1].base_rev, 3);
     }
 
     #[test]
