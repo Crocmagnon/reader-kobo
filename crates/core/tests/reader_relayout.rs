@@ -15,7 +15,7 @@ use plato_core::view::{Bus, Event, Hub, RenderQueue, View, ViewId};
 use plato_core::wifi::{Radio, WifiManager, WifiMode};
 use std::{
     fs,
-    io::Write,
+    io::{ErrorKind, Write},
     os::unix::fs::symlink,
     path::{Path, PathBuf},
     sync::{mpsc, OnceLock},
@@ -26,18 +26,24 @@ use zip::write::SimpleFileOptions;
 /// Closing the panel writes `Settings.toml` in the working directory: not the one of the
 /// repository, which holds the settings of the emulator.
 fn enter_a_working_directory_of_its_own() {
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
+    static DIR: OnceLock<()> = OnceLock::new();
     DIR.get_or_init(|| {
         let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-        let dir = std::env::temp_dir().join(format!("plato-relayout-{}", std::process::id()));
+        // Kept from one run to the next.
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("reader-relayout");
         fs::create_dir_all(&dir).unwrap();
-        for entry in fs::read_dir(root).unwrap().flatten() {
-            if entry.file_type().unwrap().is_dir() {
-                symlink(entry.path(), dir.join(entry.file_name())).unwrap();
+        for name in [
+            "css",
+            "fonts",
+            "hyphenation-patterns",
+            "icons",
+            "keyboard-layouts",
+        ] {
+            if let Err(error) = symlink(root.join(name), dir.join(name)) {
+                assert_eq!(error.kind(), ErrorKind::AlreadyExists, "{name}");
             }
         }
-        std::env::set_current_dir(&dir).unwrap();
-        dir
+        std::env::set_current_dir(dir).unwrap();
     });
 }
 
@@ -105,6 +111,7 @@ impl Book {
             )
             .0,
         );
+        context.load_keyboard_layouts();
         let (hub, events) = mpsc::channel();
         let info = context.library.list(&dir, None, false).0.remove(0);
         let reader = Reader::new(context.fb.rect(), info, &hub, &mut context).unwrap();
@@ -179,6 +186,41 @@ impl Book {
         self.change_size(true);
         self.change_size(false);
         assert_eq!(self.page(), start);
+    }
+
+    /// Changes the size and checks that the page then shown holds the start of the one shown
+    /// before: the place held by an earlier change is forgotten.
+    fn assert_a_size_change_follows_the_page_shown(&mut self, up: bool) {
+        let shown = self.page();
+        self.change_size(up);
+        assert_eq!(self.page(), self.reader.place(shown).page);
+    }
+
+    /// The page shown after a "+", which holds the place of page eight.
+    fn on_a_held_page(name: &str) -> (Book, usize) {
+        let mut book = Book::open(name);
+        book.turn_pages(8);
+        let start = book.page();
+        book.change_size(true);
+        let shown = book.page();
+        assert_ne!(shown, start);
+        (book, shown)
+    }
+
+    fn search(&mut self, text: &str) {
+        self.send(Event::Show(ViewId::SearchBar));
+        self.send(Event::Submit(ViewId::ReaderSearchInput, text.to_string()));
+        loop {
+            let event = self
+                .events
+                .recv_timeout(Duration::from_secs(10))
+                .expect("search unfinished");
+            let done = matches!(event, Event::SearchFinished(..));
+            self.send(event);
+            if done {
+                break;
+            }
+        }
     }
 
     fn turn_pages(&mut self, count: usize) {
@@ -287,4 +329,60 @@ fn the_place_is_kept_across_a_rotation_sleep_and_the_book_style() {
     }
     assert_eq!(book.page(), start);
     assert_eq!(book.saved_page(), start);
+}
+
+#[test]
+fn a_jump_to_the_page_shown_forgets_the_held_place() {
+    let (mut book, shown) = Book::on_a_held_page("jump");
+    book.send(Event::GoTo(shown + 1));
+    assert_eq!(book.page(), shown);
+    book.assert_a_size_change_follows_the_page_shown(false);
+}
+
+#[test]
+fn a_position_received_on_the_page_shown_forgets_the_held_place() {
+    let (mut book, shown) = Book::on_a_held_page("received");
+    book.reader.keep_received(shown + 1, &mut book.context);
+    book.assert_a_size_change_follows_the_page_shown(false);
+    let saved = book.saved_page();
+    assert_eq!(book.reader.place(saved).page, book.page());
+}
+
+#[test]
+fn a_search_result_on_the_page_shown_forgets_the_held_place() {
+    let (mut book, shown) = Book::on_a_held_page("result");
+    // In every paragraph: a result for each page.
+    book.search("fills");
+    // Away, then on through the results until the page is shown again.
+    book.send(Event::Submit(ViewId::GoToResultsPageInput, "1".to_string()));
+    assert_ne!(book.page(), shown);
+    let mut index = 1;
+    while book.page() != shown {
+        index += 1;
+        assert!(index < 600, "no result on the page");
+        book.send(Event::Submit(
+            ViewId::GoToResultsPageInput,
+            index.to_string(),
+        ));
+    }
+    book.assert_a_size_change_follows_the_page_shown(false);
+}
+
+#[test]
+fn a_neighbouring_search_result_forgets_the_held_place() {
+    let (mut book, shown) = Book::on_a_held_page("neighbor");
+    book.search("fills");
+    book.send(Event::ResultsPage(CycleDir::Next));
+    book.send(Event::ResultsPage(CycleDir::Previous));
+    assert_eq!(book.page(), shown);
+    book.assert_a_size_change_follows_the_page_shown(false);
+}
+
+#[test]
+fn a_page_turned_and_turned_back_forgets_the_held_place() {
+    let (mut book, shown) = Book::on_a_held_page("back");
+    book.send(Event::Page(CycleDir::Next));
+    book.send(Event::Page(CycleDir::Previous));
+    assert_eq!(book.page(), shown);
+    book.assert_a_size_change_follows_the_page_shown(false);
 }
