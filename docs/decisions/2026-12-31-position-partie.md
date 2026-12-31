@@ -26,3 +26,7 @@ avant de lire le corps).
 Après un échec ambigu (délai dépassé, réponse coupée), la file peut tenir plusieurs
 positions d'un même livre. Si la première n'était jamais arrivée et qu'elle est plus avancée que
 la position d'une autre liseuse, la suivante, même en arrière, l'emporte aussi.
+
+Après un retour à la version précédente avec deux positions en file pour un même livre, l'ancien
+code remplace la première : après un recul, la dernière page lue peut être perdue au profit de la
+seconde (l'écart est celui du recul).
