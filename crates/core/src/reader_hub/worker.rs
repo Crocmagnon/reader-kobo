@@ -4547,9 +4547,10 @@ mod tests {
         );
         r.open.lock().unwrap().book = Some("d2".into());
         r.send(AUTO);
-        let (_, _, _, dir) = r.finish();
+        let (notices, _, _, dir) = r.finish();
         assert!(dir.join("d1-v1.epub").exists());
         assert!(!dir.join("d2-v2.epub").exists());
+        assert_eq!(statuses(&notices).last(), Some(&synced()));
     }
 
     /// Shows the elapsed time from the start, refreshed every 10 ms.
@@ -5079,6 +5080,8 @@ mod tests {
         r.send(sleep(1));
         wait_slept(&r, &mut notices);
         assert_eq!(fetched(&r.hub), 0);
+        let missing = |n: &Notice| matches!(n, Notice::Status(StatusLine::SyncedAt(_, 1)));
+        assert!(notices.iter().any(missing), "{notices:?}");
         assert_eq!(*r.firmware.checks.lock().unwrap(), 0);
         let plan = plans(&notices).remove(0);
         assert_eq!(plan.apply_status, vec![("d".into(), LocalStatus::Finished)]);

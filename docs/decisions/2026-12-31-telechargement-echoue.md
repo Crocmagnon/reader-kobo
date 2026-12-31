@@ -29,3 +29,11 @@ version d'un fichier est son SHA-256, et le manifeste porte sa taille (`file_siz
 
 Après une synchro de veille qui a vu de nouveaux documents, ils comptent comme « à télécharger »
 jusqu'à la synchro suivante. Le menu de la ligne d'état garde l'annonce de la mise à jour.
+
+Un lien refusé par Readeck pendant la même synchro prend la place du compte, qui revient à la synchro
+réussie suivante.
+
+Plus tard, si le cas se présente : un fichier faux en permanence côté serveur (disque abîmé, proxy qui
+altère le contenu) est téléchargé de nouveau à chaque synchro complète, et la version précédente du
+document, gardée avec sa position et ses annotations, n'est plus listée tant que le serveur n'est pas
+réparé.
