@@ -282,6 +282,11 @@ impl Reader {
         })
     }
 
+    /// The number of hits of the current search, if any.
+    pub fn search_hits(&self) -> Option<usize> {
+        self.search.as_ref().map(|s| s.hits.len())
+    }
+
     /// What the sync line of the bars reads, if there is one.
     pub fn sync_line(&self) -> Option<&str> {
         let index = locate::<SyncLine>(self)?;
