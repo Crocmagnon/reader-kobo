@@ -796,14 +796,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         }
     }
 
-    /// A date ahead of the clock, which is wrong or was set back, delays nothing.
     fn check_due(&self) -> bool {
-        let age = self
-            .state
-            .update_check
-            .as_ref()
-            .and_then(|c| chrono::DateTime::parse_from_rfc3339(&c.at).ok())
-            .and_then(|at| (chrono::Local::now().fixed_offset() - at).to_std().ok());
+        let age = self.state.update_check.as_ref().and_then(|c| age(&c.at));
         age.is_none_or(|age| age >= self.timing.update_every)
     }
 
@@ -1280,12 +1274,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     fn synced_recently(&self) -> bool {
         self.state.last_sync.as_ref().is_some_and(|last| {
             last.result == SyncResult::Ok
-                // An age in the future is a clock set back: not recent.
-                && chrono::DateTime::parse_from_rfc3339(&last.at).is_ok_and(|at| {
-                    (chrono::Local::now().fixed_offset() - at)
-                        .to_std()
-                        .is_ok_and(|age| age <= self.timing.fresh)
-                })
+                && age(&last.at).is_some_and(|age| age <= self.timing.fresh)
         })
     }
 
@@ -1406,6 +1395,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             eprintln!("reader-hub: can't save the state: {}", e);
         }
     }
+}
+
+/// The time since the RFC 3339 date `at`. None if unreadable, or ahead of the clock, which is
+/// then wrong or was set back: nothing is recent by it, nor put off.
+fn age(at: &str) -> Option<Duration> {
+    let at = chrono::DateTime::parse_from_rfc3339(at).ok()?;
+    (chrono::Local::now().fixed_offset() - at).to_std().ok()
 }
 
 /// A batch in the log: never its links.
