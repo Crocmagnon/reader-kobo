@@ -6,15 +6,9 @@ declare -A urls=(
 	["bzip2"]="https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz"
 	# Images
 	["libpng"]="https://download.sourceforge.net/libpng/libpng-1.6.53.tar.gz"
-	["libjpeg"]="http://www.ijg.org/files/jpegsrc.v9f.tar.gz"
-	["openjpeg"]="https://github.com/uclouvain/openjpeg/archive/v2.5.4.tar.gz"
-	["jbig2dec"]="https://github.com/ArtifexSoftware/jbig2dec/releases/download/0.20/jbig2dec-0.20.tar.gz"
 	# Fonts
 	["freetype2"]="https://download.savannah.gnu.org/releases/freetype/freetype-2.14.1.tar.gz"
 	["harfbuzz"]="https://github.com/harfbuzz/harfbuzz/archive/12.3.0.tar.gz"
-	# Documents
-	["gumbo"]="https://github.com/google/gumbo-parser/archive/v0.10.1.tar.gz"
-	["mupdf"]="https://casper.mupdf.com/downloads/archive/mupdf-1.27.0-source.tar.gz"
 )
 
 for name in "${@:-${!urls[@]}}" ; do

@@ -16,6 +16,7 @@ pub mod input;
 pub mod library;
 pub mod metadata;
 pub mod notices;
+pub mod picture;
 pub mod reader_hub;
 pub mod rtc;
 pub mod settings;

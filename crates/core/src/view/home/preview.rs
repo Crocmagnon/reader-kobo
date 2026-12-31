@@ -1,7 +1,6 @@
 //! Bounded cache of scaled, tone-adjusted library thumbnails.
-use crate::document::pdf::PdfOpener;
-use crate::document::{Document, Location};
 use crate::framebuffer::Pixmap;
+use crate::picture::Picture;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -130,11 +129,7 @@ pub(super) fn load(
             return Some(pixmap);
         }
     }
-    let opener = PdfOpener::new()?;
-    let mut doc = opener.open(path)?;
-    let dims = doc.dims(0)?;
-    let scale = (width as f32 / dims.0).min(height as f32 / dims.1);
-    let (mut pixmap, _) = doc.pixmap(Location::Exact(0), scale, samples)?;
+    let mut pixmap = Picture::from_file(path)?.fit(width as f32, height as f32, samples)?;
     adjust_tones(&mut pixmap, gamma, inverted);
     let pixmap = Rc::new(pixmap);
     if budget != 0 {

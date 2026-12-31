@@ -57,7 +57,7 @@ pub fn menu_entries(status: &Status) -> Vec<EntryKind> {
 /// Keeps what `command` starts from holding any file of this program open, beyond the standard
 /// streams: a server left running would keep the partition of the books from being unmounted.
 pub fn close_files_on_exec(command: &mut Command) -> &mut Command {
-    // Safety: `fcntl` is async-signal-safe. MuPDF opens books without close-on-exec.
+    // Safety: `fcntl` is async-signal-safe. The C libraries may open files without it.
     unsafe {
         command.pre_exec(|| {
             for fd in 3..1024 {

@@ -1,16 +1,13 @@
 pub mod epub;
 pub mod html;
-pub mod pdf;
-
-mod mupdf_sys;
 
 use self::epub::EpubDocument;
 use self::html::HtmlDocument;
-use self::pdf::PdfOpener;
 use crate::device::CURRENT_DEVICE;
 use crate::framebuffer::Pixmap;
 use crate::geom::{Boundary, CycleDir, Point};
 use crate::metadata::{Annotation, TextAlign};
+use crate::picture::Picture;
 use crate::settings::INTERNAL_CARD_ROOT;
 use anyhow::{format_err, Error};
 use fxhash::FxHashMap;
@@ -242,13 +239,14 @@ pub trait Document: Send + Sync {
     fn note_html(&mut self, _offset: usize, _uri: &str) -> Option<FootnoteContent> {
         None
     }
-    /// The bytes of the file at `path` in the document's archive.
-    fn fetch_image(&mut self, _path: &str) -> Option<Vec<u8>> {
+    /// The image at `path` in the document's archive.
+    fn picture(&mut self, _path: &str) -> Option<Picture> {
         None
     }
     fn images(&mut self, loc: Location) -> Option<(Vec<Boundary>, usize)>;
-    /// The path and bytes of the image drawn under `point`, in the coordinates of the page at `loc`.
-    fn image_at(&mut self, _loc: Location, _point: Point) -> Option<(String, Vec<u8>)> {
+    /// The path of the image drawn under `point`, in the coordinates of the page at `loc`, and
+    /// the image.
+    fn image_at(&mut self, _loc: Location, _point: Point) -> Option<(String, Picture)> {
         None
     }
 
@@ -401,12 +399,7 @@ pub fn open<P: AsRef<Path>>(path: P) -> Option<Box<dyn Document>> {
             .map_err(|e| eprintln!("{}: {:#}.", path.as_ref().display(), e))
             .map(|d| Box::new(d) as Box<dyn Document>)
             .ok(),
-        _ => PdfOpener::new().and_then(|mut o| {
-            if matches!(k.as_ref(), "mobi" | "fb2" | "xps" | "txt") {
-                o.load_user_stylesheet();
-            }
-            o.open(path).map(|d| Box::new(d) as Box<dyn Document>)
-        }),
+        _ => None,
     })
 }
 
@@ -492,112 +485,6 @@ pub fn bookmarks_as_html(bookmarks: &BTreeSet<usize>, index: usize, synthetic: b
     buf.push_str("\t\t</ul>\n");
     buf.push_str("\t</body>\n</html>");
     buf
-}
-
-#[inline]
-fn chapter(index: usize, pages_count: usize, toc: &[TocEntry]) -> Option<(&TocEntry, f32, f32)> {
-    let mut chap = None;
-    let mut chap_index = 0;
-    let mut end_index = pages_count;
-    chapter_aux(toc, index, &mut chap, &mut chap_index, &mut end_index);
-    chap.and_then(|c| {
-        Some((
-            c,
-            (index - chap_index) as f32 / (end_index - chap_index) as f32,
-            (end_index - index) as f32,
-        ))
-    })
-}
-
-fn chapter_aux<'a>(
-    toc: &'a [TocEntry],
-    index: usize,
-    chap: &mut Option<&'a TocEntry>,
-    chap_index: &mut usize,
-    end_index: &mut usize,
-) {
-    for entry in toc {
-        if let Location::Exact(entry_index) = entry.location {
-            if entry_index <= index && (chap.is_none() || entry_index > *chap_index) {
-                *chap = Some(entry);
-                *chap_index = entry_index;
-            }
-            if entry_index > index && entry_index < *end_index {
-                *end_index = entry_index;
-            }
-        }
-        chapter_aux(&entry.children, index, chap, chap_index, end_index);
-    }
-}
-
-#[inline]
-fn chapter_relative(index: usize, dir: CycleDir, toc: &[TocEntry]) -> Option<&TocEntry> {
-    let chap = chapter(index, usize::MAX, toc).map(|(c, _, _)| c);
-
-    match dir {
-        CycleDir::Previous => previous_chapter(chap, index, toc),
-        CycleDir::Next => next_chapter(chap, index, toc),
-    }
-}
-
-fn previous_chapter<'a>(
-    chap: Option<&TocEntry>,
-    index: usize,
-    toc: &'a [TocEntry],
-) -> Option<&'a TocEntry> {
-    for entry in toc.iter().rev() {
-        let result = previous_chapter(chap, index, &entry.children);
-        if result.is_some() {
-            return result;
-        }
-
-        if let Some(chap) = chap {
-            if entry.index < chap.index {
-                if let Location::Exact(entry_index) = entry.location {
-                    if entry_index != index {
-                        return Some(entry);
-                    }
-                }
-            }
-        } else {
-            if let Location::Exact(entry_index) = entry.location {
-                if entry_index < index {
-                    return Some(entry);
-                }
-            }
-        }
-    }
-    None
-}
-
-fn next_chapter<'a>(
-    chap: Option<&TocEntry>,
-    index: usize,
-    toc: &'a [TocEntry],
-) -> Option<&'a TocEntry> {
-    for entry in toc {
-        if let Some(chap) = chap {
-            if entry.index > chap.index {
-                if let Location::Exact(entry_index) = entry.location {
-                    if entry_index != index {
-                        return Some(entry);
-                    }
-                }
-            }
-        } else {
-            if let Location::Exact(entry_index) = entry.location {
-                if entry_index > index {
-                    return Some(entry);
-                }
-            }
-        }
-
-        let result = next_chapter(chap, index, &entry.children);
-        if result.is_some() {
-            return result;
-        }
-    }
-    None
 }
 
 pub fn chapter_from_uri<'a>(target_uri: &str, toc: &'a [TocEntry]) -> Option<&'a TocEntry> {
@@ -783,10 +670,7 @@ pub fn sys_info_as_html() -> String {
 
 #[cfg(test)]
 mod page_number_tests {
-    use super::pdf::PdfOpener;
     use super::*;
-    use crate::reader_hub::test_support::TempDir;
-    use std::fs;
 
     #[test]
     fn a_page_number_keeps_its_place_in_another_page_count() {
@@ -801,59 +685,5 @@ mod page_number_tests {
         assert_eq!(scaled_page(3, 1, 230), 3);
         assert_eq!(scaled_page(250, 1, 230), 229);
         assert_eq!(scaled_page(5, 10, 0), 0);
-    }
-
-    /// The numbers of the paragraphs starting on `page`.
-    fn paragraphs(doc: &mut dyn Document, page: usize) -> Vec<usize> {
-        let (words, _) = doc.words(Location::Exact(page)).unwrap();
-        words
-            .iter()
-            .filter_map(|w| w.text.strip_prefix('#')?.parse().ok())
-            .collect()
-    }
-
-    #[test]
-    fn a_relayout_of_a_fictionbook_stays_at_the_same_place() {
-        let dir = TempDir::new("relayout-fb2");
-        let path = dir.join("book.fb2");
-        let body: String = (0..600)
-            .map(|n| {
-                format!("<p>#{n} the quick brown fox jumps over the lazy dog on its way home.</p>")
-            })
-            .collect();
-        fs::write(
-            &path,
-            format!(
-                "<?xml version=\"1.0\" encoding=\"utf-8\"?>\
-                  <FictionBook xmlns=\"http://www.gribuser.ru/xml/fictionbook/2.0\">\
-                  <body><section>{body}</section></body></FictionBook>"
-            ),
-        )
-        .unwrap();
-        let mut doc = PdfOpener::new().unwrap().open(&path).unwrap();
-        doc.layout(600, 800, 12.5, 300);
-        let count = doc.pages_count();
-        let start = count * 250 / 467;
-        let first = paragraphs(&mut doc, start)[0];
-
-        doc.layout(600, 800, 9.5, 300);
-        let (page, _) = relayout_position(&mut doc, start, count, None);
-        let last = (page + 1).min(doc.pages_count() - 1);
-        let around: Vec<usize> = (page.saturating_sub(1)..=last)
-            .flat_map(|p| paragraphs(&mut doc, p))
-            .collect();
-        assert!(
-            around.contains(&first),
-            "page {page}/{}: {around:?}, not {first}",
-            doc.pages_count()
-        );
-
-        let (mut current, mut current_count, mut anchor) = (start, count, None);
-        for size in [13.0, 13.5, 14.0, 14.5, 15.0, 14.5, 14.0, 13.5, 13.0, 12.5] {
-            doc.layout(600, 800, size, 300);
-            (current, anchor) = relayout_position(&mut doc, current, current_count, anchor);
-            current_count = doc.pages_count();
-        }
-        assert_eq!(current, start);
     }
 }

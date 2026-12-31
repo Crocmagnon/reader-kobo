@@ -22,7 +22,6 @@ on:
       - 'tools/release_check.py'
       - 'mise.toml'
       - 'thirdparty/download.sh'
-      - 'mupdf_wrapper/**'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.cargo/**'
@@ -51,7 +50,7 @@ jobs:
     runs-on: ubuntu-26.04
     env:
       # The tools of mise.toml that only the tests and the hooks need.
-      MISE_DISABLE_TOOLS: prek,shellcheck,http:mupdf
+      MISE_DISABLE_TOOLS: prek,shellcheck
     outputs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}

@@ -9,4 +9,4 @@ if ! [ -e Settings.toml ]; then
 	EOF
 fi
 
-./service.sh run_emulator "$@"
+cargo run -p emulator "$@"

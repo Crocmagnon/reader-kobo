@@ -69,6 +69,8 @@ et suppression directe pour les EPUB de test.
 
 ### Remplacer MuPDF
 
+Fait le 2026-12-31 : [les images sont décodées par `image` et `resvg`](../decisions/2026-12-31-images-sans-mupdf.md). Ce qui suit est l’état avant.
+
 MuPDF (19,4 Mo) décode les images et couvertures des EPUB, dessine les icônes de l'interface et fournit
 les polices de secours : retirer le PDF ne suffit pas à s'en passer. Une fois les autres formats
 supprimés, deux bibliothèques Rust, `image` et `resvg`, peuvent prendre le relais, avec quelques polices

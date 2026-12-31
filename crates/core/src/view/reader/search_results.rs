@@ -192,14 +192,12 @@ impl View for SearchResults {
             false,
         );
         lazy_static::lazy_static! {
-            static ref CLOSE: Option<crate::framebuffer::Pixmap> = crate::document::pdf::PdfOpener::new()
-                .and_then(|opener| opener.open("icons/close2.svg"))
-                .and_then(|doc| doc.page(0).and_then(|p| p.pixmap(crate::unit::scale_by_dpi_raw(1.5/32.0,CURRENT_DEVICE.dpi),1)));
+            static ref CLOSE: Option<crate::framebuffer::Pixmap> = crate::picture::Picture::from_file("icons/close2.svg")
+                .and_then(|icon| icon.render(crate::unit::scale_by_dpi_raw(1.5/32.0,CURRENT_DEVICE.dpi),1));
         }
         lazy_static::lazy_static! {
-            static ref STOP: Option<crate::framebuffer::Pixmap> = crate::document::pdf::PdfOpener::new()
-                .and_then(|opener| opener.open("icons/stop.svg"))
-                .and_then(|doc| doc.page(0).and_then(|p| p.pixmap(crate::unit::scale_by_dpi_raw(1.5/32.0,CURRENT_DEVICE.dpi),1)));
+            static ref STOP: Option<crate::framebuffer::Pixmap> = crate::picture::Picture::from_file("icons/stop.svg")
+                .and_then(|icon| icon.render(crate::unit::scale_by_dpi_raw(1.5/32.0,CURRENT_DEVICE.dpi),1));
         }
         let close = self.close_rect();
         if let Some(image) = if self.complete {
@@ -215,7 +213,7 @@ impl View for SearchResults {
                 ),
             );
         } else {
-            // Preview fallback when the host has no compatible MuPDF runtime.
+            // Preview fallback when the host has no icons at hand.
             let side = u * 3 / 5;
             let center = close.center();
             fb.draw_rectangle(

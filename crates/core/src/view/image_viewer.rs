@@ -1,13 +1,12 @@
 use crate::color::WHITE;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
-use crate::document::pdf::PdfOpener;
-use crate::document::{Document, Location};
 use crate::font::Fonts;
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
+use crate::picture::Picture;
 use crate::view::turn::{turned, Turn};
 use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
 
@@ -33,8 +32,7 @@ pub struct ImageViewer {
     id: Id,
     rect: Rectangle,
     children: Vec<Box<dyn View>>,
-    path: String,
-    data: Vec<u8>,
+    picture: Picture,
     // How the device is held, as the display rotation that would match it; the display
     // itself doesn't turn.
     rotation: i8,
@@ -45,20 +43,18 @@ impl ImageViewer {
     /// None if the image can't be decoded.
     pub fn new(
         rect: Rectangle,
-        path: String,
-        data: Vec<u8>,
+        picture: Picture,
         rotation: i8,
         rq: &mut RenderQueue,
     ) -> Option<ImageViewer> {
-        let pixmap = fit(&path, &data, rect, rotation, rotation)?;
+        let pixmap = fit(&picture, rect, rotation, rotation)?;
         let id = ID_FEEDER.next();
         rq.add(RenderData::new(id, rect, UpdateMode::Full));
         Some(ImageViewer {
             id,
             rect,
             children: Vec::new(),
-            path,
-            data,
+            picture,
             rotation,
             pixmap,
         })
@@ -72,20 +68,14 @@ impl ImageViewer {
 
 /// The image scaled to fill as much of `rect` as it can when the device is held as it is
 /// at display rotation `to`, drawn for a display at rotation `from`.
-fn fit(path: &str, data: &[u8], rect: Rectangle, to: i8, from: i8) -> Option<Pixmap> {
+fn fit(picture: &Picture, rect: Rectangle, to: i8, from: i8) -> Option<Pixmap> {
     let turn = Turn::between(&CURRENT_DEVICE, to, from);
     let (width, height) = if turn.swaps() {
         (rect.height() as f32, rect.width() as f32)
     } else {
         (rect.width() as f32, rect.height() as f32)
     };
-    let Some(mut doc) = PdfOpener::new()?.open_memory(path, data) else {
-        eprintln!("Can't open image {}.", path);
-        return None;
-    };
-    let (w, h) = doc.dims(0)?;
-    let scale = (width / w).min(height / h);
-    let (pixmap, _) = doc.pixmap(Location::Exact(0), scale, CURRENT_DEVICE.color_samples())?;
+    let pixmap = picture.fit(width, height, CURRENT_DEVICE.color_samples())?;
     Some(turned(&pixmap, turn))
 }
 
@@ -100,13 +90,7 @@ impl View for ImageViewer {
     ) -> bool {
         if let Event::Device(DeviceEvent::RotateScreen(n)) = *evt {
             if n != self.rotation {
-                if let Some(pixmap) = fit(
-                    &self.path,
-                    &self.data,
-                    self.rect,
-                    n,
-                    context.display.rotation,
-                ) {
+                if let Some(pixmap) = fit(&self.picture, self.rect, n, context.display.rotation) {
                     self.rotation = n;
                     self.pixmap = pixmap;
                     rq.add(RenderData::new(self.id, self.rect, UpdateMode::Full));

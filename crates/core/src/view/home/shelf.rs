@@ -99,8 +99,7 @@ impl Shelf {
                 let full_path = context.library.home.join(path);
                 let path = path.clone();
                 thread::spawn(move || {
-                    // This is a hack to circumvent a segfault (EXC_BAD_ACCESS)
-                    // triggered by loading multiple jp2 pixmaps in parallel.
+                    // One cover at a time, to bound what decoding them takes.
                     let _guard = EXCLUSIVE_ACCESS.lock().unwrap();
                     open(full_path)
                         .and_then(|mut doc| {

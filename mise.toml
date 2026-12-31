@@ -7,23 +7,6 @@ rust = { version = "1.99.1", profile = "minimal", components = "clippy,rustfmt",
 prek = "0.6.1"
 shellcheck = "0.11.0"
 
-# MuPDF as static libraries for the host, one copy for all worktrees. The version is the one
-# crates/core/src/document/mupdf_sys.rs expects. After changing the make options:
-# `mise install --force http:mupdf`.
-# System libraries for everything Arch and Ubuntu ship; lcms2mt, mujs, extract and brotli are
-# bundled into libmupdf-third.a (build.rs doesn't link -lbrotli*).
-[tools."http:mupdf"]
-version = "1.27.0"
-url = "https://casper.mupdf.com/downloads/archive/mupdf-{{ version }}-source.tar.gz"
-checksum = "sha256:ae2442416de499182d37a526c6fa2bacc7a3bed5a888d113ca04844484dfe7c6"
-strip_components = 1
-postinstall = '''
-"$MISE_CONFIG_ROOT/tools/check-system-deps.sh" || exit 1
-make -C "$MISE_TOOL_INSTALL_PATH" -j"$(nproc)" build=release OUT=build/host \
-  USE_SYSTEM_LIBS=yes USE_SYSTEM_BROTLI=no USE_TESSERACT=no USE_ZXINGCPP=no \
-  HAVE_X11=no HAVE_GLUT=no HAVE_WAYLAND=no XCFLAGS=-fPIC libs
-'''
-
 [tasks.setup]
 description = "Check the system packages and install the commit hooks"
 run = [
@@ -31,25 +14,6 @@ run = [
   # Hooks are shared by all worktrees of the clone, some on branches without a configuration.
   "prek install --allow-missing-config",
 ]
-
-# What a host `cargo` needs, where crates/core/build.rs looks.
-[tasks.host-libs]
-hide = true
-sources = ["mise.toml", "mupdf_wrapper/build.sh", "mupdf_wrapper/mupdf_wrapper.c"]
-# The links too: service.sh may have built the wrapper alone.
-outputs = [
-  "target/mupdf_wrapper/Linux/libmupdf_wrapper.a",
-  "target/mupdf_wrapper/Linux/libmupdf.a",
-  "target/mupdf_wrapper/Linux/libmupdf-third.a",
-]
-run = '''
-set -e
-mupdf=$(mise where http:mupdf)
-(cd mupdf_wrapper && CPPFLAGS="-I$mupdf/include" ./build.sh)
-for lib in libmupdf.a libmupdf-third.a; do
-  ln -sfn "$mupdf/build/host/$lib" "target/mupdf_wrapper/Linux/$lib"
-done
-'''
 
 [tasks.lint]
 description = "shellcheck, rustfmt and Clippy"
@@ -62,7 +26,6 @@ run = "git ls-files -z -- '*.sh' ':!thirdparty' | xargs -0 shellcheck -S warning
 run = "cargo fmt --all -- --check"
 
 [tasks."lint:rust"]
-depends = ["host-libs"]
 run = "cargo clippy --workspace --all-targets --locked -- -D warnings -A clippy::style -A clippy::complexity"
 
 [tasks.test]
@@ -70,7 +33,6 @@ description = "Rust and script tests"
 depends = ["test:rust", "test:scripts"]
 
 [tasks."test:rust"]
-depends = ["host-libs"]
 run = "cargo test --workspace --locked --no-fail-fast"
 
 [tasks."test:scripts"]
@@ -81,12 +43,10 @@ run = [
 
 [tasks.emulator]
 description = "Run the emulator in a window"
-depends = ["host-libs"]
 run = "./run-emulator.sh"
 
 [tasks.e2e]
 description = "End-to-end scenarios (tools/e2e/README.md); takes scenario names"
-depends = ["host-libs"]
 run = "python3 -u tools/e2e/run.py"
 
 [tasks.build]

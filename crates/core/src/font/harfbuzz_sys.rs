@@ -108,6 +108,7 @@ pub const HB_SYMBOL_MISC_TWO: HbTag = hb_tag!('Z', 's', 'm', 't');
 pub const HB_SYMBOL_MUSIC: HbTag = hb_tag!('Z', 's', 'm', 'u');
 pub const HB_SYMBOL_MATHS: HbTag = hb_tag!('Z', 's', 'm', 'a');
 pub const HB_SYMBOL_EMOJI: HbTag = hb_tag!('Z', 's', 'e', 'j');
+pub const HB_SYMBOL_BOXES: HbTag = hb_tag!('Z', 'b', 'o', 'x');
 
 pub const HB_SCRIPT_ARABIC: HbTag = hb_tag!('A', 'r', 'a', 'b');
 pub const HB_SCRIPT_ARMENIAN: HbTag = hb_tag!('A', 'r', 'm', 'n');

@@ -1,12 +1,13 @@
 use super::html::css::CssParser;
 use super::html::dom::{NodeData, NodeRef, XmlTree};
-use super::html::engine::{image_at, is_block_for_layout, Engine, Page, ResourceFetcher};
+use super::html::engine::{
+    image_at, is_block_for_layout, open_picture, Engine, Page, ResourceFetcher,
+};
 use super::html::layout::TextAlign;
 use super::html::layout::{DrawCommand, DrawState, ImageCommand, RootData, TextCommand};
 use super::html::layout::{LoopContext, StyleData};
 use super::html::style::StyleSheet;
 use super::html::xml::XmlParser;
-use super::pdf::{PdfDocument, PdfOpener};
 use crate::document::BYTES_PER_PAGE;
 use crate::document::{
     chapter_from_uri, BoundedText, Document, FootnoteContent, Location, TextLocation, TocEntry,
@@ -14,6 +15,7 @@ use crate::document::{
 use crate::framebuffer::Pixmap;
 use crate::geom::{Boundary, CycleDir, Point};
 use crate::helpers::{decode_entities, Normalize};
+use crate::picture::Picture;
 use crate::unit::pt_to_px;
 use anyhow::{format_err, Error};
 use fxhash::FxHashMap;
@@ -1181,16 +1183,13 @@ impl EpubDocument {
             })
     }
 
-    /// The cover image and the bytes it reads from, which must live as long as it does.
-    fn open_cover(&mut self) -> Option<(Vec<u8>, PdfDocument)> {
+    fn open_cover(&mut self) -> Option<Picture> {
         let path = self
             .parent
             .join(self.cover_image()?)
             .to_string_lossy()
             .into_owned();
-        let buf = self.archive.fetch(&path).ok()?;
-        let doc = PdfOpener::new()?.open_memory(&path, &buf)?;
-        Some((buf, doc))
+        open_picture(&mut self.archive, &path)
     }
 
     pub fn publisher(&self) -> Option<String> {
@@ -1273,25 +1272,19 @@ impl Document for EpubDocument {
     }
     fn preview_dims(&mut self) -> Option<(f32, f32)> {
         self.open_cover()
-            .and_then(|(_buf, doc)| doc.dims(0))
+            .map(|cover| cover.dims())
             .or_else(|| self.dims(0))
     }
 
     fn preview_pixmap(&mut self, width: f32, height: f32, samples: usize) -> Option<Pixmap> {
         self.open_cover()
-            .and_then(|(_buf, mut doc)| {
-                doc.dims(0).and_then(|dims| {
-                    let scale = (width / dims.0).min(height / dims.1);
-                    doc.pixmap(Location::Exact(0), scale, samples)
-                })
-            })
+            .and_then(|cover| cover.fit(width, height, samples))
             .or_else(|| {
-                self.dims(0).and_then(|dims| {
-                    let scale = (width / dims.0).min(height / dims.1);
-                    self.pixmap(Location::Exact(0), scale, samples)
-                })
+                let dims = self.dims(0)?;
+                let scale = (width / dims.0).min(height / dims.1);
+                self.pixmap(Location::Exact(0), scale, samples)
+                    .map(|(pixmap, _)| pixmap)
             })
-            .map(|(pixmap, _)| pixmap)
     }
 
     #[inline]
@@ -1717,11 +1710,8 @@ impl Document for EpubDocument {
         None
     }
 
-    fn fetch_image(&mut self, path: &str) -> Option<Vec<u8>> {
-        self.archive
-            .fetch(path)
-            .map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e))
-            .ok()
+    fn picture(&mut self, path: &str) -> Option<Picture> {
+        open_picture(&mut self.archive, path)
     }
 
     fn note_html(&mut self, offset: usize, uri: &str) -> Option<FootnoteContent> {
@@ -1792,7 +1782,7 @@ impl Document for EpubDocument {
         })
     }
 
-    fn image_at(&mut self, loc: Location, point: Point) -> Option<(String, Vec<u8>)> {
+    fn image_at(&mut self, loc: Location, point: Point) -> Option<(String, Picture)> {
         if self.spine.is_empty() {
             return None;
         }
@@ -1803,12 +1793,8 @@ impl Document for EpubDocument {
         let path = image_at(&self.cache.get(&index)?[page_index], point)?
             .path
             .clone();
-        let data = self
-            .archive
-            .fetch(&path)
-            .map_err(|e| eprintln!("Can't fetch image {}: {:#}.", path, e))
-            .ok()?;
-        Some((path, data))
+        let picture = open_picture(&mut self.archive, &path)?;
+        Some((path, picture))
     }
 
     fn pixmap(&mut self, loc: Location, scale: f32, samples: usize) -> Option<(Pixmap, usize)> {
@@ -2175,7 +2161,7 @@ mod chapter_turn_tests {
         let (width, height) = book("cover", r#"<meta name="cover" content="image"/>"#)
             .preview_dims()
             .unwrap();
-        // MuPDF gives points at the image's dpi, so only the ratio is the picture's.
+        // The points depend on the image's dpi, so only the ratio is the picture's.
         assert_eq!(width / height, 1.5);
 
         let mut bare = book("bare", "");
@@ -2508,10 +2494,11 @@ mod chapter_turn_tests {
     }
 
     #[test]
-    fn fetch_image_reads_the_archive() {
-        let mut doc = notes_document(&[("img/c.jpg", "jpg")]);
-        assert_eq!(doc.fetch_image("img/c.jpg"), Some(b"jpg".to_vec()));
-        assert_eq!(doc.fetch_image("img/none.jpg"), None);
+    fn picture_reads_the_archive() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg" width="80" height="60"/>"#;
+        let mut doc = notes_document(&[("img/c.svg", svg)]);
+        assert_eq!(doc.picture("img/c.svg").unwrap().dims(), (80.0, 60.0));
+        assert!(doc.picture("img/none.svg").is_none());
     }
 
     #[test]
