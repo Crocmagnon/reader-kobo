@@ -128,6 +128,15 @@ def check_archive(source, archive):
             raise SystemExit(f"{source.name}: {archive} is corrupted ({bad})")
 
 
+def build_sorter():
+    """Builds the sorting tool, so that a failure leaves the e-reader as it was."""
+    if not shutil.which("cargo"):
+        sys.exit("cargo not found: install the repository's Rust toolchain (doc/BUILD.md)")
+    build = ["cargo", "build", *CARGO[2:CARGO.index("--")]]
+    if subprocess.run(build, cwd=ROOT).returncode:
+        sys.exit("The index sorting tool does not build: nothing changed on the e-reader")
+
+
 def sort_index(index, output):
     subprocess.run([*CARGO, index, output], cwd=ROOT, check=True)
 
@@ -196,6 +205,7 @@ def main():
     plato = args.reader / PLATO_DIR
     if not (plato / "plato").is_file():
         sys.exit(f"No reader-kobo in {plato}: is the e-reader mounted?")
+    build_sorter()
     dictionaries = plato / "dictionaries"
     dictionaries.mkdir(exist_ok=True)
     args.cache.mkdir(parents=True, exist_ok=True)

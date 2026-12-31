@@ -6,6 +6,7 @@ import tomllib
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -120,6 +121,19 @@ class InstallTest(unittest.TestCase):
             source = d.Source("X", "https://example.invalid/a.zip", "x", ["fr"])
             with self.assertRaises(SystemExit):
                 d.check_archive(source, archive)
+
+    def test_leaves_the_reader_untouched_without_cargo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reader = Path(tmp) / "reader"
+            (reader / d.PLATO_DIR).mkdir(parents=True)
+            (reader / d.PLATO_DIR / "plato").write_text("")
+            argv = ["install_dictionaries.py", "--reader", str(reader), "--cache", f"{tmp}/cache"]
+            with mock.patch.object(sys, "argv", argv), \
+                 mock.patch.object(d.shutil, "which", return_value=None), \
+                 mock.patch.object(d, "download", side_effect=AssertionError("downloaded")), \
+                 self.assertRaisesRegex(SystemExit, "cargo"):
+                d.main()
+            self.assertEqual([p.name for p in (reader / d.PLATO_DIR).iterdir()], ["plato"])
 
 
 if __name__ == "__main__":
