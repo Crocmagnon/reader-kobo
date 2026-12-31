@@ -933,7 +933,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     });
                     view = next_view;
                 } else {
-                    reader_hub::not_opened(&context, open_before);
+                    reader_hub::not_opened(&mut context, open_before);
                     context
                         .notices
                         .push(if matches!(kind.as_str(), "epub" | "html" | "htm") {
