@@ -10,7 +10,7 @@ use plato_core::geom::{Point, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{DeviceEvent, FingerStatus};
 use plato_core::library::Library;
-use plato_core::metadata::Annotation;
+use plato_core::metadata::{Annotation, SimpleStatus};
 use plato_core::settings::Settings;
 use plato_core::view::reader::Reader;
 use plato_core::view::{Bus, EntryId, Event, Hub, RenderQueue, View, ViewId};
@@ -296,6 +296,36 @@ fn a_tap_adjusts_either_end_of_a_selection() {
     assert_eq!(book.tap(w[13]), [after(w[13], w[14], w[14])]);
 
     assert_eq!(book.highlight().text, WORDS[2..=13].join(" "));
+}
+
+#[test]
+fn a_book_marked_new_reopens_at_the_start_with_its_highlights() {
+    let mut book = Book::open("marked-new");
+    let w = book.words();
+    book.hold(w[1].center());
+    book.send(Event::Device(DeviceEvent::Finger {
+        id: 1,
+        time: 0.0,
+        status: FingerStatus::Up,
+        position: w[1].center(),
+    }));
+    book.highlight();
+    let start = book.page();
+    book.type_page("5");
+    assert_ne!(book.page(), start);
+    book.send(Event::SaveReading);
+
+    let path = PathBuf::from("book.epub");
+    book.context.library.set_status(&path, SimpleStatus::New);
+    let info = book.context.library.book(&path).unwrap();
+    assert_eq!(info.simple_status(), SimpleStatus::New);
+    book.reader = Reader::new(book.context.fb.rect(), info, &book.hub, &mut book.context).unwrap();
+    assert_eq!(book.page(), start);
+    book.send(Event::SaveReading);
+
+    let info = book.context.library.book(&path).unwrap();
+    assert_eq!(info.simple_status(), SimpleStatus::Reading);
+    assert_eq!(info.reader.unwrap().annotations.len(), 1);
 }
 
 #[test]

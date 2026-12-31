@@ -6,6 +6,7 @@ use crate::metadata::{BookQuery, FileInfo, Info, ReaderInfo, SimpleStatus, SortM
 use crate::reader_hub::ui::on_trial;
 use crate::settings::ImportSettings;
 use anyhow::{bail, format_err, Error};
+use chrono::Local;
 use fxhash::{FxBuildHasher, FxHashMap, FxHashSet};
 use indexmap::IndexMap;
 use std::collections::BTreeSet;
@@ -254,7 +255,7 @@ impl Library {
     /// Get the current metadata for a previously opened book.
     pub fn resume_book(&self, path: &Path) -> Option<Info> {
         self.book(path)
-            .filter(|info| info.reader.as_ref().is_some_and(|reader| !reader.finished))
+            .filter(|info| info.reading().is_some_and(|reader| !reader.finished))
     }
 
     pub fn list<P: AsRef<Path>>(
@@ -765,15 +766,24 @@ impl Library {
         };
         match status {
             SimpleStatus::New => {
-                if let Some(info) = self.db.get_mut(&fp) {
-                    info.reader = None;
+                let kept = self.db.get_mut(&fp).is_some_and(|info| {
+                    info.reader = info.reader.take().and_then(ReaderInfo::marked_new);
+                    info.reader.is_some()
+                });
+                if kept {
+                    self.modified_reading_states.insert(fp);
+                } else {
+                    self.erase_reading_state(fp).ok();
+                    self.modified_reading_states.remove(&fp);
                 }
-                self.erase_reading_state(fp).ok();
-                self.modified_reading_states.remove(&fp);
             }
             SimpleStatus::Reading | SimpleStatus::Finished => {
                 if let Some(info) = self.db.get_mut(&fp) {
                     let reader_info = info.reader.get_or_insert_with(ReaderInfo::default);
+                    if reader_info.unread {
+                        reader_info.unread = false;
+                        reader_info.opened = Local::now().naive_local();
+                    }
                     reader_info.finished = status == SimpleStatus::Finished;
                     self.modified_reading_states.insert(fp);
                 }
@@ -1411,6 +1421,44 @@ mod tests {
                 "{current:?} {new}"
             );
         }
+    }
+
+    #[test]
+    fn a_book_marked_new_keeps_what_was_written_in_it() {
+        let (home, mut lib) = library("unread-annotated", &["a"]);
+        lib.sync_reader_info(
+            "a",
+            &ReaderInfo {
+                current_page: 7,
+                finished: true,
+                annotations: vec![Default::default()],
+                bookmarks: [3].into(),
+                page_names: [(3, "iv".to_string())].into(),
+                ..Default::default()
+            },
+        );
+        lib.has_db_changed = true;
+        lib.flush();
+        lib.set_status("a", SimpleStatus::New);
+        lib.flush();
+
+        let mut lib = Library::new(&home).unwrap();
+        let info = &lib.db[&Fp::from_str(FP).unwrap()];
+        assert_eq!(info.simple_status(), SimpleStatus::New);
+        let reader = info.reader.as_ref().expect("annotations kept");
+        assert_eq!(reader.current_page, 0);
+        assert!(!reader.finished);
+        assert_eq!(reader.annotations.len(), 1);
+        assert!(reader.bookmarks.contains(&3));
+        assert!(reader.page_names.contains_key(&3));
+        assert!(lib.resume_book(Path::new("a")).is_none());
+
+        lib.set_status("a", SimpleStatus::Finished);
+        lib.flush();
+        let lib = Library::new(&home).unwrap();
+        let info = &lib.db[&Fp::from_str(FP).unwrap()];
+        assert_eq!(info.simple_status(), SimpleStatus::Finished);
+        assert_eq!(info.reader.as_ref().unwrap().annotations.len(), 1);
     }
 
     #[test]
