@@ -1,0 +1,395 @@
+use super::Reader;
+use crate::context::Context;
+use crate::document::TextLocation;
+use crate::framebuffer::UpdateMode;
+use crate::geom::CycleDir;
+use crate::geom::Rectangle;
+use crate::metadata::Annotation;
+use crate::view::common::locate_by_id;
+use crate::view::menu::{Menu, MenuKind};
+use crate::view::named_input::NamedInput;
+use crate::view::{EntryId, EntryKind, ViewId};
+use crate::view::{Event, Hub, RenderData, RenderQueue, View};
+
+impl Reader {
+    pub(super) fn text_location_range(&self) -> Option<[TextLocation; 2]> {
+        let mut min_loc = None;
+        let mut max_loc = None;
+        for chunk in &self.chunks {
+            for word in &self.text[&chunk.location] {
+                let rect = (word.rect * chunk.scale).to_rect();
+                if rect.overlaps(&chunk.frame) {
+                    if let Some(ref mut min) = min_loc {
+                        if word.location < *min {
+                            *min = word.location;
+                        }
+                    } else {
+                        min_loc = Some(word.location);
+                    }
+                    if let Some(ref mut max) = max_loc {
+                        if word.location > *max {
+                            *max = word.location;
+                        }
+                    } else {
+                        max_loc = Some(word.location);
+                    }
+                }
+            }
+        }
+
+        min_loc.and_then(|min| max_loc.map(|max| [min, max]))
+    }
+
+    pub(super) fn go_to_bookmark(
+        &mut self,
+        dir: CycleDir,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
+        let loc_bkm = self.info.reader.as_ref().and_then(|r| match dir {
+            CycleDir::Next => r.bookmarks.range(self.current_page + 1..).next().cloned(),
+            CycleDir::Previous => r.bookmarks.range(..self.current_page).next_back().cloned(),
+        });
+
+        if let Some(location) = loc_bkm {
+            self.go_to_page(location, true, hub, rq, context);
+        }
+    }
+
+    pub(super) fn go_to_annotation(
+        &mut self,
+        dir: CycleDir,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
+        let loc_annot = self.info.reader.as_ref().and_then(|r| match dir {
+            CycleDir::Next => self.text_location_range().and_then(|[_, max]| {
+                r.annotations
+                    .iter()
+                    .filter(|annot| annot.selection[0] > max)
+                    .map(|annot| annot.selection[0])
+                    .min()
+                    .map(|tl| tl.location())
+            }),
+            CycleDir::Previous => self.text_location_range().and_then(|[min, _]| {
+                r.annotations
+                    .iter()
+                    .filter(|annot| annot.selection[1] < min)
+                    .map(|annot| annot.selection[1])
+                    .max()
+                    .map(|tl| tl.location())
+            }),
+        });
+
+        if let Some(location) = loc_annot {
+            self.go_to_page(location, true, hub, rq, context);
+        }
+    }
+
+    #[inline]
+    pub(super) fn update_annotations(&mut self) {
+        self.annotations.clear();
+        if let Some(annotations) = self
+            .info
+            .reader
+            .as_ref()
+            .map(|r| &r.annotations)
+            .filter(|a| !a.is_empty())
+        {
+            for chunk in &self.chunks {
+                let words = &self.text[&chunk.location];
+                if words.is_empty() {
+                    continue;
+                }
+                for annot in annotations {
+                    let [start, end] = annot.selection;
+                    if (start >= words[0].location && start <= words[words.len() - 1].location)
+                        || (end >= words[0].location && end <= words[words.len() - 1].location)
+                    {
+                        self.annotations
+                            .entry(chunk.location)
+                            .or_insert_with(Vec::new)
+                            .push(annot.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn toggle_edit_note(
+        &mut self,
+        text: Option<String>,
+        enable: Option<bool>,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
+        if let Some(index) = locate_by_id(self, ViewId::EditNote) {
+            if let Some(true) = enable {
+                return;
+            }
+
+            rq.add(RenderData::uncover(*self.child(index).rect()));
+            self.children.remove(index);
+
+            self.toggle_keyboard(false, None, hub, rq, context);
+        } else {
+            if let Some(false) = enable {
+                return;
+            }
+
+            let mut edit_note = NamedInput::new(
+                "Note".to_string(),
+                ViewId::EditNote,
+                ViewId::EditNoteInput,
+                32,
+                context,
+            );
+            if let Some(text) = text.as_ref() {
+                edit_note.set_text(text, &mut RenderQueue::new(), context);
+            }
+
+            rq.add(RenderData::new(
+                edit_note.id(),
+                *edit_note.rect(),
+                UpdateMode::Gui,
+            ));
+            hub.send(Event::Focus(Some(ViewId::EditNoteInput))).ok();
+
+            self.children.push(Box::new(edit_note) as Box<dyn View>);
+        }
+    }
+
+    pub fn toggle_annotation_menu(
+        &mut self,
+        annot: &Annotation,
+        rect: Rectangle,
+        enable: Option<bool>,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
+        if let Some(index) = locate_by_id(self, ViewId::AnnotationMenu) {
+            if let Some(true) = enable {
+                return;
+            }
+
+            rq.add(RenderData::uncover(*self.child(index).rect()));
+            self.children.remove(index);
+        } else {
+            if let Some(false) = enable {
+                return;
+            }
+
+            let sel = annot.selection;
+            let mut entries = Vec::new();
+
+            if annot.note.is_empty() {
+                entries.push(EntryKind::Command(
+                    "Remove Highlight".to_string(),
+                    EntryId::RemoveAnnotation(sel),
+                ));
+                entries.push(EntryKind::Separator);
+                entries.push(EntryKind::Command(
+                    "Add Note".to_string(),
+                    EntryId::EditAnnotationNote(sel),
+                ));
+            } else {
+                entries.push(EntryKind::Command(
+                    "Remove Annotation".to_string(),
+                    EntryId::RemoveAnnotation(sel),
+                ));
+                entries.push(EntryKind::Separator);
+                entries.push(EntryKind::Command(
+                    "Edit Note".to_string(),
+                    EntryId::EditAnnotationNote(sel),
+                ));
+                entries.push(EntryKind::Command(
+                    "Remove Note".to_string(),
+                    EntryId::RemoveAnnotationNote(sel),
+                ));
+            }
+
+            let selection_menu = Menu::new(
+                rect,
+                ViewId::AnnotationMenu,
+                MenuKind::Contextual,
+                entries,
+                context,
+            );
+            rq.add(RenderData::new(
+                selection_menu.id(),
+                *selection_menu.rect(),
+                UpdateMode::Gui,
+            ));
+            self.children
+                .push(Box::new(selection_menu) as Box<dyn View>);
+        }
+    }
+
+    pub fn toggle_selection_menu(
+        &mut self,
+        rect: Rectangle,
+        enable: Option<bool>,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
+        if let Some(index) = locate_by_id(self, ViewId::SelectionMenu) {
+            if let Some(true) = enable {
+                return;
+            }
+
+            rq.add(RenderData::uncover(*self.child(index).rect()));
+            self.children.remove(index);
+        } else {
+            if let Some(false) = enable {
+                return;
+            }
+            let mut entries = vec![
+                EntryKind::Command("Define".to_string(), EntryId::DefineSelection),
+                EntryKind::Command("Search".to_string(), EntryId::SearchForSelection),
+            ];
+
+            if self
+                .info
+                .reader
+                .as_ref()
+                .map_or(false, |r| !r.page_names.is_empty())
+            {
+                entries.push(EntryKind::Command(
+                    "Go To".to_string(),
+                    EntryId::GoToSelectedPageName,
+                ));
+            }
+
+            entries.push(EntryKind::Separator);
+            entries.push(EntryKind::SubMenu(
+                "Annotate".to_string(),
+                vec![
+                    EntryKind::Command("Highlight".to_string(), EntryId::HighlightSelection),
+                    EntryKind::Command("Add Note".to_string(), EntryId::AnnotateSelection),
+                    EntryKind::Command("Adjust Selection".to_string(), EntryId::AdjustSelection),
+                ],
+            ));
+
+            let selection_menu = Menu::new(
+                rect,
+                ViewId::SelectionMenu,
+                MenuKind::Contextual,
+                entries,
+                context,
+            );
+            rq.add(RenderData::new(
+                selection_menu.id(),
+                *selection_menu.rect(),
+                UpdateMode::Gui,
+            ));
+            self.children
+                .push(Box::new(selection_menu) as Box<dyn View>);
+        }
+    }
+
+    pub(super) fn toggle_bookmark(&mut self, rq: &mut RenderQueue) {
+        if let Some(ref mut r) = self.info.reader {
+            if !r.bookmarks.insert(self.current_page) {
+                r.bookmarks.remove(&self.current_page);
+            }
+            self.marks_changed = true;
+        }
+        let w = self.rect.width() as i32 / 25;
+        let min = pt!(self.rect.max.x - w, self.rect.min.y);
+        let max = pt!(self.rect.max.x, self.rect.min.y + w);
+        rq.add(RenderData::new(self.id, rect![min, max], UpdateMode::Gui));
+    }
+
+    pub(super) fn text_excerpt(&self, sel: [TextLocation; 2]) -> Option<String> {
+        let [start, end] = sel;
+        let parts = self
+            .text
+            .values()
+            .flatten()
+            .filter(|bnd| bnd.location >= start && bnd.location <= end)
+            .collect::<Vec<_>>();
+
+        if parts.is_empty() {
+            return None;
+        }
+
+        let mut text = String::new();
+        let mut end_offset = 0;
+
+        for p in &parts {
+            let (is_dyn, offset) = if let TextLocation::Dynamic(offset) = p.location {
+                (true, offset)
+            } else {
+                (false, 1)
+            };
+            if text.ends_with('\u{00AD}') {
+                text.pop();
+            } else if !text.ends_with('-') && !text.is_empty() && offset > end_offset {
+                text.push(' ');
+            }
+            text += &p.text;
+            if is_dyn {
+                end_offset = offset + p.text.len();
+            }
+        }
+
+        Some(text)
+    }
+
+    pub(super) fn selected_text(&self) -> Option<String> {
+        self.selection
+            .as_ref()
+            .and_then(|sel| self.text_excerpt([sel.start, sel.end]))
+    }
+
+    pub(super) fn text_rect(&self, sel: [TextLocation; 2]) -> Option<Rectangle> {
+        let [start, end] = sel;
+        let mut result: Option<Rectangle> = None;
+
+        for chunk in &self.chunks {
+            if let Some(words) = self.text.get(&chunk.location) {
+                for word in words {
+                    if word.location >= start && word.location <= end {
+                        let rect =
+                            (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+                        if let Some(ref mut r) = result {
+                            r.absorb(&rect);
+                        } else {
+                            result = Some(rect);
+                        }
+                    }
+                }
+            }
+        }
+
+        result
+    }
+
+    pub(super) fn selection_rect(&self) -> Option<Rectangle> {
+        self.selection
+            .as_ref()
+            .and_then(|sel| self.text_rect([sel.start, sel.end]))
+    }
+
+    pub(super) fn find_annotation_ref(&mut self, sel: [TextLocation; 2]) -> Option<&Annotation> {
+        self.info.reader.as_ref().and_then(|r| {
+            r.annotations
+                .iter()
+                .find(|a| a.selection[0] == sel[0] && a.selection[1] == sel[1])
+        })
+    }
+
+    pub(super) fn find_annotation_mut(
+        &mut self,
+        sel: [TextLocation; 2],
+    ) -> Option<&mut Annotation> {
+        self.info.reader.as_mut().and_then(|r| {
+            r.annotations
+                .iter_mut()
+                .find(|a| a.selection[0] == sel[0] && a.selection[1] == sel[1])
+        })
+    }
+}
