@@ -7,7 +7,7 @@ use crate::framebuffer::UpdateMode;
 use crate::geom::{Point, Rectangle};
 use crate::settings::{ButtonScheme, RotationLock};
 use crate::wifi::WifiMode;
-use chrono::Local;
+use chrono::{Datelike, Local, NaiveDateTime};
 use std::sync::mpsc;
 
 pub fn shift(view: &mut dyn View, delta: Point) {
@@ -88,8 +88,8 @@ fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
     let mut rotate = vec![
         choice("Auto", None),
         choice("Portrait", Some(RotationLock::Portrait)),
-        choice("Landscape", Some(RotationLock::Landscape)),
-        choice("Ignore", Some(RotationLock::Current)),
+        choice("Paysage", Some(RotationLock::Landscape)),
+        choice("Ignorer", Some(RotationLock::Current)),
         EntryKind::Separator,
     ];
     rotate.extend(angles);
@@ -101,12 +101,12 @@ fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
         .collect();
     let mut entries = vec![
         EntryKind::SubMenu("Rotation".to_string(), rotate),
-        EntryKind::SubMenu("Button Scheme".to_string(), schemes),
+        EntryKind::SubMenu("Sens des boutons".to_string(), schemes),
     ];
 
     let mut system = vec![
-        EntryKind::Command("About".to_string(), EntryId::About),
-        EntryKind::Command("System Info".to_string(), EntryId::SystemInfo),
+        EntryKind::Command("À propos".to_string(), EntryId::About),
+        EntryKind::Command("Informations système".to_string(), EntryId::SystemInfo),
     ];
     if let Some(ssh) = context.ssh.as_ref() {
         system.push(EntryKind::SubMenu(
@@ -116,26 +116,26 @@ fn main_menu_entries(device: &Device, context: &Context) -> Vec<EntryKind> {
     }
     system.extend([
         EntryKind::Command(
-            "Touch Events".to_string(),
+            "Événements tactiles".to_string(),
             EntryId::Launch(AppCmd::TouchEvents),
         ),
         EntryKind::Command(
-            "Rotation Values".to_string(),
+            "Valeurs de rotation".to_string(),
             EntryId::Launch(AppCmd::RotationValues),
         ),
     ]);
 
     let quit = vec![
-        EntryKind::Command("Restart".to_string(), EntryId::Restart),
-        EntryKind::Command("Reboot".to_string(), EntryId::Reboot),
-        EntryKind::Command("Quit".to_string(), EntryId::Quit),
+        EntryKind::Command("Relancer".to_string(), EntryId::Restart),
+        EntryKind::Command("Redémarrer".to_string(), EntryId::Reboot),
+        EntryKind::Command("Quitter".to_string(), EntryId::Quit),
     ];
 
     entries.extend([
         EntryKind::Separator,
-        EntryKind::Command("USB Connect".to_string(), EntryId::ConnectUsb),
-        EntryKind::SubMenu("System".to_string(), system),
-        EntryKind::SubMenu("Quit".to_string(), quit),
+        EntryKind::Command("Lecteur USB".to_string(), EntryId::ConnectUsb),
+        EntryKind::SubMenu("Système".to_string(), system),
+        EntryKind::SubMenu("Quitter".to_string(), quit),
     ]);
     entries
 }
@@ -286,6 +286,37 @@ pub fn toggle_wifi_menu(
     }
 }
 
+/// The date with French day and month names, which chrono only writes in English.
+fn french_date(date: NaiveDateTime, format: &str) -> String {
+    const DAYS: [&str; 7] = [
+        "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+    ];
+    const MONTHS: [&str; 12] = [
+        "janvier",
+        "février",
+        "mars",
+        "avril",
+        "mai",
+        "juin",
+        "juillet",
+        "août",
+        "septembre",
+        "octobre",
+        "novembre",
+        "décembre",
+    ];
+    // Plato's default, saved in every Settings.toml, has the English order.
+    let format = if format == "%A, %B %-d, %Y" {
+        "%A %-d %B %Y"
+    } else {
+        format
+    };
+    let format = format
+        .replace("%A", DAYS[date.weekday().num_days_from_monday() as usize])
+        .replace("%B", MONTHS[date.month0() as usize]);
+    date.format(&format).to_string()
+}
+
 pub fn toggle_clock_menu(
     view: &mut dyn View,
     rect: Rectangle,
@@ -303,9 +334,7 @@ pub fn toggle_clock_menu(
         if let Some(false) = enable {
             return;
         }
-        let text = Local::now()
-            .format(&context.settings.date_format)
-            .to_string();
+        let text = french_date(Local::now().naive_local(), &context.settings.date_format);
         let entries = vec![EntryKind::Message(text, None)];
         let clock_menu = Menu::new(
             rect,
@@ -497,10 +526,22 @@ mod tests {
             .join(", ")
     }
 
+    #[test]
+    fn the_date_is_written_in_french() {
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 8, 2)
+            .unwrap()
+            .and_hms_opt(9, 5, 0)
+            .unwrap();
+        for format in ["%A, %B %-d, %Y", "%A %-d %B %Y"] {
+            assert_eq!(french_date(date, format), "dimanche 2 août 2026");
+        }
+        assert_eq!(french_date(date, "%d/%m %H:%M"), "02/08 09:05");
+    }
+
     const ROTATE: &str = "0, 90, 180, 270";
-    const GYRO: &str = "Auto, Portrait, Landscape, Ignore, -";
-    const SYSTEM: &str = "About, System Info, Touch Events, Rotation Values";
-    const QUIT: &str = "Quit[Restart, Reboot, Quit]";
+    const GYRO: &str = "Auto, Portrait, Paysage, Ignorer, -";
+    const SYSTEM: &str = "À propos, Informations système, Événements tactiles, Valeurs de rotation";
+    const QUIT: &str = "Quitter[Relancer, Redémarrer, Quitter]";
 
     #[test]
     fn main_menu_with_ssh() {
@@ -511,8 +552,8 @@ mod tests {
         assert_eq!(
             menu,
             format!(
-                "Rotation[{GYRO}, {ROTATE}], Button Scheme[Natural, Inverted], -, USB Connect, \
-             System[About, System Info, SSH[…, Activer], Touch Events, Rotation Values], {QUIT}"
+                "Rotation[{GYRO}, {ROTATE}], Sens des boutons[Naturel, Inversé], -, Lecteur USB, \
+             Système[À propos, Informations système, SSH[…, Activer], Événements tactiles, Valeurs de rotation], {QUIT}"
             )
         );
     }
@@ -525,8 +566,8 @@ mod tests {
         assert_eq!(
             menu,
             format!(
-                "Rotation[{GYRO}, {ROTATE}], Button Scheme[Natural, Inverted], -, USB Connect, \
-             System[{SYSTEM}], {QUIT}"
+                "Rotation[{GYRO}, {ROTATE}], Sens des boutons[Naturel, Inversé], -, Lecteur USB, \
+             Système[{SYSTEM}], {QUIT}"
             )
         );
     }

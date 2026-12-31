@@ -762,7 +762,7 @@ impl EntryKind {
             | EntryKind::CheckBox(ref s, ..)
             | EntryKind::RadioButton(ref s, ..)
             | EntryKind::SubMenu(ref s, ..) => s,
-            EntryKind::More(..) => "More",
+            EntryKind::More(..) => "Plus",
             _ => "",
         }
     }

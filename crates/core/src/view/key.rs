@@ -134,21 +134,21 @@ impl KeyKind {
                 if ratio < 2.0 {
                     KeyLabel::Icon("shift")
                 } else {
-                    KeyLabel::Text("SHIFT")
+                    KeyLabel::Text("MAJ")
                 }
             }
             KeyKind::Return => {
                 if ratio < 2.0 {
                     KeyLabel::Icon("return")
                 } else {
-                    KeyLabel::Text("RETURN")
+                    KeyLabel::Text("ENTRÉE")
                 }
             }
             KeyKind::Combine => {
                 if ratio <= 1.0 {
                     KeyLabel::Icon("combine")
                 } else {
-                    KeyLabel::Text("CMB")
+                    KeyLabel::Text("COMP")
                 }
             }
             KeyKind::Alternate => {

@@ -13,7 +13,7 @@ use crate::unit::scale_by_dpi;
 use std::thread;
 
 const LABEL_VALIDATE: &str = "OK";
-const LABEL_CANCEL: &str = "Cancel";
+const LABEL_CANCEL: &str = "Annuler";
 
 struct Layout {
     rect: Rectangle,

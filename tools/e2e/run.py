@@ -35,8 +35,7 @@ SECOND_BOOK = "The Orchard"  # BookOrbit's other one, one chapter
 ROW_Y, ROW_H = 290, 170       # first shelf row, row height
 STATUS_LINE = (370, 1620)     # bottom bar: opens the library menu
 SYNC_ENTRY = (340, 1515)      # "Synchroniser" in that menu
-MARK_AS_DY = 280              # "Mark As" below a long-pressed row; its "New" entry is to the right
-NEW_X = 830
+MARK_UNREAD_DY = 385          # "Marquer comme non lu" below a long-pressed row, for a book in progress
 # On the reading view.
 PAGE_CENTER = (632, 840)      # shows the bars
 SYNC_LINE = (632, 1505)       # above the bottom bar
@@ -323,18 +322,15 @@ def first_sync():
 
 
 def mark_new(title):
-    """Long press on the book, then Mark As → New; returns once Readeck's progress is back to 0."""
+    """Long press on the book, then "Marquer comme non lu"; returns once Readeck's progress is back to 0."""
     bid = bookmark(title)["id"]
     before = last_sync()
     y = row_y(title)
     emu("hold", 500, y)
     pause()
     shot("book-menu")
-    emu("tap", 450, y + MARK_AS_DY)
-    pause()
-    shot("mark-as")
-    emu("tap", NEW_X, y + MARK_AS_DY)
-    wait(lambda: last_sync() not in (None, before), "the sync after Mark As")
+    emu("tap", 450, y + MARK_UNREAD_DY)
+    wait(lambda: last_sync() not in (None, before), "the sync after the mark")
     wait(lambda: readeck().get(bid)["read_progress"] == 0, "Readeck's read_progress back to 0")
 
 

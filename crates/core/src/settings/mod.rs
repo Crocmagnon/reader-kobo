@@ -52,7 +52,10 @@ pub enum ButtonScheme {
 
 impl fmt::Display for ButtonScheme {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        Debug::fmt(self, f)
+        f.write_str(match self {
+            ButtonScheme::Natural => "Naturel",
+            ButtonScheme::Inverted => "Inversé",
+        })
     }
 }
 
@@ -511,7 +514,7 @@ impl Default for Settings {
             auto_suspend: 30.0,
             auto_power_off: 3.0,
             time_format: "%H:%M".to_string(),
-            date_format: "%A, %B %-d, %Y".to_string(),
+            date_format: "%A %-d %B %Y".to_string(),
             intermissions: Intermissions {
                 suspend: PathBuf::from(COVER_SPECIAL_PATH),
                 power_off: PathBuf::from(LOGO_SPECIAL_PATH),
