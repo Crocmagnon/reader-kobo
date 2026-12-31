@@ -47,6 +47,25 @@ impl Waiting {
         rect![center - pt!(unit / 2), center + pt!(unit / 2)]
     }
 
+    fn draw_clock(&self, fb: &mut dyn Framebuffer) {
+        let clock = self.clock();
+        fb.draw_rectangle(&clock, WHITE);
+        let center = clock.center();
+        let radius = clock.width() as i32 / 2;
+        let stroke = (radius / 6).max(1);
+        fb.draw_disk(center, radius, BLACK);
+        fb.draw_disk(center, radius - stroke, WHITE);
+        let angle = TAU * f32::from(self.position) / f32::from(POSITIONS);
+        let length = (radius - 2 * stroke) as f32;
+        let tip = center
+            + pt!(
+                (length * angle.sin()) as i32,
+                (-length * angle.cos()) as i32
+            );
+        let width = (stroke as f32 / 2.0).max(1.0);
+        fb.draw_segment(center, tip, width, width, BLACK);
+    }
+
     pub fn cancel_button(&self) -> Rectangle {
         let unit = self.unit();
         let center = self.rect.center() + pt!(0, 3 * unit / 2);
@@ -87,24 +106,14 @@ impl View for Waiting {
         }
     }
 
-    fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
-        fb.draw_rectangle(&self.rect, WHITE);
+    fn render(&self, fb: &mut dyn Framebuffer, rect: Rectangle, fonts: &mut Fonts) {
+        if rect == self.clock() {
+            self.draw_clock(fb);
+            return;
+        }
 
-        let clock = self.clock();
-        let center = clock.center();
-        let radius = clock.width() as i32 / 2;
-        let stroke = (radius / 6).max(1);
-        fb.draw_disk(center, radius, BLACK);
-        fb.draw_disk(center, radius - stroke, WHITE);
-        let angle = TAU * f32::from(self.position) / f32::from(POSITIONS);
-        let length = (radius - 2 * stroke) as f32;
-        let tip = center
-            + pt!(
-                (length * angle.sin()) as i32,
-                (-length * angle.cos()) as i32
-            );
-        let width = (stroke as f32 / 2.0).max(1.0);
-        fb.draw_segment(center, tip, width, width, BLACK);
+        fb.draw_rectangle(&self.rect, WHITE);
+        self.draw_clock(fb);
 
         let button = self.cancel_button();
         fb.draw_rounded_rectangle_with_border(
@@ -126,7 +135,12 @@ impl View for Waiting {
     }
 
     fn render_rect(&self, rect: &Rectangle) -> Rectangle {
-        rect.intersection(&self.rect).unwrap_or(self.rect)
+        // All that `render` paints: the views above are painted again there.
+        if *rect == self.clock() {
+            *rect
+        } else {
+            self.rect
+        }
     }
 
     fn rect(&self) -> &Rectangle {
@@ -147,5 +161,37 @@ impl View for Waiting {
 
     fn id(&self) -> Id {
         self.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::framebuffer::Pixmap;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::intermission::tests::context;
+
+    #[test]
+    fn a_turn_of_the_clock_leaves_the_views_above_alone() {
+        let dir = TempDir::new("waiting-turn");
+        let mut context = context(&dir);
+        let mut view = Waiting::new(rect![0, 0, 600, 800]);
+        let mut fb = Pixmap::new(600, 800, 1);
+        fb.draw_rectangle(view.rect(), BLACK);
+        let mut rq = RenderQueue::new();
+        view.turn(&mut rq);
+        let clock = view.clock();
+
+        view.render(&mut fb, clock, &mut context.fonts);
+        assert_eq!(view.render_rect(&clock), clock);
+        assert_eq!(fb.get_pixel(clock.min.x as u32, clock.min.y as u32), WHITE);
+        assert_eq!(
+            fb.get_pixel(clock.min.x as u32 - 1, clock.min.y as u32),
+            BLACK
+        );
+        assert_eq!(fb.get_pixel(5, 5), BLACK);
+
+        // Uncovered in part, it is painted whole, and says so.
+        assert_eq!(view.render_rect(&rect![0, 0, 10, 10]), *view.rect());
     }
 }
