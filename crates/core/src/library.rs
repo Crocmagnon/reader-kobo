@@ -234,6 +234,8 @@ impl Library {
         }
         if self.sort_method != SortMethod::Rank {
             sort(&mut files, self.sort_method, self.reverse_order);
+        } else if self.reverse_order {
+            files.reverse();
         }
         (files, dirs)
     }

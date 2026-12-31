@@ -20,7 +20,7 @@ use crate::geom::{halves, CycleDir, DiagDir, Dir, Rectangle};
 use crate::gesture::GestureEvent;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
 use crate::library::Library;
-use crate::metadata::{sort, BookQuery, Info, Metadata, SimpleStatus, SortMethod};
+use crate::metadata::{BookQuery, Info, Metadata, SimpleStatus, SortMethod};
 use crate::reader_hub::ui as reader_hub;
 use crate::settings::FirstColumn;
 use crate::settings::LibraryView;
@@ -1385,11 +1385,8 @@ impl Home {
 
     fn sort(&mut self, update: bool, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
         context.library.sort(self.sort_method, self.reverse_order);
-        sort(
-            &mut self.visible_books,
-            self.sort_method,
-            self.reverse_order,
-        );
+        // Listed again, not sorted in place: the server's order can't be got back by comparing.
+        self.refresh_visibles(false, false, hub, rq, context);
 
         if update {
             self.update_shelf(false, hub, rq, context);
