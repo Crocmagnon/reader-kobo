@@ -2232,7 +2232,7 @@ fn a_reply_arriving_while_a_book_opens_is_not_overwritten_by_its_old_position() 
         then(move |_| armed.set(true)),
         open_listed(),
         until("the question about the position received", |seen| {
-            locate_by_id(seen.view, ViewId::PositionDialog).is_some()
+            seen.question().is_some()
         }),
     ]);
     steps.extend(close_and_sync(&hub));
