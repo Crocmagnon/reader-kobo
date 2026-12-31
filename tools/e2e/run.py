@@ -1299,6 +1299,28 @@ def question_after_waking():
     close_book()
 
 
+def question_on_opening():
+    """Read on elsewhere while this one sleeps on home: opening the book syncs and asks."""
+    open_at_start(KEEPER)
+    forward()
+    close_book()
+    # The sleep's sync fails: the one that closing did is not taken for recent.
+    stop_hub()
+    press_power()
+    wait_sleep("suspending", 30)
+    start_hub()
+    move_elsewhere(KEEPER, 0.9)
+    assert wake_up()["view"] == "home"
+    pause()
+    before = last_sync()
+    open_book(KEEPER)
+    here = state()["page"]
+    q = question()
+    assert last_sync() != before and state()["page"] == here, state()
+    answer(q["stay"])
+    close_book()
+
+
 def sleep_under_the_dictionary():
     rev = keeper_turned()
     word_menu("word", DEFINE_ENTRY)
@@ -1567,7 +1589,7 @@ SCENARIOS = [ssh_from_menu, first_sync, read_then_close, finish_archives, mark_n
              pages_turned_during_a_download,
              sleep_and_wake_from_home, sleep_during_a_full_sync, sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
              sleep_sends_the_page, sleep_syncs_once_connected, sleep_gives_up, sleep_with_a_frozen_hub,
-             wake_during_the_sleep_sync, question_on_wake, question_after_waking,
+             wake_during_the_sleep_sync, question_on_wake, question_after_waking, question_on_opening,
              sleep_under_the_dictionary, sleep_cover_fills, notifications_take_turns,
              notification_over_the_toc, layout_for_every_book]
 

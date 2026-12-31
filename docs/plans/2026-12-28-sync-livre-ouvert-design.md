@@ -67,7 +67,7 @@ Le menu principal du lecteur commence par « Synchroniser » quand le livre ouve
 
 ### Quand la question apparaît
 
-- Après une synchro manuelle, de veille ou de réveil seulement. Les synchros automatiques qui peuvent déjà tourner pendant la lecture (« Ajouter à Readeck », retour du réseau après une pause) restent muettes. *(Choix de conception : ne pas interrompre une lecture que personne n'a interrompue.)*
+- Après une synchro manuelle, de veille ou de réveil seulement. Les synchros automatiques qui peuvent déjà tourner pendant la lecture (« Ajouter à Readeck », retour du réseau après une pause) restent muettes. *(Choix de conception : ne pas interrompre une lecture que personne n'a interrompue.)* Depuis le 2026-12-31, un livre ouvert pendant l'une d'elles, ou pour lequel une synchro est lancée à l'ouverture, reçoit la question (voir « À l'ouverture d'un livre »).
 - Dès la réponse du serveur, sans attendre les téléchargements.
 - Si elle arrive sous l'écran de veille, ou pendant qu'autre chose est affiché par-dessus le livre (dictionnaire…), elle attend que le livre soit de nouveau à l'écran. Rien ne se dessine sur l'écran de veille.
 - Pas de question si la position reçue tombe sur la page affichée : elle est adoptée en silence.
@@ -99,6 +99,10 @@ Avec un livre reader-hub ouvert, un réveil lance la même passe que la mise en 
 - Nouvelle veille pendant cette synchro : elle suit les règles de la mise en veille, avec ses 20 s.
 
 Contrepartie acceptée par Gabriel : le Wi-Fi s'allume à chaque réveil, et la question peut arriver alors que la lecture a repris. En mode « Autorisé », la radio reste allumée après la synchro jusqu'à `wifi-idle-off` minutes sans usage (3 par défaut), ou jusqu'à la veille suivante.
+
+## À l'ouverture d'un livre
+
+Ajouté le 2026-12-31 (`docs/decisions/2026-12-31-position-a-l-ouverture.md`). Ouvrir un livre reader-hub lance la même passe qu'au réveil, avec les mêmes limites, sans retarder l'ouverture ; aucune requête si la dernière synchro, réussie, date d'une minute ou moins. Une synchro en cours sert, même automatique et pendant ses téléchargements : la question s'affiche dès que la position est connue.
 
 ## Pourquoi 20 s
 
