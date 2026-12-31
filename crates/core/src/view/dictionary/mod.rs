@@ -1,9 +1,12 @@
 mod bottom_bar;
+mod waiting;
 
 use self::bottom_bar::BottomBar;
+use self::waiting::Waiting;
 use crate::color::BLACK;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
+use crate::dictionary::Dictionary as Source;
 use crate::document::html::HtmlDocument;
 use crate::document::{Document, Location};
 use crate::font::Fonts;
@@ -30,9 +33,24 @@ use crate::view::{BIG_BAR_HEIGHT, SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
 use lazy_static::lazy_static;
 use regex::Regex;
 use std::borrow::Cow;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::thread;
+use std::time::Duration;
 
 const VIEWER_STYLESHEET: &str = "css/dictionary.css";
 const USER_STYLESHEET: &str = "css/dictionary-user.css";
+// A search done within this delay is drawn at once, without a flash of the waiting screen.
+const PATIENCE: Duration = Duration::from_millis(300);
+const ANIMATION_STEP: Duration = Duration::from_millis(600);
+
+// A search taking place in its own thread. Dropping it gives up on it.
+struct Search {
+    content: Receiver<String>,
+    wanted: Arc<()>,
+    // The definitions the waiting screen stands for.
+    previous: Option<Box<dyn View>>,
+}
 
 pub struct Dictionary {
     id: Id,
@@ -46,6 +64,8 @@ pub struct Dictionary {
     target: Option<String>,
     focus: Option<ViewId>,
     is_stand_alone: bool,
+    search: Option<Search>,
+    has_content: bool,
 }
 
 // A book's language comes from its metadata as written by its publisher: `fr-FR`, `en-us`, but
@@ -89,30 +109,56 @@ lazy_static! {
     static ref DETECT_HTML: Regex = Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").unwrap();
 }
 
-fn query_to_content(
-    query: &str,
-    language: &String,
-    fuzzy: bool,
-    target: Option<&String>,
-    context: &mut Context,
-) -> String {
+struct Request {
+    query: String,
+    language: String,
+    target: Option<String>,
+    dictionaries: Vec<(String, Arc<Mutex<Source>>)>,
+    none_present: bool,
+}
+
+impl Request {
+    fn new(query: &str, language: &str, target: Option<&String>, context: &Context) -> Request {
+        let languages = &context.settings.dictionary.languages;
+        let dictionaries = context
+            .dictionaries
+            .iter()
+            .filter(|(name, _)| match target {
+                Some(target) => target == *name,
+                None => {
+                    language.is_empty()
+                        || !languages.contains_key(*name)
+                        || language_matches(language, &languages[*name])
+                }
+            })
+            .map(|(name, dict)| (name.clone(), Arc::clone(dict)))
+            .collect();
+        Request {
+            query: query.to_string(),
+            language: language.to_string(),
+            target: target.cloned(),
+            dictionaries,
+            none_present: context.dictionaries.is_empty(),
+        }
+    }
+}
+
+fn query_to_content(request: &Request, fuzzy: bool, wanted: &Weak<()>) -> String {
+    let Request {
+        query,
+        language,
+        target,
+        dictionaries,
+        none_present,
+    } = request;
     let mut content = String::new();
-    let mut searched = 0;
 
-    for (name, dict) in context.dictionaries.iter_mut() {
-        if target.is_some() && target != Some(name) {
-            continue;
+    for (name, dict) in dictionaries {
+        if wanted.strong_count() == 0 {
+            return content;
         }
 
-        if target.is_none()
-            && !language.is_empty()
-            && context.settings.dictionary.languages.contains_key(name)
-            && !language_matches(language, &context.settings.dictionary.languages[name])
-        {
-            continue;
-        }
-
-        searched += 1;
+        let mut dict = dict.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(results) = dict
             .lookup(query, fuzzy)
             .map_err(|e| eprintln!("Can't search dictionary: {:#}.", e))
@@ -144,17 +190,17 @@ fn query_to_content(
         }
     }
 
-    if searched == 0 && !fuzzy && !context.dictionaries.is_empty() {
+    if dictionaries.is_empty() && !fuzzy && !none_present {
         eprintln!("Dictionary: none tied to the language {:?}.", language);
     }
 
     if content.is_empty() {
-        if context.dictionaries.is_empty() {
+        if *none_present {
             content.push_str("<p class=\"info\">No dictionaries present.</p>");
         } else {
             // if non fuzzy lookup fails let's give fuzzy a shot
             if !fuzzy && !query.contains(" ") {
-                content = query_to_content(query, language, true, target, context);
+                content = query_to_content(request, true, wanted);
             } else {
                 content.push_str("<p class=\"info\">No definitions found.</p>");
             }
@@ -314,6 +360,8 @@ impl Dictionary {
             target,
             focus: None,
             is_stand_alone,
+            search: None,
+            has_content: false,
         }
     }
 
@@ -594,6 +642,10 @@ impl Dictionary {
     }
 
     fn go_to_neighbor(&mut self, dir: CycleDir, hub: &Hub, rq: &mut RenderQueue) {
+        if self.search.is_some() {
+            return;
+        }
+
         let location = match dir {
             CycleDir::Previous => Location::Previous(self.location),
             CycleDir::Next => Location::Next(self.location),
@@ -635,21 +687,118 @@ impl Dictionary {
         }
     }
 
-    fn define(&mut self, text: Option<&str>, rq: &mut RenderQueue, context: &mut Context) {
+    fn define(
+        &mut self,
+        text: Option<&str>,
+        hub: &Hub,
+        rq: &mut RenderQueue,
+        context: &mut Context,
+    ) {
         if let Some(query) = text {
             self.query = query.to_string();
             if let Some(search_bar) = self.children[2].downcast_mut::<SearchBar>() {
                 search_bar.set_text(query, rq, context);
             }
         }
-        let content = query_to_content(
-            &self.query,
-            &self.language,
-            self.fuzzy,
-            self.target.as_ref(),
-            context,
-        );
-        self.doc.update(&content);
+
+        let previous = self.search.take().and_then(|search| search.previous);
+        let request = Request::new(&self.query, &self.language, self.target.as_ref(), context);
+        let fuzzy = self.fuzzy;
+        let wanted = Arc::new(());
+        let still_wanted = Arc::downgrade(&wanted);
+        let (sender, content) = mpsc::channel();
+        let hub2 = hub.clone();
+        thread::spawn(move || {
+            let content = query_to_content(&request, fuzzy, &still_wanted);
+            if sender.send(content).is_ok() {
+                hub2.send(Event::DictionaryTick).ok();
+            }
+        });
+        let search = Search {
+            content,
+            wanted,
+            previous,
+        };
+
+        match search.content.recv_timeout(PATIENCE) {
+            Ok(content) => {
+                self.restore(search.previous, rq);
+                self.show(&content, rq);
+            }
+            Err(RecvTimeoutError::Disconnected) => self.restore(search.previous, rq),
+            Err(RecvTimeoutError::Timeout) => self.wait(search, hub, rq),
+        }
+    }
+
+    fn wait(&mut self, mut search: Search, hub: &Hub, rq: &mut RenderQueue) {
+        if search.previous.is_none() {
+            let waiting = Waiting::new(*self.children[4].rect());
+            rq.add(RenderData::new(
+                waiting.id(),
+                *waiting.rect(),
+                UpdateMode::Gui,
+            ));
+            search.previous = Some(std::mem::replace(&mut self.children[4], Box::new(waiting)));
+        }
+
+        let wanted = Arc::downgrade(&search.wanted);
+        let hub = hub.clone();
+        thread::spawn(move || loop {
+            thread::sleep(ANIMATION_STEP);
+            if wanted.strong_count() == 0 || hub.send(Event::DictionaryTick).is_err() {
+                break;
+            }
+        });
+        self.search = Some(search);
+    }
+
+    // Puts the definitions back where the waiting screen is.
+    fn restore(&mut self, previous: Option<Box<dyn View>>, rq: &mut RenderQueue) {
+        if let Some(mut previous) = previous {
+            *previous.rect_mut() = *self.children[4].rect();
+            rq.add(RenderData::new(
+                previous.id(),
+                *previous.rect(),
+                UpdateMode::Gui,
+            ));
+            self.children[4] = previous;
+        }
+    }
+
+    fn tick(&mut self, rq: &mut RenderQueue) {
+        let Some(search) = self.search.as_ref() else {
+            return;
+        };
+        match search.content.try_recv() {
+            Err(TryRecvError::Empty) => {
+                if let Some(waiting) = self.children[4].downcast_mut::<Waiting>() {
+                    waiting.turn(rq);
+                }
+            }
+            result => {
+                let previous = self.search.take().and_then(|search| search.previous);
+                self.restore(previous, rq);
+                if let Ok(content) = result {
+                    self.show(&content, rq);
+                }
+            }
+        }
+    }
+
+    // Gives the hand back: to the definitions shown before, or else to the book.
+    fn cancel(&mut self, hub: &Hub, rq: &mut RenderQueue) {
+        let Some(search) = self.search.take() else {
+            return;
+        };
+        self.restore(search.previous, rq);
+        if !self.has_content && !self.is_stand_alone {
+            hub.send(Event::Back).ok();
+        }
+    }
+
+    fn show(&mut self, content: &str, rq: &mut RenderQueue) {
+        self.has_content = true;
+        self.doc.update(content);
         if let Some(image) = self.children[4].downcast_mut::<Image>() {
             if let Some((pixmap, loc)) =
                 self.doc
@@ -671,6 +820,10 @@ impl Dictionary {
     }
 
     fn underlying_word(&mut self, pt: Point) -> Option<String> {
+        if self.search.is_some() {
+            return None;
+        }
+
         let dpi = CURRENT_DEVICE.dpi;
         let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
         let thickness = scale_by_dpi(THICKNESS_MEDIUM, dpi) as i32;
@@ -706,7 +859,7 @@ impl Dictionary {
             for link in links {
                 let rect = link.rect.to_rect() + offset;
                 if rect.includes(pt) && link.text.starts_with('?') {
-                    self.define(Some(&link.text[1..]), rq, context);
+                    self.define(Some(&link.text[1..]), hub, rq, context);
                     return;
                 }
             }
@@ -731,14 +884,22 @@ impl View for Dictionary {
         context: &mut Context,
     ) -> bool {
         match *evt {
+            Event::DictionaryTick => {
+                self.tick(rq);
+                true
+            }
+            Event::Cancel => {
+                self.cancel(hub, rq);
+                true
+            }
             Event::Define(ref query) => {
-                self.define(Some(query), rq, context);
+                self.define(Some(query), hub, rq, context);
                 true
             }
             Event::Submit(ViewId::DictionarySearchInput, ref text) => {
                 if !text.is_empty() {
                     self.toggle_keyboard(false, None, hub, rq, context);
-                    self.define(Some(text), rq, context);
+                    self.define(Some(text), hub, rq, context);
                 }
                 true
             }
@@ -773,7 +934,7 @@ impl View for Dictionary {
             Event::Gesture(GestureEvent::HoldFingerLong(pt, _)) => {
                 if let Some(text) = self.underlying_word(pt) {
                     let query = trim_non_alphanumeric(&text);
-                    self.define(Some(&query), rq, context);
+                    self.define(Some(&query), hub, rq, context);
                 }
                 true
             }
@@ -785,7 +946,7 @@ impl View for Dictionary {
                         bottom_bar.update_name(name, rq);
                     }
                     if !self.query.is_empty() {
-                        self.define(None, rq, context);
+                        self.define(None, hub, rq, context);
                     }
                 }
                 true
@@ -793,7 +954,7 @@ impl View for Dictionary {
             Event::Select(EntryId::ToggleFuzzy) => {
                 self.fuzzy = !self.fuzzy;
                 if !self.query.is_empty() {
-                    self.define(None, rq, context);
+                    self.define(None, hub, rq, context);
                 }
                 true
             }
@@ -825,7 +986,7 @@ impl View for Dictionary {
                         .languages
                         .insert(name.clone(), re.split(text).map(String::from).collect());
                     if self.target.is_none() && !self.query.is_empty() {
-                        self.define(None, rq, context);
+                        self.define(None, hub, rq, context);
                     }
                 }
                 true
@@ -1059,9 +1220,19 @@ impl View for Dictionary {
 
 #[cfg(test)]
 mod tests {
-    use super::{close_void_elements, language_matches};
+    use super::waiting::Waiting;
+    use super::{close_void_elements, language_matches, Dictionary, Source};
+    use crate::context::Context;
+    use crate::dictionary::load_dictionary_from_file;
     use crate::document::html::HtmlDocument;
     use crate::document::{Document, Location};
+    use crate::geom::Rectangle;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::intermission::tests::context;
+    use crate::view::{Event, Hub, RenderQueue, View};
+    use std::collections::VecDeque;
+    use std::sync::{mpsc, Arc, Mutex};
+    use std::time::Duration;
 
     const WIKDICT_BODY: &str = "<div>/<font color=\"gray\">dɹæb</font>/<br>\n<div><font class=\"grammar\" color=\"green\">adjective</font></div><ol><li>brownish yellow<ol><li><div>beigeâtre</div></li></ol></li></ol></div>";
 
@@ -1129,5 +1300,87 @@ mod tests {
         assert!(!language_matches("fry", &langs(&["fr"])));
         assert!(!language_matches("frm", &langs(&["fr"])));
         assert!(!language_matches("", &langs(&["fr"])));
+    }
+
+    fn screen() -> Rectangle {
+        rect![0, 0, 600, 800]
+    }
+
+    // A dictionary of one word, and the view looking it up while something else holds it.
+    fn searching(
+        dir: &TempDir,
+        hub: &Hub,
+    ) -> (Context, Dictionary, Arc<Mutex<Source>>, RenderQueue) {
+        let index = dir.join("one.index");
+        let content = dir.join("one.dict");
+        std::fs::write(&index, "word\tA\tE\n").unwrap();
+        std::fs::write(&content, "A definition").unwrap();
+        let source = load_dictionary_from_file(&content, &index).unwrap();
+        let source = Arc::new(Mutex::new(source));
+        let mut context = context(dir);
+        context
+            .dictionaries
+            .insert("One".to_string(), Arc::clone(&source));
+        let mut rq = RenderQueue::new();
+        let mut view = Dictionary::new(screen(), "word", "", hub, &mut rq, &mut context);
+        view.doc.load_test_fonts();
+        (context, view, source, rq)
+    }
+
+    fn send(view: &mut Dictionary, event: Event, hub: &Hub, context: &mut Context) {
+        view.handle_event(
+            &event,
+            hub,
+            &mut VecDeque::new(),
+            &mut RenderQueue::new(),
+            context,
+        );
+    }
+
+    fn is_waiting(view: &Dictionary) -> bool {
+        view.children[4].is::<Waiting>()
+    }
+
+    #[test]
+    fn a_long_search_shows_the_waiting_screen_until_its_end() {
+        let dir = TempDir::new("dictionary-waiting");
+        let (hub, events) = mpsc::channel();
+        let (mut context, mut view, source, mut rq) = searching(&dir, &hub);
+        let held = source.lock().unwrap();
+
+        view.define(None, &hub, &mut rq, &mut context);
+        assert!(is_waiting(&view));
+        assert!(!view.has_content);
+
+        // The clock turns while the search goes on.
+        let timeout = Duration::from_secs(10);
+        while !matches!(events.recv_timeout(timeout).unwrap(), Event::DictionaryTick) {}
+        send(&mut view, Event::DictionaryTick, &hub, &mut context);
+        assert!(is_waiting(&view));
+
+        drop(held);
+        while is_waiting(&view) {
+            events.recv_timeout(timeout).unwrap();
+            send(&mut view, Event::DictionaryTick, &hub, &mut context);
+        }
+        assert!(view.has_content);
+        assert!(view.search.is_none());
+    }
+
+    #[test]
+    fn cancelling_a_search_gives_the_hand_back_at_once() {
+        let dir = TempDir::new("dictionary-cancel");
+        let (hub, events) = mpsc::channel();
+        let (mut context, mut view, source, mut rq) = searching(&dir, &hub);
+        let held = source.lock().unwrap();
+        view.define(None, &hub, &mut rq, &mut context);
+
+        // The search still waits for the dictionary.
+        send(&mut view, Event::Cancel, &hub, &mut context);
+        assert!(!is_waiting(&view));
+        assert!(!view.has_content);
+        // It was asked from the book, with nothing to show: back to it.
+        assert!(events.try_iter().any(|event| matches!(event, Event::Back)));
+        drop(held);
     }
 }

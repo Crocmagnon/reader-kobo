@@ -1,3 +1,4 @@
+import shutil
 import struct
 import sys
 import tempfile
@@ -57,6 +58,10 @@ def stardict_archive(path):
     return data
 
 
+def copy(index, output):
+    shutil.copyfile(index, output)
+
+
 class StardictTest(unittest.TestCase):
     def test_encodes_numbers_as_dictd_does(self):
         self.assertEqual([d.dictd_number(n) for n in (0, 1, 63, 64, 4096 + 2)],
@@ -73,7 +78,7 @@ class StardictTest(unittest.TestCase):
             (dictionaries / "WikDict fr-en").mkdir(parents=True)
             (dictionaries / "WikDict fr-en" / "old.ifo").write_text("old")
 
-            d.install(source, tmp / "a.zip", dictionaries)
+            d.install(source, tmp / "a.zip", dictionaries, sort=copy)
 
             target = dictionaries / "WikDict fr-en"
             self.assertEqual(sorted(p.name for p in target.iterdir()),
@@ -103,7 +108,7 @@ class InstallTest(unittest.TestCase):
                 z.writestr("reader.dict-fr.index", "chat\tA\tB\n")
                 z.writestr("reader.dict-fr.dict.dz", b"dz")
             source = d.Source("Wiktionnaire (fr)", "https://example.invalid/a.zip", "reader.dict-fr", ["fr"])
-            d.install(source, tmp / "a.zip", tmp)
+            d.install(source, tmp / "a.zip", tmp, sort=copy)
             self.assertEqual(sorted(p.name for p in (tmp / "Wiktionnaire (fr)").iterdir()),
                              ["Wiktionnaire (fr).dict.dz", "Wiktionnaire (fr).index"])
 

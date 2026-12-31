@@ -521,6 +521,8 @@ pub enum Event {
     PropagateSelect(EntryId),
     EditLanguages,
     Define(String),
+    /// A dictionary search has ended, or goes on and its waiting screen is due to move.
+    DictionaryTick,
     Submit(ViewId, String),
     Slider(SliderId, f32, FingerStatus),
     ToggleNear(ViewId, Rectangle),

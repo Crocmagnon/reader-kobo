@@ -37,7 +37,7 @@ pub static GZ_FHCRC: u8 = 0b0000_0010;
 /// of headwords and provides easy methods to search for a word given a certain
 /// offset and length. Users of a type which implements this trait don't need to care about compression
 /// of the dictionary.
-pub trait DictReader {
+pub trait DictReader: Send {
     /// Fetch the definition from the dictionary at offset and length.
     fn fetch_definition(&mut self, start_offset: u64, length: u64) -> Result<String, DictError>;
 }
@@ -61,7 +61,7 @@ impl<B: Read + Seek> DictReaderRaw<B> {
     }
 }
 
-impl<B: Read + Seek> DictReader for DictReaderRaw<B> {
+impl<B: Read + Seek + Send> DictReader for DictReaderRaw<B> {
     /// Fetch definition from dictionary.
     fn fetch_definition(&mut self, start_offset: u64, length: u64) -> Result<String, DictError> {
         if length > MAX_BYTES_FOR_BUFFER {
@@ -303,7 +303,7 @@ impl<B: Read + Seek> DictReaderDz<B> {
     }
 }
 
-impl<B: Read + Seek> DictReader for DictReaderDz<B> {
+impl<B: Read + Seek + Send> DictReader for DictReaderDz<B> {
     // Fetch definition from the dictionary.
     fn fetch_definition(&mut self, start_offset: u64, length: u64) -> Result<String, DictError> {
         if length > MAX_BYTES_FOR_BUFFER {
