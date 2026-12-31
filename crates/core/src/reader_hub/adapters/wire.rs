@@ -533,6 +533,7 @@ mod tests {
                 new_cycle_token: new_token.map(Into::into),
                 base_rev: 1,
                 prev_write_id: "".into(),
+                sent: false,
             }
         };
         let batch = Batch {
