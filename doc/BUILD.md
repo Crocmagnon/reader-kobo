@@ -92,7 +92,7 @@ The koxtoolchain `kobov4` (`arm-linux-gnueabihf-*`) and `patchelf` are tools of 
 
 ## Host development
 
-`mise.toml` holds the tools (Rust, prek, shellcheck) and the tasks; the commit hooks and the CI run the same tasks. Install [mise](https://mise.jdx.dev) and the system packages (`tools/check-system-deps.sh` names the missing ones), then:
+`mise.toml` holds the tools (Rust, prek, shellcheck, nextest) and the tasks; the commit hooks and the CI run the same tasks. Install [mise](https://mise.jdx.dev) and the system packages (`tools/check-system-deps.sh` names the missing ones), then:
 
 ```sh
 mise run setup
@@ -103,7 +103,7 @@ It checks the packages and installs the commit hooks, for every worktree of the 
 | Task | Does |
 |---|---|
 | `mise run lint` | `lint:shell`: shellcheck. `lint:format`: `rustfmt` with its default style (`cargo fmt --all` fixes it). `lint:rust`: Clippy, without its style and complexity groups. |
-| `mise run test` | `test:rust`: `cargo test --workspace`. `test:scripts`: the Python tests of `contrib/` and `tools/`. |
+| `mise run test` | `test:rust`: every Rust test with [nextest](https://nexte.st), each in its own process; `cargo test -p <crate> <filter>` works too. `test:scripts`: the Python tests of `contrib/` and `tools/`. |
 | `mise run emulator` | The emulator in a window. `tools/emu-start.sh` starts it headless; `tools/emu` drives it. |
 | `mise run e2e` | The [end-to-end scenarios](../tools/e2e/README.md). |
 | `mise run build` | The [Kobo build](#reproducible-kobo-build-reader-kobo). |

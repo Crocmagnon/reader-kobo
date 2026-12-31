@@ -3,7 +3,7 @@
 //! the sleep screen, a request that waits for the network, a low battery, a reboot from a book,
 //! what is saved while reading and the frontlight window. The reader behaves as a Libra Colour,
 //! which does not suspend while charging. The device and the working directory are those of the
-//! process: one test at a time.
+//! process: one test at a time in each process.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -454,7 +454,10 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
         ] {
             env::remove_var(name);
         }
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("main_loop");
+        // Named after the test: with nextest, each has its own process and they run side by side.
+        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+            .join("main_loop")
+            .join(thread::current().name().unwrap());
         fs::remove_dir_all(&path).ok();
         fs::create_dir_all(&path).unwrap();
         let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");

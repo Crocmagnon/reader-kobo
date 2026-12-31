@@ -6,6 +6,7 @@
 rust = { version = "1.99.1", profile = "minimal", components = "clippy,rustfmt", targets = "arm-unknown-linux-gnueabihf" }
 prek = "0.6.1"
 shellcheck = "0.11.0"
+cargo-nextest = "0.9.155"
 
 [tasks.setup]
 description = "Check the system packages and install the commit hooks"
@@ -33,7 +34,8 @@ description = "Rust and script tests"
 depends = ["test:rust", "test:scripts"]
 
 [tasks."test:rust"]
-run = "cargo test --workspace --locked --no-fail-fast"
+# Each test in its own process, side by side. It does not run doc tests: there are none.
+run = "cargo nextest run --workspace --locked --no-fail-fast"
 
 [tasks."test:scripts"]
 run = [
@@ -47,6 +49,9 @@ run = "./run-emulator.sh"
 
 [tasks.e2e]
 description = "End-to-end scenarios (tools/e2e/README.md); takes scenario names"
+# The emulator draws faster, for a longer first build; e2e.yml, which builds it beforehand, sets the
+# same value.
+env = { CARGO_PROFILE_DEV_OPT_LEVEL = "1" }
 run = "python3 -u tools/e2e/run.py"
 
 [tasks.build]

@@ -17,7 +17,7 @@ Needs what the emulator needs ([doc/BUILD.md](../../doc/BUILD.md#host-developmen
 `~/Projects/github.com/Crocmagnon/reader-hub`; its stacks run its code as it is in that clone, which
 must know `STACK_RUN`.
 
-The full suite takes about 2 min 35 with the emulator already built (over 10 min with a single worker). `run.py` builds the emulator, then
+The full suite takes about 2 min with the emulator already built (over 10 min with a single worker). `run.py` builds the emulator, then
 starts 7 workers (fewer for fewer than 7 scenarios; about 6 GB of memory), each with:
 
 - its directory `target/e2e/<n>/`, emptied at start, where its emulator runs: `Settings.toml` (only
