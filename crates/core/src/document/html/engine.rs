@@ -2,6 +2,7 @@ use super::dom::{ElementData, NodeData, NodeRef, TextData, WRAPPER_TAG_NAME};
 use super::layout::{collapse_margins, hyph_lang, DEFAULT_HYPH_LANG, HYPHENATION_PATTERNS};
 use super::layout::{BackgroundCommand, FloatElement, FloatMaterial};
 use super::layout::{ChildArtifact, GlueMaterial, LoopContext, PenaltyMaterial, SiblingStyle};
+use super::layout::{Decorations, Decorator};
 use super::layout::{Display, Float, ImageElement, ParagraphElement, TextAlign, TextElement};
 use super::layout::{DrawCommand, DrawState, FontKind, Fonts, ImageCommand, RootData, TextCommand};
 use super::layout::{ImageMaterial, InlineMaterial, StyleData, TextMaterial, Visibility};
@@ -104,6 +105,75 @@ fn script_font_size(
         Some(parent_size)
     } else {
         (!props.contains_key("font-size")).then_some(parent_size * SCRIPT_SIZE_RATIO)
+    }
+}
+
+// The lines of an element's text: its ancestors', which win so that theirs stay unbroken, and
+// its own.
+fn decorations(
+    props: &PropertyMap,
+    style: &StyleData,
+    offset: usize,
+    inherited: Decorations,
+) -> Decorations {
+    let Some(value) = props.get("text-decoration-line") else {
+        return inherited;
+    };
+    let own = |line| {
+        value
+            .split_whitespace()
+            .any(|token| token == line)
+            .then(|| Decorator {
+                offset,
+                font_kind: style.font_kind,
+                font_style: style.font_style,
+                font_weight: style.font_weight,
+                font_size: (style.font_size * 64.0) as u32,
+                vertical_align: style.vertical_align,
+                color: style.color,
+            })
+    };
+    Decorations {
+        underline: inherited.underline.or_else(|| own("underline")),
+        line_through: inherited.line_through.or_else(|| own("line-through")),
+    }
+}
+
+/// One underline or line-through, along a single line of text.
+struct Stroke {
+    by: Decorator,
+    through: bool,
+    offset: usize,
+    start: i32,
+    end: i32,
+}
+
+// The words of a same decorating element follow each other: its line also covers the spaces
+// between them.
+fn extend_strokes(strokes: &mut Vec<Stroke>, element: &TextElement, x: i32, start_offset: usize) {
+    let Decorations {
+        underline,
+        line_through,
+    } = element.decorations;
+    for (by, through) in [(underline, false), (line_through, true)] {
+        let Some(by) = by else {
+            continue;
+        };
+        let end = x + element.plan.width;
+        match strokes
+            .iter_mut()
+            .rev()
+            .find(|stroke| stroke.through == through)
+        {
+            Some(stroke) if stroke.by == by => stroke.end = end,
+            _ => strokes.push(Stroke {
+                by,
+                through,
+                offset: element.offset + start_offset,
+                start: x,
+                end,
+            }),
+        }
     }
 }
 
@@ -299,7 +369,7 @@ impl Engine {
                 rects: Vec::new(),
             };
         }
-        // TODO: text-transform, tab-size, text-decoration.
+        // TODO: text-transform, tab-size.
         let mut style = StyleData::default();
         let mut rects: Vec<Option<Rectangle>> = vec![None];
 
@@ -500,6 +570,13 @@ impl Engine {
             .unwrap_or(parent_style.color);
 
         self.box_style(&props, &mut style);
+
+        style.decorations = decorations(
+            &props,
+            &style,
+            root_data.start_offset + node.offset(),
+            parent_style.decorations,
+        );
 
         style.text_indent_ratio = if let Some(value) = props.get("text-indent") {
             value
@@ -1674,6 +1751,8 @@ impl Engine {
                     })
                     .unwrap_or(0);
 
+                style.decorations = decorations(&props, &style, *offset, parent_style.decorations);
+
                 style.text_align = props
                     .get("text-align")
                     .and_then(|value| parse_text_align(value))
@@ -2056,6 +2135,7 @@ impl Engine {
                                             ascender,
                                             descender,
                                             color: style.color,
+                                            decorations: style.decorations,
                                             background: style.background,
                                             float: style.float,
                                             margin: style.margin,
@@ -2901,6 +2981,7 @@ impl Engine {
                 }
             }
             let mut start_command_index = page.len();
+            let mut strokes: Vec<Stroke> = Vec::new();
 
             for i in last_index..index {
                 match items[i] {
@@ -2966,6 +3047,7 @@ impl Engine {
                                         }));
                                     }
                                 }
+                                extend_strokes(&mut strokes, element, pt.x, root_data.start_offset);
                                 page.push(DrawCommand::Text(TextCommand {
                                     offset: element.offset + root_data.start_offset,
                                     position: pt,
@@ -3170,11 +3252,21 @@ impl Engine {
                         );
                         font.set_size(tc.font_size, self.dpi);
                         let mut hyphen_plan = font.plan("-", None, None);
+                        for stroke in &mut strokes {
+                            if stroke.end == tc.rect.max.x {
+                                stroke.end += hyphen_plan.width;
+                            }
+                        }
                         tc.rect.max.x += hyphen_plan.width;
                         tc.plan.append(&mut hyphen_plan);
                         tc.text.push('\u{00AD}');
                     }
                 }
+            }
+
+            // Only now is the baseline final: an inline image may have moved the line.
+            for stroke in strokes {
+                page.push(self.draw_stroke(&stroke, position.y));
             }
 
             position.y += extra_bottom;
@@ -3213,6 +3305,32 @@ impl Engine {
         display_list.push(page);
     }
 
+    fn draw_stroke(&mut self, stroke: &Stroke, baseline: i32) -> DrawCommand {
+        let by = stroke.by;
+        let font =
+            self.fonts
+                .as_mut()
+                .unwrap()
+                .get_mut(by.font_kind, by.font_style, by.font_weight);
+        font.set_size(by.font_size, self.dpi);
+        let (under, thickness) = font.underline_metrics();
+        // Two pixels at 300 DPI, below which the line fades on the screen.
+        let thickness = thickness.max((self.dpi as i32 / 150).max(1));
+        let center = if stroke.through {
+            -(font.x_heights.0 as i32) / 2
+        } else {
+            under
+        };
+        let top = baseline - by.vertical_align + center - thickness / 2;
+        let rect = rect![stroke.start, top, stroke.end, top + thickness];
+        DrawCommand::Background(BackgroundCommand {
+            offset: stroke.offset,
+            position: rect.min,
+            rect,
+            color: by.color,
+        })
+    }
+
     #[inline]
     fn box_from_chunk(
         &mut self,
@@ -3248,6 +3366,7 @@ impl Engine {
                 vertical_align: element.vertical_align,
                 letter_spacing: element.letter_spacing,
                 color: element.color,
+                decorations: element.decorations,
                 background: element.background,
                 float: element.float,
                 margin: element.margin,

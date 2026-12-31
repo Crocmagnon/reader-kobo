@@ -176,7 +176,7 @@ These settings are common to all books and saved in the `[reader]` section of `S
 
 *Weight* goes from -3.0 to +3.0 in 0.5 steps: negative lightens, positive boldens, and zero keeps the font's original strokes. It preserves the text layout. Its units are pixels at 300 DPI, scaled for the device.
 
-*Style du livre* is *Oui* or *Non*; a tap switches it. *Oui* applies all of the book's CSS. *Non* leaves out its margins, sizes, fonts and alignment, and keeps its italics, bold, small caps, superscripts and subscripts, and the text it hides. It is `ignore-document-css` in `Settings.toml`: `true` for *Non*.
+*Style du livre* is *Oui* or *Non*; a tap switches it. *Oui* applies all of the book's CSS. *Non* leaves out its margins, sizes, fonts and alignment, and keeps its italics, bold, small caps, underlining and strikethrough, superscripts and subscripts, and the text it hides. It is `ignore-document-css` in `Settings.toml`: `true` for *Non*. Either way, underlined and struck through text is drawn as such (`text-decoration`, `<u>`, `<ins>`, `<s>`, `<del>`, `<strike>`), links included when the book underlines them.
 
 ## Bottom bar
 

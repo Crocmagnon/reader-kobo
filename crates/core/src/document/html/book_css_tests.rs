@@ -11,7 +11,17 @@ use std::path::Path;
 
 const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>"#;
 
-fn lay_out(head: &str, body: &str, linked: &str, ignore: bool) -> Vec<DrawCommand> {
+pub(super) fn lay_out(head: &str, body: &str, linked: &str, ignore: bool) -> Vec<DrawCommand> {
+    open(head, body, linked, ignore)
+        .1
+        .build_pages()
+        .into_iter()
+        .flatten()
+        .collect()
+}
+
+/// The document, and the directory it lives in.
+pub(super) fn open(head: &str, body: &str, linked: &str, ignore: bool) -> (TempDir, HtmlDocument) {
     // One directory per test: they run side by side.
     let test = std::thread::current()
         .name()
@@ -32,10 +42,10 @@ fn lay_out(head: &str, body: &str, linked: &str, ignore: bool) -> Vec<DrawComman
     doc.set_viewer_stylesheet(root.join("css/html.css"));
     doc.set_user_stylesheet(root.join("css/epub.css"));
     doc.set_ignore_document_css(ignore);
-    doc.build_pages().into_iter().flatten().collect()
+    (dir, doc)
 }
 
-fn words(commands: &[DrawCommand]) -> Vec<&TextCommand> {
+pub(super) fn words(commands: &[DrawCommand]) -> Vec<&TextCommand> {
     commands
         .iter()
         .filter_map(|command| match command {
@@ -45,7 +55,7 @@ fn words(commands: &[DrawCommand]) -> Vec<&TextCommand> {
         .collect()
 }
 
-fn word<'a>(commands: &'a [DrawCommand], text: &str) -> &'a TextCommand {
+pub(super) fn word<'a>(commands: &'a [DrawCommand], text: &str) -> &'a TextCommand {
     words(commands)
         .into_iter()
         .find(|word| word.text == text)

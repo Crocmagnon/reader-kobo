@@ -130,7 +130,7 @@ fn keep_emphasis(declarations: Vec<Declaration>) -> Vec<Declaration> {
         .filter_map(|mut declaration| {
             let value = declaration.value.to_ascii_lowercase();
             declaration.value = match declaration.name.as_str() {
-                "font-style" | "font-weight" => value,
+                "font-style" | "font-weight" | "text-decoration" | "text-decoration-line" => value,
                 "display" | "visibility" => match value.as_str() {
                     "none" | "hidden" => value,
                     _ => REVERT.into(),
@@ -378,6 +378,15 @@ fn expand_and_insert(name: &str, value: &str, props: &mut PropertyMap) {
                 }
                 _ => (),
             }
+        }
+        // The shorthand resets the line when it names none; colour and style are not drawn.
+        "text-decoration" | "text-decoration-line" => {
+            let lines: Vec<_> = value
+                .split_whitespace()
+                .map(str::to_ascii_lowercase)
+                .filter(|token| token == "underline" || token == "line-through")
+                .collect();
+            props.insert("text-decoration-line".into(), lines.join(" "));
         }
         "background" => {
             // Color-only backgrounds; images and positioning are not rendered.

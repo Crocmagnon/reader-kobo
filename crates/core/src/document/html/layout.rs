@@ -81,11 +81,32 @@ pub struct StyleData {
     pub font_size: f32,
     pub font_features: Option<Vec<String>>,
     pub color: Color,
+    /// Not inherited as in CSS: the lines of the ancestors, which the element cannot remove.
+    pub decorations: Decorations,
     pub letter_spacing: i32,
     pub word_spacing: WordSpacing,
     pub vertical_align: i32,
     pub list_style_type: Option<ListStyleType>,
     pub uri: Option<String>,
+}
+
+#[derive(Debug, Copy, Clone, Default)]
+pub struct Decorations {
+    pub underline: Option<Decorator>,
+    pub line_through: Option<Decorator>,
+}
+
+/// The element that draws a line: its font, size, colour and baseline place it under all of
+/// its text, whatever the children's.
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
+pub struct Decorator {
+    pub offset: usize,
+    pub font_kind: FontKind,
+    pub font_style: FontStyle,
+    pub font_weight: FontWeight,
+    pub font_size: u32,
+    pub vertical_align: i32,
+    pub color: Color,
 }
 
 #[derive(Debug, Copy, Clone, Default)]
@@ -239,6 +260,7 @@ impl Default for StyleData {
             font_size: 0.0,
             font_features: None,
             color: BLACK,
+            decorations: Decorations::default(),
             letter_spacing: 0,
             word_spacing: WordSpacing::Normal,
             vertical_align: 0,
@@ -336,13 +358,13 @@ pub enum FontKind {
     Fantasy,
 }
 
-#[derive(Debug, Copy, Clone, Serialize, Deserialize)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub enum FontStyle {
     Normal,
     Italic,
 }
 
-#[derive(Debug, Copy, Clone, Serialize, Deserialize)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
 pub enum FontWeight {
     Normal,
     Bold,
@@ -411,6 +433,7 @@ pub struct TextElement {
     pub letter_spacing: i32,
     pub vertical_align: i32,
     pub color: Color,
+    pub decorations: Decorations,
     pub background: Option<Color>,
     pub float: Option<Float>, // handle float for text
     pub margin: Edge,
