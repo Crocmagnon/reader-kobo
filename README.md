@@ -58,7 +58,7 @@ One binary for three devices, each with its own reader-hub device token. reader-
    token = "<device token>"
 
    [reader]
-   ignore-document-css = true  # recommended: Readeck article CSS is replaced by css/epub-user.css; italics, bold, etc. are kept
+   ignore-document-css = true  # recommended: Readeck article CSS is replaced by css/epub-user.css; italics, bold, etc. are kept (« Style du livre » in the « Aa » panel changes it)
    ```
 
 [SSH access](doc/SSH.md) (optional): install a build and read the logs over Wi-Fi, without a cable.

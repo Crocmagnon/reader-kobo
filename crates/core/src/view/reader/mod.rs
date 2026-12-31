@@ -18,7 +18,7 @@ mod toc_view;
 
 use self::bottom_bar::BottomBar;
 use self::layout_panel::LayoutPanel;
-use self::layout_setting::{LayoutSetting, Stepper};
+use self::layout_setting::{toggled_book_style, LayoutSetting, Stepper};
 use self::results_bar::ResultsBar;
 use self::scrubber::Scrubber;
 use super::top_bar::TopBar;
@@ -176,7 +176,6 @@ pub struct Reader {
     chapter_count_page: Option<usize>,
     chapter_count_worker: Option<chapter_counter::Worker>,
     prefetch_generation: Id,
-    ignore_document_css: bool,
     margin_applied: bool,
 }
 
@@ -500,7 +499,6 @@ impl Reader {
                 chapter_count_page: None,
                 chapter_count_worker: None,
                 prefetch_generation: 0,
-                ignore_document_css: settings.reader.ignore_document_css,
                 margin_applied: margin_width != DEFAULT_MARGIN_WIDTH,
                 chapter: RefCell::new(Chapter::default()),
                 time_format: context.settings.time_format.clone(),
@@ -599,7 +597,6 @@ impl Reader {
             chapter_count_page: None,
             chapter_count_worker: None,
             prefetch_generation: 0,
-            ignore_document_css: false,
             margin_applied: true,
             chapter: RefCell::new(Chapter::default()),
             time_format: context.settings.time_format.clone(),
@@ -753,7 +750,7 @@ impl Reader {
             text_align: defaults.text_align,
             hyphen_penalty: defaults.paragraph_breaker.hyphen_penalty,
             stretch_tolerance: defaults.paragraph_breaker.stretch_tolerance,
-            ignore_document_css: self.ignore_document_css,
+            ignore_document_css: defaults.ignore_document_css,
         };
         if self.chapter_count_layout.as_ref() != Some(&layout) {
             self.pagination = None;
@@ -2742,6 +2739,7 @@ impl Reader {
             LayoutSetting::FontWeight(weight) => settings.font_weight = weight,
             LayoutSetting::FontFamily(ref family) => settings.font_family = family.clone(),
             LayoutSetting::TextAlign(text_align) => settings.text_align = text_align,
+            LayoutSetting::BookStyle(on) => settings.ignore_document_css = !on,
         }
 
         {
@@ -2773,6 +2771,7 @@ impl Reader {
                     doc.set_font_family(family, path);
                 }
                 LayoutSetting::TextAlign(text_align) => doc.set_text_align(text_align),
+                LayoutSetting::BookStyle(on) => doc.set_ignore_document_css(!on),
             }
 
             if super::loading::likely_slow(doc.pending_layout_bytes(
@@ -4854,6 +4853,11 @@ impl Reader {
                 if let Some(setting) = stepper.next(up, &context.settings.reader) {
                     self.apply_layout(setting, hub, rq, context);
                 }
+                true
+            }
+            Event::ToggleBookStyle => {
+                let setting = toggled_book_style(&context.settings.reader);
+                self.apply_layout(setting, hub, rq, context);
                 true
             }
             Event::EditLayout(stepper) => {

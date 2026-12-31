@@ -15,6 +15,20 @@ pub enum LayoutSetting {
     FontWeight(f32),
     FontFamily(String),
     TextAlign(TextAlign),
+    /// « Oui » applies all of the book's CSS: the opposite of `ignore-document-css`.
+    BookStyle(bool),
+}
+
+pub fn book_style_text(settings: &ReaderSettings) -> &'static str {
+    if settings.ignore_document_css {
+        "Non"
+    } else {
+        "Oui"
+    }
+}
+
+pub fn toggled_book_style(settings: &ReaderSettings) -> LayoutSetting {
+    LayoutSetting::BookStyle(settings.ignore_document_css)
 }
 
 /// The settings changed one step at a time.
@@ -293,5 +307,14 @@ mod tests {
             text(Stepper::FontWeight, settings(|s| s.font_weight = -1.0)),
             "−1"
         );
+    }
+
+    #[test]
+    fn the_book_style_is_shown_and_toggled_the_other_way_round_from_the_setting() {
+        for (ignored, shown) in [(true, "Non"), (false, "Oui")] {
+            let s = settings(|s| s.ignore_document_css = ignored);
+            assert_eq!(book_style_text(&s), shown);
+            assert_eq!(toggled_book_style(&s), LayoutSetting::BookStyle(ignored));
+        }
     }
 }

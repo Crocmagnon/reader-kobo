@@ -15,7 +15,7 @@
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
 //!   library's top directories); reader adds `path`, `page`, `pages`, `sync_line` (the text of
 //!   the bars' sync line, or null), `layout` (the settings common to every book: `font_size`,
-//!   `line_height`, `margin_width`), `panel` (the layout panel is open) and `question`: null, or the reader-hub position question, its `lines` and
+//!   `line_height`, `margin_width`, `ignore_document_css`), `panel` (the layout panel is open) and `question`: null, or the reader-hub position question, its `lines` and
 //!   the centres of its `stay` and `go` buttons). Every view has `notification` and `level` (the text of the bottom and top banners in
 //!   sight, or null), `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
 //!   `sleep_screen` (shown over the view), `sleep_status` (the text of its banner, or null),
@@ -129,7 +129,7 @@ fn state(view: &dyn View, context: &Context) -> serde_json::Value {
 
 fn layout(context: &Context) -> serde_json::Value {
     let reader = &context.settings.reader;
-    json!({"font_size": reader.font_size, "line_height": reader.line_height, "margin_width": reader.margin_width})
+    json!({"font_size": reader.font_size, "line_height": reader.line_height, "margin_width": reader.margin_width, "ignore_document_css": reader.ignore_document_css})
 }
 
 pub fn start(path: &str, ty: Sender<DeviceEvent>) -> Receiver<Request> {
