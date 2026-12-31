@@ -1,10 +1,13 @@
-use super::Reader;
+use super::{Reader, RECT_DIST_JITTER};
 use crate::context::Context;
+use crate::device::CURRENT_DEVICE;
 use crate::document::TextLocation;
 use crate::framebuffer::UpdateMode;
 use crate::geom::CycleDir;
+use crate::geom::Point;
 use crate::geom::Rectangle;
 use crate::metadata::Annotation;
+use crate::unit::scale_by_dpi;
 use crate::view::common::locate_by_id;
 use crate::view::menu::{Menu, MenuKind};
 use crate::view::named_input::NamedInput;
@@ -391,5 +394,101 @@ impl Reader {
                 .iter_mut()
                 .find(|a| a.selection[0] == sel[0] && a.selection[1] == sel[1])
         })
+    }
+
+    pub(super) fn extend_selection(&mut self, position: Point, rq: &mut RenderQueue) -> bool {
+        let mut nearest_word = None;
+        let mut dmin = u32::MAX;
+        let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
+        let mut rects = Vec::new();
+
+        for chunk in &self.chunks {
+            for word in &self.text[&chunk.location] {
+                let rect = (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+                rects.push((rect, word.location));
+                let d = position.rdist2(&rect);
+                if d < dmax && d < dmin {
+                    dmin = d;
+                    nearest_word = Some(word.clone());
+                }
+            }
+        }
+
+        let selection = self.selection.as_mut().unwrap();
+
+        if let Some(word) = nearest_word {
+            let old_start = selection.start;
+            let old_end = selection.end;
+            let (start, end) = word.location.min_max(selection.anchor);
+
+            if start == old_start && end == old_end {
+                return true;
+            }
+
+            let (start_low, start_high) = old_start.min_max(start);
+            let (end_low, end_high) = old_end.min_max(end);
+
+            if start_low != start_high {
+                if let Some(mut i) = rects.iter().position(|(_, loc)| *loc == start_low) {
+                    let mut rect = rects[i].0;
+                    while rects[i].1 < start_high {
+                        let next_rect = rects[i + 1].0;
+                        if rect.max.y.min(next_rect.max.y) - rect.min.y.max(next_rect.min.y)
+                            > rect.height().min(next_rect.height()) as i32 / 2
+                        {
+                            if rects[i + 1].1 == start_high {
+                                if rect.min.x < next_rect.min.x {
+                                    rect.max.x = next_rect.min.x;
+                                } else {
+                                    rect.min.x = next_rect.max.x;
+                                }
+                                rect.min.y = rect.min.y.min(next_rect.min.y);
+                                rect.max.y = rect.max.y.max(next_rect.max.y);
+                            } else {
+                                rect.absorb(&next_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = next_rect;
+                        }
+                        i += 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            if end_low != end_high {
+                if let Some(mut i) = rects.iter().rposition(|(_, loc)| *loc == end_high) {
+                    let mut rect = rects[i].0;
+                    while rects[i].1 > end_low {
+                        let prev_rect = rects[i - 1].0;
+                        if rect.max.y.min(prev_rect.max.y) - rect.min.y.max(prev_rect.min.y)
+                            > rect.height().min(prev_rect.height()) as i32 / 2
+                        {
+                            if rects[i - 1].1 == end_low {
+                                if rect.min.x > prev_rect.min.x {
+                                    rect.min.x = prev_rect.max.x;
+                                } else {
+                                    rect.max.x = prev_rect.min.x;
+                                }
+                                rect.min.y = rect.min.y.min(prev_rect.min.y);
+                                rect.max.y = rect.max.y.max(prev_rect.max.y);
+                            } else {
+                                rect.absorb(&prev_rect);
+                            }
+                        } else {
+                            rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                            rect = prev_rect;
+                        }
+                        i -= 1;
+                    }
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Fast));
+                }
+            }
+
+            selection.start = start;
+            selection.end = end;
+        }
+        true
     }
 }
