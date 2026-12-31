@@ -124,6 +124,7 @@ pub struct CssParser<'a> {
 
 impl<'a> CssParser<'a> {
     pub fn new(input: &str) -> CssParser<'_> {
+        let input = input.strip_prefix('\u{feff}').unwrap_or(input);
         CssParser { input, offset: 0 }
     }
 
@@ -176,7 +177,12 @@ impl<'a> CssParser<'a> {
     }
 
     fn skip_ident(&mut self) {
-        self.advance_while(|&c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        self.advance_while(|&c| {
+            c.is_ascii_alphanumeric()
+                || c == '-'
+                || c == '_'
+                || (!c.is_ascii() && !c.is_whitespace())
+        });
     }
 
     fn skip_block(&mut self) {
@@ -197,7 +203,45 @@ impl<'a> CssParser<'a> {
             if balance == 0 {
                 break;
             }
-            self.advance_while(|&c| c != '{' && c != '}')
+            while !self.eof() && !matches!(self.next(), Some('{' | '}')) {
+                if self.starts_with("/*") {
+                    self.skip_spaces_and_comments();
+                } else {
+                    self.advance(1);
+                }
+            }
+        }
+    }
+
+    /// Goes past `close`, over the brackets, strings and comments before it. Stops at a brace:
+    /// none belongs in a selector, and the declarations start there.
+    fn skip_enclosed(&mut self, close: char) {
+        let mut closers = vec![close];
+        while let Some(c) = self.next() {
+            if matches!(c, '{' | '}') {
+                break;
+            }
+            if self.starts_with("/*") {
+                self.skip_spaces_and_comments();
+                continue;
+            }
+            self.advance(1);
+            match c {
+                '"' | '\'' => {
+                    self.advance_while(|&q| q != c);
+                    self.advance(1);
+                }
+                '(' => closers.push(')'),
+                '[' => closers.push(']'),
+                '\\' => self.advance(1),
+                _ if closers.last() == Some(&c) => {
+                    closers.pop();
+                    if closers.is_empty() {
+                        break;
+                    }
+                }
+                _ => (),
+            }
         }
     }
 
@@ -235,8 +279,13 @@ impl<'a> CssParser<'a> {
         let mut s = Selector::default();
         let mut selec = SimpleSelector::default();
         let mut comb = Combinator::None;
+        // Whether `selec` has a part of its own: with none, not even `*`, it would match all.
+        let mut written = false;
 
         while !self.eof() {
+            if matches!(self.next(), Some('#' | '.' | '[' | ':' | '*')) {
+                written = true;
+            }
             match self.next() {
                 Some('#') => {
                     self.advance(1);
@@ -266,52 +315,34 @@ impl<'a> CssParser<'a> {
                         name += &self.input[offset..self.offset];
                     }
                     self.skip_spaces_and_comments();
-                    match self.next() {
-                        Some(']') => {
-                            self.advance(1);
-                            selec.attributes.push(Attribute {
-                                name,
-                                operator: AttributeOperator::Exists,
-                            });
-                        }
+                    let operator = match self.next() {
+                        Some(']') => Some(AttributeOperator::Exists),
                         Some('=') => {
                             self.advance(1);
                             self.skip_spaces_and_comments();
-                            let value = self.attribute_value();
-                            selec.attributes.push(Attribute {
-                                name,
-                                operator: AttributeOperator::Matches(value),
-                            });
-                            self.skip_spaces_and_comments();
-                            self.advance(1);
+                            Some(AttributeOperator::Matches(self.attribute_value()))
                         }
                         Some('~') => {
                             self.advance(2);
                             self.skip_spaces_and_comments();
-                            let value = self.attribute_value();
-                            selec.attributes.push(Attribute {
-                                name,
-                                operator: AttributeOperator::Contains(value),
-                            });
-                            self.skip_spaces_and_comments();
-                            self.advance(1);
+                            Some(AttributeOperator::Contains(self.attribute_value()))
                         }
                         Some('|') => {
                             self.advance(2);
                             self.skip_spaces_and_comments();
-                            let value = self.attribute_value();
-                            selec.attributes.push(Attribute {
-                                name,
-                                operator: AttributeOperator::StartsWith(value),
-                            });
-                            self.skip_spaces_and_comments();
+                            Some(AttributeOperator::StartsWith(self.attribute_value()))
+                        }
+                        _ => None,
+                    };
+                    self.skip_spaces_and_comments();
+                    match operator {
+                        Some(operator) if self.next() == Some(']') => {
                             self.advance(1);
+                            selec.attributes.push(Attribute { name, operator });
                         }
                         _ => {
-                            self.advance(2);
-                            self.skip_spaces_and_comments();
-                            self.advance(1);
                             supported = false;
+                            self.skip_enclosed(']');
                         }
                     }
                 }
@@ -338,8 +369,8 @@ impl<'a> CssParser<'a> {
                         }
                     }
                     if self.next() == Some('(') {
-                        self.advance_while(|&c| c != ')');
                         self.advance(1);
+                        self.skip_enclosed(')');
                     }
                 }
                 Some('*') => {
@@ -350,13 +381,16 @@ impl<'a> CssParser<'a> {
                     self.skip_ident();
                     if self.offset > offset {
                         selec.tag_name = Some(self.input[offset..self.offset].to_string());
+                        written = true;
                     } else {
                         let offset = self.offset;
                         self.skip_spaces_and_comments();
 
+                        supported &= written;
                         s.simple_selectors.push(selec);
                         s.combinators.push(comb);
                         selec = SimpleSelector::default();
+                        written = false;
 
                         if s.first_letter && !matches!(self.next(), Some(',') | Some('{')) {
                             supported = false;
@@ -396,6 +430,7 @@ impl<'a> CssParser<'a> {
                                     comb = Combinator::Descendant;
                                 } else {
                                     self.advance(1);
+                                    supported = false;
                                 }
                             }
                         }

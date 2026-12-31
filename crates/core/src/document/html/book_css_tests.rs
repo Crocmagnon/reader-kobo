@@ -263,3 +263,42 @@ fn text_offsets_do_not_depend_on_the_book_css() {
         offsets(&lay_out(head, body, "", false))
     );
 }
+
+macro_rules! text_stays_shown {
+    ($($name:ident: $css:expr,)*) => {$(
+        #[test]
+        fn $name() {
+            assert_eq!(shown(&ignored($css, "<p>texte</p>")), ["texte"]);
+        }
+    )*};
+}
+
+text_stays_shown! {
+    an_accented_class_alone: ".caché {display:none}",
+    an_accented_class_against_the_brace: ".résumé{display:none}",
+    a_comma_before_the_brace: ".z, {display:none}",
+    an_attribute_flag: r#"a[type="x" i] {display:none}"#,
+    a_comma_inside_an_unknown_operator: r#"a[href^="x,y"] {display:none}"#,
+    a_namespaced_tag: "svg|p {display:none}",
+    a_comma_inside_nested_parentheses: ".x :is(:not(.a), .b, p) {display:none}",
+    a_percentage_as_selector: "50% {display:none}",
+    a_block_without_selector: "{display:none}",
+    a_brace_in_a_comment_of_a_media_block: "@media print {/* } */ p{display:none}}",
+    rules_after_a_brace_in_a_comment_stay_in_their_media_block:
+        "@media print {/* } */ span{} p{display:none}}",
+}
+
+#[test]
+fn an_accented_class_hides_its_element_only() {
+    let page = ignored(
+        ".caché {display:none}",
+        r#"<p class="caché">a</p><p class="cach">b</p><p>c</p>"#,
+    );
+    assert_eq!(shown(&page), ["b", "c"]);
+}
+
+#[test]
+fn a_byte_order_mark_does_not_cost_the_first_rule() {
+    let page = lay_out("", "<p>a</p>", "\u{feff}p { font-style: italic }", true);
+    assert!(matches!(word(&page, "a").font_style, FontStyle::Italic));
+}
