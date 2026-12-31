@@ -123,7 +123,7 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
   - Y aller : la position reçue devient aussi la position locale connue.
   - Rester ici : la position locale connue est oubliée, si bien que l'enregistrement suivant remet la page courante en file, avec la nouvelle base. Le serveur l'accepte alors même si elle est moins avancée. C'est ce que prévoit la conception de reader-hub (« the reader declined the jump »).
 - Une réponse donnée pendant une passe attend la fin de celle-ci, comme toute commande au worker.
-- Un livre ouvert à l'envoi de la demande ou à l'arrivée de la réponse du serveur reste traité comme ouvert jusqu'à la fin de la passe, même s'il est fermé pendant la requête ou les téléchargements. Sinon la passe appliquerait la position reçue par-dessus la page enregistrée à la fermeture, et une réponse déjà donnée serait annulée. La synchro de fermeture, qui suit, tranche.
+- Un livre ouvert à un moment quelconque de la passe (depuis le 2026-12-31 ; auparavant à l'envoi de la demande ou à la réponse) reste traité comme ouvert jusqu'à la fin de celle-ci, même s'il est fermé pendant la requête ou les téléchargements. Sinon la passe appliquerait la position reçue par-dessus la page enregistrée à la fermeture, et une réponse déjà donnée serait annulée. La synchro de fermeture, qui suit, tranche.
 
 ### Worker (`reader_hub/worker.rs`)
 
@@ -180,7 +180,7 @@ Essais sur la H₂O et la Colour :
 ## Plus tard
 
 - Si tu recules sur une liseuse et tournes une page sur l'autre avant de synchroniser, la position la plus avancée gagne sans question (règle du serveur).
-- Livre ouvert puis fermé entièrement pendant une même requête (30 s au plus) : si la réponse apporte une position d'une autre liseuse pour ce livre, elle l'emporte et la page tournée se perd ; de même si elle apporte une nouvelle version du fichier. *(Le risque accepté par Gabriel le 2026-12-28 était l'inverse, l'ancienne page écrasant la position reçue : corrigé dans `2026-12-28-veille-menus-design.md`.)*
+- Livre ouvert pendant des téléchargements puis fermé avant leur fin : son fichier peut avoir été remplacé par une nouvelle version pendant qu'il était lu. *(La position reçue n'écrase plus la page tournée : corrigé le 2026-12-31.)*
 - Réponse du serveur perdue, puis retour d'une page en arrière : la question peut proposer une page venue de cette même liseuse. Aucune position perdue. *(Accepté par Gabriel le 2026-12-28 ; à réexaminer avec la synchro de mise en veille.)*
 - Après « Y aller » ou une adoption silencieuse, changer la taille du texte ou les marges sans tourner de page peut renvoyer une position en arrière d'environ une page au plus. *(Accepté par Gabriel le 2026-12-28.)*
 - Plato arrêté entre l'adoption d'une position avec une nouvelle version du fichier et l'écriture de la bibliothèque : des pages lues ensuite peuvent être perdues si une position plus récente arrive à la fermeture, et une page immobile peut remplacer la position adoptée. Déjà le cas avant cette conception. *(Accepté par Gabriel le 2026-12-28.)*

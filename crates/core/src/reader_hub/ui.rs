@@ -1079,6 +1079,35 @@ mod tests {
     }
 
     #[test]
+    fn a_book_opened_on_a_position_of_the_running_sync_has_it_to_show() {
+        let dir = crate::reader_hub::test_support::TempDir::new("open-received");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        context.reader_hub = Some(synced_session(mpsc::channel().0, &context.library));
+        let info = plato::info_from_manifest_document(
+            &crate::reader_hub::test_support::manifest().documents[0],
+        );
+        let path = info.file.path.clone();
+        fs::write(dir.join(&path), "book").unwrap();
+        context.library.add_document(info);
+        let proposal = Proposal {
+            candidate: crate::reader_hub::domain::types::Candidate {
+                id: plato::document_id(&context.library, &path).unwrap(),
+                position: serde_json::from_str(
+                    r#"{"format":1,"file":"v1","spine":0,"fraction":0.5,"approximate":false}"#,
+                )
+                .unwrap(),
+                position_rev: 4,
+                write_id: "other".into(),
+            },
+            offset: 900,
+        };
+        let s = context.reader_hub.as_ref().unwrap();
+        s.open.lock().unwrap().receive(proposal.clone());
+        opened(&mut context, &path);
+        assert_eq!(context.reader_hub.unwrap().pending, Some(proposal));
+    }
+
+    #[test]
     fn wifi_asked_on_a_connected_radio_is_up_at_once() {
         let (tx, rx) = mpsc::channel();
         let mut s = session(tx);

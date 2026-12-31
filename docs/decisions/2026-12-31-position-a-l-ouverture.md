@@ -17,11 +17,13 @@ si elle était automatique (issue #280).
   reste muette.
 - Pas de requête si la dernière synchro, réussie, date d'une minute ou moins (règle commune avec la
   X4 Pro) : la question porte alors sur la position que cette synchro a laissée en attente, s'il y
-  en a une.
+  en a une. La minute se compte depuis la réponse du serveur, pas depuis la fin des
+  téléchargements : une position écrite pendant ceux-ci n'est pas dans la réponse.
 
 Pendant une passe, le worker ne lit pas ses commandes. L'état partagé avec l'interface porte donc,
-avec le livre ouvert, les positions reçues pour les autres : le livre ouvert ensuite est interrogé
-aussitôt, puis laissé tel quel jusqu'à la fin de la passe, comme un livre ouvert à la réponse.
+avec le livre ouvert, les positions reçues pour les autres, et tout livre ouvert à un moment de la
+passe : celui ouvert sur une position reçue est interrogé aussitôt, et aucun n'est modifié avant la
+passe suivante.
 
 ## Options écartées
 
@@ -33,5 +35,11 @@ aussitôt, puis laissé tel quel jusqu'à la fin de la passe, comme un livre ouv
 
 ## Conséquences
 
-Hors ligne et hors de portée, ouvrir un livre allume le Wi-Fi là où le mode le permet, puis met les
-synchros automatiques en pause après l'échec, comme le fait déjà sa fermeture.
+- Un livre ouvert pendant une passe puis refermé n'est pas repositionné par elle, position reçue
+  ou non.
+- Une position reçue mais non proposable (autre version du fichier, nouveau cycle de lecture,
+  position illisible) n'est pas demandée à l'ouverture.
+- Hors de portée, ouvrir un livre allume le Wi-Fi là où le mode le permet puis, après l'échec, met
+  les synchros automatiques en pause dès l'ouverture : le refermer une fois rentré ne synchronise
+  pas, et la page reste en file. Une veille ne lève pas cette pause ; une synchro à la main, une
+  connexion, un changement de mode Wi-Fi ou un redémarrage la lèvent.
