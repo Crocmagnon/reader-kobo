@@ -25,6 +25,7 @@ use crate::framebuffer::Pixmap;
 use crate::geom::{Boundary, CycleDir, Edge, Point};
 use crate::helpers::{decode_entities, Normalize};
 use crate::picture::Picture;
+use crate::reader_hub::adapters::epub::no_text_before;
 use crate::unit::pt_to_px;
 use anyhow::Error;
 use fxhash::FxHashMap;
@@ -307,6 +308,10 @@ impl Document for HtmlDocument {
 
     fn toc(&mut self) -> Option<Vec<TocEntry>> {
         None
+    }
+
+    fn is_start(&mut self, offset: usize) -> bool {
+        no_text_before(&self.text, offset)
     }
 
     fn chapter<'a>(

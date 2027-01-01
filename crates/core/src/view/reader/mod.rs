@@ -400,18 +400,14 @@ impl Reader {
 
             let mut contrast = Contrast::default();
             let pages_count = doc.pages_count();
-            let current_page;
-            let exact_position;
+            let mut current_page;
+            let mut exact_position;
+            let mut finished = false;
 
             // TODO: use get_or_insert_with?
             if let Some(ref mut r) = info.reader {
                 r.opened = Local::now().naive_local();
                 r.unread = false;
-
-                if r.finished {
-                    r.finished = false;
-                    r.current_page = 0;
-                }
 
                 // Without synthetic page numbers, a location is a page of the layout it was saved in.
                 if !synthetic {
@@ -430,6 +426,20 @@ impl Reader {
                 current_page = doc
                     .resolve_location(Location::Exact(r.current_page))
                     .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
+
+                finished = r.finished;
+                // At the start, so no position: finished elsewhere or by "Mark As".
+                if finished && doc.is_start(r.current_page) {
+                    let end = Location::Exact(pages_count.saturating_sub(1));
+                    if super::loading::likely_slow(doc.pending_layout_bytes(end.clone(), &[], 0)) {
+                        super::loading::show(context);
+                    }
+                    if let Some(last) = doc.resolve_location(end) {
+                        current_page = last;
+                        exact_position = last;
+                        r.current_page = last;
+                    }
+                }
 
                 if let Some(exponent) = r.contrast_exponent {
                     contrast.exponent = exponent;
@@ -484,7 +494,7 @@ impl Reader {
                 marks_changed: false,
                 contrast,
                 ephemeral: false,
-                finished: false,
+                finished,
                 progress_bar,
                 loading_indicator_shown: Cell::new(false),
                 chapter_count_layout: None,

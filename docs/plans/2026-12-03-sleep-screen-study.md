@@ -6,6 +6,8 @@ Update 2026-12-28: images now show in their own orientation, and `cover-fill:` s
 over the whole screen (`2026-12-28-couverture-veille-design.md`). What follows describes Plato
 before these changes.
 
+Update 2026-12-31: `cover:` shows the book left open, finished or not, before the last one in progress.
+
 Question: can reader-kobo's sleep screen be changed?
 
 ## Verdict

@@ -45,6 +45,14 @@ pub fn to_native(doc: &mut EpubDocument, pos: &Position) -> Option<usize> {
     Some(start + units[index.min(last)])
 }
 
+/// Whether no text of `source` is counted before byte `offset`: in the first spine document,
+/// the fraction 0 of `to_protocol`.
+pub(crate) fn no_text_before(source: &str, offset: usize) -> bool {
+    text_units(source)
+        .first()
+        .is_none_or(|&first| offset <= first)
+}
+
 /// Byte offset in `source` of each counted text unit, in increasing order.
 fn text_units(source: &str) -> Vec<usize> {
     let mut tree = XmlParser::new(source).parse();

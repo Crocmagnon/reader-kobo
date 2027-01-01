@@ -16,6 +16,7 @@ use crate::framebuffer::Pixmap;
 use crate::geom::{Boundary, CycleDir, Point};
 use crate::helpers::{decode_entities, Normalize};
 use crate::picture::Picture;
+use crate::reader_hub::adapters::epub::no_text_before;
 use crate::unit::pt_to_px;
 use anyhow::{format_err, Error};
 use fxhash::FxHashMap;
@@ -1462,6 +1463,13 @@ impl Document for EpubDocument {
     fn same_file(&self, a: usize, b: usize) -> bool {
         let file = |offset| self.vertebra_coordinates(offset).map(|(index, _)| index);
         file(a) == file(b)
+    }
+
+    fn is_start(&mut self, offset: usize) -> bool {
+        matches!(self.vertebra_coordinates(offset), Some((0, _)))
+            && self
+                .spine_source(0)
+                .is_some_and(|(_, source)| no_text_before(&source, offset))
     }
 
     fn pending_layout_bytes(
