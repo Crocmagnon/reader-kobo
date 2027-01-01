@@ -174,6 +174,38 @@ fn a_read_the_restored_server_lost_is_sent_again_once() {
     }
 }
 
+/// Plato reports the first page of a book marked read without being opened.
+#[test]
+fn a_book_marked_read_unopened_takes_the_restored_position() {
+    for (ours, theirs, rev) in [(2, 1, 3), (2, 1, 4), (2, 1, 5), (1, 1, 3)] {
+        for open in [false, true] {
+            let case = format!("cycle {ours} restored to {theirs}, revision {rev}, open {open}");
+            let mut s = client(server_state(ours, "unread", 0.0, 4, "other"));
+            let mut server = Server::at(ours, "unread", 0.0, 4, "other");
+            read_to(&mut s, LocalStatus::Finished, 0.0);
+            settle(&mut s, &mut server);
+            assert_eq!(server.state.status, "read", "{case}");
+
+            let mut server = Server::at(theirs, "reading", 0.5, rev, "elsewhere");
+            let batch = send(&mut s);
+            let open: &[&str] = if open { &["d"] } else { &[] };
+            let mut plan = receive(&mut s, &mut server, &batch, open);
+            assert_eq!(queued(&s), [(Kind::MarkRead, Some(theirs))], "{case}");
+            if !open.is_empty() {
+                assert!(plan.apply_position.is_empty(), "{case}: {plan:?}");
+                read_to(&mut s, LocalStatus::Finished, 0.0);
+                plan = exchange(&mut s, &mut server);
+            }
+            assert_eq!(plan.apply_position, [("d".into(), pos(0.5))], "{case}");
+
+            read_to(&mut s, LocalStatus::Finished, 0.5);
+            settle(&mut s, &mut server);
+            assert_eq!(server.state.status, "read", "{case}");
+            assert_eq!(server.state.position, pos(0.5), "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_read_lost_is_sent_again_while_the_file_is_missing() {
     let (mut s, _) = finished(2);
