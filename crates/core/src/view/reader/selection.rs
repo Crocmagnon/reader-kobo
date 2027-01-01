@@ -1,7 +1,8 @@
-use super::{Reader, Selection, State, RECT_DIST_JITTER};
+use super::{first_n_words, trim_non_alphanumeric, Reader, Selection, State, RECT_DIST_JITTER};
 use crate::clock;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
+use crate::document::BoundedText;
 use crate::document::TextLocation;
 use crate::framebuffer::UpdateMode;
 use crate::geom::CycleDir;
@@ -12,7 +13,7 @@ use crate::unit::scale_by_dpi;
 use crate::view::common::locate_by_id;
 use crate::view::menu::{Menu, MenuKind};
 use crate::view::named_input::NamedInput;
-use crate::view::{EntryId, EntryKind, ViewId};
+use crate::view::{AppCmd, EntryId, EntryKind, ViewId};
 use crate::view::{Event, Hub, RenderData, RenderQueue, View};
 
 impl Reader {
@@ -187,7 +188,10 @@ impl Reader {
             }
 
             let sel = annot.selection;
-            let mut entries = Vec::new();
+            let mut entries = vec![
+                EntryKind::Command("Dictionnaire".to_string(), EntryId::DefineAnnotation(sel)),
+                EntryKind::Separator,
+            ];
 
             if annot.note.is_empty() {
                 entries.push(EntryKind::Command(
@@ -344,6 +348,53 @@ impl Reader {
         }
 
         Some(text)
+    }
+
+    /// Opens the dictionary on the first words of `text`.
+    pub(super) fn look_up(&self, text: &str, hub: &Hub) {
+        let query = trim_non_alphanumeric(&first_n_words(text, 5));
+        let language = self.info.language.clone();
+        hub.send(Event::Select(EntryId::Launch(AppCmd::Dictionary {
+            query,
+            language,
+        })))
+        .ok();
+    }
+
+    /// The text of a highlight: the one saved with it, which covers the other pages it runs on,
+    /// if it has one.
+    pub(super) fn highlighted_text(&mut self, sel: [TextLocation; 2]) -> Option<String> {
+        self.find_annotation_ref(sel)
+            .map(|annot| annot.text.clone())
+            .filter(|text| !text.is_empty())
+            .or_else(|| self.text_excerpt(sel))
+    }
+
+    pub(super) fn word_at(&self, center: Point) -> Option<(BoundedText, Rectangle)> {
+        let mut found = None;
+        let mut dmin = u32::MAX;
+        let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
+
+        for chunk in &self.chunks {
+            for word in &self.text[&chunk.location] {
+                let rect = (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+                let d = center.rdist2(&rect);
+                if d < dmax && d < dmin {
+                    dmin = d;
+                    found = Some((word.clone(), rect));
+                }
+            }
+        }
+
+        found
+    }
+
+    pub(super) fn annotation_of(&self, location: TextLocation) -> Option<Annotation> {
+        self.annotations
+            .values()
+            .flatten()
+            .find(|annot| location >= annot.selection[0] && location <= annot.selection[1])
+            .cloned()
     }
 
     /// Whatever the finger or the next tap was doing with the selection ends with it.
@@ -645,8 +696,6 @@ impl Reader {
             return true;
         }
 
-        let mut found = None;
-        let mut dmin = u32::MAX;
         let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
 
         if let Some(rect) = self.selection_rect() {
@@ -668,26 +717,9 @@ impl Reader {
             return true;
         }
 
-        for chunk in &self.chunks {
-            for word in &self.text[&chunk.location] {
-                let rect = (word.rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
-                let d = center.rdist2(&rect);
-                if d < dmax && d < dmin {
-                    dmin = d;
-                    found = Some((word.clone(), rect));
-                }
-            }
-        }
-
-        if let Some((nearest_word, rect)) = found {
+        if let Some((nearest_word, rect)) = self.word_at(center) {
             let anchor = nearest_word.location;
-            if let Some(annot) = self
-                .annotations
-                .values()
-                .flatten()
-                .find(|annot| anchor >= annot.selection[0] && anchor <= annot.selection[1])
-                .cloned()
-            {
+            if let Some(annot) = self.annotation_of(anchor) {
                 let radius = scale_by_dpi(24.0, CURRENT_DEVICE.dpi) as i32;
                 self.toggle_annotation_menu(
                     &annot,

@@ -69,7 +69,7 @@ use crate::view::light_gesture::{
 };
 use crate::view::notification::Notification;
 use crate::view::search_bar::SearchBar;
-use crate::view::{AppCmd, Bus, Event, Hub, RenderData, RenderQueue, View};
+use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{EntryId, Id, SliderId, ViewId, ID_FEEDER};
 use rustc_hash::{FxHashMap, FxHashSet};
 use septem::Digit;
@@ -1315,14 +1315,25 @@ impl Reader {
                 if self.on_turn_label(center, &mut context.fonts) {
                     return true;
                 }
-                if let Some(text) = self.selected_text() {
-                    let query = trim_non_alphanumeric(&text);
-                    let language = self.info.language.clone();
-                    hub.send(Event::Select(EntryId::Launch(AppCmd::Dictionary {
-                        query,
-                        language,
-                    })))
-                    .ok();
+                let mut text = self.selected_text();
+                // A highlight held has its menu open already, and no selection: the word under
+                // the finger, as on plain text.
+                if text.is_none() && locate_by_id(self, ViewId::AnnotationMenu).is_some() {
+                    if let Some((word, _)) = self.word_at(center) {
+                        if let Some(annot) = self.annotation_of(word.location) {
+                            self.toggle_annotation_menu(
+                                &annot,
+                                Rectangle::default(),
+                                Some(false),
+                                rq,
+                                context,
+                            );
+                            text = Some(word.text);
+                        }
+                    }
+                }
+                if let Some(text) = text {
+                    self.look_up(&text, hub);
                 }
                 self.drop_selection();
                 true
@@ -1862,15 +1873,15 @@ impl Reader {
             }
             Event::Select(EntryId::DefineSelection) => {
                 if let Some(text) = self.selected_text() {
-                    let query = trim_non_alphanumeric(&first_n_words(&text, 5));
-                    let language = self.info.language.clone();
-                    hub.send(Event::Select(EntryId::Launch(AppCmd::Dictionary {
-                        query,
-                        language,
-                    })))
-                    .ok();
+                    self.look_up(&text, hub);
                 }
                 self.drop_selection();
+                true
+            }
+            Event::Select(EntryId::DefineAnnotation(sel)) => {
+                if let Some(text) = self.highlighted_text(sel) {
+                    self.look_up(&text, hub);
+                }
                 true
             }
             Event::Select(EntryId::SearchForSelection) => {
@@ -2471,6 +2482,7 @@ mod tests {
     use crate::reader_hub::test_support::TempDir;
     use crate::view::intermission::tests::context;
     use crate::view::keyboard::Keyboard;
+    use crate::view::AppCmd;
     use std::sync::mpsc;
 
     #[test]
@@ -2544,6 +2556,86 @@ mod tests {
         let annotations = &reader.info.reader.as_ref().unwrap().annotations;
         let notes: Vec<_> = annotations.iter().map(|a| a.note.as_str()).collect();
         assert_eq!(notes, ["", "kept"]);
+    }
+
+    #[test]
+    fn a_highlight_is_looked_up_by_its_first_words() {
+        let library = TempDir::new("define-highlight");
+        let mut context = context(&library);
+        let (hub, events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        let highlight = Annotation {
+            text: "« one two three four five six".to_string(),
+            ..Default::default()
+        };
+        let sel = highlight.selection;
+        reader.info.reader = Some(ReaderInfo {
+            annotations: vec![highlight],
+            ..Default::default()
+        });
+        crate::view::handle_event(
+            &mut reader,
+            &Event::Select(EntryId::DefineAnnotation(sel)),
+            &hub,
+            &mut Bus::new(),
+            &mut rq,
+            &mut context,
+        );
+        let query = events.try_iter().find_map(|event| match event {
+            Event::Select(EntryId::Launch(AppCmd::Dictionary { query, .. })) => Some(query),
+            _ => None,
+        });
+        assert_eq!(query.as_deref(), Some("one two three four"));
+        assert_eq!(reader.info.reader.unwrap().annotations.len(), 1);
+    }
+
+    #[test]
+    fn a_very_long_hold_on_a_highlight_looks_up_the_word_under_the_finger() {
+        let library = TempDir::new("define-held-highlight");
+        let mut context = context(&library);
+        let (hub, events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        let html = "<html><body><p>one two three four five six seven</p></body></html>";
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        let mut doc = HtmlDocument::new_from_memory(html);
+        doc.load_test_fonts();
+        doc.layout(600, 800, 10.0, 300);
+        reader.doc = Arc::new(Mutex::new(Box::new(doc)));
+        reader.update(None, &hub, &mut rq, &mut context);
+        let chunk = &reader.chunks[0];
+        let words = reader.text[&chunk.location].clone();
+        let center = (words[5].rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+        let center = center.center();
+        reader.info.reader = Some(ReaderInfo {
+            annotations: vec![Annotation {
+                selection: [words[0].location, words[words.len() - 1].location],
+                text: "one two three four five six seven".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        reader.update_annotations();
+        for gesture in [
+            GestureEvent::HoldFingerShort(center, 0),
+            GestureEvent::HoldFingerLong(center, 0),
+        ] {
+            crate::view::handle_event(
+                &mut reader,
+                &Event::Gesture(gesture),
+                &hub,
+                &mut Bus::new(),
+                &mut rq,
+                &mut context,
+            );
+        }
+        let query = events.try_iter().find_map(|event| match event {
+            Event::Select(EntryId::Launch(AppCmd::Dictionary { query, .. })) => Some(query),
+            _ => None,
+        });
+        assert_eq!(query.as_deref(), Some("six"));
     }
 
     #[test]

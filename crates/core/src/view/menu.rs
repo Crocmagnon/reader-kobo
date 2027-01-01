@@ -445,6 +445,17 @@ impl View for Menu {
                 }
                 true
             }
+            // The finger still down on a highlight: the reader looks it up. It may be under the
+            // tip of the menu, hence the entries and not the whole menu.
+            Event::Gesture(GestureEvent::HoldFingerLong(center, _))
+                if self.view_id == ViewId::AnnotationMenu
+                    && !self
+                        .children
+                        .iter()
+                        .any(|c| c.is::<MenuEntry>() && c.rect().includes(center)) =>
+            {
+                false
+            }
             Event::Gesture(..) => true,
             _ => false,
         }
