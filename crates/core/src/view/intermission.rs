@@ -22,9 +22,9 @@ use std::sync::Mutex;
 use walkdir::WalkDir;
 
 // count of images in screensaver folder
-static IMG_COUNT: LazyLock<Mutex<usize>> = LazyLock::new(|| Mutex::new(0));
+static IMG_COUNT: Mutex<usize> = Mutex::new(0);
 // shuffled vec of indices for screensaver images
-static SHUFFLE: LazyLock<Mutex<Vec<usize>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+static SHUFFLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 // rng for shuffling
 static RNG: LazyLock<Mutex<Xoroshiro128Plus>> = LazyLock::new(|| {
     Mutex::new(Xoroshiro128Plus::seed_from_u64(
