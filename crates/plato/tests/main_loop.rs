@@ -33,7 +33,7 @@ use plato_core::geom::{CycleDir, DiagDir, Dir, Point, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent, PowerSource};
 use plato_core::library::Library;
-use plato_core::metadata::{FileInfo, Info, ReaderInfo, SimpleStatus};
+use plato_core::metadata::{Annotation, FileInfo, Info, ReaderInfo, SimpleStatus};
 use plato_core::rtc::Rtc;
 use plato_core::settings::{ImportSettings, IntermKind};
 use plato_core::sleep::{Delays, Stage};
@@ -1211,6 +1211,11 @@ fn colours(inverted: bool, shown: Rc<RefCell<Vec<Vec<u8>>>>) -> Step {
 /// A long book in the library.
 fn text_book(dir: &Option<PathBuf>) -> Info {
     let paragraphs = "<p>A paragraph of the book.</p>".repeat(500);
+    epub_book(dir, format!("<html><body>{paragraphs}</body></html>"))
+}
+
+/// The EPUB `book.epub` in the library, made of the single chapter `chapter`.
+fn epub_book(dir: &Option<PathBuf>, chapter: String) -> Info {
     let files = [
         (
             "META-INF/container.xml",
@@ -1223,7 +1228,7 @@ fn text_book(dir: &Option<PathBuf>) -> Info {
 <spine><itemref idref="a"/></spine></package>"#
                 .to_string(),
         ),
-        ("a.xhtml", format!("<html><body>{paragraphs}</body></html>")),
+        ("a.xhtml", chapter),
     ];
     let path = dir.as_ref().unwrap().join("library/book.epub");
     let mut zip = zip::ZipWriter::new(File::create(&path).unwrap());
@@ -1803,6 +1808,110 @@ path = "book.pdf"
     assert_eq!((kept.current_page, kept.pages_count), (3, 9));
 }
 
+/// Cuts an EPUB short, as an interrupted copy does: it loses the directory at its end.
+fn truncate(path: &Path) {
+    let file = File::options().write(true).open(path).unwrap();
+    file.set_len(file.metadata().unwrap().len() / 2).unwrap();
+}
+
+const DOES_NOT_OPEN: &str = "Impossible d'ouvrir ce livre.";
+
+/// A truncated EPUB, already read.
+#[test]
+fn a_truncated_epub_says_it_does_not_open_and_keeps_its_state() {
+    let (dir, hardware) = reader();
+    let file = text_book(&dir).file;
+    let path = dir.as_ref().unwrap().join("library").join(&file.path);
+    truncate(&path);
+    let size = fs::metadata(&path).unwrap().len();
+    fails_to_open(&dir, &hardware, FileInfo { size, ..file });
+}
+
+/// An HTML file left with nothing in it has no page at all.
+#[test]
+fn an_empty_html_file_says_it_does_not_open_and_keeps_its_state() {
+    let (dir, hardware) = reader();
+    File::create(dir.as_ref().unwrap().join("library/book.html")).unwrap();
+    let file = FileInfo {
+        path: PathBuf::from("book.html"),
+        kind: "html".to_string(),
+        size: 0,
+    };
+    fails_to_open(&dir, &hardware, file);
+}
+
+/// An EPUB whose archive is whole but whose chapters are all empty, already read.
+#[test]
+fn an_epub_with_empty_chapters_says_it_does_not_open_and_keeps_its_state() {
+    let (dir, hardware) = reader();
+    let file = epub_book(&dir, String::new()).file;
+    fails_to_open(&dir, &hardware, file);
+}
+
+/// Opens `file`, already read, by resuming it at startup then by tapping it: each time the reader
+/// says so on the list, resumes nothing at the next startup and keeps the reading state.
+fn fails_to_open(dir: &Option<PathBuf>, hardware: &Hardware, file: FileInfo) {
+    let library = dir.as_ref().unwrap().join("library");
+    let mut listed = Library::new(&library).unwrap();
+    listed.add_document(Info {
+        file: file.clone(),
+        reader: Some(ReaderInfo {
+            current_page: 3,
+            pages_count: 9,
+            bookmarks: [2].into(),
+            annotations: vec![Annotation::default()],
+            ..ReaderInfo::default()
+        }),
+        ..Info::default()
+    });
+    listed.flush();
+    let state = || {
+        let info = Library::new(&library).unwrap().book(&file.path);
+        serde_json::to_value(info.expect("still listed").reader).unwrap()
+    };
+    let before = state();
+    let settings = fs::read_to_string("Settings.toml").unwrap();
+    fs::write(
+        "Settings.toml",
+        format!(
+            r#"
+resume-in-book = true
+
+[last-book]
+library = "{}"
+path = "{}"
+{settings}"#,
+            library.display(),
+            file.path.display()
+        ),
+    )
+    .unwrap();
+
+    let failed = || {
+        [
+            until("the message", |seen| {
+                seen.context.notices.message() == Some(DOES_NOT_OPEN)
+            }),
+            then(|seen| assert!(seen.view.is::<Home>(), "not on the list")),
+            send(Event::Select(EntryId::Quit)),
+        ]
+    };
+    let resumes_nothing = || {
+        let settings = fs::read_to_string("Settings.toml").unwrap();
+        assert!(settings.contains("resume-in-book = false"), "{settings}");
+    };
+    run(hardware, failed().into());
+    assert_eq!(state(), before, "resumed at startup");
+    resumes_nothing();
+
+    let tapped = Library::new(&library).unwrap().book(&file.path).unwrap();
+    let mut steps = vec![send(Event::Open(Box::new(tapped)))];
+    steps.extend(failed());
+    run(hardware, steps);
+    assert_eq!(state(), before, "tapped");
+    resumes_nothing();
+}
+
 /// The books `names` in the test library, each listed with its reading state and a thumbnail.
 /// Returns the two files of each.
 fn read_books(library: &Path, names: &[&str]) -> Vec<[PathBuf; 2]> {
@@ -2369,6 +2478,36 @@ fn a_book_that_fails_to_open_is_not_left_declared_open() {
             send(Event::Select(EntryId::Quit)),
         ],
     );
+}
+
+#[test]
+fn a_truncated_book_sends_nothing_to_reader_hub() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    let hub = never_read_book(&dir);
+    let damaged = library.join(SYNCED_BOOK);
+    let (server, synced) = (hub.clone(), hub.clone());
+    let before = Rc::new(Cell::new(0));
+    let seen_before = before.clone();
+    run(
+        &hardware,
+        vec![
+            listed(),
+            then(move |_| truncate(&damaged)),
+            open_listed(),
+            until("the message", |seen| {
+                seen.context.notices.message() == Some(DOES_NOT_OPEN)
+            }),
+            then(move |_| seen_before.set(server.requests())),
+            send(Event::Select(EntryId::ReaderHubSync)),
+            until("the sync", move |_| synced.requests() > before.get()),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    let server = hub.server.0.lock().unwrap();
+    for request in &server.requests {
+        assert_eq!(request["updates"], serde_json::json!([]), "{request}");
+    }
 }
 
 #[test]

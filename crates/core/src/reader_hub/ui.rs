@@ -600,8 +600,10 @@ pub fn opened(context: &mut Context, path: &Path) -> Option<String> {
 }
 
 /// The opening failed: `before`, what `opened` returned, is open again.
-pub fn not_opened(context: &Context, before: Option<String>) {
-    if let Some(s) = &context.reader_hub {
+pub fn not_opened(context: &mut Context, before: Option<String>) {
+    if let Some(s) = context.reader_hub.as_mut() {
+        s.pending
+            .take_if(|p| before.as_ref() != Some(&p.candidate.id));
         s.open.lock().unwrap().book = before;
     }
 }
@@ -1105,6 +1107,39 @@ mod tests {
         s.open.lock().unwrap().receive(proposal.clone());
         opened(&mut context, &path);
         assert_eq!(context.reader_hub.unwrap().pending, Some(proposal));
+    }
+
+    #[test]
+    fn a_book_that_does_not_open_takes_its_received_position_with_it() {
+        let dir = crate::reader_hub::test_support::TempDir::new("not-opened");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        context.reader_hub = Some(synced_session(mpsc::channel().0, &context.library));
+        let info = plato::info_from_manifest_document(
+            &crate::reader_hub::test_support::manifest().documents[0],
+        );
+        let path = info.file.path.clone();
+        fs::write(dir.join(&path), "book").unwrap();
+        context.library.add_document(info);
+        let proposal = Proposal {
+            candidate: crate::reader_hub::domain::types::Candidate {
+                id: plato::document_id(&context.library, &path).unwrap(),
+                position: serde_json::from_str(
+                    r#"{"format":1,"file":"v1","spine":0,"fraction":0.5,"approximate":false}"#,
+                )
+                .unwrap(),
+                position_rev: 4,
+                write_id: "other".into(),
+            },
+            offset: 900,
+        };
+        let s = context.reader_hub.as_ref().unwrap();
+        s.open.lock().unwrap().receive(proposal);
+        let before = opened(&mut context, &path);
+        assert!(context.reader_hub.as_ref().unwrap().pending.is_some());
+        not_opened(&mut context, before);
+        let s = context.reader_hub.unwrap();
+        assert_eq!(s.pending, None);
+        assert_eq!(s.open.lock().unwrap().book, None);
     }
 
     #[test]

@@ -933,13 +933,14 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                     });
                     view = next_view;
                 } else {
-                    reader_hub::not_opened(&context, open_before);
-                    if !matches!(kind.as_str(), "epub" | "html" | "htm") {
-                        context.notices.push(format!(
-                            "Format non pris en charge : {}.",
-                            kind.to_uppercase()
-                        ));
-                    }
+                    reader_hub::not_opened(&mut context, open_before);
+                    context
+                        .notices
+                        .push(if matches!(kind.as_str(), "epub" | "html" | "htm") {
+                            "Impossible d'ouvrir ce livre.".to_string()
+                        } else {
+                            format!("Format non pris en charge : {}.", kind.to_uppercase())
+                        });
                     if context.display.rotation != rotation {
                         if let Ok(dims) = context.fb.set_rotation(rotation) {
                             if let Some(sender) = &raw_sender {

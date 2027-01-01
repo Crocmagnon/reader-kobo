@@ -400,6 +400,9 @@ impl Reader {
 
             let mut contrast = Contrast::default();
             let pages_count = doc.pages_count();
+            if pages_count == 0 {
+                return None;
+            }
             let mut current_page;
             let mut exact_position;
             let mut finished = false;
@@ -425,7 +428,7 @@ impl Reader {
                 exact_position = r.current_page;
                 current_page = doc
                     .resolve_location(Location::Exact(r.current_page))
-                    .unwrap_or_else(|| doc.resolve_location(Location::Exact(0)).unwrap());
+                    .or_else(|| doc.resolve_location(Location::Exact(0)))?;
 
                 finished = r.finished;
                 // At the start, so no position: finished elsewhere or by "Mark As".
