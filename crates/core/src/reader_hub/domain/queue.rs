@@ -110,7 +110,7 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
     }
 }
 
-fn is_start(p: &Position) -> bool {
+pub(super) fn is_start(p: &Position) -> bool {
     p.spine == 0 && p.fraction == 0.0
 }
 

@@ -174,6 +174,91 @@ fn a_read_the_restored_server_lost_is_sent_again_once() {
     }
 }
 
+/// Plato reports the first page of a book marked read without being opened.
+#[test]
+fn a_book_marked_read_unopened_takes_the_restored_position() {
+    for (ours, theirs, rev) in [(2, 1, 3), (2, 1, 4), (2, 1, 5), (1, 1, 3)] {
+        for open in [false, true] {
+            let case = format!("cycle {ours} restored to {theirs}, revision {rev}, open {open}");
+            let mut s = client(server_state(ours, "unread", 0.0, 4, "other"));
+            let mut server = Server::at(ours, "unread", 0.0, 4, "other");
+            read_to(&mut s, LocalStatus::Finished, 0.0);
+            settle(&mut s, &mut server);
+            assert_eq!(server.state.status, "read", "{case}");
+
+            let mut server = Server::at(theirs, "reading", 0.5, rev, "elsewhere");
+            let batch = send(&mut s);
+            let open: &[&str] = if open { &["d"] } else { &[] };
+            let mut plan = receive(&mut s, &mut server, &batch, open);
+            assert_eq!(queued(&s), [(Kind::MarkRead, Some(theirs))], "{case}");
+            if !open.is_empty() {
+                assert!(plan.apply_position.is_empty(), "{case}: {plan:?}");
+                read_to(&mut s, LocalStatus::Finished, 0.0);
+                plan = exchange(&mut s, &mut server);
+            }
+            assert_eq!(plan.apply_position, [("d".into(), pos(0.5))], "{case}");
+
+            read_to(&mut s, LocalStatus::Finished, 0.5);
+            settle(&mut s, &mut server);
+            assert_eq!(server.state.status, "read", "{case}");
+            assert_eq!(server.state.position, pos(0.5), "{case}");
+        }
+    }
+}
+
+/// The restored server takes our unread: its start is no position to go back to.
+#[test]
+fn a_page_read_in_a_book_marked_read_survives_our_unread_restored() {
+    let mut s = client(server_state(1, "reading", 0.3, 5, "other"));
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Finished, 0.0);
+
+    let mut server = Server::at(1, "reading", 0.2, 3, "older");
+    let batch = send(&mut s);
+    receive(&mut s, &mut server, &batch, &["d"]);
+    read_to(&mut s, LocalStatus::Finished, 0.75);
+    let plan = exchange(&mut s, &mut server);
+    assert!(plan.apply_position.is_empty(), "{plan:?}");
+}
+
+/// The restored position may be our own write of an earlier cycle, and the page Plato reports for
+/// the book may be unknown.
+#[test]
+fn a_position_of_ours_restored_is_applied_to_a_book_marked_read_unopened() {
+    for page in [Some(0.0), None] {
+        for open in [false, true] {
+            let case = format!("page {page:?}, open {open}");
+            let mut s = client(server_state(1, "unread", 0.0, 2, "other"));
+            let mut server = Server::at(1, "unread", 0.0, 2, "other");
+            read_to(&mut s, LocalStatus::Reading, 0.5);
+            settle(&mut s, &mut server);
+            let backup = server.state.clone();
+            assert_eq!(
+                backup.position_write_id, s.docs["d"].last_write_id,
+                "{case}"
+            );
+
+            let mut server = Server::at(2, "unread", 0.0, 4, "other");
+            exchange(&mut s, &mut server);
+            s.docs.get_mut("d").unwrap().local.position = None;
+            record_local(&mut s, &local(LocalStatus::Finished, page));
+            settle(&mut s, &mut server);
+
+            server.state = backup;
+            let batch = send(&mut s);
+            let open: &[&str] = if open { &["d"] } else { &[] };
+            let mut plan = receive(&mut s, &mut server, &batch, open);
+            if !open.is_empty() {
+                plan = exchange(&mut s, &mut server);
+            }
+            assert_eq!(plan.apply_position, [("d".into(), pos(0.5))], "{case}");
+            settle(&mut s, &mut server);
+            assert_eq!(server.state.status, "read", "{case}");
+            assert_eq!(server.state.position.fraction, 0.5, "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_read_lost_is_sent_again_while_the_file_is_missing() {
     let (mut s, _) = finished(2);

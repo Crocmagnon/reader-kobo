@@ -1,6 +1,6 @@
 //! Adopting the server's reconciled reply.
 
-use super::queue::{new_id, update};
+use super::queue::{is_start, new_id, update};
 use super::types::{
     Candidate, Choice, ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Position,
     Reply, ServerDoc, Unconfirmed,
@@ -229,10 +229,20 @@ pub fn adopt_applying(
                 || prev
                     .as_ref()
                     .is_some_and(|p| p.position_write_id == d.last_write_id));
+        // The start of a finished document stands for no position, as in `record_local`.
+        let unopened = !position_queued
+            && d.local.status == LocalStatus::Finished
+            && d.local.position.as_ref().is_none_or(is_start);
+        if restored_after.is_some() && unopened && !is_start(&s.position) {
+            // Else the server's position, if it is an old write of ours, passes for the one held
+            // here once the book is closed, and is never applied.
+            d.last_write_id.clear();
+        }
         if let (Some(_), Some(p)) = (restored_after, &mut prev) {
             // Base 0: neither position is known to follow the other, the server keeps the
-            // furthest. Between two cycles that says nothing: the later one, ours, wins.
-            let base = if own || s.cycle < p.cycle {
+            // furthest. Between two cycles that says nothing: the later one, ours, wins, unless
+            // there is none: the server's is then still to be applied.
+            let base = if own || (s.cycle < p.cycle && !unopened) {
                 s.position_rev
             } else {
                 0
@@ -251,6 +261,7 @@ pub fn adopt_applying(
             && !position_queued
             && !never_read
             && !started
+            && !unopened
             && d.local.position.is_some();
         // The same place in another file: Plato kept the old file's offset and has to go there.
         let new_file = prev
