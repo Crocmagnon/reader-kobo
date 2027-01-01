@@ -46,6 +46,7 @@ derrière la connexion.
 - Une position reçue mais non proposable (autre version du fichier, nouveau cycle de lecture,
   position illisible) n'est pas demandée à l'ouverture.
 - Hors de portée, ouvrir un livre allume le Wi-Fi là où le mode le permet puis, après l'échec, met
-  les synchros automatiques en pause dès l'ouverture : le refermer une fois rentré ne synchronise
-  pas, et la page reste en file. Une veille ne lève pas cette pause ; une synchro à la main, une
-  connexion, un changement de mode Wi-Fi ou un redémarrage la lèvent.
+  les synchros automatiques en pause dès l'ouverture : le refermer une fois rentré, dans les 4 h,
+  ne synchronise pas, et la page reste en file. Une veille ne lève pas cette pause avant ce délai
+  (`2026-12-31-pause-des-synchros.md`) ; une synchro à la main, une connexion, un changement de
+  mode Wi-Fi ou un redémarrage la lèvent.
