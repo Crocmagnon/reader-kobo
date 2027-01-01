@@ -176,6 +176,7 @@ impl Home {
 
         shelf.update(
             &visible_books[index_lower..index_upper],
+            empty_text(&context.library, &current_directory, false),
             hub,
             &mut RenderQueue::new(),
             context,
@@ -473,6 +474,11 @@ impl Home {
 
         shelf.update(
             &self.visible_books[index_lower..index_upper],
+            empty_text(
+                &context.library,
+                &self.current_directory,
+                self.query.is_some(),
+            ),
             hub,
             rq,
             context,
@@ -1685,8 +1691,9 @@ impl View for Home {
                 if reader_hub::on_notice(context, notice) {
                     // The manifest may change the libraries: list the directory again,
                     // staying on the page the reader was looking at.
-                    let dir = mem::take(&mut self.current_directory);
-                    let page = self.current_page;
+                    let shown = mem::take(&mut self.current_directory);
+                    let dir = context.library.fallback_dir(&shown);
+                    let page = if dir == shown { self.current_page } else { 0 };
                     if let Some(index) = locate::<NavigationBar>(self) {
                         self.children[index]
                             .downcast_mut::<NavigationBar>()
@@ -2070,6 +2077,17 @@ fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
         EntryKind::Command("Rename".to_string(), EntryId::Rename(path.to_path_buf())),
         EntryKind::Command("Remove".to_string(), EntryId::Remove(path.to_path_buf())),
     ]
+}
+
+/// What an empty shelf says.
+fn empty_text(library: &Library, dir: &Path, searching: bool) -> &'static str {
+    if searching {
+        "Aucun document ne correspond à cette recherche"
+    } else if dir != library.home && library.list(dir, None, true).1.is_empty() {
+        "Aucun document de cette collection sur la liseuse"
+    } else {
+        "Aucun document sur la liseuse"
+    }
 }
 
 #[cfg(test)]
