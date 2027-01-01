@@ -100,18 +100,12 @@ impl BottomBar {
         filter: bool,
         rq: &mut RenderQueue,
     ) {
-        let library_label = self.children[1]
-            .as_mut()
-            .downcast_mut::<LibraryLabel>()
-            .unwrap();
+        let library_label = self.children[1].as_mut().expect_mut::<LibraryLabel>();
         library_label.update(name, count, filter, rq);
     }
 
     pub fn update_status(&mut self, status: Option<String>, rq: &mut RenderQueue) {
-        let library_label = self.children[1]
-            .as_mut()
-            .downcast_mut::<LibraryLabel>()
-            .unwrap();
+        let library_label = self.children[1].as_mut().expect_mut::<LibraryLabel>();
         library_label.update_status(status, rq);
     }
 
@@ -121,10 +115,7 @@ impl BottomBar {
         pages_count: usize,
         rq: &mut RenderQueue,
     ) {
-        let page_label = self.children[2]
-            .as_mut()
-            .downcast_mut::<PageLabel>()
-            .unwrap();
+        let page_label = self.children[2].as_mut().expect_mut::<PageLabel>();
         page_label.update(current_page, pages_count, rq);
     }
 

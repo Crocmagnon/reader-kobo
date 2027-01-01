@@ -2000,7 +2000,7 @@ impl Engine {
         let mut floats = Vec::new();
         let big_stretch = 3 * {
             let font_size = (parent_style.font_size * 64.0) as u32;
-            let font = self.fonts.as_mut().unwrap().get_mut(
+            let font = loaded(&mut self.fonts).get_mut(
                 parent_style.font_kind,
                 parent_style.font_style,
                 parent_style.font_weight,
@@ -2110,7 +2110,7 @@ impl Engine {
                 }) => {
                     let font_size = (style.font_size * 64.0) as u32;
                     let space_plan = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             style.font_kind,
                             style.font_style,
                             style.font_weight,
@@ -2129,7 +2129,7 @@ impl Engine {
                                     let buf = &text[start_index..start_index + j];
                                     let local_offset = offset + start_index;
                                     let (mut plan, ascender, descender) = {
-                                        let font = self.fonts.as_mut().unwrap().get_mut(
+                                        let font = loaded(&mut self.fonts).get_mut(
                                             style.font_kind,
                                             style.font_style,
                                             style.font_weight,
@@ -2681,7 +2681,7 @@ impl Engine {
         let text_indent = style.text_indent;
 
         let (ascender, descender) = {
-            let fonts = self.fonts.as_mut().unwrap();
+            let fonts = loaded(&mut self.fonts);
             let font = fonts.get_mut(style.font_kind, style.font_style, style.font_weight);
             font.set_size((style.font_size * 64.0) as u32, self.dpi);
             (font.ascender(), font.descender())
@@ -2873,7 +2873,7 @@ impl Engine {
                                 font_size,
                                 ..
                             }) => {
-                                let font = self.fonts.as_mut().unwrap().get_mut(
+                                let font = loaded(&mut self.fonts).get_mut(
                                     *font_kind,
                                     *font_style,
                                     *font_weight,
@@ -2971,7 +2971,7 @@ impl Engine {
                 if let Some(prefix) = draw_state.prefix.as_ref() {
                     let font_size = (style.font_size * 64.0) as u32;
                     let prefix_plan = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             style.font_kind,
                             style.font_style,
                             style.font_weight,
@@ -3268,7 +3268,7 @@ impl Engine {
             if let ParagraphItem::Penalty { width, .. } = items[index] {
                 if width > 0 {
                     if let Some(DrawCommand::Text(tc)) = page.last_mut() {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             tc.font_kind,
                             tc.font_style,
                             tc.font_weight,
@@ -3330,11 +3330,7 @@ impl Engine {
 
     fn draw_stroke(&mut self, stroke: &Stroke, baseline: i32) -> DrawCommand {
         let by = stroke.by;
-        let font =
-            self.fonts
-                .as_mut()
-                .unwrap()
-                .get_mut(by.font_kind, by.font_style, by.font_weight);
+        let font = loaded(&mut self.fonts).get_mut(by.font_kind, by.font_style, by.font_weight);
         font.set_size(by.font_size, self.dpi);
         let (under, thickness) = font.underline_metrics();
         // Two pixels at 300 DPI, below which the line fades on the screen.
@@ -3363,7 +3359,7 @@ impl Engine {
     ) -> ParagraphItem<ParagraphElement> {
         let offset = element.offset + index;
         let mut plan = {
-            let font = self.fonts.as_mut().unwrap().get_mut(
+            let font = loaded(&mut self.fonts).get_mut(
                 element.font_kind,
                 element.font_style,
                 element.font_weight,
@@ -3440,7 +3436,7 @@ impl Engine {
                 } => {
                     let text = &element.text;
                     let (hyphen_width, stretch) = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             element.font_kind,
                             element.font_style,
                             element.font_weight,
@@ -3578,11 +3574,8 @@ impl Engine {
                 }) = merged_element
                 {
                     *plan = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
-                            font_kind,
-                            font_style,
-                            font_weight,
-                        );
+                        let font =
+                            loaded(&mut self.fonts).get_mut(font_kind, font_style, font_weight);
                         font.set_size(font_size, self.dpi);
                         font.plan(text, None, font_features.as_ref().map(Vec::as_slice))
                     };
@@ -3660,11 +3653,8 @@ impl Engine {
                     }) = merged_element
                     {
                         *plan = {
-                            let font = self.fonts.as_mut().unwrap().get_mut(
-                                font_kind,
-                                font_style,
-                                font_weight,
-                            );
+                            let font =
+                                loaded(&mut self.fonts).get_mut(font_kind, font_style, font_weight);
                             font.set_size(font_size, self.dpi);
                             font.plan(text, None, font_features.as_ref().map(Vec::as_slice))
                         };
@@ -3725,10 +3715,7 @@ impl Engine {
                     ..
                 }) => {
                     let font =
-                        self.fonts
-                            .as_mut()
-                            .unwrap()
-                            .get_mut(*font_kind, *font_style, *font_weight);
+                        loaded(&mut self.fonts).get_mut(*font_kind, *font_style, *font_weight);
                     let font_size = (scale_factor * *font_size as f32) as u32;
                     let position = Point::from(scale_factor * Vec2::from(*position));
                     let plan = plan.scale(scale_factor);
@@ -3778,6 +3765,12 @@ pub fn image_at(page: &[DrawCommand], point: Point) -> Option<&ImageCommand> {
         DrawCommand::Image(image) if image.rect.includes(point) => Some(image),
         _ => None,
     })
+}
+
+/// The fonts `load_fonts` read, which layout and rendering need.
+#[track_caller]
+fn loaded(fonts: &mut Option<Fonts>) -> &mut Fonts {
+    fonts.as_mut().expect("the fonts are loaded before layout")
 }
 
 fn format_list_prefix(kind: ListStyleType, index: usize) -> Option<String> {

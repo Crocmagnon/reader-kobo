@@ -6,6 +6,7 @@ use crate::device::CURRENT_DEVICE;
 use crate::document::Location;
 use crate::geom::Point;
 use crate::geom::{CycleDir, DiagDir, Dir, Region};
+use crate::helpers::MutexExt;
 use crate::reader_hub::qr::QrOverlay;
 use crate::settings::{EastStripAction, SouthEastCornerAction, SouthStripAction, WestStripAction};
 use crate::unit::scale_by_dpi;
@@ -75,11 +76,7 @@ impl Reader {
                     self.go_to_page(index.saturating_sub(1), true, hub, rq, context);
                 }
             } else {
-                let note = self
-                    .doc
-                    .lock()
-                    .unwrap()
-                    .note_html(self.current_page, &link.text);
+                let note = self.doc.locked().note_html(self.current_page, &link.text);
                 if let Some(note) = note {
                     let defaults = &context.settings.reader;
                     let font_family = defaults.font_family.clone();
@@ -107,7 +104,7 @@ impl Reader {
                 }
                 let loc = Location::LocalUri(self.current_page, link.text.clone());
                 self.show_loading_for(loc.clone(), rq, context);
-                let mut doc = self.doc.lock().unwrap();
+                let mut doc = self.doc.locked();
                 if let Some(location) = doc.resolve_location(loc) {
                     hub.send(Event::GoTo(location)).ok();
                 } else {

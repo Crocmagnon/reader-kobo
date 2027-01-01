@@ -9,6 +9,7 @@ use crate::document::{open, Document, Location, TextLocation};
 use crate::framebuffer::UpdateMode;
 use crate::geom::Rectangle;
 use crate::geom::{halves, CycleDir, LinearDir};
+use crate::helpers::MutexExt;
 use crate::settings::DEFAULT_FONT_FAMILY;
 use crate::unit::scale_by_dpi;
 use crate::view::common::{locate, locate_by_id};
@@ -111,7 +112,7 @@ impl Reader {
             )
         };
         if let Some(index) = locate::<ResultsBar>(self) {
-            let results_bar = self.child_mut(index).downcast_mut::<ResultsBar>().unwrap();
+            let results_bar = self.child_mut(index).expect_mut::<ResultsBar>();
             results_bar.update_results_label(count, completed, rq);
             results_bar.update_page_label(current_page, pages_count, rq);
             results_bar.update_icons(current_page, pages_count, rq);
@@ -184,7 +185,7 @@ impl Reader {
                 })
             });
             let doc2 = independent.unwrap_or(doc2);
-            let toc = doc2.lock().unwrap().toc().unwrap_or_default();
+            let toc = doc2.locked().toc().unwrap_or_default();
             let mut results_count = 0;
             let mut loc = match search_direction {
                 LinearDir::Forward => Location::Exact(0),
@@ -196,7 +197,7 @@ impl Reader {
                     break;
                 }
 
-                let mut doc = doc2.lock().unwrap();
+                let mut doc = doc2.locked();
                 let mut text = String::new();
                 let mut rects = BTreeMap::new();
 

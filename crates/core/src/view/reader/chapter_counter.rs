@@ -1,5 +1,6 @@
 //! Shared EPUB layout settings and bounded chapter lookahead for readers
 //! with whole-book pagination disabled.
+use crate::helpers::MutexExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -160,7 +161,7 @@ impl Worker {
 
     pub fn request(&self, request: Request) {
         let cancel = Arc::new(AtomicBool::new(false));
-        let mut active = self.active_cancel.lock().unwrap();
+        let mut active = self.active_cancel.locked();
         if let Some(previous) = active.replace(cancel.clone()) {
             previous.store(true, Ordering::Relaxed);
         }
@@ -169,7 +170,7 @@ impl Worker {
     }
 
     pub fn invalidate(&self) {
-        if let Some(cancel) = self.active_cancel.lock().unwrap().take() {
+        if let Some(cancel) = self.active_cancel.locked().take() {
             cancel.store(true, Ordering::Relaxed);
         }
         self.latest.store(0, Ordering::Relaxed);
@@ -178,7 +179,7 @@ impl Worker {
 
 impl Drop for Worker {
     fn drop(&mut self) {
-        if let Some(cancel) = self.active_cancel.lock().unwrap().take() {
+        if let Some(cancel) = self.active_cancel.locked().take() {
             cancel.store(true, Ordering::Relaxed);
         }
         self.running.store(false, Ordering::Relaxed);

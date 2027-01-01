@@ -13,8 +13,22 @@ use std::num::ParseIntError;
 use std::ops::{Deref, DerefMut};
 use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::SystemTime;
+
+pub trait MutexExt<T: ?Sized> {
+    /// `lock` for the locks whose holders do not panic: the release build aborts on a panic, so
+    /// it never sees a poisoned lock, and a test goes on panicking.
+    fn locked(&self) -> MutexGuard<'_, T>;
+}
+
+impl<T: ?Sized> MutexExt<T> for Mutex<T> {
+    #[track_caller]
+    fn locked(&self) -> MutexGuard<'_, T> {
+        self.lock()
+            .expect("lock poisoned by a panic in another thread")
+    }
+}
 
 pub static CHARACTER_ENTITIES: LazyLock<FxHashMap<&'static str, &'static str>> =
     LazyLock::new(|| {

@@ -158,6 +158,25 @@ pub trait View: Downcast {
 
 impl_downcast!(View);
 
+impl dyn View {
+    /// The view as the `T` the caller built it as.
+    #[track_caller]
+    pub fn expect_ref<T: View>(&self) -> &T {
+        match self.downcast_ref() {
+            Some(view) => view,
+            None => panic!("the view is not a {}", std::any::type_name::<T>()),
+        }
+    }
+
+    #[track_caller]
+    pub fn expect_mut<T: View>(&mut self) -> &mut T {
+        match self.downcast_mut() {
+            Some(view) => view,
+            None => panic!("the view is not a {}", std::any::type_name::<T>()),
+        }
+    }
+}
+
 impl Debug for Box<dyn View> {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         write!(f, "Box<dyn View>")

@@ -6,9 +6,10 @@ use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::{CycleDir, Dir, Point, Rectangle};
 use crate::gesture::GestureEvent;
+use crate::helpers::MutexExt;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
 use crate::unit::scale_by_dpi;
-use crate::view::icon::ICONS_PIXMAPS;
+use crate::view::icon::icon_pixmap;
 use crate::view::notification::Band;
 use crate::view::page_label::location_label;
 use crate::view::{
@@ -135,7 +136,7 @@ impl TocView {
             return;
         };
         let Some(doc) = weak.upgrade() else { return };
-        let mut doc = doc.lock().unwrap();
+        let mut doc = doc.locked();
         let size = self.page_size();
         for &index in self.visible.iter().skip(self.page * size).take(size) {
             let row = &mut self.rows[index];
@@ -499,7 +500,7 @@ impl View for TocView {
             if pressed {
                 fb.draw_rectangle(&rect, BLACK);
             }
-            let pixmap = ICONS_PIXMAPS.get(name).unwrap();
+            let pixmap = icon_pixmap(name);
             let pt = pt!(
                 rect.center().x - pixmap.width as i32 / 2,
                 rect.center().y - pixmap.height as i32 / 2

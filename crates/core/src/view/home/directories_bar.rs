@@ -8,7 +8,7 @@ use crate::geom::{big_half, divide, small_half, CycleDir, Dir, Point, Rectangle}
 use crate::gesture::GestureEvent;
 use crate::unit::scale_by_dpi;
 use crate::view::filler::Filler;
-use crate::view::icon::{Icon, ICONS_PIXMAPS};
+use crate::view::icon::{icon_pixmap, Icon};
 use crate::view::{Align, Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 use crate::view::{SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
 use std::collections::BTreeSet;
@@ -248,7 +248,7 @@ impl DirectoriesBar {
         let mut page = Page::default();
 
         if start_index > 0 {
-            let pixmap = ICONS_PIXMAPS.get("angle-left-small").unwrap();
+            let pixmap = icon_pixmap("angle-left-small");
             line.width += pixmap.width as i32 + padding;
             line.items.push(Item::Icon {
                 name: "angle-left-small",
@@ -321,7 +321,7 @@ impl DirectoriesBar {
 
         if end_index < directories.len() {
             if let Some(mut line) = page.lines.pop() {
-                let pixmap = ICONS_PIXMAPS.get("angle-right-small").unwrap();
+                let pixmap = icon_pixmap("angle-right-small");
                 line.width += pixmap.width as i32 + padding;
 
                 if line.labels_count > 1 {

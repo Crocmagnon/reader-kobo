@@ -1,4 +1,5 @@
 use crate::document::html::engine::Page;
+use crate::helpers::MutexExt;
 use crate::helpers::{Fingerprint, Fp};
 use crate::library::{FAT32_EPOCH_FILENAME, LAYOUT_CACHE_DIRNAME};
 use crate::metadata::TextAlign;
@@ -41,7 +42,7 @@ pub(super) struct Reservation(PathBuf);
 
 impl Reservation {
     pub(super) fn acquire(path: PathBuf, cancel: Option<&AtomicBool>) -> Option<Self> {
-        let mut busy = IN_FLIGHT.lock().unwrap();
+        let mut busy = IN_FLIGHT.locked();
         loop {
             if cancel.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
                 return None;
@@ -63,7 +64,7 @@ impl Reservation {
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        IN_FLIGHT.lock().unwrap().remove(&self.0);
+        IN_FLIGHT.locked().remove(&self.0);
         PUBLISHED.notify_all();
     }
 }

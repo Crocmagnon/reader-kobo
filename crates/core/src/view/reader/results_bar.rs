@@ -95,10 +95,7 @@ impl ResultsBar {
     }
 
     pub fn update_results_label(&mut self, count: usize, completed: bool, rq: &mut RenderQueue) {
-        let results_label = self.children[1]
-            .as_mut()
-            .downcast_mut::<ResultsLabel>()
-            .unwrap();
+        let results_label = self.children[1].as_mut().expect_mut::<ResultsLabel>();
         results_label.update(count, completed, rq);
     }
 
@@ -108,10 +105,7 @@ impl ResultsBar {
         pages_count: usize,
         rq: &mut RenderQueue,
     ) {
-        let page_label = self.children[2]
-            .as_mut()
-            .downcast_mut::<PageLabel>()
-            .unwrap();
+        let page_label = self.children[2].as_mut().expect_mut::<PageLabel>();
         page_label.update(current_page, pages_count, rq);
     }
 

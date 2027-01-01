@@ -83,6 +83,15 @@ pub static ICONS_PIXMAPS: LazyLock<FxHashMap<&'static str, Pixmap>> = LazyLock::
     m
 });
 
+/// The pixmap of one of the icons of `ICONS_PIXMAPS`.
+#[track_caller]
+pub fn icon_pixmap(name: &str) -> &'static Pixmap {
+    match ICONS_PIXMAPS.get(name) {
+        Some(pixmap) => pixmap,
+        None => panic!("no icon named {name}"),
+    }
+}
+
 pub struct Icon {
     id: Id,
     pub rect: Rectangle,
@@ -178,7 +187,7 @@ impl View for Icon {
             TEXT_NORMAL
         };
 
-        let pixmap = ICONS_PIXMAPS.get(&self.name[..]).unwrap();
+        let pixmap = icon_pixmap(&self.name);
         let dx = self
             .align
             .offset(pixmap.width as i32, self.rect.width() as i32);

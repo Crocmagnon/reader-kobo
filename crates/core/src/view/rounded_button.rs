@@ -1,4 +1,4 @@
-use super::icon::ICONS_PIXMAPS;
+use super::icon::icon_pixmap;
 use super::THICKNESS_MEDIUM;
 use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 use crate::color::{TEXT_INVERTED_HARD, TEXT_NORMAL};
@@ -77,7 +77,7 @@ impl View for RoundedButton {
             TEXT_NORMAL
         };
 
-        let pixmap = ICONS_PIXMAPS.get(&self.name[..]).unwrap();
+        let pixmap = icon_pixmap(&self.name);
         let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
         let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
         let pt = self.rect.min + pt!(dx, dy);

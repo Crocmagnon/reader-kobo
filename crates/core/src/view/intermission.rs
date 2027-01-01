@@ -9,6 +9,7 @@ use crate::document::open;
 use crate::font::{font_from_style, Fonts, DISPLAY_STYLE};
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::Rectangle;
+use crate::helpers::MutexExt;
 use crate::metadata::{sort, BookQuery, SortMethod};
 use crate::picture::Picture;
 use crate::settings::{IntermKind, COVER_FILL_SPECIAL_PATH, COVER_SPECIAL_PATH, LOGO_SPECIAL_PATH};
@@ -108,9 +109,9 @@ impl Intermission {
                         }
                         let n = images.len();
                         if n > 0 {
-                            let mut count = IMG_COUNT.lock().unwrap();
-                            let mut v = SHUFFLE.lock().unwrap();
-                            let mut rng = RNG.lock().unwrap();
+                            let mut count = IMG_COUNT.locked();
+                            let mut v = SHUFFLE.locked();
+                            let mut rng = RNG.locked();
                             if *count != n || v.is_empty() {
                                 *count = n;
                                 *v = Vec::from_iter(0..n);

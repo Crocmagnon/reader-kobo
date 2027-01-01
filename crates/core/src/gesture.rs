@@ -1,5 +1,6 @@
 use crate::device::CURRENT_DEVICE;
 use crate::geom::{elbow, nearest_segment_point, DiagDir, Dir, Point, Vec2};
+use crate::helpers::MutexExt;
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent, FingerStatus};
 use crate::unit::mm_to_px;
 use crate::view::Event;
@@ -172,7 +173,7 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                 id,
                 time,
             } => {
-                let mut ct = contacts.lock().unwrap();
+                let mut ct = contacts.locked();
                 ct.insert(
                     id,
                     TouchState {
@@ -188,8 +189,8 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                     let mut held = false;
                     thread::sleep(HOLD_DELAY_SHORT);
                     {
-                        let mut ct = contacts.lock().unwrap();
-                        let sg = segments.lock().unwrap();
+                        let mut ct = contacts.locked();
+                        let sg = segments.locked();
                         if ct.len() > 1 || !sg.is_empty() {
                             return;
                         }
@@ -216,8 +217,8 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                     }
                     thread::sleep(HOLD_FINGER_DELAY_LONG - HOLD_DELAY_SHORT);
                     {
-                        let mut ct = contacts.lock().unwrap();
-                        let sg = segments.lock().unwrap();
+                        let mut ct = contacts.locked();
+                        let sg = segments.locked();
                         if ct.len() > 1 || !sg.is_empty() {
                             return;
                         }
@@ -240,7 +241,7 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                 id,
                 ..
             } => {
-                let mut ct = contacts.lock().unwrap();
+                let mut ct = contacts.locked();
                 if let Some(ref mut ts) = ct.get_mut(&id) {
                     ts.positions.push(position);
                 }
@@ -251,8 +252,8 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                 id,
                 ..
             } => {
-                let mut ct = contacts.lock().unwrap();
-                let mut sg = segments.lock().unwrap();
+                let mut ct = contacts.locked();
+                let mut sg = segments.locked();
                 if let Some(mut ts) = ct.remove(&id) {
                     if !ts.held {
                         ts.positions.push(position);
@@ -448,14 +449,14 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                 code,
                 time,
             } => {
-                let mut bt = buttons.lock().unwrap();
+                let mut bt = buttons.locked();
                 bt.insert(code, time);
                 let ty = ty.clone();
                 let buttons = buttons.clone();
                 thread::spawn(move || {
                     thread::sleep(HOLD_DELAY_SHORT);
                     {
-                        let bt = buttons.lock().unwrap();
+                        let bt = buttons.locked();
                         if let Some(&initial_time) = bt.get(&code) {
                             if (initial_time - time).abs() < f64::EPSILON {
                                 ty.send(Event::Gesture(GestureEvent::HoldButtonShort(code)))
@@ -465,7 +466,7 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                     }
                     thread::sleep(HOLD_BUTTON_DELAY_LONG - HOLD_DELAY_SHORT);
                     {
-                        let bt = buttons.lock().unwrap();
+                        let bt = buttons.locked();
                         if let Some(&initial_time) = bt.get(&code) {
                             if (initial_time - time).abs() < f64::EPSILON {
                                 ty.send(Event::Gesture(GestureEvent::HoldButtonLong(code)))
@@ -480,7 +481,7 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                 code,
                 ..
             } => {
-                let mut bt = buttons.lock().unwrap();
+                let mut bt = buttons.locked();
                 bt.remove(&code);
             }
             _ => (),

@@ -1,4 +1,4 @@
-use super::icon::ICONS_PIXMAPS;
+use super::icon::icon_pixmap;
 use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
 use crate::color::{BLACK, WHITE};
 use crate::context::Context;
@@ -68,7 +68,7 @@ impl View for WifiIndicator {
 
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, _fonts: &mut Fonts) {
         fb.draw_rectangle(&self.rect, WHITE);
-        let pixmap = ICONS_PIXMAPS.get(icon_name(self.radio)).unwrap();
+        let pixmap = icon_pixmap(icon_name(self.radio));
         let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
         let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
         fb.draw_blended_pixmap(pixmap, self.rect.min + pt!(dx, dy), BLACK);

@@ -98,7 +98,7 @@ impl BottomBar {
     }
 
     pub fn update_name(&mut self, text: &str, rq: &mut RenderQueue) {
-        let name_label = self.child_mut(1).downcast_mut::<Label>().unwrap();
+        let name_label = self.child_mut(1).expect_mut::<Label>();
         name_label.update(text, rq);
     }
 }
