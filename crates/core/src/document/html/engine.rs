@@ -45,7 +45,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc,
 };
-use xi_unicode::LineBreakIterator;
+use unicode_linebreak::linebreaks;
 
 const DEFAULT_DPI: u16 = 300;
 const DEFAULT_WIDTH: u32 = 1404;
@@ -2119,7 +2119,7 @@ impl Engine {
                         font.plan(" 0.", None, None)
                     };
                     let mut start_index = 0;
-                    for (end_index, _is_hardbreak) in LineBreakIterator::new(text) {
+                    for (end_index, _is_hardbreak) in linebreaks(text) {
                         for chunk in
                             text[start_index..end_index].split_inclusive(char::is_whitespace)
                         {
