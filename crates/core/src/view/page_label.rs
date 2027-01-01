@@ -70,7 +70,7 @@ impl PageLabel {
 
     pub fn text(&self, size: u8) -> String {
         if self.pages_count == 0 {
-            return "No pages".to_string();
+            return "Aucune page".to_string();
         }
         let (current, total) = if self.synthetic {
             (
@@ -87,7 +87,7 @@ impl PageLabel {
             return match (self.synthetic, size) {
                 (true, 0) => format!("ℓ {current} / {total}"),
                 (true, 1) => format!("ℓ {current}/{total}"),
-                (false, 0) => format!("page {current} of {total}"),
+                (false, 0) => format!("page {current} sur {total}"),
                 _ => format!("{current}/{total}"),
             };
         }
@@ -102,7 +102,7 @@ impl PageLabel {
             (true, 1) => format!("ℓ {current} / {total} {percent}%"),
             (true, 2 | 3) => format!("ℓ {current}/{total} {percent}%"),
             (true, _) => format!("ℓ {current}/{total}"),
-            (false, 0) => format!("Page {current} of {total} ({percent}%)"),
+            (false, 0) => format!("Page {current} sur {total} ({percent}%)"),
             (false, 1) => format!("p {current} / {total} ({percent}%)"),
             (false, 2) => format!("{current}/{total} {percent}%"),
             (false, 3) => format!("p{current} {percent}%"),

@@ -2051,7 +2051,7 @@ fn a_book_that_cannot_be_removed_stays_listed_and_it_is_said() {
             asked_to_remove(),
             send(Event::Validate),
             until("the message", |seen| {
-                seen.context.notices.message() == Some("Can't remove a.epub.")
+                seen.context.notices.message() == Some("Impossible de supprimer a.epub.")
             }),
             then(|seen| assert!(seen.context.library.book(Path::new("sub/a.epub")).is_some())),
             send(Event::Select(EntryId::Quit)),

@@ -11,7 +11,6 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_CONTRAST_EXPONENT: f32 = 1.0;
@@ -237,12 +236,6 @@ pub enum SimpleStatus {
     New,
     Reading,
     Finished,
-}
-
-impl fmt::Display for SimpleStatus {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        fmt::Debug::fmt(self, f)
-    }
 }
 
 impl Info {
@@ -613,25 +606,25 @@ impl SortMethod {
 
     pub fn label(&self) -> &str {
         match *self {
-            SortMethod::Opened => "Date Opened",
-            SortMethod::Added => "Date Added",
-            SortMethod::Status => "Status",
-            SortMethod::Progress => "Progress",
-            SortMethod::Author => "Author",
-            SortMethod::Title => "Title",
-            SortMethod::Year => "Year",
-            SortMethod::Series => "Series",
-            SortMethod::Size => "File Size",
-            SortMethod::Kind => "File Type",
-            SortMethod::Pages => "Pages Count",
-            SortMethod::FileName => "File Name",
-            SortMethod::FilePath => "File Path",
-            SortMethod::Rank => "Rank",
+            SortMethod::Opened => "Date d'ouverture",
+            SortMethod::Added => "Date d'ajout",
+            SortMethod::Status => "État",
+            SortMethod::Progress => "Progression",
+            SortMethod::Author => "Auteur",
+            SortMethod::Title => "Titre",
+            SortMethod::Year => "Année",
+            SortMethod::Series => "Série",
+            SortMethod::Size => "Taille du fichier",
+            SortMethod::Kind => "Type de fichier",
+            SortMethod::Pages => "Nombre de pages",
+            SortMethod::FileName => "Nom de fichier",
+            SortMethod::FilePath => "Chemin du fichier",
+            SortMethod::Rank => "Rang",
         }
     }
 
     pub fn title(self) -> String {
-        format!("Sort by: {}", self.label())
+        format!("Tri : {}", self.label())
     }
 }
 

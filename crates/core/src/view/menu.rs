@@ -212,7 +212,7 @@ impl Menu {
 
         let max_width = 9 * width as i32 / 10;
         let divider = thickness;
-        let more_width = font.plan("More", None, None).width;
+        let more_width = font.plan("Plus", None, None).width;
         let widths: Vec<_> = entries
             .iter()
             .map(|entry| font.plan(entry.text(), None, None).width)

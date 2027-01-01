@@ -61,24 +61,12 @@ impl LibraryLabel {
         if let Some(status) = &self.status {
             return status.clone();
         }
-        let subject = if self.filter {
-            if self.count != 1 {
-                "matches"
-            } else {
-                "match"
-            }
-        } else {
-            if self.count != 1 {
-                "items"
-            } else {
-                "item"
-            }
-        };
+        let subject = if self.filter { "résultat" } else { "document" };
 
-        if self.count == 0 {
-            format!("{} (No {})", self.name, subject)
-        } else {
-            format!("{} ({} {})", self.name, self.count, subject)
+        match self.count {
+            0 => format!("{} (Aucun {subject})", self.name),
+            1 => format!("{} (1 {subject})", self.name),
+            count => format!("{} ({count} {subject}s)", self.name),
         }
     }
 }

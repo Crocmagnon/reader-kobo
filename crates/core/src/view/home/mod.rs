@@ -779,7 +779,7 @@ impl Home {
                     sp_rect.max.y + delta_y - thickness
                 ],
                 ViewId::HomeSearchInput,
-                "Title, author, series",
+                "Titre, auteur, série",
                 "",
                 true,
                 context,
@@ -906,7 +906,7 @@ impl Home {
                 return;
             }
             let mut ren_doc = NamedInput::new(
-                "Rename document".to_string(),
+                "Renommer le document".to_string(),
                 ViewId::RenameDocument,
                 ViewId::RenameDocumentInput,
                 21,
@@ -958,7 +958,7 @@ impl Home {
                 return;
             }
             let go_to_page = NamedInput::new(
-                "Go to page".to_string(),
+                "Aller à la page".to_string(),
                 ViewId::GoToPage,
                 ViewId::GoToPageInput,
                 4,
@@ -996,68 +996,68 @@ impl Home {
             }
             let mut entries = vec![
                 EntryKind::RadioButton(
-                    "Date Opened".to_string(),
+                    "Date d'ouverture".to_string(),
                     EntryId::Sort(SortMethod::Opened),
                     self.sort_method == SortMethod::Opened,
                 ),
                 EntryKind::RadioButton(
-                    "Date Added".to_string(),
+                    "Date d'ajout".to_string(),
                     EntryId::Sort(SortMethod::Added),
                     self.sort_method == SortMethod::Added,
                 ),
                 EntryKind::RadioButton(
-                    "Status".to_string(),
+                    "État".to_string(),
                     EntryId::Sort(SortMethod::Status),
                     self.sort_method == SortMethod::Status,
                 ),
                 EntryKind::RadioButton(
-                    "Progress".to_string(),
+                    "Progression".to_string(),
                     EntryId::Sort(SortMethod::Progress),
                     self.sort_method == SortMethod::Progress,
                 ),
                 EntryKind::RadioButton(
-                    "Author".to_string(),
+                    "Auteur".to_string(),
                     EntryId::Sort(SortMethod::Author),
                     self.sort_method == SortMethod::Author,
                 ),
                 EntryKind::RadioButton(
-                    "Title".to_string(),
+                    "Titre".to_string(),
                     EntryId::Sort(SortMethod::Title),
                     self.sort_method == SortMethod::Title,
                 ),
                 EntryKind::RadioButton(
-                    "Year".to_string(),
+                    "Année".to_string(),
                     EntryId::Sort(SortMethod::Year),
                     self.sort_method == SortMethod::Year,
                 ),
                 EntryKind::RadioButton(
-                    "Series".to_string(),
+                    "Série".to_string(),
                     EntryId::Sort(SortMethod::Series),
                     self.sort_method == SortMethod::Series,
                 ),
                 EntryKind::RadioButton(
-                    "File Size".to_string(),
+                    "Taille du fichier".to_string(),
                     EntryId::Sort(SortMethod::Size),
                     self.sort_method == SortMethod::Size,
                 ),
                 EntryKind::RadioButton(
-                    "File Type".to_string(),
+                    "Type de fichier".to_string(),
                     EntryId::Sort(SortMethod::Kind),
                     self.sort_method == SortMethod::Kind,
                 ),
                 EntryKind::RadioButton(
-                    "File Name".to_string(),
+                    "Nom de fichier".to_string(),
                     EntryId::Sort(SortMethod::FileName),
                     self.sort_method == SortMethod::FileName,
                 ),
                 EntryKind::RadioButton(
-                    "File Path".to_string(),
+                    "Chemin du fichier".to_string(),
                     EntryId::Sort(SortMethod::FilePath),
                     self.sort_method == SortMethod::FilePath,
                 ),
                 EntryKind::Separator,
                 EntryKind::CheckBox(
-                    "Reverse Order".to_string(),
+                    "Inverser le tri".to_string(),
                     EntryId::ReverseOrder,
                     self.reverse_order,
                 ),
@@ -1066,7 +1066,7 @@ impl Home {
                 entries.insert(
                     entries.len() - 2,
                     EntryKind::RadioButton(
-                        "Rank".to_string(),
+                        "Rang".to_string(),
                         EntryId::Sort(SortMethod::Rank),
                         self.sort_method == SortMethod::Rank,
                     ),
@@ -1122,14 +1122,14 @@ impl Home {
 
             if let Some(parent) = path.parent() {
                 entries.push(EntryKind::Command(
-                    "Select Parent".to_string(),
+                    "Ouvrir le dossier".to_string(),
                     EntryId::SelectDirectory(context.library.home.join(parent)),
                 ));
             }
 
             if !info.author.is_empty() {
                 entries.push(EntryKind::Command(
-                    "Search Author".to_string(),
+                    "Rechercher l'auteur".to_string(),
                     EntryId::SearchAuthor(info.author.clone()),
                 ));
             }
@@ -1138,17 +1138,7 @@ impl Home {
                 entries.push(EntryKind::Separator);
             }
 
-            let submenu: &[SimpleStatus] = match info.simple_status() {
-                SimpleStatus::New => &[SimpleStatus::Reading, SimpleStatus::Finished],
-                SimpleStatus::Reading => &[SimpleStatus::New, SimpleStatus::Finished],
-                SimpleStatus::Finished => &[SimpleStatus::New, SimpleStatus::Reading],
-            };
-
-            let submenu = submenu
-                .iter()
-                .map(|s| EntryKind::Command(s.to_string(), EntryId::SetStatus(path.clone(), *s)))
-                .collect();
-            entries.push(EntryKind::SubMenu("Mark As".to_string(), submenu));
+            entries.extend(mark_entries(path, info.simple_status()));
 
             let file_entries = file_entries(path, reader_hub::is_synced(context, info));
             if !file_entries.is_empty() {
@@ -1216,12 +1206,12 @@ impl Home {
                 Vec::new()
             } else {
                 vec![
-                    EntryKind::Command("Import".to_string(), EntryId::Import),
-                    EntryKind::Command("Flush".to_string(), EntryId::Flush),
+                    EntryKind::Command("Importer".to_string(), EntryId::Import),
+                    EntryKind::Command("Enregistrer".to_string(), EntryId::Flush),
                 ]
             };
 
-            let mut entries = vec![EntryKind::SubMenu("Library".to_string(), libraries)];
+            let mut entries = vec![EntryKind::SubMenu("Bibliothèque".to_string(), libraries)];
 
             if reader_hub::is_active(context) {
                 entries.insert(
@@ -1238,24 +1228,24 @@ impl Home {
             }
 
             if !database.is_empty() {
-                entries.push(EntryKind::SubMenu("Database".to_string(), database));
+                entries.push(EntryKind::SubMenu("Base de données".to_string(), database));
             }
 
             entries.push(EntryKind::Separator);
 
             let library_view = library_settings.library_view;
             entries.push(EntryKind::RadioButton(
-                "Text Only".to_string(),
+                "Texte seul".to_string(),
                 EntryId::LibraryView(LibraryView::TextOnly),
                 library_view == LibraryView::TextOnly,
             ));
             entries.push(EntryKind::RadioButton(
-                "Thumbnail View".to_string(),
+                "Vignettes".to_string(),
                 EntryId::LibraryView(LibraryView::Thumbnail),
                 library_view == LibraryView::Thumbnail,
             ));
             entries.push(EntryKind::RadioButton(
-                "Cover View".to_string(),
+                "Couvertures".to_string(),
                 EntryId::LibraryView(LibraryView::Cover),
                 library_view == LibraryView::Cover,
             ));
@@ -1263,12 +1253,12 @@ impl Home {
 
             let first_column = library_settings.first_column;
             entries.push(EntryKind::RadioButton(
-                "Title and Author".to_string(),
+                "Titre et auteur".to_string(),
                 EntryId::FirstColumn(FirstColumn::TitleAndAuthor),
                 first_column == FirstColumn::TitleAndAuthor,
             ));
             entries.push(EntryKind::RadioButton(
-                "File Name".to_string(),
+                "Nom de fichier".to_string(),
                 EntryId::FirstColumn(FirstColumn::FileName),
                 first_column == FirstColumn::FileName,
             ));
@@ -1327,7 +1317,7 @@ impl Home {
         let name = cut_middle(&file_name(path), |name| {
             font.plan(name, None, None).width <= max_width
         });
-        let lines = vec!["Permanently remove this book?".to_string(), name];
+        let lines = vec!["Supprimer définitivement ce livre ?".to_string(), name];
         let event = Event::Select(EntryId::ConfirmedRemove(path.to_path_buf()));
         let dialog = Dialog::question(ViewId::RemoveDialog, lines, event, context);
         rq.add(RenderData::new(
@@ -1343,7 +1333,7 @@ impl Home {
             eprintln!("Can't remove {}: {:#}.", path.display(), e);
             context
                 .notices
-                .push(format!("Can't remove {}.", file_name(path)));
+                .push(format!("Impossible de supprimer {}.", file_name(path)));
         }
         self.refresh_visibles(true, false, hub, rq, context);
     }
@@ -1742,7 +1732,7 @@ impl View for Home {
                     }
                     self.refresh_visibles(true, true, hub, rq, context);
                 } else {
-                    context.notices.push("Invalid search query.".to_string());
+                    context.notices.push("Recherche non valide.".to_string());
                 }
                 true
             }
@@ -2073,6 +2063,23 @@ fn cut_middle(name: &str, mut fits: impl FnMut(&str) -> bool) -> String {
         .unwrap_or_else(|| "…".to_string())
 }
 
+/// "Read" and "unread", without the one the book already is.
+fn mark_entries(path: &Path, status: SimpleStatus) -> Vec<EntryKind> {
+    [
+        ("Marquer comme lu", SimpleStatus::Finished),
+        ("Marquer comme non lu", SimpleStatus::New),
+    ]
+    .into_iter()
+    .filter(|&(_, mark)| mark != status)
+    .map(|(label, mark)| {
+        EntryKind::Command(
+            label.to_string(),
+            EntryId::SetStatus(path.to_path_buf(), mark),
+        )
+    })
+    .collect()
+}
+
 /// The entries of a book's menu that act on its file. `synced`: reader-hub manages it. Removed or
 /// renamed (the sync knows it by its file name), such a book comes back at the next sync without its
 /// reading state, and is then reported unread, which resets it on the other e-readers too.
@@ -2081,8 +2088,8 @@ fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
         return Vec::new();
     }
     vec![
-        EntryKind::Command("Rename".to_string(), EntryId::Rename(path.to_path_buf())),
-        EntryKind::Command("Remove".to_string(), EntryId::Remove(path.to_path_buf())),
+        EntryKind::Command("Renommer".to_string(), EntryId::Rename(path.to_path_buf())),
+        EntryKind::Command("Supprimer".to_string(), EntryId::Remove(path.to_path_buf())),
     ]
 }
 
@@ -2134,12 +2141,29 @@ mod tests {
     }
 
     #[test]
+    fn a_book_is_offered_the_marks_it_does_not_have() {
+        for (status, read, unread) in [
+            (SimpleStatus::New, true, false),
+            (SimpleStatus::Reading, true, true),
+            (SimpleStatus::Finished, false, true),
+        ] {
+            let labels: Vec<String> = mark_entries(Path::new("book.epub"), status)
+                .iter()
+                .map(|entry| entry.text().to_string())
+                .collect();
+            let has = |label: &str| labels.iter().any(|l| l == label);
+            assert_eq!(has("Marquer comme lu"), read, "{status:?}");
+            assert_eq!(has("Marquer comme non lu"), unread, "{status:?}");
+        }
+    }
+
+    #[test]
     fn a_synced_book_cannot_leave_the_library_from_its_menu() {
         assert!(labels(true).is_empty());
     }
 
     #[test]
     fn another_book_can_be_renamed_and_removed() {
-        assert_eq!(labels(false), ["Rename", "Remove"]);
+        assert_eq!(labels(false), ["Renommer", "Supprimer"]);
     }
 }
