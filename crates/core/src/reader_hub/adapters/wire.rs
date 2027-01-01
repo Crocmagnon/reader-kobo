@@ -1,14 +1,20 @@
 //! JSON exchanged with reader-hub; field names match the server's `wire.go`.
 
+use super::Response;
 use crate::reader_hub::domain::ports::{Hub, HubError};
 use crate::reader_hub::domain::types::{self as domain, Batch, Reply};
-use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, Write};
 use std::path::Path;
+use std::time::Duration;
+use ureq::http::header::{AUTHORIZATION, CONTENT_TYPE};
+use ureq::Agent;
+
+/// Bounds each step of a request, and the sync's reply as a whole.
+const TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SyncRequest {
@@ -150,8 +156,9 @@ pub fn parse_reply(body: &[u8]) -> Result<Reply, HubError> {
 
 /// The reader-hub server over HTTP.
 pub struct HttpHub {
-    /// None if it could not be built: every call is then Unreachable.
-    client: Option<Client>,
+    client: Agent,
+    /// Bounds the whole body of the sync's reply.
+    timeout: Duration,
     url: String,
     token: String,
 }
@@ -159,38 +166,45 @@ pub struct HttpHub {
 impl HttpHub {
     pub fn new(url: &str, token: &str) -> Self {
         // ponytail: one 30 s timeout covers downloads too; split it if big files time out.
-        // No idle connections kept: the radio goes off between syncs, and a kept connection
-        // would then hang until the timeout instead of failing fast as "no network".
-        let client = super::http_client()
-            .user_agent(crate::reader_hub::user_agent())
-            .timeout(std::time::Duration::from_secs(30))
-            .pool_max_idle_per_host(0)
-            .build()
-            .inspect_err(|e| eprintln!("reader-hub: can't build the HTTP client: {e}"))
-            .ok();
         HttpHub {
-            client,
-            url: url.trim_end_matches('/').to_string(),
+            client: super::http_client(TIMEOUT),
+            timeout: TIMEOUT,
+            url: super::base_url(url),
             token: token.to_string(),
         }
     }
+
+    fn bearer(&self) -> String {
+        format!("Bearer {}", self.token)
+    }
 }
 
-impl HttpHub {
-    fn client(&self) -> Result<&Client, HubError> {
-        self.client.as_ref().ok_or(HubError::Unreachable)
+/// For the log, which never holds the server's address: some of ureq's errors quote it, a
+/// certificate made for another name does too.
+fn describe(e: ureq::Error) -> String {
+    let e = format!("{e:?}");
+    let quotes_address = [
+        "BadUri",
+        "BadLocationHeader",
+        "NotValidForName",
+        "RequireHttpsOnly",
+        "ConnectProxyFailed",
+    ];
+    match quotes_address.iter().find(|q| e.contains(*q)) {
+        Some(q) => format!("{q} (address withheld)"),
+        None => e,
     }
 }
 
 /// 401/403 → Unauthorized; connection failures → NoNetwork; timeouts and other non-2xx →
 /// Unreachable.
-fn checked(r: reqwest::Result<Response>) -> Result<Response, HubError> {
-    let r = r.map_err(|e| {
-        if e.is_connect() {
-            HubError::NoNetwork
-        } else {
-            HubError::Unreachable
-        }
+fn checked(r: Result<Response, ureq::Error>) -> Result<Response, HubError> {
+    let r = r.map_err(|e| match e {
+        e if super::is_connect(&e) => HubError::NoNetwork,
+        // A POST answered 307 or 308, as a front end does for an `http://` address: ureq
+        // doesn't send the body again, and the token would not follow to https anyway.
+        ureq::Error::RedirectFailed => HubError::Unauthorized,
+        _ => HubError::Unreachable,
     })?;
     match r.status().as_u16() {
         401 | 403 => Err(HubError::Unauthorized),
@@ -201,24 +215,34 @@ fn checked(r: reqwest::Result<Response>) -> Result<Response, HubError> {
 
 impl Hub for HttpHub {
     fn sync(&self, batch: &Batch) -> Result<Reply, HubError> {
+        let request =
+            serde_json::to_vec(&SyncRequest::from(batch)).map_err(|_| HubError::Unreachable)?;
         let r = self
-            .client()?
+            .client
             .post(format!("{}/api/v1/sync", self.url))
-            .bearer_auth(&self.token)
-            .json(&SyncRequest::from(batch))
-            .send();
-        let body = checked(r)?.bytes().map_err(|_| HubError::Unreachable)?;
+            .header(AUTHORIZATION, self.bearer())
+            .header(CONTENT_TYPE, "application/json")
+            .config()
+            .timeout_recv_body(Some(self.timeout))
+            .build()
+            .send(&request[..]);
+        // ureq stops at 10 MB unless told otherwise; a large library's manifest may exceed it.
+        let body = checked(r)?
+            .body_mut()
+            .with_config()
+            .limit(u64::MAX)
+            .read_to_vec()
+            .map_err(|_| HubError::Unreachable)?;
         parse_reply(&body)
     }
 
     fn fetch(&self, version: &str, size: u64, dest: &Path) -> Result<(), String> {
         let mut r = self
-            .client()
-            .map_err(|_| "no HTTP client")?
+            .client
             .get(format!("{}/api/v1/files/{}", self.url, version))
-            .bearer_auth(&self.token)
-            .send()
-            .map_err(|e| format!("{:?}", e.without_url()))?;
+            .header(AUTHORIZATION, self.bearer())
+            .call()
+            .map_err(describe)?;
         if !r.status().is_success() {
             return Err(format!("HTTP {}", r.status()));
         }
@@ -228,7 +252,8 @@ impl Hub for HttpHub {
             size: 0,
         };
         // Its errors are the network's as well as the disk's, a full one for instance.
-        io::copy(&mut r, &mut f).map_err(|e| format!("cut after {} bytes: {e:?}", f.size))?;
+        io::copy(&mut r.body_mut().as_reader(), &mut f)
+            .map_err(|e| format!("cut after {} bytes: {e:?}", f.size))?;
         f.file.sync_all().map_err(|e| format!("sync: {e}"))?;
         if f.size != size {
             return Err(format!("{} bytes instead of {size}", f.size));
@@ -427,7 +452,8 @@ mod tests {
     use super::*;
     use crate::reader_hub::domain::fixtures::*;
     use crate::reader_hub::test_support::{
-        http, manifest, read_request, serve, without_group_keys, TempDir, MANIFEST as FIXTURE,
+        http, manifest, read_request, serve, serve_each, without_group_keys, TempDir,
+        MANIFEST as FIXTURE,
     };
 
     #[test]
@@ -676,6 +702,14 @@ mod tests {
             )),
             "{req}"
         );
+        assert!(req
+            .to_ascii_lowercase()
+            .contains("content-type: application/json\r\n"));
+        // Nothing here decompresses a reply.
+        assert!(
+            !req.to_ascii_lowercase().contains("accept-encoding"),
+            "{req}"
+        );
         assert!(
             req.ends_with(r#"{"updates":[],"held":{"d":"v1"}}"#),
             "{req}"
@@ -747,5 +781,149 @@ mod tests {
                 .unwrap_err();
             assert!(err.contains(why), "{why}: {err}");
         }
+    }
+
+    #[test]
+    fn an_unknown_host_is_no_network() {
+        // RFC 2606: .invalid never resolves.
+        let hub = HttpHub::new("http://no-such-host.invalid", "t");
+        assert_eq!(hub.sync(&batch()), Err(HubError::NoNetwork));
+    }
+
+    /// Reads one request, writes `answer`, then keeps the connection open for `hold`.
+    fn answer_once(scheme: &str, answer: &'static [u8], hold: Duration) -> String {
+        use std::io::{BufReader, Read};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("{scheme}://{}", listener.local_addr().unwrap());
+        let tls = scheme == "https";
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(listener.accept().unwrap().0);
+            if tls {
+                // A TLS hello is no line of text.
+                reader.read_exact(&mut [0; 5]).unwrap();
+            } else {
+                read_request(&mut reader);
+            }
+            let _ = reader.get_mut().write_all(answer);
+            std::thread::sleep(hold);
+        });
+        url
+    }
+
+    #[test]
+    fn a_failed_tls_handshake_is_no_network() {
+        let plain = b"HTTP/1.1 400 Bad Request\r\n\r\n";
+        for answer in [&plain[..], &[]] {
+            let url = answer_once("https", answer, Duration::ZERO);
+            assert_eq!(
+                HttpHub::new(&url, "t").sync(&batch()),
+                Err(HubError::NoNetwork)
+            );
+        }
+    }
+
+    #[test]
+    fn a_connection_closed_without_a_reply_is_unreachable() {
+        let url = answer_once("http", b"", Duration::ZERO);
+        assert_eq!(
+            HttpHub::new(&url, "t").sync(&batch()),
+            Err(HubError::Unreachable)
+        );
+    }
+
+    #[test]
+    fn a_stalled_reply_to_a_sync_times_out() {
+        let half = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf";
+        let url = answer_once("http", half, Duration::from_secs(10));
+        let mut hub = HttpHub::new(&url, "t");
+        // Only this bound is shortened: the client's own, per read, stays at 30 s.
+        hub.timeout = Duration::from_millis(200);
+        let start = std::time::Instant::now();
+        assert_eq!(hub.sync(&batch()), Err(HubError::Unreachable));
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_reply_over_10_mb_is_read_whole() {
+        let padded = format!("{FIXTURE}{}", " ".repeat(11 * 1024 * 1024));
+        let (url, _req) = serve(http("200 OK", &padded));
+        assert_eq!(HttpHub::new(&url, "t").sync(&batch()), Ok(manifest()));
+    }
+
+    fn redirect(status: &str, location: &str) -> Vec<u8> {
+        format!(
+            "HTTP/1.1 {status}\r\nLocation: {location}\r\nContent-Length: 0\r\n\
+             Connection: close\r\n\r\n"
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn a_redirect_to_another_host_does_not_get_the_token() {
+        let dir = TempDir::new("redirect-host");
+        let (there, second) = serve(http("200 OK", "epub bytes"));
+        let there = there.replace("127.0.0.1", "localhost");
+        let (url, first) = serve(redirect("302 Found", &format!("{there}/x")));
+        HttpHub::new(&url, "tok")
+            .fetch(EPUB_SHA, 10, &dir.join("f"))
+            .unwrap();
+        let first = first.recv().unwrap().to_ascii_lowercase();
+        assert!(first.contains("authorization: bearer tok\r\n"), "{first}");
+        let second = second.recv().unwrap().to_ascii_lowercase();
+        assert!(!second.contains("authorization"), "{second}");
+    }
+
+    #[test]
+    fn a_redirect_on_the_same_host_keeps_the_token() {
+        let dir = TempDir::new("redirect-same");
+        let (url, req) = serve_each(vec![
+            redirect("307 Temporary Redirect", "/x"),
+            http("200 OK", "epub bytes"),
+        ]);
+        HttpHub::new(&url, "tok")
+            .fetch(EPUB_SHA, 10, &dir.join("f"))
+            .unwrap();
+        req.recv().unwrap();
+        let second = req.recv().unwrap().to_ascii_lowercase();
+        assert!(second.starts_with("get /x http/1.1\r\n"), "{second}");
+        assert!(second.contains("authorization: bearer tok\r\n"), "{second}");
+    }
+
+    #[test]
+    fn a_sync_redirected_to_https_says_the_token_is_refused() {
+        let (url, req) = serve(redirect("308 Permanent Redirect", "https://localhost:1/"));
+        assert_eq!(
+            HttpHub::new(&url, "t").sync(&batch()),
+            Err(HubError::Unauthorized)
+        );
+        req.recv().unwrap();
+    }
+
+    #[test]
+    fn logged_errors_never_quote_the_address() {
+        let dir = TempDir::new("wire-address");
+        let err = HttpHub::new("private.example", "secret")
+            .fetch(EPUB_SHA, 10, &dir.join("f"))
+            .unwrap_err();
+        assert!(!err.contains("private") && !err.contains("secret"), "{err}");
+        let (url, _req) = serve(redirect("302 Found", "https://private example/x"));
+        let err = HttpHub::new(&url, "t")
+            .fetch(EPUB_SHA, 10, &dir.join("f"))
+            .unwrap_err();
+        assert!(!err.contains("private"), "{err}");
+        let wrong_name =
+            rustls::Error::InvalidCertificate(rustls::CertificateError::NotValidForNameContext {
+                expected: rustls::pki_types::ServerName::try_from("private.example").unwrap(),
+                presented: vec!["other.example".into()],
+            });
+        let err = describe(ureq::Error::Rustls(wrong_name));
+        assert!(
+            err.contains("NotValidForName") && !err.contains("example"),
+            "{err}"
+        );
     }
 }
