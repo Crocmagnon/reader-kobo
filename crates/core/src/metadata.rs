@@ -28,6 +28,9 @@ pub struct Info {
     pub subtitle: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub author: String,
+    /// The site an article comes from.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub site: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub year: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -232,6 +235,7 @@ impl Default for Info {
             title: String::default(),
             subtitle: String::default(),
             author: String::default(),
+            site: String::default(),
             year: String::default(),
             language: String::default(),
             publisher: String::default(),
@@ -339,12 +343,25 @@ impl Info {
         title
     }
 
+    /// Who a book is listed under: an article's site, else the author.
+    pub fn byline(&self) -> &str {
+        if self.site.is_empty() {
+            &self.author
+        } else {
+            &self.site
+        }
+    }
+
     // TODO: handle the following case: *Walter M. Miller Jr.*?
     // NOTE: e.g.: John Le Carré: the space between *Le* and *Carré*
     // is a non-breaking space
     pub fn alphabetic_author(&self) -> &str {
-        self.author
-            .split(',')
+        let name = if self.author.is_empty() {
+            &self.site
+        } else {
+            &self.author
+        };
+        name.split(',')
             .next()
             .and_then(|a| a.split(' ').next_back())
             .unwrap_or_default()
@@ -535,7 +552,11 @@ impl BookQuery {
             p.is_match(&info.title)
                 || p.is_match(&info.subtitle)
                 || p.is_match(&info.author)
+                || p.is_match(&info.site)
                 || p.is_match(&info.series)
+                // The volume, as "saga 2" or as listed, "Saga #2".
+                || (!info.series.is_empty()
+                    && p.is_match(&format!("{} {}", info.series, info.number)))
                 // A reader-hub file is named after ids, which match at random.
                 || (!is_ours(info) && info.file.path.to_str().map_or(false, |s| p.is_match(s)))
         }) != Some(false)

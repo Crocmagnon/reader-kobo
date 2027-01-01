@@ -1100,19 +1100,8 @@ impl Home {
 
             let mut entries = Vec::new();
 
-            if let Some(parent) = path.parent() {
-                entries.push(EntryKind::Command(
-                    "Ouvrir le dossier".to_string(),
-                    EntryId::SelectDirectory(context.library.home.join(parent)),
-                ));
-            }
-
-            if !info.author.is_empty() {
-                entries.push(EntryKind::Command(
-                    "Rechercher l'auteur".to_string(),
-                    EntryId::SearchAuthor(info.author.clone()),
-                ));
-            }
+            let synced = reader_hub::is_synced(context, info);
+            entries.extend(navigation_entries(&context.library.home, info, synced));
 
             if !entries.is_empty() {
                 entries.push(EntryKind::Separator);
@@ -1120,7 +1109,7 @@ impl Home {
 
             entries.extend(mark_entries(path, info.simple_status()));
 
-            let file_entries = file_entries(path, reader_hub::is_synced(context, info));
+            let file_entries = file_entries(path, synced);
             if !file_entries.is_empty() {
                 entries.push(EntryKind::Separator);
                 entries.extend(file_entries);
@@ -2032,6 +2021,27 @@ fn cut_middle(name: &str, mut fits: impl FnMut(&str) -> bool) -> String {
         .unwrap_or_else(|| "…".to_string())
 }
 
+/// The entries of a book's menu that leave for other books.
+fn navigation_entries(home: &Path, info: &Info, synced: bool) -> Vec<EntryKind> {
+    let mut entries = Vec::new();
+
+    if let Some(parent) = info.file.path.parent().filter(|_| !synced) {
+        entries.push(EntryKind::Command(
+            "Ouvrir le dossier".to_string(),
+            EntryId::SelectDirectory(home.join(parent)),
+        ));
+    }
+
+    if !info.author.is_empty() {
+        entries.push(EntryKind::Command(
+            "Rechercher l'auteur".to_string(),
+            EntryId::SearchAuthor(info.author.clone()),
+        ));
+    }
+
+    entries
+}
+
 /// "Read" and "unread", without the one the book already is.
 fn mark_entries(path: &Path, status: SimpleStatus) -> Vec<EntryKind> {
     [
@@ -2124,6 +2134,22 @@ mod tests {
             assert_eq!(has("Marquer comme lu"), read, "{status:?}");
             assert_eq!(has("Marquer comme non lu"), unread, "{status:?}");
         }
+    }
+
+    // Synced books are all in one folder: opening it leaves the collection for every book.
+    #[test]
+    fn a_synced_book_has_no_folder_to_open() {
+        let mut info = Info::default();
+        info.file.path = "book.epub".into();
+        info.author = "Ann".to_string();
+        let labels = |synced| -> Vec<String> {
+            navigation_entries(Path::new("/library"), &info, synced)
+                .iter()
+                .map(|entry| entry.text().to_string())
+                .collect()
+        };
+        assert_eq!(labels(true), ["Rechercher l'auteur"]);
+        assert_eq!(labels(false), ["Ouvrir le dossier", "Rechercher l'auteur"]);
     }
 
     #[test]

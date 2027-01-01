@@ -14,11 +14,8 @@ use std::path::{Path, PathBuf};
 pub fn info_from_manifest_document(doc: &ServerDoc) -> Info {
     let mut info = Info {
         title: doc.title.clone(),
-        author: if doc.authors.is_empty() {
-            doc.site.clone()
-        } else {
-            doc.authors.join(", ")
-        },
+        author: doc.authors.join(", "),
+        site: doc.site.clone(),
         language: doc.lang.clone(),
         identifier: doc.id.clone(),
         series: doc.series.clone(),
@@ -173,6 +170,7 @@ pub fn apply(
             if (
                 &old.title,
                 &old.author,
+                &old.site,
                 &old.language,
                 &old.identifier,
                 &old.series,
@@ -180,6 +178,7 @@ pub fn apply(
             ) != (
                 &info.title,
                 &info.author,
+                &info.site,
                 &info.language,
                 &info.identifier,
                 &info.series,
@@ -188,6 +187,7 @@ pub fn apply(
                 (
                     old.title,
                     old.author,
+                    old.site,
                     old.language,
                     old.identifier,
                     old.series,
@@ -195,6 +195,7 @@ pub fn apply(
                 ) = (
                     info.title,
                     info.author,
+                    info.site,
                     info.language,
                     info.identifier,
                     info.series,
@@ -446,6 +447,7 @@ mod tests {
     use crate::document::TextLocation;
     use crate::library::{METADATA_FILENAME, READING_STATES_DIRNAME};
     use crate::metadata::Annotation;
+    use crate::metadata::BookQuery;
     use crate::reader_hub::domain::adopt::adopt;
     use crate::reader_hub::domain::queue::record_local;
     use crate::reader_hub::domain::types::{ClientState, GroupDef, Kind, LibraryDef, LocalDoc};
@@ -471,10 +473,30 @@ mod tests {
 
         assert_eq!((&*info.series, &*info.number), ("Arsène Lupin", "2.5"));
 
-        // No author: the site stands in.
+        // No author: the article is listed under its site.
         let info = super::info_from_manifest_document(&m.documents[1]);
-        assert_eq!(info.author, "example.org");
+        assert_eq!((&*info.author, info.byline()), ("", "example.org"));
         assert_eq!((&*info.series, &*info.number), ("", ""));
+    }
+
+    // Site, author, series with its number.
+    #[test]
+    fn a_synced_document_is_found_by_its_site_its_author_and_its_volume() {
+        let mut doc = manifest().documents[0].clone();
+        doc.title = "Le Phare".to_string();
+        doc.site = "Le Monde".to_string();
+        doc.authors = vec!["Ann Martin".to_string()];
+        (doc.series, doc.series_index) = ("Saga".to_string(), 2.0);
+        let info = super::info_from_manifest_document(&doc);
+        let finds = |query: &str| BookQuery::new(query).unwrap().is_match(&info);
+        assert_eq!(info.byline(), "Le Monde");
+        for query in ["le monde", "martin", "saga 2", "Saga #2"] {
+            assert!(finds(query), "{query}");
+        }
+        assert!(!finds("saga 3"));
+        // "Rechercher l'auteur" looks for the author only.
+        assert!(finds("'a Ann Martin"));
+        assert!(!finds("'a Le Monde"));
     }
 
     /// The fixture's manifest with these groups (id, name) and libraries (id, name, group).

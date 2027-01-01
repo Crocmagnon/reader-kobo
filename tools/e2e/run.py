@@ -35,7 +35,7 @@ SECOND_BOOK = "The Orchard"  # BookOrbit's other one, one chapter
 ROW_Y, ROW_H = 290, 170       # first shelf row, row height
 STATUS_LINE = (370, 1620)     # bottom bar: opens the library menu
 SYNC_ENTRY = (340, 1515)      # "Synchroniser" in that menu
-MARK_UNREAD_DY = 385          # "Marquer comme non lu" below a long-pressed row, for a book in progress
+MARK_UNREAD_DY = 279          # "Marquer comme non lu" below a long-pressed row, for a book in progress
 # On the reading view.
 PAGE_CENTER = (632, 840)      # shows the bars
 SYNC_LINE = (632, 1505)       # above the bottom bar
