@@ -1,11 +1,11 @@
 //! The Wi-Fi event handling shared by the device and the emulator, around the pure `wifi`
 //! manager. Each binary keeps its hardware part: carrying out the actions and reading its radio.
 
+use crate::clock;
 use crate::context::Context;
 use crate::reader_hub::{ui as reader_hub, worker::Notice};
 use crate::view::{EntryId, Event};
 use crate::wifi::{Action, Radio, WifiManager};
-use chrono::Local;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::Arc;
@@ -117,7 +117,7 @@ pub fn net_up(context: &mut Context) {
 pub fn announce(action: Action, reason: &str, context: &mut Context) {
     eprintln!(
         "wifi: {} {action:?}: {reason}",
-        Local::now().format("%Y-%m-%d %H:%M:%S")
+        clock::now().strftime("%Y-%m-%d %H:%M:%S")
     );
     if action == Action::SwitchOff {
         context.online = false;

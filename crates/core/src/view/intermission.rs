@@ -1,6 +1,7 @@
 use super::sleep_status::SleepStatus;
 use super::turn::{turned, Turn};
 use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
+use crate::clock;
 use crate::color::{TEXT_INVERTED_HARD, TEXT_NORMAL};
 use crate::context::Context;
 use crate::device::{Device, Orientation, CURRENT_DEVICE};
@@ -11,7 +12,6 @@ use crate::geom::Rectangle;
 use crate::metadata::{sort, BookQuery, SortMethod};
 use crate::picture::Picture;
 use crate::settings::{IntermKind, COVER_FILL_SPECIAL_PATH, COVER_SPECIAL_PATH, LOGO_SPECIAL_PATH};
-use chrono::Local;
 use rand_core::{Rng, SeedableRng};
 use rand_xoshiro::Xoroshiro128Plus;
 use std::cell::Cell;
@@ -28,7 +28,7 @@ static SHUFFLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 // rng for shuffling
 static RNG: LazyLock<Mutex<Xoroshiro128Plus>> = LazyLock::new(|| {
     Mutex::new(Xoroshiro128Plus::seed_from_u64(
-        Local::now().timestamp_nanos_opt().unwrap_or(829363748) as u64,
+        clock::now().timestamp().as_nanosecond() as u64,
     ))
 });
 

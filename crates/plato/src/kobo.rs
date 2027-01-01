@@ -1,7 +1,7 @@
 use plato_app::platform::Platform;
 use plato_core::anyhow::{Context as ResultExt, Error};
 use plato_core::battery::{Battery, KoboBattery};
-use plato_core::chrono::Local;
+use plato_core::clock;
 use plato_core::context::Context;
 use plato_core::device::CURRENT_DEVICE;
 use plato_core::framebuffer::{Framebuffer, KoboFramebuffer1, KoboFramebuffer2};
@@ -136,7 +136,7 @@ fn log_signal() {
             .unwrap_or_default();
         eprintln!(
             "wifi: {} signal: /proc/net/wireless: {line}; signal_poll: {poll}",
-            Local::now().format("%Y-%m-%d %H:%M:%S")
+            clock::now().strftime("%Y-%m-%d %H:%M:%S")
         );
     });
 }

@@ -35,7 +35,8 @@ rustc-hash = "2.1.5"
 rand_core = "0.10.1"
 rand_xoshiro = "0.8.2"
 percent-encoding = "2.3.2"
-chrono = { version = "0.4.42", features = ["clock"], default-features = false }
+# Sans `tzdb-zoneinfo`, `TZ=Europe/Paris` donne l'heure UTC.
+jiff = { version = "1.2.0", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 
 ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls = { version = "0.23.48", features = ["ring", "std", "tls12"], default-features = false }

@@ -2,6 +2,7 @@
 pub mod geom;
 
 pub mod battery;
+pub mod clock;
 pub mod color;
 pub mod context;
 pub mod device;
@@ -29,5 +30,5 @@ pub mod wifi;
 pub mod wifi_events;
 
 pub use anyhow;
-pub use chrono;
+pub use jiff;
 pub use png;

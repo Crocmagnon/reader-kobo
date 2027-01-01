@@ -28,7 +28,7 @@ auto-suspend = 30.0
 auto-power-off = 3.0
 # Formats used for the clock and the clock's pop-up menu.
 # The available specifiers are described at:
-# https://docs.rs/chrono/latest/chrono/format/strftime/index.html
+# https://docs.rs/jiff/latest/jiff/fmt/strtime/index.html
 # Reopen the book at its saved position if Plato closed while reading.
 resume-reading = true
 # Show a book's table of contents the first time it is opened, if available.

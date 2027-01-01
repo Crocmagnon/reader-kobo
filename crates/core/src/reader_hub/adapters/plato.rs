@@ -1,10 +1,12 @@
 //! Plato's library seen by the sync: its `Info` built from the manifest, its reading states
 //! read back as `NativeDoc`s, a `NativePlan` applied to it.
 
+use crate::clock;
 use crate::library::{Library, VirtualDirs};
 use crate::metadata::{Info, ReaderInfo, SimpleStatus};
 use crate::reader_hub::domain::file_name;
 use crate::reader_hub::domain::types::{LocalStatus, NativeDoc, NativePlan, Reply, ServerDoc};
+use jiff::Timestamp;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,8 +29,8 @@ pub fn info_from_manifest_document(doc: &ServerDoc) -> Info {
         },
         ..Info::default()
     };
-    if let Ok(added) = chrono::DateTime::parse_from_rfc3339(&doc.added_at) {
-        info.added = added.with_timezone(&chrono::Local).naive_local();
+    if let Ok(added) = doc.added_at.parse::<Timestamp>() {
+        info.added = added.to_zoned_datetime(clock::time_zone()).datetime();
     }
     info.file.path = PathBuf::from(file_name(&doc.id, &doc.file));
     info.file.kind = "epub".to_string();
@@ -446,7 +448,6 @@ mod tests {
     use crate::reader_hub::domain::types::{ClientState, GroupDef, Kind, LibraryDef, LocalDoc};
     use crate::reader_hub::test_support::{manifest, TempDir, ARTICLE};
     use crate::settings::ImportSettings;
-    use chrono::{DateTime, Local};
     use std::fs;
 
     #[test]
@@ -460,8 +461,9 @@ mod tests {
         assert_eq!(info.file.path, PathBuf::from("d1-v1.epub"));
         assert_eq!(info.file.kind, "epub");
         assert_eq!(info.file.size, 1234);
-        let added = DateTime::parse_from_rfc3339("2026-11-01T10:00:00Z").unwrap();
-        assert_eq!(info.added, added.with_timezone(&Local).naive_local());
+        let added: Timestamp = "2026-11-01T10:00:00Z".parse().unwrap();
+        let added = added.to_zoned_datetime(clock::time_zone());
+        assert_eq!(info.added, added.datetime());
         assert!(info.reader.is_none());
 
         assert_eq!((&*info.series, &*info.number), ("Arsène Lupin", "2.5"));

@@ -1,5 +1,6 @@
 //! The client state, persisted as a JSON file.
 
+use crate::clock;
 use crate::helpers::{load_or_set_aside, write_atomic};
 use crate::reader_hub::domain::ports::StateStore;
 use crate::reader_hub::domain::types::ClientState;
@@ -96,7 +97,7 @@ impl StateStore for JsonFileStore {
         // The last line before a crash tells whether the file on disk should be whole.
         eprintln!(
             "reader-hub: {} state saved, {} bytes",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            clock::now().strftime("%Y-%m-%d %H:%M:%S"),
             bytes.len()
         );
         Ok(())
