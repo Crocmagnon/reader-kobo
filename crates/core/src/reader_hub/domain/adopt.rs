@@ -345,21 +345,9 @@ pub fn adopt_applying(
 /// of an unread so refused. Those stay, under new IDs since it ignores one it has seen, in its
 /// cycle, like the updates queued since. The tokens of those unreads leave `reply`: the server
 /// may have answered one of them with its own cycle.
-///
-/// So does a page of a listed document citing a token neither answered nor to be, unless an
-/// unread follows it: it goes once, by the server's cycle number.
 fn drop_answered(state: &mut ClientState, sent: &[String], reply: &mut Reply) {
     let mut renamed = BTreeMap::new();
     let mut refused = BTreeSet::new();
-    let mut unread_later = BTreeSet::new();
-    let mut before_an_unread = BTreeSet::new();
-    for u in state.queue.iter().rev() {
-        if u.kind == Kind::MarkUnread {
-            unread_later.insert(&u.document_id);
-        } else if unread_later.contains(&u.document_id) {
-            before_an_unread.insert(u.id.clone());
-        }
-    }
     state.queue.retain_mut(|u| {
         let listed = reply.documents.iter().find(|d| d.id == u.document_id);
         let ahead = listed
@@ -372,24 +360,9 @@ fn drop_answered(state: &mut ClientState, sent: &[String], reply: &mut Reply) {
         if !sent.contains(&u.id) {
             return true;
         }
-        let cites_refused = u.cycle_token.as_ref().is_some_and(|t| refused.contains(t));
-        let lost = u.kind == Kind::SetPosition
-            && !cites_refused
-            && !before_an_unread.contains(&u.id)
-            && u.cycle_token
-                .as_ref()
-                .is_some_and(|t| !reply.tokens.contains_key(t) && !state.tokens.contains_key(t));
-        let by_number = listed.filter(|_| lost).map(|d| d.state.cycle);
-        if let Some(cycle) = by_number {
-            u.cycle = Some(cycle);
-            u.cycle_token = None;
-            // Its revision may be that of another write on a restored server.
-            u.base_rev = 0;
-        }
         // A position of a later cycle is not kept: the one read here goes back by itself.
         let again = (ahead.is_some() && u.kind != Kind::SetPosition)
-            || cites_refused
-            || by_number.is_some();
+            || u.cycle_token.as_ref().is_some_and(|t| refused.contains(t));
         if !again {
             return false;
         }
@@ -404,7 +377,7 @@ fn drop_answered(state: &mut ClientState, sent: &[String], reply: &mut Reply) {
             }
         }
         eprintln!(
-            "reader-hub: {}: {:?} refused, sent again",
+            "reader-hub: {}: restored server, {:?} refused, sent again",
             u.document_id, u.kind,
         );
         renamed.insert(std::mem::replace(&mut u.id, id.clone()), id);
