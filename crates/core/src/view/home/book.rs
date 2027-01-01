@@ -35,6 +35,22 @@ pub struct Book {
 }
 
 impl Book {
+    /// The title as drawn, and the line under it.
+    fn heading(&self) -> (String, &str) {
+        if self.first_column == FirstColumn::TitleAndAuthor {
+            return (self.info.title(), self.info.byline());
+        }
+        let path = &self.info.file.path;
+        let filename = (if self.cover_view {
+            path.file_name()
+        } else {
+            path.file_stem()
+        })
+        .map(|v| v.to_string_lossy().into_owned())
+        .unwrap_or_default();
+        (filename, "")
+    }
+
     pub fn new(
         rect: Rectangle,
         info: Info,
@@ -123,18 +139,7 @@ impl View for Book {
         let inverted_preview = fb.inverted() && !invert_after_draw;
         let file_info = &self.info.file;
 
-        let (title, author) = if self.first_column == FirstColumn::TitleAndAuthor {
-            (self.info.title(), self.info.byline())
-        } else {
-            let filename = (if self.cover_view {
-                file_info.path.file_name()
-            } else {
-                file_info.path.file_stem()
-            })
-            .map(|v| v.to_string_lossy().into_owned())
-            .unwrap_or_default();
-            (filename, "")
-        };
+        let (title, author) = self.heading();
 
         let kind = file_info.kind.to_uppercase();
 
@@ -551,5 +556,18 @@ mod tests {
             ..ReaderInfo::default()
         }));
         assert!(opened == drawn(None), "not drawn as a new book");
+    }
+
+    #[test]
+    fn an_article_shows_its_site_under_its_title_even_with_an_author() {
+        let info = Info {
+            title: "Title".to_string(),
+            author: "Author".to_string(),
+            site: "example.org".to_string(),
+            ..Info::default()
+        };
+        let column = FirstColumn::TitleAndAuthor;
+        let book = Book::new(Rectangle::default(), info, 0, column, false, None, 1.0, 0);
+        assert_eq!(book.heading(), ("Title".to_string(), "example.org"));
     }
 }

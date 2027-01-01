@@ -479,7 +479,7 @@ mod tests {
         assert_eq!((&*info.series, &*info.number), ("", ""));
     }
 
-    // The same cases as the X4 Pro's library search: site, author, series with its number.
+    // Site, author, series with its number.
     #[test]
     fn a_synced_document_is_found_by_its_site_its_author_and_its_volume() {
         let mut doc = manifest().documents[0].clone();
