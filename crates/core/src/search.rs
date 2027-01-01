@@ -146,6 +146,16 @@ mod tests {
         assert!(missed.is_empty(), "not found: {:?}", missed);
     }
 
+    // The regex crate is built without the tables of the named Unicode classes.
+    #[test]
+    fn perl_classes_and_case_work_but_named_unicode_classes_are_refused() {
+        assert!(finds(r"(?i)\bÉTÉ\b \w+ \d\s", &book("été chaud 1 ")));
+        for query in [r"\p{L}", r"\p{Greek}"] {
+            assert!(BookQuery::new(query).is_none(), "{query}");
+            assert!(crate::metadata::make_query(query).is_none(), "{query}");
+        }
+    }
+
     #[test]
     fn search_keeps_regular_expressions_and_selectors() {
         let info = Info {
