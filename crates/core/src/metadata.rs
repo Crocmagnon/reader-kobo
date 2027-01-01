@@ -293,7 +293,7 @@ impl Info {
         self.file
             .path
             .file_stem()
-            .unwrap()
+            .unwrap_or_default()
             .to_string_lossy()
             .into_owned()
     }
@@ -860,5 +860,15 @@ mod tests {
             query.added_after,
             Some((false, date("2026-08-02 09:05:07")))
         );
+    }
+
+    /// As a list written by hand could have it.
+    #[test]
+    fn a_book_whose_path_has_no_file_name_has_an_empty_title() {
+        for path in ["", ".."] {
+            let mut info = Info::default();
+            info.file.path = PathBuf::from(path);
+            assert_eq!(info.title(), "");
+        }
     }
 }

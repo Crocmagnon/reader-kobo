@@ -69,7 +69,11 @@ impl View for Directory {
         fb.draw_rectangle(&self.rect, TEXT_BUMP_SMALL[0]);
         let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
         let x_height = font.x_heights.0 as i32;
-        let text = self.path.file_name().unwrap().to_string_lossy();
+        let text = self
+            .path
+            .file_name()
+            .unwrap_or(self.path.as_os_str())
+            .to_string_lossy();
         let plan = font.plan(text, self.max_width, None);
 
         let dx = self.align.offset(plan.width, self.rect.width() as i32);

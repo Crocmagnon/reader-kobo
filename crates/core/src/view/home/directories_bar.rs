@@ -258,7 +258,11 @@ impl DirectoriesBar {
 
         for dir in directories.iter().skip(start_index) {
             let mut dir_width = font
-                .plan(dir.file_name().unwrap().to_string_lossy(), None, None)
+                .plan(
+                    dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy(),
+                    None,
+                    None,
+                )
                 .width;
             let mut max_dir_width = None;
 
@@ -631,6 +635,27 @@ impl View for DirectoriesBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::framebuffer::Pixmap;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::intermission::tests::context;
+
+    /// As a list written by hand could have it.
+    #[test]
+    fn a_directory_without_a_name_is_listed_and_drawn() {
+        let library = TempDir::new("directory-without-name");
+        let mut context = context(&library);
+        let path = PathBuf::from("/lib/..");
+        // Too low a bar holds no line at all.
+        let rect = rect![0, 0, 600, 300];
+        let mut bar = DirectoriesBar::new(rect, Path::new("/lib"));
+        bar.update_content(
+            std::slice::from_ref(&path),
+            Path::new("/lib"),
+            &mut context.fonts,
+        );
+        let directory = Directory::new(rect, path, false, Align::Center, None);
+        directory.render(&mut Pixmap::new(600, 300, 1), rect, &mut context.fonts);
+    }
 
     #[test]
     fn display_order_folds_case_and_accents() {
