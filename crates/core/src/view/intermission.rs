@@ -20,7 +20,7 @@ use std::cell::Cell;
 use std::fs::metadata;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use walkdir::{DirEntry, WalkDir};
+use walkdir::WalkDir;
 
 lazy_static! {
     // count of images in screensaver folder
@@ -47,14 +47,6 @@ pub struct Intermission {
 pub enum Message {
     Text(String),
     Image { path: PathBuf, fill: bool },
-}
-
-fn is_hidden(entry: &DirEntry) -> bool {
-    entry
-        .file_name()
-        .to_str()
-        .map(|s| s.starts_with("."))
-        .unwrap_or(false)
 }
 
 impl Intermission {
@@ -107,7 +99,7 @@ impl Intermission {
                             .into_iter()
                             .filter_map(|e| e.ok())
                         {
-                            if is_hidden(&entry) {
+                            if entry.is_hidden() {
                                 continue;
                             }
                             let path = entry.path();

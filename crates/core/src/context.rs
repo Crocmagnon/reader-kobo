@@ -4,7 +4,7 @@ use crate::font::Fonts;
 use crate::framebuffer::{Display, Framebuffer};
 use crate::frontlight::Frontlight;
 use crate::geom::Rectangle;
-use crate::helpers::{load_json, IsHidden};
+use crate::helpers::load_json;
 use crate::library::Library;
 use crate::notices::Notices;
 use crate::rtc::Rtc;

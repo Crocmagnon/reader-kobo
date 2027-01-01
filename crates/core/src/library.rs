@@ -1,8 +1,6 @@
 use crate::document::epub::cache::remove_book_cache;
 use crate::document::file_kind;
-use crate::helpers::{
-    load_or_set_aside, save_json, set_aside, write_atomic, Fingerprint, Fp, IsHidden,
-};
+use crate::helpers::{load_or_set_aside, save_json, set_aside, write_atomic, Fingerprint, Fp};
 use crate::metadata::{extract_metadata_from_document, sort, sorter};
 use crate::metadata::{BookQuery, FileInfo, Info, ReaderInfo, SimpleStatus, SortMethod};
 use crate::reader_hub::ui::on_trial;
@@ -357,9 +355,7 @@ impl Library {
 
             let path = entry.path();
             let relat = path.strip_prefix(&self.home).unwrap_or(path);
-            let Ok((md, fp)) = entry
-                .metadata()
-                .map_err(IoError::from)
+            let Ok((md, fp)) = fs::symlink_metadata(path)
                 .and_then(|md| md.fingerprint(self.fat32_epoch).map(|fp| (md, fp)))
             else {
                 continue;

@@ -8,7 +8,6 @@ use crate::color::Color;
 use crate::device::CURRENT_DEVICE;
 use crate::framebuffer::Framebuffer;
 use crate::geom::{Point, Vec2};
-use crate::helpers::IsHidden;
 use anyhow::{format_err, Error};
 use bitflags::bitflags;
 use fxhash::FxHashMap;
