@@ -405,7 +405,7 @@ impl View for Book {
                 let (small_radius, big_radius) = halves(circle_height);
                 let center_x;
                 let color;
-                if self.info.reader.is_none() {
+                if self.info.reading().is_none() {
                     center_x = start_x - padding / 2;
                     color = BLACK;
                 } else {

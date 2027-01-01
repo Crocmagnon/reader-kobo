@@ -118,6 +118,9 @@ impl TextAlign {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ReaderInfo {
+    /// Marked new, kept for what was written in the book: to be read through `Info::reading`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unread: bool,
     #[serde(with = "datetime_format")]
     pub opened: NaiveDateTime,
     pub current_page: usize,
@@ -157,6 +160,7 @@ pub struct ReaderInfo {
 impl Default for ReaderInfo {
     fn default() -> Self {
         ReaderInfo {
+            unread: false,
             opened: Local::now().naive_local(),
             current_page: 0,
             pages_count: 1,
@@ -177,6 +181,22 @@ impl Default for ReaderInfo {
             bookmarks: BTreeSet::new(),
             annotations: Vec::new(),
         }
+    }
+}
+
+impl ReaderInfo {
+    /// What is left once the book is marked new: nothing if nothing was written in it.
+    pub fn marked_new(self) -> Option<ReaderInfo> {
+        let written = !self.annotations.is_empty()
+            || !self.bookmarks.is_empty()
+            || !self.page_names.is_empty();
+        written.then(|| ReaderInfo {
+            unread: true,
+            annotations: self.annotations,
+            bookmarks: self.bookmarks,
+            page_names: self.page_names,
+            ..Default::default()
+        })
     }
 }
 
@@ -224,8 +244,13 @@ impl fmt::Display for SimpleStatus {
 }
 
 impl Info {
+    /// The reading in progress or done: `None` for a new book, even one holding annotations.
+    pub fn reading(&self) -> Option<&ReaderInfo> {
+        self.reader.as_ref().filter(|r| !r.unread)
+    }
+
     pub fn status(&self) -> Status {
-        if let Some(ref r) = self.reader {
+        if let Some(r) = self.reading() {
             if r.finished {
                 Status::Finished
             } else {
@@ -237,7 +262,7 @@ impl Info {
     }
 
     pub fn simple_status(&self) -> SimpleStatus {
-        if let Some(ref r) = self.reader {
+        if let Some(r) = self.reading() {
             if r.finished {
                 SimpleStatus::Finished
             } else {
@@ -535,9 +560,11 @@ impl BookQuery {
                     .map_or(false, |r| !r.bookmarks.is_empty())
                     == *eq
             }) != Some(false)
-            && self.opened_after.as_ref().map(|(eq, opened)| {
-                info.reader.as_ref().map_or(false, |r| r.opened.gt(opened)) == *eq
-            }) != Some(false)
+            && self
+                .opened_after
+                .as_ref()
+                .map(|(eq, opened)| info.reading().map_or(false, |r| r.opened.gt(opened)) == *eq)
+                != Some(false)
             && self
                 .added_after
                 .as_ref()
@@ -642,10 +669,9 @@ pub fn sorter(sort_method: SortMethod) -> fn(&Info, &Info) -> Ordering {
 }
 
 pub fn sort_opened(i1: &Info, i2: &Info) -> Ordering {
-    i1.reader
-        .as_ref()
+    i1.reading()
         .map(|r1| r1.opened)
-        .cmp(&i2.reader.as_ref().map(|r2| r2.opened))
+        .cmp(&i2.reading().map(|r2| r2.opened))
 }
 
 pub fn sort_added(i1: &Info, i2: &Info) -> Ordering {
@@ -655,18 +681,17 @@ pub fn sort_added(i1: &Info, i2: &Info) -> Ordering {
 // luu
 
 pub fn sort_added_opened(i1: &Info, i2: &Info) -> Ordering {
-    Some(i1.added).cmp(&i2.reader.as_ref().map(|r2| r2.opened))
+    Some(i1.added).cmp(&i2.reading().map(|r2| r2.opened))
 }
 
 pub fn sort_opened_added(i1: &Info, i2: &Info) -> Ordering {
-    i1.reader.as_ref().map(|r1| r1.opened).cmp(&Some(i2.added))
+    i1.reading().map(|r1| r1.opened).cmp(&Some(i2.added))
 }
 
 pub fn sort_pages(i1: &Info, i2: &Info) -> Ordering {
-    i1.reader
-        .as_ref()
+    i1.reading()
         .map(|r1| r1.pages_count)
-        .cmp(&i2.reader.as_ref().map(|r2| r2.pages_count))
+        .cmp(&i2.reading().map(|r2| r2.pages_count))
 }
 
 // FIXME: 'Z'.cmp('É') equals Ordering::Less

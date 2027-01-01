@@ -33,7 +33,7 @@ use plato_core::geom::{CycleDir, DiagDir, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent, PowerSource};
 use plato_core::library::Library;
-use plato_core::metadata::{FileInfo, Info, ReaderInfo};
+use plato_core::metadata::{FileInfo, Info, ReaderInfo, SimpleStatus};
 use plato_core::rtc::Rtc;
 use plato_core::settings::{ImportSettings, IntermKind};
 use plato_core::sleep::{Delays, Stage};
@@ -215,8 +215,9 @@ struct BlankScreen {
     pixmap: Pixmap,
     updates: Rc<RefCell<Vec<Update>>>,
     last: Rc<RefCell<Option<Shown>>>,
-    /// Kept here: a pixmap has no inversion.
+    /// Kept here: a pixmap has no inversion nor dithering.
     inverted: bool,
+    dithered: bool,
     /// Sees each update while the loop is busy making it.
     on_update: Box<dyn FnMut(&Rectangle)>,
 }
@@ -230,6 +231,7 @@ impl BlankScreen {
             updates,
             last: Rc::default(),
             inverted: false,
+            dithered: false,
             on_update: Box::new(|_| ()),
         }
     }
@@ -273,13 +275,13 @@ impl Framebuffer for BlankScreen {
         Ok((self.pixmap.width, self.pixmap.height))
     }
     fn set_dithered(&mut self, enable: bool) {
-        self.pixmap.set_dithered(enable)
+        self.dithered = enable
     }
     fn set_inverted(&mut self, enable: bool) {
         self.inverted = enable
     }
     fn dithered(&self) -> bool {
-        self.pixmap.dithered()
+        self.dithered
     }
     fn inverted(&self) -> bool {
         self.inverted
@@ -1375,6 +1377,76 @@ fn the_frontlight_window_of_a_book_follows_the_rotation() {
             centered(),
             turn(),
             centered(),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+}
+
+/// The list of books of the last update: between the top and bottom bars, the clock left out.
+fn list_of(shown: &RefCell<Option<Shown>>) -> Vec<u8> {
+    shown.borrow().as_ref().unwrap().2[150 * 1264..1500 * 1264].to_vec()
+}
+
+#[test]
+fn a_highlighted_book_marked_new_is_listed_and_reopened_as_new() {
+    let (dir, hardware) = reader();
+    let path = text_book(&dir).file.path;
+    let mut library = Library::new(dir.as_ref().unwrap().join("library")).unwrap();
+    library.import(&ImportSettings::default());
+    library.flush();
+    drop(library);
+    // Only a new book takes the dithering of its kind.
+    let settings = fs::read_to_string("Settings.toml").unwrap();
+    fs::write(
+        "Settings.toml",
+        format!("{settings}\n[reader]\ndithered-kinds = [\"epub\"]\n"),
+    )
+    .unwrap();
+
+    let screen = BlankScreen::new(Rc::default());
+    let [listed_new, read, unread] = [(); 3].map(|_| screen.last.clone());
+    let new_list = Rc::new(RefCell::new(Vec::new()));
+    let [kept, compared, expected] = [(); 3].map(|_| new_list.clone());
+    let start = Rc::new(Cell::new(None));
+    let first = start.clone();
+    let tap = || send(Event::Gesture(GestureEvent::Tap(pt!(500, 290))));
+    let annotated = ReaderInfo {
+        current_page: 3000,
+        annotations: vec![Default::default()],
+        ..ReaderInfo::default()
+    };
+    let shown_path = path.clone();
+    run_on(
+        Box::new(screen),
+        &hardware,
+        vec![
+            Step::Pause(SEVERAL_RETRIES),
+            then(move |_| *kept.borrow_mut() = list_of(&listed_new)),
+            tap(),
+            then(move |seen| {
+                first.set(seen.page());
+                assert!(seen.page().is_some(), "the book did not open");
+            }),
+            send(Event::Back),
+            Step::Sync(path.clone(), annotated),
+            send(Event::Select(EntryId::SetStatus(
+                path.clone(),
+                SimpleStatus::Reading,
+            ))),
+            then(move |_| {
+                assert!(list_of(&read) != *compared.borrow(), "listed as new");
+            }),
+            send(Event::Select(EntryId::SetStatus(path, SimpleStatus::New))),
+            until("the list of a new book", move |_| {
+                list_of(&unread) == *expected.borrow()
+            }),
+            tap(),
+            then(move |seen| {
+                assert_eq!(seen.page(), start.get(), "not opened at the start");
+                assert!(seen.context.fb.dithered(), "not opened as a new book");
+                let info = seen.context.library.book(&shown_path).unwrap();
+                assert_eq!(info.reader.unwrap().annotations.len(), 1);
+            }),
             send(Event::Select(EntryId::Quit)),
         ],
     );

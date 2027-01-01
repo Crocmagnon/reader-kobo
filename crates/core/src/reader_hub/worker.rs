@@ -3392,6 +3392,82 @@ mod tests {
         }
     }
 
+    /// An unread from another e-reader (« Mark As », an article unarchived, a book reopened
+    /// and closed at its first page) or made here: the annotations stay, nothing more is sent.
+    #[test]
+    fn an_unread_keeps_the_annotations_and_sends_nothing_back() {
+        for (name, finished, elsewhere) in [
+            ("annotated-unread-reading", false, true),
+            ("annotated-unread-finished", true, true),
+            ("annotated-unread-here", false, false),
+        ] {
+            let (r, mut p) = Plato::rig(name, FakeHub::default());
+            p.set_reader(ReaderInfo {
+                current_page: offset_of(&pos(0.1)),
+                finished,
+                annotations: vec![Default::default()],
+                ..ReaderInfo::default()
+            });
+            let known = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+            p.sync(&r, known.clone(), false);
+            let mut reply = known;
+            if elsewhere {
+                reply.documents[0].state.status = "unread".into();
+                reply.documents[0].state.cycle = 2;
+            } else {
+                let path = p.path();
+                p.lib.set_status(path, SimpleStatus::New);
+                let sent = p.sync(&r, reply.clone(), false);
+                let kinds: Vec<_> = sent.updates.iter().map(|u| u.kind.clone()).collect();
+                assert_eq!(kinds, [Kind::MarkUnread], "{name}");
+                reply.documents[0].state.status = "unread".into();
+                reply.documents[0].state.cycle = 2;
+            }
+            p.sync(&r, reply.clone(), false);
+            for _ in 0..2 {
+                let sent = p.sync(&r, reply.clone(), false);
+                assert!(sent.updates.is_empty(), "{name}: {:?}", sent.updates);
+            }
+            p.lib.flush();
+            p.restart();
+            let info = p.lib.db.values().next().unwrap();
+            assert_eq!(info.simple_status(), SimpleStatus::New, "{name}");
+            let reader = p.reader().expect("annotations kept");
+            assert_eq!(reader.annotations.len(), 1, "{name}");
+            assert_eq!(reader.current_page, 0, "{name}");
+        }
+    }
+
+    /// The worker records the unread at once: the disk must not still hold the old reading,
+    /// taken at the next start for a new gesture.
+    #[test]
+    fn an_unread_of_an_annotated_book_survives_a_stop_without_flush() {
+        for (name, finished) in [
+            ("annotated-unread-stop-reading", false),
+            ("annotated-unread-stop-finished", true),
+        ] {
+            let (r, mut p) = Plato::rig(name, FakeHub::default());
+            p.set_reader(ReaderInfo {
+                current_page: offset_of(&pos(0.6)),
+                finished,
+                annotations: vec![Default::default()],
+                ..ReaderInfo::default()
+            });
+            let known = listed(&p.v1, 3, "w0", position_in(&p.v1, 0));
+            p.sync(&r, known.clone(), false);
+            p.lib.flush();
+
+            let path = p.path();
+            p.lib.set_status(path, SimpleStatus::New);
+            r.send(p.snapshot());
+            p.restart();
+
+            let sent = p.sync(&r, known, false);
+            let kinds: Vec<_> = sent.updates.iter().map(|u| u.kind.clone()).collect();
+            assert_eq!(kinds, [Kind::MarkUnread], "{name}");
+        }
+    }
+
     /// reader-hub says unread: nothing comes back, and the book is still not told unread.
     #[test]
     fn an_unreadable_state_of_a_book_unread_elsewhere_stays_untold() {

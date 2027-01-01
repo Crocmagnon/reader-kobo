@@ -877,10 +877,10 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         *info = current;
                     }
                 }
-                let open_toc = info.reader.is_none() && context.settings.open_new_books_at_toc;
+                let open_toc = info.reading().is_none() && context.settings.open_new_books_at_toc;
                 let rotation = context.display.rotation;
                 let dithered = context.fb.dithered();
-                if let Some(reader_info) = info.reader.as_ref() {
+                if let Some(reader_info) = info.reading() {
                     if let Some(n) = reader_info
                         .rotation
                         .map(|n| CURRENT_DEVICE.from_canonical(n))

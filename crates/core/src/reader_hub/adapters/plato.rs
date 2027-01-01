@@ -38,7 +38,7 @@ pub fn info_from_manifest_document(doc: &ServerDoc) -> Info {
 
 /// Plato's reading state of a document, as the sync reads it.
 pub fn native_doc(doc: &ServerDoc, reader: Option<&ReaderInfo>) -> NativeDoc {
-    let (status, offset) = match reader {
+    let (status, offset) = match reader.filter(|r| !r.unread) {
         None => (LocalStatus::New, None),
         Some(r) if r.finished => (LocalStatus::Finished, None),
         Some(r) => (LocalStatus::Reading, Some(r.current_page)),
@@ -239,7 +239,7 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
             continue;
         };
         // A new document has no reading state to hold a position.
-        let Some(mut reader) = entry(lib, path).and_then(|info| info.reader.clone()) else {
+        let Some(mut reader) = entry(lib, path).and_then(|info| info.reading().cloned()) else {
             continue;
         };
         reader.current_page = *offset;

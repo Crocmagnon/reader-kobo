@@ -401,6 +401,7 @@ impl Reader {
             // TODO: use get_or_insert_with?
             if let Some(ref mut r) = info.reader {
                 r.opened = Local::now().naive_local();
+                r.unread = false;
 
                 if r.finished {
                     r.finished = false;
