@@ -370,7 +370,7 @@ impl Reader {
             .or_else(|| self.text_excerpt(sel))
     }
 
-    fn word_at(&self, center: Point) -> Option<(BoundedText, Rectangle)> {
+    pub(super) fn word_at(&self, center: Point) -> Option<(BoundedText, Rectangle)> {
         let mut found = None;
         let mut dmin = u32::MAX;
         let dmax = (scale_by_dpi(RECT_DIST_JITTER, CURRENT_DEVICE.dpi) as i32).pow(2) as u32;
@@ -389,17 +389,12 @@ impl Reader {
         found
     }
 
-    fn annotation_of(&self, location: TextLocation) -> Option<Annotation> {
+    pub(super) fn annotation_of(&self, location: TextLocation) -> Option<Annotation> {
         self.annotations
             .values()
             .flatten()
             .find(|annot| location >= annot.selection[0] && location <= annot.selection[1])
             .cloned()
-    }
-
-    pub(super) fn annotation_at(&self, center: Point) -> Option<Annotation> {
-        self.word_at(center)
-            .and_then(|(word, _)| self.annotation_of(word.location))
     }
 
     /// Whatever the finger or the next tap was doing with the selection ends with it.

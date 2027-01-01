@@ -1316,17 +1316,20 @@ impl Reader {
                     return true;
                 }
                 let mut text = self.selected_text();
-                // A highlight held has its menu open already, and no selection.
+                // A highlight held has its menu open already, and no selection: the word under
+                // the finger, as on plain text.
                 if text.is_none() && locate_by_id(self, ViewId::AnnotationMenu).is_some() {
-                    if let Some(annot) = self.annotation_at(center) {
-                        self.toggle_annotation_menu(
-                            &annot,
-                            Rectangle::default(),
-                            Some(false),
-                            rq,
-                            context,
-                        );
-                        text = self.highlighted_text(annot.selection);
+                    if let Some((word, _)) = self.word_at(center) {
+                        if let Some(annot) = self.annotation_of(word.location) {
+                            self.toggle_annotation_menu(
+                                &annot,
+                                Rectangle::default(),
+                                Some(false),
+                                rq,
+                                context,
+                            );
+                            text = Some(word.text);
+                        }
                     }
                 }
                 if let Some(text) = text {
@@ -2586,6 +2589,53 @@ mod tests {
         });
         assert_eq!(query.as_deref(), Some("one two three four"));
         assert_eq!(reader.info.reader.unwrap().annotations.len(), 1);
+    }
+
+    #[test]
+    fn a_very_long_hold_on_a_highlight_looks_up_the_word_under_the_finger() {
+        let library = TempDir::new("define-held-highlight");
+        let mut context = context(&library);
+        let (hub, events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        let html = "<html><body><p>one two three four five six seven</p></body></html>";
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        let mut doc = HtmlDocument::new_from_memory(html);
+        doc.load_test_fonts();
+        doc.layout(600, 800, 10.0, 300);
+        reader.doc = Arc::new(Mutex::new(Box::new(doc)));
+        reader.update(None, &hub, &mut rq, &mut context);
+        let chunk = &reader.chunks[0];
+        let words = reader.text[&chunk.location].clone();
+        let center = (words[5].rect * chunk.scale).to_rect() - chunk.frame.min + chunk.position;
+        let center = center.center();
+        reader.info.reader = Some(ReaderInfo {
+            annotations: vec![Annotation {
+                selection: [words[0].location, words[words.len() - 1].location],
+                text: "one two three four five six seven".to_string(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        });
+        reader.update_annotations();
+        for gesture in [
+            GestureEvent::HoldFingerShort(center, 0),
+            GestureEvent::HoldFingerLong(center, 0),
+        ] {
+            crate::view::handle_event(
+                &mut reader,
+                &Event::Gesture(gesture),
+                &hub,
+                &mut Bus::new(),
+                &mut rq,
+                &mut context,
+            );
+        }
+        let query = events.try_iter().find_map(|event| match event {
+            Event::Select(EntryId::Launch(AppCmd::Dictionary { query, .. })) => Some(query),
+            _ => None,
+        });
+        assert_eq!(query.as_deref(), Some("six"));
     }
 
     #[test]
