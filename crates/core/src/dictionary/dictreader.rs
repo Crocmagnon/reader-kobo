@@ -16,7 +16,6 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::errors::DictError;
-use byteorder::*;
 
 /// Limit size of a word buffer, so that malicious index files cannot request too much memory for a
 /// translation.
@@ -163,7 +162,7 @@ impl<B: Read + Seek> DictReaderDz<B> {
         }
 
         // Read XLEN, length of extra FEXTRA field.
-        let xlen = LittleEndian::read_u16(&header[10..12]);
+        let xlen = u16::from_le_bytes([header[10], header[11]]);
 
         // Read FEXTRA data.
         let mut fextra = vec![0u8; xlen as usize];
@@ -179,14 +178,14 @@ impl<B: Read + Seek> DictReaderDz<B> {
             ));
         }
 
-        let length_subfield = LittleEndian::read_u16(&fextra[2..4]);
+        let length_subfield = u16::from_le_bytes([fextra[2], fextra[3]]);
         if length_subfield != xlen - 4 {
             return Err(DictError::InvalidFileFormat(
                 "Subfield length not matching the FEXTRA field".into(),
                 None,
             ));
         }
-        let subf_version = LittleEndian::read_u16(&fextra[4..6]);
+        let subf_version = u16::from_le_bytes([fextra[4], fextra[5]]);
         if subf_version != 1 {
             return Err(DictError::InvalidFileFormat(
                 "Unimplemented dictzip \
@@ -198,9 +197,9 @@ impl<B: Read + Seek> DictReaderDz<B> {
 
         // Before compression, the file is split into evenly-sized chunks and the size information
         // is put right after the version information:
-        let uchunk_length = LittleEndian::read_u16(&fextra[6..8]);
+        let uchunk_length = u16::from_le_bytes([fextra[6], fextra[7]]);
         // Number of chunks in the file.
-        let chunk_count = LittleEndian::read_u16(&fextra[8..10]);
+        let chunk_count = u16::from_le_bytes([fextra[8], fextra[9]]);
         if chunk_count == 0 || uchunk_length == 0 {
             return Err(DictError::InvalidFileFormat(
                 "No compressed chunks in \
@@ -251,20 +250,18 @@ impl<B: Read + Seek> DictReaderDz<B> {
         // After the various header bytes parsed above, the list of chunk lengths can be found (slice for easier indexing).
         let chunks_from_header = &fextra[10usize..(10 + chunk_count * 2) as usize];
 
-        // Iterate over each 2nd byte, parse u16.
-        for index in (0..chunks_from_header.len()).filter(|i| (i % 2) == 0) {
-            let index = index as usize;
-            let compressed_len =
-                LittleEndian::read_u16(&chunks_from_header[index..(index + 2)]) as usize;
+        for length in chunks_from_header.chunks_exact(2) {
             chunk_offsets.push(end_compressed_data);
-            end_compressed_data += compressed_len;
+            end_compressed_data += usize::from(u16::from_le_bytes([length[0], length[1]]));
         }
         assert_eq!(chunk_offsets.len() as u16, chunk_count, "The read number of compressed chunks in \
                 the .dz file must be equivalent to the number of chunks actually found in the file.\n");
 
         // Read uncompressed file length.
         buffered_dzdict.seek(SeekFrom::Start(end_compressed_data as u64))?;
-        let uncompressed = buffered_dzdict.read_i32::<LittleEndian>()?;
+        let mut uncompressed = [0; 4];
+        buffered_dzdict.read_exact(&mut uncompressed)?;
+        let uncompressed = i32::from_le_bytes(uncompressed);
 
         Ok(DictReaderDz {
             dzdict: buffered_dzdict.into_inner(),

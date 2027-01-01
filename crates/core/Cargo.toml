@@ -27,7 +27,6 @@ entities = "1.0.1"
 paragraph-breaker = "0.4.4"
 xi-unicode = "0.3.0"
 septem = "1.1.0"
-byteorder = "1.5.0"
 flate2 = "1.1.5"
 nix = { version = "0.32.0", features = ["fs", "ioctl"] }
 indexmap = { version = "2.13.0", features = ["serde"] }

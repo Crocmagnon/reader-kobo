@@ -1126,7 +1126,6 @@ dependencies = [
  "anyhow",
  "bincode",
  "bitflags",
- "byteorder",
  "chrono",
  "downcast-rs",
  "entities",
