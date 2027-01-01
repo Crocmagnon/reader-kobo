@@ -30,10 +30,10 @@ use crate::view::top_bar::TopBar;
 use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{EntryId, EntryKind, Id, ViewId, ID_FEEDER};
 use crate::view::{BIG_BAR_HEIGHT, SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
-use lazy_static::lazy_static;
 use regex::Regex;
 use std::borrow::Cow;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::LazyLock;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
@@ -91,10 +91,8 @@ fn language_matches(language: &str, languages: &[String]) -> bool {
 
 // HtmlDocument parses XML: an unclosed <br> would swallow what follows it.
 fn close_void_elements(html: &str) -> Cow<'_, str> {
-    lazy_static! {
-        static ref VOID_ELEMENT: Regex =
-            Regex::new(r"(?i)<((?:br|hr)(?:\s[^>]*[^>\s/])?)\s*(/?)>").unwrap();
-    }
+    static VOID_ELEMENT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)<((?:br|hr)(?:\s[^>]*[^>\s/])?)\s*(/?)>").unwrap());
     VOID_ELEMENT.replace_all(html, |caps: &regex::Captures| {
         if caps[2].is_empty() {
             format!("<{}/>", &caps[1])
@@ -104,10 +102,9 @@ fn close_void_elements(html: &str) -> Cow<'_, str> {
     })
 }
 
-lazy_static! {
-    // regex does not support back reference so this will have to do
-    static ref DETECT_HTML: Regex = Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").unwrap();
-}
+// regex does not support back reference so this will have to do
+static DETECT_HTML: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").unwrap());
 
 struct Request {
     query: String,

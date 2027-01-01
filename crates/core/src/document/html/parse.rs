@@ -5,8 +5,8 @@ use crate::color::{Color, BLACK, WHITE};
 use crate::geom::Edge;
 use crate::unit::pt_to_px;
 use crate::unit::{CENTIMETERS_PER_INCH, MILLIMETERS_PER_INCH, PICAS_PER_INCH, POINTS_PER_INCH};
-use fxhash::FxHashSet;
 use regex::Regex;
+use rustc_hash::FxHashSet;
 
 const SIZE_FACTOR: f32 = 1.26;
 // In points, taller than any screen: FreeType refuses far larger sizes and shaping then segfaults.

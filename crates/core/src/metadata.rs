@@ -5,13 +5,13 @@ use crate::helpers::datetime_format;
 use crate::reader_hub::adapters::plato::is_ours;
 use crate::search::{is_blank, Pattern};
 use chrono::{Local, NaiveDateTime};
-use fxhash::FxHashMap;
-use lazy_static::lazy_static;
 use regex::Regex;
+use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 pub const DEFAULT_CONTRAST_EXPONENT: f32 = 1.0;
 pub const DEFAULT_CONTRAST_GRAY: f32 = 224.0;
@@ -776,17 +776,15 @@ pub fn sort_filepath(i1: &Info, i2: &Info) -> Ordering {
     i1.file.path.cmp(&i2.file.path)
 }
 
-lazy_static! {
-    pub static ref TITLE_PREFIXES: FxHashMap<&'static str, Regex> = {
-        let mut p = FxHashMap::default();
-        p.insert("en", Regex::new(r"^(The|An?)\s").unwrap());
-        p.insert(
-            "fr",
-            Regex::new(r"^(Les?\s|La\s|L’|Une?\s|Des?\s|Du\s)").unwrap(),
-        );
-        p
-    };
-}
+pub static TITLE_PREFIXES: LazyLock<FxHashMap<&'static str, Regex>> = LazyLock::new(|| {
+    let mut p = FxHashMap::default();
+    p.insert("en", Regex::new(r"^(The|An?)\s").unwrap());
+    p.insert(
+        "fr",
+        Regex::new(r"^(Les?\s|La\s|L’|Une?\s|Des?\s|Du\s)").unwrap(),
+    );
+    p
+});
 
 #[inline]
 pub fn extract_metadata_from_document(prefix: &Path, info: &mut Info) {

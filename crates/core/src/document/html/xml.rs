@@ -1,6 +1,6 @@
 use super::dom::{element, text, whitespace};
 use super::dom::{Attributes, NodeId, XmlTree};
-use fxhash::FxHashMap;
+use rustc_hash::FxHashMap;
 
 /// Layout recurses once per level of the tree, on threads with a small stack. Books nest a few
 /// tens of elements at most.

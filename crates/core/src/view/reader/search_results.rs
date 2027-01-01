@@ -7,6 +7,7 @@ use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
 use crate::view::notification::Band;
 use crate::view::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone)]
 pub struct Hit {
@@ -191,14 +192,22 @@ impl View for SearchResults {
             self.rect.width() as i32 - u - pad * 2,
             false,
         );
-        lazy_static::lazy_static! {
-            static ref CLOSE: Option<crate::framebuffer::Pixmap> = crate::picture::Picture::from_file("icons/close2.svg")
-                .and_then(|icon| icon.render(crate::unit::scale_by_dpi_raw(1.5/32.0,CURRENT_DEVICE.dpi),1));
-        }
-        lazy_static::lazy_static! {
-            static ref STOP: Option<crate::framebuffer::Pixmap> = crate::picture::Picture::from_file("icons/stop.svg")
-                .and_then(|icon| icon.render(crate::unit::scale_by_dpi_raw(1.5/32.0,CURRENT_DEVICE.dpi),1));
-        }
+        static CLOSE: LazyLock<Option<crate::framebuffer::Pixmap>> = LazyLock::new(|| {
+            crate::picture::Picture::from_file("icons/close2.svg").and_then(|icon| {
+                icon.render(
+                    crate::unit::scale_by_dpi_raw(1.5 / 32.0, CURRENT_DEVICE.dpi),
+                    1,
+                )
+            })
+        });
+        static STOP: LazyLock<Option<crate::framebuffer::Pixmap>> = LazyLock::new(|| {
+            crate::picture::Picture::from_file("icons/stop.svg").and_then(|icon| {
+                icon.render(
+                    crate::unit::scale_by_dpi_raw(1.5 / 32.0, CURRENT_DEVICE.dpi),
+                    1,
+                )
+            })
+        });
         let close = self.close_rect();
         if let Some(image) = if self.complete {
             CLOSE.as_ref()

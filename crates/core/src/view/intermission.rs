@@ -12,25 +12,25 @@ use crate::metadata::{sort, BookQuery, SortMethod};
 use crate::picture::Picture;
 use crate::settings::{IntermKind, COVER_FILL_SPECIAL_PATH, COVER_SPECIAL_PATH, LOGO_SPECIAL_PATH};
 use chrono::Local;
-use globset::GlobBuilder;
-use lazy_static::lazy_static;
 use rand_core::{Rng, SeedableRng};
 use rand_xoshiro::Xoroshiro128Plus;
 use std::cell::Cell;
 use std::fs::metadata;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use walkdir::WalkDir;
 
-lazy_static! {
-    // count of images in screensaver folder
-    static ref IMG_COUNT: Mutex<usize> = Mutex::new(0);
-    // shuffled vec of indices for screensaver images
-    static ref SHUFFLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
-    // rng for shuffling
-    static ref RNG: Mutex<Xoroshiro128Plus> = Mutex::new(
-        Xoroshiro128Plus::seed_from_u64(Local::now().timestamp_nanos_opt().unwrap_or(829363748) as u64));
-}
+// count of images in screensaver folder
+static IMG_COUNT: Mutex<usize> = Mutex::new(0);
+// shuffled vec of indices for screensaver images
+static SHUFFLE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+// rng for shuffling
+static RNG: LazyLock<Mutex<Xoroshiro128Plus>> = LazyLock::new(|| {
+    Mutex::new(Xoroshiro128Plus::seed_from_u64(
+        Local::now().timestamp_nanos_opt().unwrap_or(829363748) as u64,
+    ))
+});
 
 pub struct Intermission {
     id: Id,
@@ -88,11 +88,6 @@ impl Intermission {
             _ => {
                 if let Ok(md) = metadata(path) {
                     if md.is_dir() {
-                        let glob = GlobBuilder::new("**/*.{png,jpeg,jpg}")
-                            .case_insensitive(true)
-                            .build()
-                            .unwrap()
-                            .compile_matcher();
                         let mut images: Vec<PathBuf> = Vec::new();
                         for entry in WalkDir::new(&path)
                             .min_depth(1)
@@ -103,7 +98,11 @@ impl Intermission {
                                 continue;
                             }
                             let path = entry.path();
-                            if glob.is_match(path) {
+                            if path.extension().is_some_and(|e| {
+                                ["png", "jpeg", "jpg"]
+                                    .iter()
+                                    .any(|image| e.eq_ignore_ascii_case(image))
+                            }) {
                                 images.push(path.to_path_buf());
                             }
                         }
@@ -414,7 +413,7 @@ pub(crate) mod tests {
     use crate::view::filler::Filler;
     use crate::view::{process_render_queue, render};
     use crate::wifi::{Radio, WifiManager, WifiMode};
-    use fxhash::FxHashMap;
+    use rustc_hash::FxHashMap;
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};
@@ -453,6 +452,35 @@ pub(crate) mod tests {
         // Back on the shelf, the book in progress.
         context.settings.resume_in_book = false;
         assert_eq!(shown(&context), "other.epub");
+    }
+
+    #[test]
+    fn a_folder_of_sleep_images_shows_png_and_jpeg_in_any_case() {
+        let dir = TempDir::new("sleep-folder");
+        let images = dir.join("images");
+        fs::create_dir_all(images.join("sub")).unwrap();
+        let shown = ["a.png", "b.JPEG", "sub/c.Jpg"];
+        for name in shown.iter().chain(&["d.gif", "e.png.bak", "png", ".f.png"]) {
+            fs::write(images.join(name), "").unwrap();
+        }
+        let mut context = context(&dir.join("library"));
+        context.settings.intermissions = toml::from_str(&format!(
+            "suspend = '{}'\npower-off = ''\nshare = ''",
+            images.display()
+        ))
+        .unwrap();
+
+        let mut paths: Vec<_> = (0..shown.len())
+            .map(|_| {
+                let view = Intermission::new(context.fb.rect(), IntermKind::Suspend, &context);
+                match view.message {
+                    Message::Image { path, .. } => path,
+                    _ => panic!("no image"),
+                }
+            })
+            .collect();
+        paths.sort();
+        assert_eq!(paths, shown.map(|name| images.join(name)));
     }
 
     #[test]

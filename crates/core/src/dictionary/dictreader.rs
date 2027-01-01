@@ -16,7 +16,6 @@ use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::errors::DictError;
-use byteorder::*;
 
 /// Limit size of a word buffer, so that malicious index files cannot request too much memory for a
 /// translation.
@@ -68,7 +67,10 @@ impl<B: Read + Seek + Send> DictReader for DictReaderRaw<B> {
             return Err(DictError::MemoryError);
         }
 
-        if (start_offset + length) > self.total_length {
+        if start_offset
+            .checked_add(length)
+            .is_none_or(|end| end > self.total_length)
+        {
             return Err(DictError::IoError(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "a \
@@ -160,13 +162,14 @@ impl<B: Read + Seek> DictReaderDz<B> {
         }
 
         // Read XLEN, length of extra FEXTRA field.
-        let xlen = LittleEndian::read_u16(&header[10..12]);
+        let xlen = u16::from_le_bytes([header[10], header[11]]);
 
         // Read FEXTRA data.
         let mut fextra = vec![0u8; xlen as usize];
         buffered_dzdict.read_exact(&mut fextra)?;
 
-        if fextra[0..2] != [b'R', b'A'] {
+        // Ten bytes come before the chunk lengths.
+        if fextra.len() < 10 || fextra[0..2] != [b'R', b'A'] {
             return Err(DictError::InvalidFileFormat(
                 "No dictzip info found in FEXTRA \
                     header (behind XLEN, in SI1SI2 fields)"
@@ -175,15 +178,14 @@ impl<B: Read + Seek> DictReaderDz<B> {
             ));
         }
 
-        let length_subfield = LittleEndian::read_u16(&fextra[2..4]);
-        assert_eq!(
-            length_subfield,
-            xlen - 4,
-            "the length of the subfield \
-                   should be the same as the fextra field, ignoring the \
-                   additional length information and the file format identification"
-        );
-        let subf_version = LittleEndian::read_u16(&fextra[4..6]);
+        let length_subfield = u16::from_le_bytes([fextra[2], fextra[3]]);
+        if length_subfield != xlen - 4 {
+            return Err(DictError::InvalidFileFormat(
+                "Subfield length not matching the FEXTRA field".into(),
+                None,
+            ));
+        }
+        let subf_version = u16::from_le_bytes([fextra[4], fextra[5]]);
         if subf_version != 1 {
             return Err(DictError::InvalidFileFormat(
                 "Unimplemented dictzip \
@@ -195,10 +197,10 @@ impl<B: Read + Seek> DictReaderDz<B> {
 
         // Before compression, the file is split into evenly-sized chunks and the size information
         // is put right after the version information:
-        let uchunk_length = LittleEndian::read_u16(&fextra[6..8]);
+        let uchunk_length = u16::from_le_bytes([fextra[6], fextra[7]]);
         // Number of chunks in the file.
-        let chunk_count = LittleEndian::read_u16(&fextra[8..10]);
-        if chunk_count == 0 {
+        let chunk_count = u16::from_le_bytes([fextra[8], fextra[9]]);
+        if chunk_count == 0 || uchunk_length == 0 {
             return Err(DictError::InvalidFileFormat(
                 "No compressed chunks in \
                     file or broken header information"
@@ -248,20 +250,18 @@ impl<B: Read + Seek> DictReaderDz<B> {
         // After the various header bytes parsed above, the list of chunk lengths can be found (slice for easier indexing).
         let chunks_from_header = &fextra[10usize..(10 + chunk_count * 2) as usize];
 
-        // Iterate over each 2nd byte, parse u16.
-        for index in (0..chunks_from_header.len()).filter(|i| (i % 2) == 0) {
-            let index = index as usize;
-            let compressed_len =
-                LittleEndian::read_u16(&chunks_from_header[index..(index + 2)]) as usize;
+        for length in chunks_from_header.chunks_exact(2) {
             chunk_offsets.push(end_compressed_data);
-            end_compressed_data += compressed_len;
+            end_compressed_data += usize::from(u16::from_le_bytes([length[0], length[1]]));
         }
         assert_eq!(chunk_offsets.len() as u16, chunk_count, "The read number of compressed chunks in \
                 the .dz file must be equivalent to the number of chunks actually found in the file.\n");
 
         // Read uncompressed file length.
         buffered_dzdict.seek(SeekFrom::Start(end_compressed_data as u64))?;
-        let uncompressed = buffered_dzdict.read_i32::<LittleEndian>()?;
+        let mut uncompressed = [0; 4];
+        buffered_dzdict.read_exact(&mut uncompressed)?;
+        let uncompressed = i32::from_le_bytes(uncompressed);
 
         Ok(DictReaderDz {
             dzdict: buffered_dzdict.into_inner(),
@@ -272,22 +272,34 @@ impl<B: Read + Seek> DictReaderDz<B> {
         })
     }
 
-    fn get_chunks_for(&self, start_offset: u64, length: u64) -> Vec<Chunk> {
+    fn get_chunks_for(&self, start_offset: u64, length: u64) -> Result<Vec<Chunk>, DictError> {
         let mut chunks = Vec::new();
-        let start_chunk = start_offset as usize / self.uchunk_length;
-        let end_chunk = (start_offset + length) as usize / self.uchunk_length;
+        // In `u64`: an offset beyond 4 GiB does not fit in a 32-bit `usize`.
+        let uchunk_length = self.uchunk_length as u64;
+        let start_chunk = start_offset / uchunk_length;
+        // The chunk of the last byte: the one after it may not exist.
+        let end_chunk = (start_offset + length).saturating_sub(1) / uchunk_length;
         for id in start_chunk..=end_chunk {
+            let Some((id, &offset)) = usize::try_from(id)
+                .ok()
+                .and_then(|id| Some((id, self.chunk_offsets.get(id)?)))
+            else {
+                return Err(DictError::InvalidFileFormat(
+                    "Definition beyond the last chunk".into(),
+                    None,
+                ));
+            };
             let chunk_length = match self.chunk_offsets.get(id + 1) {
-                Some(next) => next - self.chunk_offsets[id],
-                None => self.end_compressed_data - self.chunk_offsets[id],
+                Some(next) => next - offset,
+                None => self.end_compressed_data - offset,
             };
             chunks.push(Chunk {
-                offset: self.chunk_offsets[id],
+                offset,
                 length: chunk_length,
             });
         }
 
-        chunks
+        Ok(chunks)
     }
 
     // Inflate a dictdz chunk.
@@ -309,7 +321,10 @@ impl<B: Read + Seek + Send> DictReader for DictReaderDz<B> {
         if length > MAX_BYTES_FOR_BUFFER {
             return Err(DictError::MemoryError);
         }
-        if (start_offset + length) > self.ufile_length {
+        if start_offset
+            .checked_add(length)
+            .is_none_or(|end| end > self.ufile_length)
+        {
             return Err(DictError::IoError(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "a \
@@ -317,7 +332,7 @@ impl<B: Read + Seek + Send> DictReader for DictReaderDz<B> {
             )));
         }
         let mut data = Vec::new();
-        for chunk in self.get_chunks_for(start_offset, length) {
+        for chunk in self.get_chunks_for(start_offset, length)? {
             let pos = self.dzdict.seek(SeekFrom::Start(chunk.offset as u64))?;
             if pos != (chunk.offset as u64) {
                 return Err(DictError::IoError(io::Error::new(
@@ -334,23 +349,114 @@ impl<B: Read + Seek + Send> DictReader for DictReaderDz<B> {
         }
 
         // Cut definition, convert to string.
-        let cut_front = start_offset as usize % self.uchunk_length;
-        // Join the chunks to one vector, only keeping the content of the definition.
-        let data = match data.len() {
-            0 => panic!(),
-            1 => data[0][cut_front..cut_front + length as usize].to_vec(),
-            n => {
-                let mut tmp = data[0][cut_front..].to_vec();
-                // First vec has been inserted into tmp, therefore skip first and last chunk, too.
-                for text in data.iter().skip(1).take(n - 2) {
-                    tmp.extend_from_slice(text);
-                }
-                // Add last chunk to tmp, omitting stuff after word definition end.
-                let remaining_bytes = (length as usize + cut_front) % self.uchunk_length;
-                tmp.extend_from_slice(&data[n - 1][..remaining_bytes]);
-                tmp
-            }
-        };
+        let cut_front = (start_offset % self.uchunk_length as u64) as usize;
+        let data = data
+            .concat()
+            .get(cut_front..cut_front + length as usize)
+            .ok_or_else(|| {
+                DictError::InvalidFileFormat("Definition beyond the last chunk".into(), None)
+            })?
+            .to_vec();
         Ok(String::from_utf8(data)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    const TEXT: &str = "abcdefghij";
+
+    // A dictzip file of `TEXT` cut in chunks of four bytes.
+    fn dz() -> Vec<u8> {
+        dz_of(TEXT)
+    }
+
+    fn dz_of(text: &str) -> Vec<u8> {
+        let mut compressor = flate2::Compress::new(flate2::Compression::default(), false);
+        let chunks: Vec<Vec<u8>> = text
+            .as_bytes()
+            .chunks(4)
+            .map(|chunk| {
+                let mut out = Vec::with_capacity(64);
+                compressor
+                    .compress_vec(chunk, &mut out, flate2::FlushCompress::Full)
+                    .unwrap();
+                out
+            })
+            .collect();
+        let field = 6 + 2 * chunks.len() as u16;
+        let mut file = vec![0x1F, 0x8B, 8, GZ_FEXTRA, 0, 0, 0, 0, 0, 3];
+        file.extend((field + 4).to_le_bytes());
+        file.extend(*b"RA");
+        for number in [field, 1, 4, chunks.len() as u16] {
+            file.extend(number.to_le_bytes());
+        }
+        for chunk in &chunks {
+            file.extend((chunk.len() as u16).to_le_bytes());
+        }
+        file.extend(chunks.concat());
+        file.extend((text.len() as i32).to_le_bytes());
+        file
+    }
+
+    fn fetch(file: Vec<u8>, start: u64, length: u64) -> Result<String, DictError> {
+        DictReaderDz::new(Cursor::new(file))?.fetch_definition(start, length)
+    }
+
+    #[test]
+    fn a_compressed_dictionary_is_read_across_its_chunks() {
+        assert_eq!(fetch(dz(), 2, 7).unwrap(), "cdefghi");
+    }
+
+    #[test]
+    fn a_definition_may_end_on_the_last_byte_of_a_full_chunk() {
+        let file = dz_of("abcdefghijkl");
+        assert_eq!(fetch(file.clone(), 8, 4).unwrap(), "ijkl");
+        assert_eq!(fetch(file.clone(), 2, 10).unwrap(), "cdefghijkl");
+        assert_eq!(fetch(file.clone(), 4, 4).unwrap(), "efgh");
+        assert_eq!(fetch(file, 8, 0).unwrap(), "");
+    }
+
+    #[test]
+    fn a_truncated_dictionary_is_an_error() {
+        let file = dz();
+        for length in 0..file.len() {
+            assert!(
+                DictReaderDz::new(Cursor::new(file[..length].to_vec())).is_err(),
+                "{length}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_damaged_header_is_an_error() {
+        // XLEN, the subfield length, the chunk length and the chunk count.
+        for (offset, value) in [(10, 0), (10, 2), (10, 8), (14, 3), (18, 0), (20, 9)] {
+            let mut file = dz();
+            file[offset] = value;
+            assert!(fetch(file, 2, 7).is_err(), "byte {offset} set to {value}");
+        }
+    }
+
+    // On the 32-bit e-reader, these offsets do not fit in a `usize`.
+    #[test]
+    fn an_offset_beyond_four_gibibytes_is_an_error() {
+        let mut file = dz();
+        let size = file.len() - 4;
+        file[size..].copy_from_slice(&(-1i32).to_le_bytes());
+        for start in [(1 << 32) - 2, (1 << 32) + 2] {
+            assert!(fetch(file.clone(), start, 4).is_err(), "{start}");
+        }
+    }
+
+    #[test]
+    fn a_size_beyond_the_chunks_is_an_error() {
+        let mut file = dz();
+        let size = file.len() - 4;
+        file[size..].copy_from_slice(&(-1i32).to_le_bytes());
+        assert!(fetch(file, 100, 4).is_err());
+        assert!(fetch(dz(), u64::MAX, 4).is_err());
     }
 }

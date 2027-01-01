@@ -70,7 +70,7 @@ use crate::view::search_bar::SearchBar;
 use crate::view::{AppCmd, Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{EntryId, Id, SliderId, ViewId, ID_FEEDER};
 use chrono::Local;
-use fxhash::{FxHashMap, FxHashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 use septem::Digit;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};

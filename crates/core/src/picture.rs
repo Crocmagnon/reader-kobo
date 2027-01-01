@@ -6,13 +6,13 @@
 use crate::framebuffer::Pixmap;
 use image::metadata::Orientation;
 use image::{imageops, DynamicImage, ImageBuffer, ImageDecoder, ImageFormat, ImageReader};
-use lazy_static::lazy_static;
 use percent_encoding::percent_decode_str;
 use resvg::{tiny_skia, usvg};
 use std::collections::HashMap;
 use std::io::Cursor;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::Path;
+use std::sync::LazyLock;
 use std::sync::{Arc, Mutex};
 
 /// What an image may take once decoded, and a rendering once scaled: past it the image is left
@@ -340,8 +340,8 @@ fn gray(r: u8, g: u8, b: u8) -> u8 {
     if r == g && g == b {
         return r;
     }
-    lazy_static! {
-        static ref LINEAR: [u32; 256] = std::array::from_fn(|i| {
+    static LINEAR: LazyLock<[u32; 256]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
             let v = i as f32 / 255.0;
             let linear = if v <= 0.04045 {
                 v / 12.92
@@ -349,8 +349,10 @@ fn gray(r: u8, g: u8, b: u8) -> u8 {
                 ((v + 0.055) / 1.055).powf(2.4)
             };
             (linear * 65535.0).round() as u32
-        });
-        static ref ENCODED: [u8; 4096] = std::array::from_fn(|i| {
+        })
+    });
+    static ENCODED: LazyLock<[u8; 4096]> = LazyLock::new(|| {
+        std::array::from_fn(|i| {
             let v = (i as f32 + 0.5) / 4096.0;
             let encoded = if v <= 0.0031308 {
                 v * 12.92
@@ -358,8 +360,8 @@ fn gray(r: u8, g: u8, b: u8) -> u8 {
                 1.055 * v.powf(1.0 / 2.4) - 0.055
             };
             (encoded * 255.0).round() as u8
-        });
-    }
+        })
+    });
     let luminance =
         (2225 * LINEAR[r as usize] + 7169 * LINEAR[g as usize] + 606 * LINEAR[b as usize]) / 10000;
     ENCODED[(luminance >> 4) as usize]
@@ -476,9 +478,8 @@ fn render_raster(
     flatten(image, samples)
 }
 
-lazy_static! {
-    static ref SVG_FONTS: usvg::FontdbResolver = usvg::FontdbResolver::new(svg_fonts);
-}
+static SVG_FONTS: LazyLock<usvg::FontdbResolver> =
+    LazyLock::new(|| usvg::FontdbResolver::new(svg_fonts));
 
 /// The fonts shipped with the application and the user's, then the fallback ones.
 fn svg_fonts() -> usvg::fontdb::Database {
