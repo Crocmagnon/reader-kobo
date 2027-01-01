@@ -2639,6 +2639,29 @@ mod tests {
     }
 
     #[test]
+    fn a_selection_running_over_several_pages_reads_in_the_order_of_the_book() {
+        let library = TempDir::new("excerpt-order");
+        let mut context = context(&library);
+        let (hub, _events) = mpsc::channel();
+        let rect = context.fb.rect();
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        // Enough pages for the map not to happen to give them back in order.
+        for page in 0..20 {
+            reader.text.insert(
+                page * 100,
+                vec![BoundedText {
+                    text: page.to_string(),
+                    rect: rect!(0, 0, 1, 1).into(),
+                    location: TextLocation::Dynamic(page * 100),
+                }],
+            );
+        }
+        let sel = [TextLocation::Dynamic(0), TextLocation::Dynamic(1900)];
+        let expected: Vec<String> = (0..20).map(|page| page.to_string()).collect();
+        assert_eq!(reader.text_excerpt(sel), Some(expected.join(" ")));
+    }
+
+    #[test]
     fn closing_the_value_input_frees_the_page_without_waiting_for_an_event() {
         let library = TempDir::new("layout-value");
         let mut context = context(&library);

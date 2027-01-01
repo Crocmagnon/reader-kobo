@@ -316,10 +316,11 @@ impl Reader {
 
     pub(super) fn text_excerpt(&self, sel: [TextLocation; 2]) -> Option<String> {
         let [start, end] = sel;
-        let parts = self
-            .text
-            .values()
-            .flatten()
+        let mut pages = self.text.iter().collect::<Vec<_>>();
+        pages.sort_unstable_by_key(|(location, _)| **location);
+        let parts = pages
+            .into_iter()
+            .flat_map(|(_, words)| words)
             .filter(|bnd| bnd.location >= start && bnd.location <= end)
             .collect::<Vec<_>>();
 
