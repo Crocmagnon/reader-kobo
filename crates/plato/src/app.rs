@@ -183,6 +183,10 @@ fn wake(
     apply_wifi(action, "wake-up", platform, hub, context);
 }
 
+/// On the Sage, the power-off screen stayed half drawn even though the driver's wait had succeeded.
+/// KOReader also leaves one second before it cuts the power.
+const POWER_OFF_DELAY: Duration = Duration::from_secs(1);
+
 fn power_off(
     view: &mut dyn View,
     history: &mut Vec<HistoryItem>,
@@ -211,12 +215,19 @@ fn power_off(
     interm.render(context.fb.as_mut(), *interm.rect(), &mut context.fonts);
     // The launcher cuts the power as soon as the application exits: a refresh still going on would
     // stay half drawn.
+    let start = Instant::now();
     context
         .fb
         .update(interm.rect(), UpdateMode::Full)
         .and_then(|token| context.fb.wait(token))
         .map_err(|e| eprintln!("Can't show the power-off screen: {:#}.", e))
         .ok();
+    println!(
+        "Power-off screen: waited {} ms, then {} ms more.",
+        start.elapsed().as_millis(),
+        POWER_OFF_DELAY.as_millis()
+    );
+    thread::sleep(POWER_OFF_DELAY);
 }
 
 /// Carries out what the Wi-Fi manager decided, and logs it with its `reason`. The manager's
