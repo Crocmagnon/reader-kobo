@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)] // `allow-unwrap-in-tests` does not reach the helpers.
+
 use plato_core::battery::FakeBattery;
 use plato_core::color::WHITE;
 use plato_core::context::Context;

@@ -1,4 +1,5 @@
 //! Where the book is after its layout changes: the panel, a rotation, sleep.
+#![allow(clippy::unwrap_used)] // `allow-unwrap-in-tests` does not reach the helpers.
 
 use plato_core::battery::FakeBattery;
 use plato_core::context::Context;

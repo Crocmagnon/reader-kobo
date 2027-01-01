@@ -12,6 +12,9 @@ path = "src/lib.rs"
 name = "plato"
 path = "src/main.rs"
 
+[lints]
+workspace = true
+
 [dependencies]
 plato-core = { path = "../core" }
 signal-hook = "0.4.1"

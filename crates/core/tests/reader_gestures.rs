@@ -1,4 +1,5 @@
 //! Sliding a finger over words, adjusting a selection and typing a page to go to.
+#![allow(clippy::unwrap_used)] // `allow-unwrap-in-tests` does not reach the helpers.
 
 use plato_core::battery::FakeBattery;
 use plato_core::context::Context;
