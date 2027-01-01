@@ -53,7 +53,7 @@ impl HttpFirmware {
         HttpFirmware {
             client: super::http_client(timeout),
             timeout,
-            url: url.trim_end_matches('/').to_string(),
+            url: super::base_url(url),
             token: token.to_string(),
             retry_pause,
         }

@@ -50,6 +50,11 @@ fn http_client(timeout: Duration) -> Agent {
     Agent::with_parts(config, Connect::default(), Resolve::default())
 }
 
+/// The configured server address, ready for a path: spaces around it are no part of it.
+fn base_url(url: &str) -> String {
+    url.trim().trim_end_matches('/').to_string()
+}
+
 /// A failure to resolve or to connect, TLS handshake included. ureq's own errors don't say at
 /// which step an I/O error happened: an unknown host looks like a connection cut later on.
 #[derive(Debug)]
@@ -101,5 +106,27 @@ impl Connector for Connect {
         chained: Option<()>,
     ) -> Result<Option<Self::Out>, Error> {
         self.0.connect(details, chained).map_err(not_connected)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::reader_hub::domain::ports::{Firmware, Hub};
+    use crate::reader_hub::test_support::{http, serve, TempDir};
+
+    #[test]
+    fn spaces_around_the_address_are_ignored() {
+        let (url, req) = serve(http("404 Not Found", ""));
+        let firmware = super::firmware::HttpFirmware::new(&format!(" {url}/ "), "t");
+        assert_eq!(firmware.latest(), Ok(None));
+        req.recv().unwrap();
+
+        let (url, req) = serve(http("200 OK", "epub"));
+        let hub = super::wire::HttpHub::new(&format!(" {url}/ "), "t");
+        let dir = TempDir::new("trim");
+        // The wrong content, but it was reached.
+        let err = hub.fetch("v", 4, &dir.join("f"));
+        assert!(err.unwrap_err().contains("SHA-256"));
+        assert!(req.recv().unwrap().starts_with("GET /api/v1/files/v "));
     }
 }

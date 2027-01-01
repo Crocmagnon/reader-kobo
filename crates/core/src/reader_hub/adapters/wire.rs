@@ -166,7 +166,7 @@ impl HttpHub {
         // ponytail: one 30 s timeout covers downloads too; split it if big files time out.
         HttpHub {
             client: super::http_client(TIMEOUT),
-            url: url.trim_end_matches('/').to_string(),
+            url: super::base_url(url),
             token: token.to_string(),
         }
     }
