@@ -82,7 +82,8 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
             && l.position != d.local.position
         {
             let mut u = update(d, &l.id, Kind::SetPosition, l.position.clone());
-            let unsent = state.queue.iter_mut().find(|q| {
+            // The last one: a restored server can leave several.
+            let unsent = state.queue.iter_mut().rev().find(|q| {
                 q.document_id == l.id
                     && !q.sent
                     && q.kind == Kind::SetPosition
@@ -113,7 +114,7 @@ fn is_start(p: &Position) -> bool {
     p.spine == 0 && p.fraction == 0.0
 }
 
-fn new_id() -> String {
+pub(super) fn new_id() -> String {
     uuid::Uuid::new_v4().to_string()
 }
 
@@ -295,7 +296,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "not fixed yet"]
     fn a_page_turned_replaces_the_latest_of_the_unsent_positions() {
         let mut s = reading();
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.4)));

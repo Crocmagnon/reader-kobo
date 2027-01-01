@@ -4088,8 +4088,6 @@ mod tests {
         p.sync(&r, restored.clone(), true);
 
         p.read(&pos(0.81));
-        // Sent in the newer cycle, which the server ignores; then in the server's.
-        p.sync(&r, restored.clone(), false);
         let sent = p.sync(&r, restored, false);
         assert_eq!(
             positions(&sent),

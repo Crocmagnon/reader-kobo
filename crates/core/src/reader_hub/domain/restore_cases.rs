@@ -146,7 +146,6 @@ fn finished(server_cycle: i64) -> (ClientState, Server) {
 /// Restored to a backup taken between the last position and the "read" (no revision moved), or
 /// to one of an earlier cycle.
 #[test]
-#[ignore = "not fixed yet"]
 fn a_read_the_restored_server_lost_is_sent_again_once() {
     for (ours, theirs, open) in [(1, 1, false), (1, 1, true), (2, 1, false), (2, 1, true)] {
         let case = format!("cycle {ours} restored to {theirs}, open {open}");
@@ -172,7 +171,6 @@ fn a_read_the_restored_server_lost_is_sent_again_once() {
 }
 
 #[test]
-#[ignore = "not fixed yet"]
 fn a_read_lost_is_sent_again_while_the_file_is_missing() {
     let (mut s, _) = finished(2);
     let mut server = Server::at(1, "reading", 0.1, 3, "w0");
@@ -186,7 +184,6 @@ fn a_read_lost_is_sent_again_while_the_file_is_missing() {
 /// Another device went further on the restored server: the plan that brings its page is not
 /// applied, and planned again.
 #[test]
-#[ignore = "not fixed yet"]
 fn a_read_is_sent_again_once_when_plato_skips_the_plan() {
     let (mut s, _) = finished(2);
     let mut server = Server::at(1, "reading", 0.8, 9, "other");
@@ -262,7 +259,6 @@ fn restored(status: LocalStatus) -> (ClientState, Server) {
 }
 
 #[test]
-#[ignore = "not fixed yet"]
 fn a_refused_unread_is_sent_again_with_the_pages_read_since() {
     for open in [false, true] {
         let open: &[&str] = if open { &["d"] } else { &[] };
@@ -308,7 +304,6 @@ fn a_refused_unread_is_sent_again_with_the_pages_read_since() {
 }
 
 #[test]
-#[ignore = "not fixed yet"]
 fn a_refused_read_is_sent_again() {
     let (mut s, mut server) = restored(LocalStatus::Reading);
     read_to(&mut s, LocalStatus::Finished, 0.9);
@@ -326,7 +321,6 @@ fn a_refused_read_is_sent_again() {
 
 /// Queued while the request was in flight, in the cycle the server no longer has.
 #[test]
-#[ignore = "not fixed yet"]
 fn marks_made_during_the_sync_move_to_the_restored_cycle() {
     for unread in [false, true] {
         let (mut s, mut server) = restored(LocalStatus::Reading);
@@ -353,7 +347,6 @@ fn marks_made_during_the_sync_move_to_the_restored_cycle() {
 /// The server refuses the first unread, and absorbs the second, which cites a token it does not
 /// know, into its current cycle.
 #[test]
-#[ignore = "not fixed yet"]
 fn the_cycle_answered_for_an_unread_sent_again_is_not_adopted() {
     let (mut s, mut server) = restored(LocalStatus::Finished);
     mark_unread(&mut s);
@@ -377,7 +370,6 @@ fn the_cycle_answered_for_an_unread_sent_again_is_not_adopted() {
 
 /// The first reply is lost: the server has seen every ID of the batch.
 #[test]
-#[ignore = "not fixed yet"]
 fn an_unread_refused_twice_over_is_sent_again() {
     let (mut s, mut server) = restored(LocalStatus::Finished);
     mark_unread(&mut s);
