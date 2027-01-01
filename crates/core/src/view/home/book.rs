@@ -124,7 +124,7 @@ impl View for Book {
         let file_info = &self.info.file;
 
         let (title, author) = if self.first_column == FirstColumn::TitleAndAuthor {
-            (self.info.title(), self.info.author.as_str())
+            (self.info.title(), self.info.byline())
         } else {
             let filename = (if self.cover_view {
                 file_info.path.file_name()

@@ -61,7 +61,7 @@ The following swipe sequences are recognized:
 
 ## Search bar
 
-The input's text is interpreted as a regular expression, and a book will match if any of its title, subtitle, author, series or file path matches. The file path of a reader-hub book, made of ids, is left out.
+The input's text is interpreted as a regular expression, and a book will match if any of its title, subtitle, author, site, series or file path matches. A series is also matched with its number (`saga 2`, `Saga #2`). The file path of a reader-hub book, made of ids, is left out.
 
 Case, accents and ligatures are ignored: *etat* finds *État*, *coeur* finds *Cœur*, *l'ete* finds *L’Été*. When the input holds none of `\ . * + ? ( ) [ ] { } | ^ $`, punctuation other than the apostrophe is ignored too: *jean-paul* and *jean paul* find one another.
 
