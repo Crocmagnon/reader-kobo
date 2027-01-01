@@ -5,7 +5,7 @@ use super::adapters::firmware::HttpFirmware;
 use super::adapters::package::{self, Dirs};
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::adapters::wire::HttpHub;
-use super::domain::adopt::{adopt, answer, candidate, downloads};
+use super::domain::adopt::{adopt_applying, answer, candidate, downloads};
 use super::domain::file_name;
 use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, record_local, record_save};
@@ -1002,7 +1002,19 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         // Read last: a document opened during the downloads is still deferred.
         let open = self.open();
         let open = open_ids([&open_sent, &open_replied, &open]);
-        let plan = adopt(&mut self.state, &sent, reply, &held, &open);
+        let mut native = HashMap::new();
+        let applies = |id: &str, pos: &Position| {
+            let offset = manifest
+                .documents
+                .iter()
+                .find(|d| d.id == id)
+                .and_then(|d| self.positions.to_native(id, &d.file, pos));
+            if let Some(o) = offset {
+                native.insert(id.to_string(), o);
+            }
+            offset.is_some()
+        };
+        let plan = adopt_applying(&mut self.state, &sent, reply, &held, &open, applies);
         self.save();
         self.adopted += 1;
         let moved = plan
@@ -1018,9 +1030,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             apply_position: plan
                 .apply_position
                 .iter()
-                .filter_map(|(id, pos)| {
-                    let version = &manifest.documents.iter().find(|d| &d.id == id)?.file;
-                    let (offset, pages) = self.positions.to_native(id, version, pos)?;
+                .filter_map(|(id, _)| {
+                    let (offset, pages) = *native.get(id)?;
                     Some((id.clone(), offset, pages))
                 })
                 .collect(),
@@ -2653,6 +2664,74 @@ mod tests {
         r.send(page(offset));
         let (_, state, ..) = r.finish();
         assert!(state.queue.is_empty(), "{:?}", state.queue);
+    }
+
+    /// A chapter past the end of `ARTICLE`, further than any page of it.
+    fn past_the_end() -> Position {
+        Position {
+            spine: 9,
+            ..pos(0.5)
+        }
+    }
+
+    /// The page as read once every reply was applied.
+    fn applied_page(offset: usize) -> Command {
+        Command::Snapshot {
+            docs: native(LocalStatus::Reading, Some(offset)),
+            applied: u32::MAX,
+        }
+    }
+
+    #[test]
+    fn unappliable_position_does_not_move_the_base() {
+        let local = pos(0.1);
+        let reply = moved_elsewhere(past_the_end());
+        let r = rig_holding_d(
+            "unappliable",
+            read_at(local.clone()),
+            FakeHub::default(),
+            &[reply.clone(), reply.clone(), reply],
+        );
+        let mut notices = vec![];
+        r.send(AUTO);
+        wait_synced(&r, &mut notices);
+        r.send(applied_page(offset_of(&local)));
+        r.send(AUTO);
+        wait_synced(&r, &mut notices);
+        let next = article_at(offset_of(&pos(0.3)));
+        r.send(applied_page(offset_of(&next)));
+        r.send(AUTO);
+        let (last, state, hub, _dir) = r.finish();
+        notices.extend(last);
+
+        assert!(plans(&notices)
+            .iter()
+            .all(|p| p.apply_position.iter().all(|(id, ..)| id != "d")));
+        let sent = hub.sent.lock().unwrap().clone();
+        assert!(sent[1].updates.is_empty(), "{:?}", sent[1].updates);
+        assert_eq!(sent[2].updates.len(), 1);
+        assert_eq!(sent[2].updates[0].position, Some(next));
+        assert_eq!(sent[2].updates[0].base_rev, 3);
+        assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+    }
+
+    #[test]
+    fn unappliable_position_of_a_new_document_leaves_base_zero() {
+        let reply = moved_elsewhere(past_the_end());
+        let r = rig_holding_d(
+            "unappliable-new",
+            ClientState::default(),
+            FakeHub::default(),
+            &[reply.clone(), reply],
+        );
+        r.send(AUTO);
+        r.send(applied_page(offset_of(&pos(0.3))));
+        r.send(AUTO);
+        let (_, _, hub, _dir) = r.finish();
+
+        let sent = hub.sent.lock().unwrap().clone();
+        assert_eq!(sent[1].updates.len(), 1);
+        assert_eq!(sent[1].updates[0].base_rev, 0);
     }
 
     #[test]
