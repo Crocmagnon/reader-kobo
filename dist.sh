@@ -4,7 +4,7 @@
 
 [ -d bin ] || ./download.sh 'bin/*'
 [ -d resources ] || ./download.sh 'resources/*'
-[ -e target/arm-unknown-linux-gnueabihf/release/plato ] || ./build.sh
+[ -e target/armv7-unknown-linux-gnueabihf/kobo/plato ] || ./build.sh
 
 mkdir -p dist/libs
 mkdir dist/dictionaries
@@ -28,7 +28,7 @@ cp crates/core/fallback-fonts/COPYING dist/fallback-fonts/
 find dist/css -name '*-user.css' ! -name epub-user.css -delete
 find dist/keyboard-layouts -name '*-user.json' -delete
 find dist/scripts -name 'wifi-*-*.sh' -delete
-cp target/arm-unknown-linux-gnueabihf/release/plato dist/
+cp target/armv7-unknown-linux-gnueabihf/kobo/plato dist/
 if [ -f INVALIDATE_LAYOUT_CACHE ]; then cp INVALIDATE_LAYOUT_CACHE dist/ || exit 1; fi
 cp contrib/*.sh dist
 cp contrib/Settings-sample.toml dist

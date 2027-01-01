@@ -22,7 +22,7 @@ curl https://sh.rustup.rs -sSf | sh
 
 Install the appropriate target:
 ```sh
-rustup target add arm-unknown-linux-gnueabihf
+rustup target add armv7-unknown-linux-gnueabihf
 ```
 
 #### Notes for MacOS

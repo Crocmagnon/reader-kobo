@@ -1,3 +1,4 @@
-[target.arm-unknown-linux-gnueabihf]
+# The oldest processor of the three Kobos, the Libra H₂O's; it brings NEON.
+[target.armv7-unknown-linux-gnueabihf]
 linker = "arm-linux-gnueabihf-gcc"
-rustflags = ["-C", "target-feature=+v7,+vfp3,+neon"]
+rustflags = ["-C", "target-cpu=cortex-a9"]

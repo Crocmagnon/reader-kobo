@@ -15,19 +15,9 @@ unwrap_used = "warn"
 [profile.dev]
 debug = "line-tables-only"
 
-[profile.release-minsized]
+# What the e-reader runs (build.sh): smaller and slower to build than `release`. Not `panic = "abort"`:
+# the reader survives a decoder that panics on a damaged image (crates/core/src/picture.rs).
+[profile.kobo]
 inherits = "release"
-panic = "abort"
-codegen-units = 1
-opt-level = "z"
-lto = true
-strip = true
-
-[profile.release-lto]
-inherits = "release"
-panic = "abort"
-opt-level = 3
 codegen-units = 1
 lto = "fat"
-strip = "symbols"
-overflow-checks = false

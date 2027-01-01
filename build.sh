@@ -50,4 +50,4 @@ for name in z bz2 png16 freetype harfbuzz; do
 	ln -sf "${1##*/}" "$link"
 done
 
-cargo build --release --target=arm-unknown-linux-gnueabihf -p plato --bin plato
+cargo build --profile kobo --target=armv7-unknown-linux-gnueabihf -p plato --bin plato
