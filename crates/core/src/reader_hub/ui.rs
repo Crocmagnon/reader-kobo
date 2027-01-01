@@ -2,9 +2,9 @@
 
 use super::adapters::package::Trial;
 use super::adapters::plato;
-use super::adapters::store::{JsonFileStore, STATE_FILE};
+use super::adapters::store::{JsonFileStore, Taken, STATE_FILE};
 use super::domain::ports::StateStore;
-use super::domain::types::{Choice, Reply};
+use super::domain::types::{Choice, NativePlan, Reply};
 use super::domain::update::Offer;
 use super::worker::{self, Command, Notice, Proposal, StatusLine, UpdateNotice};
 use crate::context::Context;
@@ -51,6 +51,8 @@ pub struct Session {
     waking: Option<u32>,
     /// The number of the last `NativePlan` the library received.
     applied: u32,
+    /// What it took of them, as recorded for the worker.
+    taken: Taken,
 }
 
 /// With `[reader-hub]`, declares its library, never saved to `Settings.toml`. Called by Plato
@@ -112,6 +114,7 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         sleeps: 0,
         waking: None,
         applied: 0,
+        taken: Taken::default(),
     });
     library_loaded(context);
 }
@@ -277,6 +280,14 @@ impl Session {
             })
             .ok();
         self.sleeps
+    }
+
+    /// Records what the library, now on disk, took of `plan`, if it had anything to take.
+    fn record_taken(&mut self, plan: &NativePlan, skipped: Vec<String>) {
+        if plan.documents().next().is_some() {
+            self.taken
+                .record(&self.library_path, plan.number, plan.documents(), skipped);
+        }
     }
 
     /// A book the reply just put back in the list may have an unreadable state, and be opened
@@ -770,8 +781,9 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
             let open = s.open.lock().unwrap().book.clone();
             let open = open.as_deref();
             if active {
-                plato::apply(&mut context.library, plan, manifest, open);
+                let skipped = plato::apply(&mut context.library, plan, manifest, open);
                 context.library.flush();
+                s.record_taken(plan, skipped);
                 s.applied = plan.number;
                 applied();
                 s.tell_lost(&context.library);
@@ -779,13 +791,17 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
             }
             match Library::new(&s.library_path) {
                 Ok(mut library) => {
-                    plato::apply(&mut library, plan, manifest, open);
+                    let skipped = plato::apply(&mut library, plan, manifest, open);
                     library.flush();
+                    s.record_taken(plan, skipped);
                     s.applied = plan.number;
                     applied();
                     s.tell_lost(&library);
                 }
-                Err(e) => eprintln!("reader-hub: can't load the library: {:#}", e),
+                Err(e) => {
+                    eprintln!("reader-hub: can't load the library: {:#}", e);
+                    s.record_taken(plan, plan.documents().cloned().collect());
+                }
             }
         }
     }
@@ -898,6 +914,7 @@ mod tests {
             sleeps: 0,
             waking: None,
             applied: 0,
+            taken: Taken::default(),
         }
     }
 
@@ -1064,6 +1081,26 @@ mod tests {
         assert_eq!(applied, 3);
         let told: Vec<_> = docs.iter().map(|d| (d.id.as_str(), d.lost)).collect();
         assert_eq!(told, [(manifest.documents[0].id.as_str(), true)]);
+    }
+
+    #[test]
+    fn what_the_library_left_out_of_a_plan_is_recorded_for_the_worker() {
+        let dir = crate::reader_hub::test_support::TempDir::new("plan-taken");
+        let manifest = crate::reader_hub::test_support::manifest();
+        let mut context = crate::view::intermission::tests::context(&dir);
+        let (tx, _rx) = mpsc::channel();
+        let s = synced_session(tx, &context.library);
+        s.open.lock().unwrap().book = Some("open".into());
+        context.reader_hub = Some(s);
+        let plan = NativePlan {
+            number: 3,
+            apply_status: vec![("open".into(), LocalStatus::Finished)],
+            apply_position: vec![("closed".into(), 500, 1000)],
+        };
+        on_notice(&mut context, &Notice::Applied(plan, manifest));
+        let taken = Taken::load(&dir).unwrap();
+        assert_eq!(taken.plan, 3);
+        assert_eq!(taken.skipped.into_iter().collect::<Vec<_>>(), ["open"]);
     }
 
     #[test]

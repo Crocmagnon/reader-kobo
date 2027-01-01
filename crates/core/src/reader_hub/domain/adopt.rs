@@ -3,7 +3,7 @@
 use super::queue::update;
 use super::types::{
     Candidate, Choice, ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Position,
-    Reply, ServerDoc,
+    Reply, ServerDoc, Unconfirmed,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -301,6 +301,52 @@ pub fn adopt_applying(
     plan
 }
 
+/// Remembers what `planned`, the documents of the plan `number`, were `before` it was adopted.
+/// One a previous plan still holds keeps the older state, which is what Plato has.
+pub fn hold<'a>(
+    state: &mut ClientState,
+    number: u32,
+    before: &BTreeMap<String, DocState>,
+    planned: impl IntoIterator<Item = &'a String>,
+) {
+    for id in planned {
+        state
+            .unconfirmed
+            .entry(id.clone())
+            .and_modify(|u| u.plan = number)
+            .or_insert_with(|| Unconfirmed {
+                plan: number,
+                before: before.get(id).cloned(),
+            });
+    }
+}
+
+/// Plato took the plans up to `number`, but for the documents in `skipped`: those go back to
+/// their earlier state, so that what was received for them is planned again. Returns them.
+pub fn confirm(state: &mut ClientState, number: u32, skipped: &BTreeSet<String>) -> Vec<String> {
+    let done: Vec<String> = state
+        .unconfirmed
+        .iter()
+        .filter(|(_, u)| u.plan <= number)
+        .map(|(id, _)| id.clone())
+        .collect();
+    let mut back = Vec::new();
+    for id in done {
+        let Some(u) = state.unconfirmed.remove(&id) else {
+            continue;
+        };
+        if !skipped.contains(&id) {
+            continue;
+        }
+        match u.before {
+            Some(d) => state.docs.insert(id.clone(), d),
+            None => state.docs.remove(&id),
+        };
+        back.push(id);
+    }
+    back
+}
+
 fn local_status(status: &str) -> LocalStatus {
     match status {
         "read" => LocalStatus::Finished,
@@ -402,6 +448,37 @@ mod tests {
         );
         assert_eq!(plan.apply_position, vec![("d".to_string(), pos(0.7))]);
         assert_eq!(s.docs["d"].adopted.as_ref().unwrap().cycle, 2);
+    }
+
+    #[test]
+    fn only_the_documents_plato_skipped_go_back() {
+        let mut before = reading().docs;
+        before.insert("e".into(), before["d"].clone());
+        let mut s = reading();
+        s.docs = before.clone();
+        let mut after = before["d"].clone();
+        after.local.status = LocalStatus::Finished;
+        for id in ["d", "e", "new"] {
+            s.docs.insert(id.into(), after.clone());
+        }
+        let planned = ["d", "e", "new"].map(String::from);
+        hold(&mut s, 1, &before, &planned);
+        // Planned again before plan 1 was confirmed: that one leaves it pending.
+        let current = s.docs.clone();
+        hold(&mut s, 2, &current, &planned[1..2]);
+
+        let e = BTreeSet::from(["e".to_string()]);
+        confirm(&mut s, 1, &e);
+        assert_eq!(s.docs["e"], after);
+        assert_eq!(s.unconfirmed.keys().collect::<Vec<_>>(), ["e"]);
+        assert_eq!(confirm(&mut s, 2, &e), ["e"]);
+        assert_eq!(s.docs["e"], before["e"]);
+        assert_eq!(s.docs["d"], after);
+        assert!(s.unconfirmed.is_empty());
+
+        hold(&mut s, 3, &before, &planned[2..]);
+        confirm(&mut s, 3, &planned.iter().cloned().collect());
+        assert!(!s.docs.contains_key("new"));
     }
 
     #[test]

@@ -145,6 +145,18 @@ pub struct ClientState {
     pub last_sync: Option<SyncOutcome>,
     #[serde(default)]
     pub update_check: Option<UpdateCheck>,
+    /// The documents of plans the interface is not known to have applied, by ID.
+    #[serde(default)]
+    pub unconfirmed: BTreeMap<String, Unconfirmed>,
+}
+
+/// A document's state from before a reply was adopted, to go back to if Plato doesn't apply it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Unconfirmed {
+    /// The number of the last plan that changed the document.
+    pub plan: u32,
+    /// None: the document was first adopted by that plan.
+    pub before: Option<DocState>,
 }
 
 /// The last check for an update of reader-kobo that got an answer.
@@ -226,6 +238,14 @@ pub struct NativePlan {
     pub apply_status: Vec<(String, LocalStatus)>,
     /// (document ID, byte offset, pages count)
     pub apply_position: Vec<(String, usize, usize)>,
+}
+
+impl NativePlan {
+    /// The documents it changes, those with both a status and a position twice.
+    pub fn documents(&self) -> impl Iterator<Item = &String> + Clone {
+        let statuses = self.apply_status.iter().map(|(id, _)| id);
+        statuses.chain(self.apply_position.iter().map(|(id, ..)| id))
+    }
 }
 
 /// A position another device wrote for the open document, waiting for the reader's answer.
