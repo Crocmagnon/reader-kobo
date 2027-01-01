@@ -26,7 +26,7 @@ entities = "1.0.1"
 paragraph-breaker = "0.4.4"
 xi-unicode = "0.3.0"
 septem = "1.1.0"
-flate2 = "1.1.5"
+flate2 = { version = "1.1.5", default-features = false, features = ["zlib-rs"] }
 nix = { version = "0.32.0", features = ["fs", "ioctl"] }
 indexmap = { version = "2.13.0", features = ["serde"] }
 anyhow = "1.0.100"
@@ -36,12 +36,12 @@ rustc-hash = "2.1.5"
 rand_core = "0.10.1"
 rand_xoshiro = "0.8.2"
 percent-encoding = "2.3.2"
-chrono = { version = "0.4.42", features = ["serde", "clock"], default-features = false }
+chrono = { version = "0.4.42", features = ["clock"], default-features = false }
 
 reqwest = { version = "0.13.6", features = ["rustls-no-provider", "json", "blocking"], default-features = false }
 rustls = { version = "0.23.46", features = ["ring", "std", "tls12"], default-features = false }
 webpki-roots = "1.0.11"
-uuid = { version = "1", features = ["v4", "serde"] }
+uuid = { version = "1", features = ["v4"] }
 qrcode = { version = "=0.15.0", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
 resvg = { version = "0.51", default-features = false, features = ["fontdb", "raster-images"] }
