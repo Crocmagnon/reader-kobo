@@ -74,12 +74,13 @@ struct Mark {
     mark: Marked,
     #[serde(rename = "as")]
     name: String,
-    token: String,
+    token: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Marked {
+    Read,
     Unread,
 }
 
@@ -122,16 +123,26 @@ impl Client {
                 let u = self.record(status, Some(r.read))?;
                 self.names.insert(u.id, r.name);
             }
-            Step::Mark(Mark {
-                mark: Marked::Unread,
-                name,
-                token,
-            }) => {
-                let u = self.record(LocalStatus::New, None)?;
-                let real = u.new_cycle_token.ok_or("no cycle token was generated")?;
-                self.names.insert(u.id, name);
-                self.names.insert(real, token);
-            }
+            Step::Mark(Mark { mark, name, token }) => match (mark, token) {
+                (Marked::Read, None) => {
+                    // Plato always reports a page for a finished book: the first if none is known.
+                    let known = self
+                        .state
+                        .docs
+                        .get(DOC)
+                        .and_then(|d| d.local.position.as_ref());
+                    let fraction = known.map_or(0.0, |p| p.fraction);
+                    let u = self.record(LocalStatus::Finished, Some(fraction))?;
+                    self.names.insert(u.id, name);
+                }
+                (Marked::Unread, Some(token)) => {
+                    let u = self.record(LocalStatus::New, None)?;
+                    let real = u.new_cycle_token.ok_or("no cycle token was generated")?;
+                    self.names.insert(u.id, name);
+                    self.names.insert(real, token);
+                }
+                _ => return Err("\"token\" goes with \"unread\" only".into()),
+            },
             Step::Expect(e) => self.check(e.expect)?,
         }
         Ok(())
@@ -277,6 +288,35 @@ fn play(case: Case) -> Result<(), String> {
             .map_err(|e| format!("{:?}, step {}: {e}", case.name, i + 1))?;
     }
     Ok(())
+}
+
+#[test]
+fn a_mark_read_step_queues_the_read() {
+    let case = json!({"name": "read", "steps": [
+        {"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 1, "write": "w"}},
+        {"mark": "read", "as": "r"},
+        {"expect": {
+            "queue": [{"kind": "mark_read", "as": "r", "cycle": 1}],
+            "position": 0.5,
+            "status": "read",
+        }},
+        {"sync": {"cycle": 1, "status": "read", "fraction": 0.5, "rev": 1, "write": "w"}},
+        {"expect": {"queue": [], "status": "read"}},
+    ]});
+    play(serde_json::from_value(case).unwrap()).unwrap();
+}
+
+#[test]
+fn a_book_marked_read_unopened_is_reported_at_its_first_page() {
+    let mut client = Client::default();
+    for step in [
+        json!({"sync": {"cycle": 1, "status": "reading", "fraction": 0.5, "rev": 1, "write": "w"}}),
+        json!({"mark": "unread", "as": "u", "token": "t"}),
+        json!({"mark": "read", "as": "r"}),
+    ] {
+        client.play(Step::deserialize(&step).unwrap()).unwrap();
+    }
+    assert_eq!(client.state.docs[DOC].local.position, Some(pos(0.0)));
 }
 
 #[test]
