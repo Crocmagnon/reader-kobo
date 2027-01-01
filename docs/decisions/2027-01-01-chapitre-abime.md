@@ -24,4 +24,6 @@ oublier la dernière connue.
 ## Consequences
 
 Un chapitre tronqué après sa première balise n'est pas reconnu. Les positions locales restent
-des octets cumulés : des chapitres vidés avant la page lue la décalent.
+des octets cumulés : des chapitres vidés avant la page lue la décalent, et la position décalée peut
+partir vers reader-hub comme une page lue (déduit du code, pas reproduit). Accepté par Gabriel : il
+faut un fichier abîmé à cet endroit, et un fichier téléchargé est vérifié avant d'être gardé (#270).
