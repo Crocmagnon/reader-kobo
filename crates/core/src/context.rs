@@ -163,14 +163,17 @@ impl Context {
             if !content_path.exists() {
                 content_path.set_extension("");
             }
-            if let Ok(mut dict) = load_dictionary_from_file(&content_path, &index_path) {
-                let name = dict.short_name().ok().unwrap_or_else(|| {
-                    index_path
-                        .file_stem()
-                        .map(|s| s.to_string_lossy().into_owned())
-                        .unwrap_or_default()
-                });
-                self.dictionaries.insert(name, Arc::new(Mutex::new(dict)));
+            match load_dictionary_from_file(&content_path, &index_path) {
+                Ok(mut dict) => {
+                    let name = dict.short_name().ok().unwrap_or_else(|| {
+                        index_path
+                            .file_stem()
+                            .map(|s| s.to_string_lossy().into_owned())
+                            .unwrap_or_default()
+                    });
+                    self.dictionaries.insert(name, Arc::new(Mutex::new(dict)));
+                }
+                Err(e) => eprintln!("Can't load {}: {:#}.", content_path.display(), e),
             }
         }
     }
