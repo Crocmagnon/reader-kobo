@@ -48,7 +48,7 @@ impl HttpFirmware {
         retry_pause: Duration,
     ) -> Self {
         // No idle connections kept, as for the sync: the radio goes off in between.
-        let client = Client::builder()
+        let client = super::http_client()
             .user_agent(crate::reader_hub::user_agent())
             .timeout(timeout)
             .pool_max_idle_per_host(0)

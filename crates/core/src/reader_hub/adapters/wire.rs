@@ -161,7 +161,7 @@ impl HttpHub {
         // ponytail: one 30 s timeout covers downloads too; split it if big files time out.
         // No idle connections kept: the radio goes off between syncs, and a kept connection
         // would then hang until the timeout instead of failing fast as "no network".
-        let client = Client::builder()
+        let client = super::http_client()
             .user_agent(crate::reader_hub::user_agent())
             .timeout(std::time::Duration::from_secs(30))
             .pool_max_idle_per_host(0)

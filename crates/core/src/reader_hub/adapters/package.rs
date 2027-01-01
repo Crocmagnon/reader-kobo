@@ -7,7 +7,7 @@ use crate::reader_hub::domain::update::{user_files, Manifest, UpdateError};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
 /// The supervisor of every installed version relies on these names: they can't change.
@@ -166,7 +166,16 @@ pub fn sync() {
 
 fn sha256_of(path: &Path) -> io::Result<String> {
     let mut hasher = Sha256::new();
-    io::copy(&mut File::open(path)?, &mut hasher)?;
+    let mut file = BufReader::with_capacity(64 * 1024, File::open(path)?);
+    loop {
+        let chunk = file.fill_buf()?;
+        if chunk.is_empty() {
+            break;
+        }
+        hasher.update(chunk);
+        let len = chunk.len();
+        file.consume(len);
+    }
     Ok(hasher
         .finalize()
         .iter()
@@ -229,7 +238,10 @@ pub fn unpack(zip: &Path, dest: &Path) -> Result<Manifest, UpdateError> {
             .by_index(i)
             .map_err(|e| corrupt(format!("entry {i}: {e}")))?;
         let Some(rel) = entry.enclosed_name() else {
-            return Err(corrupt(format!("unsafe path {:?}", entry.name())));
+            return Err(corrupt(format!(
+                "unsafe path {:?}",
+                entry.name().unwrap_or_default()
+            )));
         };
         if entry.is_symlink() {
             return Err(corrupt(format!("symbolic link {}", rel.display())));

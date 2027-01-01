@@ -15,7 +15,6 @@ use std::ops::{Deref, DerefMut};
 use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::time::SystemTime;
-use walkdir::DirEntry;
 
 lazy_static! {
     pub static ref CHARACTER_ENTITIES: FxHashMap<&'static str, &'static str> = {
@@ -303,18 +302,6 @@ pub mod datetime_format {
     {
         let s = String::deserialize(deserializer)?;
         NaiveDateTime::parse_from_str(&s, FORMAT).map_err(serde::de::Error::custom)
-    }
-}
-
-pub trait IsHidden {
-    fn is_hidden(&self) -> bool;
-}
-
-impl IsHidden for DirEntry {
-    fn is_hidden(&self) -> bool {
-        self.file_name()
-            .to_str()
-            .map_or(false, |s| s.starts_with('.'))
     }
 }
 

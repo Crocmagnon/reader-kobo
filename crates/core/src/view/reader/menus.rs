@@ -26,7 +26,7 @@ use crate::view::top_bar::TopBar;
 use crate::view::{EntryId, EntryKind, ViewId};
 use crate::view::{Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{BIG_BAR_HEIGHT, SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
-use rand_core::RngCore;
+use rand_core::Rng;
 use regex::Regex;
 use septem::prelude::*;
 use septem::Roman;

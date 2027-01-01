@@ -44,7 +44,7 @@ use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{EntryId, EntryKind, Id, ViewId, ID_FEEDER};
 use crate::view::{BIG_BAR_HEIGHT, SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
 use anyhow::Error;
-use rand_core::RngCore;
+use rand_core::Rng;
 use std::mem;
 use std::path::{Path, PathBuf};
 use unicode_normalization::char::is_combining_mark;
