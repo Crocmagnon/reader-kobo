@@ -237,11 +237,16 @@ pub fn adopt_applying(
             && !never_read
             && !started
             && d.local.position.is_some();
-        let adopt_position = if !started && own {
+        // The same place in another file: Plato kept the old file's offset and has to go there.
+        let new_file = prev
+            .as_ref()
+            .is_some_and(|p| p.position.file != s.position.file);
+        let adopt_position = if !started && own && !new_file {
             true
         } else if position_queued || resend {
             false
         } else if !started
+            && !new_file
             && prev
                 .as_ref()
                 .is_some_and(|p| p.position_rev == s.position_rev)
@@ -258,7 +263,13 @@ pub fn adopt_applying(
                 next.position_rev = 0;
                 next.position_write_id.clear();
             }
-            d.awaits_reference |= started && prev.is_some();
+            // Once a page of the new file is recorded, the next ones are pages read there.
+            let unplaced = new_file
+                && d.local
+                    .position
+                    .as_ref()
+                    .is_none_or(|p| p.file != s.position.file);
+            d.awaits_reference |= (started || unplaced) && prev.is_some();
             false
         } else {
             plan.apply_position.push((id.clone(), s.position.clone()));
@@ -268,8 +279,12 @@ pub fn adopt_applying(
         };
         if let (false, Some(p)) = (adopt_position, &prev) {
             next.position = p.position.clone();
-            next.position_rev = p.position_rev;
-            next.position_write_id = p.position_write_id.clone();
+            // Our own write, acknowledged: its revision is what shows a later restore, even
+            // while Plato can't go to its place in the new file.
+            if !(own && new_file) {
+                next.position_rev = p.position_rev;
+                next.position_write_id = p.position_write_id.clone();
+            }
         }
         d.adopted = Some(next);
 
