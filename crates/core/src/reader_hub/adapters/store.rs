@@ -45,9 +45,19 @@ impl Taken {
         }
     }
 
-    /// None if no plan was recorded since `forget`.
+    /// None if no plan was recorded since `forget`, or if the record can't be read.
     pub fn load(dir: &Path) -> Option<Taken> {
-        serde_json::from_slice(&fs::read(dir.join(TAKEN_FILE)).ok()?).ok()
+        let read = fs::read(dir.join(TAKEN_FILE))
+            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(io::Error::from));
+        match read {
+            Ok(taken) => Some(taken),
+            Err(e) => {
+                if e.kind() != io::ErrorKind::NotFound {
+                    eprintln!("reader-hub: can't read the plans applied: {e}");
+                }
+                None
+            }
+        }
     }
 
     pub fn forget(dir: &Path) {
