@@ -46,10 +46,10 @@ pub struct Session {
     shown: Option<Proposal>,
     /// Document and revision of the last answer, a silent adoption included.
     answered: Option<(String, i64)>,
-    /// The number of the last sync started by going to sleep or waking up.
-    sleeps: u32,
-    /// The number of the sync started by a wake-up, while its end is still to tell.
-    waking: Option<u32>,
+    /// The last number given to a sync started by going to sleep, waking up or opening a book.
+    last_seq: u32,
+    /// The number of the sync started by a wake-up or an opening, while its end is still to tell.
+    untold: Option<u32>,
     /// The number of the last `NativePlan` the library received.
     applied: u32,
     /// What it took of them, as recorded for the worker.
@@ -112,8 +112,8 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         pending: None,
         shown: None,
         answered: None,
-        sleeps: 0,
-        waking: None,
+        last_seq: 0,
+        untold: None,
         applied: 0,
         taken: Taken::default(),
     });
@@ -257,15 +257,15 @@ impl Session {
             return;
         }
         let seq = self.light_sync(library, may_ask_wifi);
-        self.waking = Some(seq);
+        self.untold = Some(seq);
         eprintln!("reader-hub: woken with a book open: starting sync {seq}");
     }
 
     /// Records the reading states of the reader-hub library, `library` being the selected one,
     /// and starts a sync without downloads: its number.
     fn light_sync(&mut self, library: &Library, may_ask_wifi: bool) -> u32 {
-        self.sleeps += 1;
-        self.waking = None;
+        self.last_seq += 1;
+        self.untold = None;
         if self.library_path == library.home {
             snapshot(self, library);
         } else {
@@ -276,11 +276,11 @@ impl Session {
         }
         self.tx
             .send(Command::Sleep {
-                seq: self.sleeps,
+                seq: self.last_seq,
                 may_ask_wifi,
             })
             .ok();
-        self.sleeps
+        self.last_seq
     }
 
     /// Records what the library, now on disk, took of `plan`, if it had anything to take.
@@ -346,7 +346,8 @@ fn update_sync_line(view: &mut dyn View, rq: &mut RenderQueue, context: &Context
 /// sync and shows it on the sync line of a book, shows the prompts of update notices (the home view
 /// then updates its status line), installs once confirmed, keeps the position received for the open
 /// book, and tells how a sync asked from the reader (`ManualDone`), or that of a wake-up
-/// (`SleepDone`), ended, unless a sync line does or a position question is pending or on screen.
+/// (`SleepDone`) or of a book opening (`OpenDone`), ended, unless a sync line does or a position
+/// question is pending or on screen.
 /// Nothing is drawn over the sleep screen: the status line keeps the update found.
 pub fn on_app_event(
     evt: &Event,
@@ -390,31 +391,39 @@ pub fn on_app_event(
             let Some(s) = context.reader_hub.as_mut() else {
                 return;
             };
-            // Even for the sync of a wake-up, joined by this one.
-            s.waking = None;
             if std::mem::take(&mut s.reader_sync) {
+                // Even for the sync of a wake-up or an opening, joined by this one.
+                s.untold = None;
                 tell_end(s, status, view, &mut context.notices);
             }
         }
         Event::ReaderHub(Notice::SleepDone(seq, status)) => {
-            let Some(s) = context.reader_hub.as_mut() else {
-                return;
-            };
-            if s.waking.take_if(|waking| waking == seq).is_none() {
-                return;
-            }
-            // The others mean that no sync took place: paused, or no network or Wi-Fi.
-            if matches!(
-                status,
-                StatusLine::SyncedAt(..)
-                    | StatusLine::Unreachable
-                    | StatusLine::Unauthorized
-                    | StatusLine::SaveRefused(_)
-            ) {
-                tell_end(s, status, view, &mut context.notices);
-            }
+            tell_untold(context, *seq, Some(status), view);
+        }
+        Event::ReaderHub(Notice::OpenDone(seq, status)) => {
+            tell_untold(context, *seq, status.as_ref(), view);
         }
         _ => {}
+    }
+}
+
+/// Tells how the sync `seq` ended, if it is the one waited for.
+fn tell_untold(context: &mut Context, seq: u32, status: Option<&StatusLine>, view: &dyn View) {
+    let Some(s) = context.reader_hub.as_mut() else {
+        return;
+    };
+    if s.untold.take_if(|untold| *untold == seq).is_none() {
+        return;
+    }
+    // The others mean that no sync took place: paused, or no network or Wi-Fi.
+    if let Some(
+        status @ (StatusLine::SyncedAt(..)
+        | StatusLine::Unreachable
+        | StatusLine::Unauthorized
+        | StatusLine::SaveRefused(_)),
+    ) = status
+    {
+        tell_end(s, status, view, &mut context.notices);
     }
 }
 
@@ -430,12 +439,13 @@ fn tell_end(s: &Session, status: &StatusLine, view: &dyn View, notices: &mut Not
     }
 }
 
-/// Whether the connection being made is the sync of a wake-up's, whose end is told instead.
-pub fn awaits_wake_sync(context: &Context) -> bool {
+/// Whether the connection being made is for the sync of a wake-up or an opening, whose end is
+/// told instead.
+pub fn awaits_untold_sync(context: &Context) -> bool {
     context
         .reader_hub
         .as_ref()
-        .is_some_and(|s| s.waking.is_some())
+        .is_some_and(|s| s.untold.is_some())
 }
 
 /// Called by the main loop before rendering: asks about the position received for the book on
@@ -647,7 +657,13 @@ pub fn opened(context: &mut Context, path: &Path) -> Option<String> {
             s.pending = received;
         }
         snapshot(s, &context.library);
-        s.tx.send(Command::Opened { may_ask_wifi }).ok();
+        s.last_seq += 1;
+        s.untold = Some(s.last_seq);
+        s.tx.send(Command::Opened {
+            seq: s.last_seq,
+            may_ask_wifi,
+        })
+        .ok();
     }
     before.filter(|b| Some(b) != id.as_ref())
 }
@@ -658,6 +674,7 @@ pub fn not_opened(context: &mut Context, before: Option<String>) {
         s.pending
             .take_if(|p| before.as_ref() != Some(&p.candidate.id));
         s.open.locked().book = before;
+        s.untold = None;
     }
 }
 
@@ -666,7 +683,7 @@ pub fn reader_closed(context: &mut Context) {
     if let Some(s) = context.reader_hub.as_mut() {
         s.open.locked().book.take();
         s.reader_sync = false;
-        s.waking = None;
+        s.untold = None;
         s.pending = None;
         s.shown = None;
     }
@@ -738,7 +755,7 @@ impl Session {
         }
         let use_ = if manual {
             // Asked by the reader: the connection is told as usual.
-            self.waking = None;
+            self.untold = None;
             Use::Explicit
         } else {
             Use::Automatic
@@ -773,7 +790,8 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
         | Notice::Update(_)
         | Notice::Proposed(_)
         | Notice::ManualDone(_)
-        | Notice::SleepDone(..) => {}
+        | Notice::SleepDone(..)
+        | Notice::OpenDone(..) => {}
         Notice::Applied(plan, manifest) => {
             let start = Instant::now();
             // Timed to know whether it holds up the reading.
@@ -913,8 +931,8 @@ mod tests {
             pending: None,
             shown: None,
             answered: None,
-            sleeps: 0,
-            waking: None,
+            last_seq: 0,
+            untold: None,
             applied: 0,
             taken: Taken::default(),
         }
@@ -1198,11 +1216,11 @@ mod tests {
         let mut end = |context: &mut Context, between: fn(&mut Context), status| {
             context.notices.clear();
             let s = context.reader_hub.as_mut().unwrap();
-            s.waking = Some(7);
+            s.untold = Some(7);
             between(context);
             let evt = Event::ReaderHub(Notice::SleepDone(7, status));
             on_app_event(&evt, &mut view, &hub, &mut rq, context);
-            assert!(!awaits_wake_sync(context));
+            assert!(!awaits_untold_sync(context));
             context.notices.advance(Instant::now());
             context.notices.message().map(str::to_string)
         };
@@ -1262,6 +1280,68 @@ mod tests {
         assert!(book_open(&context));
         opened(&mut context, Path::new("test.epub"));
         assert!(rx.try_recv().is_err(), "not a book of reader-hub");
+    }
+
+    #[test]
+    fn a_book_opening_tells_how_its_sync_ended() {
+        let dir = crate::reader_hub::test_support::TempDir::new("open-result");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        let (tx, rx) = mpsc::channel();
+        context.reader_hub = Some(synced_session(tx, &context.library));
+        let info = plato::info_from_manifest_document(
+            &crate::reader_hub::test_support::manifest().documents[0],
+        );
+        let path = info.file.path.clone();
+        fs::write(dir.join(&path), "book").unwrap();
+        context.library.add_document(info);
+        let mut view = Filler::new(context.fb.rect(), WHITE);
+        let (hub, _events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        // What is shown once the sync of the opening ends on `status`.
+        let mut end = |context: &mut Context, failed: bool, status| {
+            context.notices.clear();
+            reader_closed(context);
+            let before = opened(context, &path);
+            assert!(awaits_untold_sync(context));
+            if failed {
+                not_opened(context, before);
+            }
+            let seq = rx
+                .try_iter()
+                .filter_map(|c| match c {
+                    Command::Opened { seq, .. } => Some(seq),
+                    _ => None,
+                })
+                .last()
+                .unwrap();
+            let evt = Event::ReaderHub(Notice::OpenDone(seq, status));
+            on_app_event(&evt, &mut view, &hub, &mut rq, context);
+            assert!(!awaits_untold_sync(context));
+            context.notices.advance(Instant::now());
+            context.notices.message().map(str::to_string)
+        };
+        let unreachable = Some(StatusLine::Unreachable);
+        let shown = end(&mut context, false, unreachable.clone());
+        assert_eq!(shown.as_deref(), Some("Serveur injoignable"));
+        for status in [None, Some(StatusLine::Paused(0))] {
+            assert_eq!(end(&mut context, false, status), None);
+        }
+        assert_eq!(end(&mut context, true, unreachable), None);
+
+        // A sync asked from home, still running as the book opens, ends first.
+        context.notices.clear();
+        reader_closed(&mut context);
+        opened(&mut context, &path);
+        let seq = context.reader_hub.as_ref().unwrap().last_seq;
+        for notice in [
+            Notice::ManualDone(StatusLine::Unreachable),
+            Notice::OpenDone(seq, Some(StatusLine::Unreachable)),
+        ] {
+            let evt = Event::ReaderHub(notice);
+            on_app_event(&evt, &mut view, &hub, &mut rq, &mut context);
+        }
+        context.notices.advance(Instant::now());
+        assert_eq!(context.notices.message(), Some("Serveur injoignable"));
     }
 
     #[test]

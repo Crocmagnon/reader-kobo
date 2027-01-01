@@ -920,6 +920,13 @@ def offline():
     s = state()
     assert s["status"] == "Serveur injoignable", s
     assert s["titles"] == titles, s
+    # Opening a book syncs too, and says how it ended.
+    wait_no_message()
+    open_book(KEEPER)
+    banner = wait(lambda: state()["notification"], "a banner")
+    assert banner == "Serveur injoignable", banner
+    shot("opened-unreachable")
+    close_book()
     start_hub()
     sync_from_menu()
     assert synced_status(), state()
@@ -1330,11 +1337,14 @@ def question_on_opening():
     move_elsewhere(KEEPER, 0.9)
     assert wake_up()["view"] == "home"
     pause()
+    wait_no_message()
     before = last_sync()
     open_book(KEEPER)
     here = state()["page"]
     q = question()
     assert last_sync() != before and state()["page"] == here, state()
+    pause()  # the sync has ended: the question tells enough
+    assert state()["notification"] is None, state()
     answer(q["stay"])
     close_book()
 
