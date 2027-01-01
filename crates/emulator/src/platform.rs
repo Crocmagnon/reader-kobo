@@ -221,7 +221,7 @@ impl Platform for EmulatorPlatform {
             .unwrap();
 
         let mut canvas = window.into_canvas().software().build().unwrap();
-        canvas.set_blend_mode(BlendMode::Blend);
+        canvas.set_blend_mode(BlendMode::BLEND);
         Ok(Box::new(FBCanvas(canvas)))
     }
 
