@@ -344,11 +344,10 @@ impl Library {
             .into_iter()
             .filter_entry(|e| !e.is_hidden())
         {
-            if entry.is_err() {
+            let Ok(entry) = entry.map_err(|e| eprintln!("Can't list: {e:#}.")) else {
                 continue;
-            }
+            };
 
-            let entry = entry.unwrap();
             if entry.file_type().is_dir() {
                 continue;
             }
