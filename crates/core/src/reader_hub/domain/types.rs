@@ -143,6 +143,17 @@ pub struct ClientState {
     pub manifest: Option<Reply>,
     /// Read by tools/e2e to wait for a sync.
     pub last_sync: Option<SyncOutcome>,
+    #[serde(default)]
+    pub update_check: Option<UpdateCheck>,
+}
+
+/// The last check for an update of reader-kobo that got an answer.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct UpdateCheck {
+    /// RFC 3339, local time.
+    pub at: String,
+    /// The release reader-hub had: (version, size, SHA-256).
+    pub release: Option<(String, u64, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

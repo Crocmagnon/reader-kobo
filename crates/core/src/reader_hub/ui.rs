@@ -236,7 +236,7 @@ fn confirm(offer: &Offer) -> Prompt {
 }
 
 /// The update entry was selected: syncs and checks, then asks to install what reader-hub offers
-/// now. The update found earlier may be outdated: checks run at most once an hour.
+/// now. The update found earlier may be outdated: checks run at most once a day.
 pub fn update_selected(context: &Context) {
     if let Some(s) = active(context) {
         s.update_selected(&context.library, context.wifi.may_switch_on(Use::Automatic));
@@ -1160,7 +1160,7 @@ mod tests {
     }
 
     /// A release published since the last check (2026.12.3 over 2026.12.2) must be found when
-    /// the reader asks to update, not only at the next hourly check.
+    /// the reader asks to update, not only at the next daily check.
     #[test]
     fn selecting_an_update_found_earlier_checks_again() {
         let (tx, rx) = mpsc::channel();
