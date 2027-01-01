@@ -1789,7 +1789,9 @@ impl Reader {
                     // Empty when a new layout left the words off the page: the mark stays.
                     let text = self.text_excerpt([sel.start, sel.end]).unwrap_or_default();
                     if text.is_empty() {
-                        eprintln!("Surlignage sans extrait : sélection hors de la page.");
+                        eprintln!(
+                            "Can't get the excerpt of a highlight: its selection is off the page."
+                        );
                     }
                     if let Some(r) = self.info.reader.as_mut() {
                         r.annotations.push(Annotation {
