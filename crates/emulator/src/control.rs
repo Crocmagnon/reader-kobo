@@ -15,7 +15,9 @@
 //!   reader-hub status line or null; home adds `titles` (current directory) and `dirs` (the
 //!   library's top directories); reader adds `path`, `page`, `pages`, `sync_line` (the text of
 //!   the bars' sync line, or null), `layout` (the settings common to every book: `font_size`,
-//!   `line_height`, `margin_width`, `ignore_document_css`), `panel` (the layout panel is open) and `question`: null, or the reader-hub position question, its `lines` and
+//!   `line_height`, `margin_width`, `ignore_document_css`), `panel` (the layout panel is open), `search`
+//!   (the number of hits of the current search, or null), `results` (their list is open), `note` (a
+//!   footnote window is open) and `question`: null, or the reader-hub position question, its `lines` and
 //!   the centres of its `stay` and `go` buttons). Every view has `notification` and `level` (the text of the bottom and top banners in
 //!   sight, or null), `sleep` (null, `preparing`, `syncing`, `suspending` or `asleep`),
 //!   `sleep_screen` (shown over the view), `sleep_status` (the text of its banner, or null),
@@ -32,6 +34,7 @@ use plato_core::view::dialog::Dialog;
 use plato_core::view::home::Home;
 use plato_core::view::intermission::Intermission;
 use plato_core::view::notification::{Band, Notification};
+use plato_core::view::reader::search_results::SearchResults;
 use plato_core::view::reader::Reader;
 use plato_core::view::{View, ViewId};
 use plato_core::wifi::Radio;
@@ -121,7 +124,9 @@ fn state(view: &dyn View, context: &Context) -> serde_json::Value {
             });
         json!({"view": "reader", "status": status, "sync_line": reader.sync_line(), "path": path, "page": page, "pages": pages,
                "question": question, "layout": layout(context),
-               "panel": locate_by_id(reader, ViewId::LayoutPanel).is_some()})
+               "panel": locate_by_id(reader, ViewId::LayoutPanel).is_some(),
+               "search": reader.search_hits(), "results": locate::<SearchResults>(reader).is_some(),
+               "note": locate_by_id(reader, ViewId::FootnotePopup).is_some()})
     } else {
         json!({"view": "other", "status": status})
     }

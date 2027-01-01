@@ -62,6 +62,11 @@ BOOK_STYLE = (632, 1624)      # and "Style du livre", its last row
 KEY_1 = (117, 1256)            # on the keyboard it opens
 KEY_RETURN = (1146, 1490)
 ABOVE_PANEL = (632, 250)
+SEARCH_BUTTON = (1208, 1622)  # the magnifier in the bottom bar: opens the search field
+GULLS_RETURN = ((632, 1263), (803, 1148), (1088, 1263), (1088, 1263), (288, 1263), (1174, 1378))
+FIRST_HIT = (632, 200)        # in the list of search results
+CLOSE_SEARCH = (1203, 60)     # the cross over the page, after a result was opened
+OUTSIDE_NOTE = (632, 250)
 OUTSIDE_QUESTION = (632, 250)
 DEFINE_ENTRY = (400, 677)     # "Define" in the menu of the word held
 BACK_ARROW = (55, 52)             # top left of the dictionary
@@ -835,6 +840,56 @@ def link_saved_to_readeck():
     archive_and_forget(url)
 
 
+def search_in_book():
+    open_at_start(KEEPER)
+    first = state()["page"]
+    emu("tap", *PAGE_CENTER)
+    pause()
+    emu("tap", *SEARCH_BUTTON)
+    pause()
+    shot("keyboard")
+    for key in GULLS_RETURN:  # a word of the last page only
+        emu("tap", *key)
+    wait(lambda: (s := state())["results"] and s["search"] == 1, "the only result, listed")
+    pause()
+    shot("results")
+    emu("tap", *FIRST_HIT)
+    wait(lambda: not state()["results"], "the list to close")
+    s = state()
+    shot("result")
+    assert s["page"] > first, (first, s)
+    emu("tap", *CLOSE_SEARCH)
+    wait(lambda: state()["search"] is None, "the search to close")
+    assert state()["page"] == s["page"], (s, state())
+    close_book()
+
+
+def note_in_a_window():
+    # The second book becomes a link to its own footnote from end to end.
+    chapter = WORK / "notes.html"
+    line = '<p><a href="#n1">' + "a note to open in a window " * 6 + "</a></p>"
+    note = '<aside role="doc-footnote" id="n1"><p>A footnote.</p></aside>'
+    chapter.write_text(f"<title>{SECOND_BOOK}</title><article>{line * 12}{note}</article>")
+    old = stack_book(SECOND_BOOK)["file"]
+    replace_book("the-orchard", SECOND_BOOK, "Tomas Ferrand", "fr", [chapter])
+    wait(lambda: stack_book(SECOND_BOOK)["file"] != old, "reader-hub to list the new version", 60)
+    sync_from_menu()
+    assert downloaded(SECOND_BOOK), client_state()["manifest"]
+    open_at_start(SECOND_BOOK)
+    page = state()["page"]
+    emu("tap", *PAGE_CENTER)  # a link: its note, not the bars
+    wait(lambda: state()["note"], "the note's window")
+    pause()
+    shot("note")
+    emu("tap", *OUTSIDE_NOTE)  # on a link too: it only closes the window
+    wait(lambda: not state()["note"], "the window to close")
+    pause()
+    s = state()
+    shot("closed")
+    assert (s["page"], s["note"]) == (page, False), s
+    close_book()
+
+
 def stop_hub():
     env = stack.read_env()
     os.kill(int(env["READER_HUB_PID"]), signal.SIGTERM)
@@ -1507,6 +1562,7 @@ def ssh_from_menu():
 SCENARIOS = [ssh_from_menu, first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
              bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, book_reopened_after_restart,
+             search_in_book, note_in_a_window,
              archived_elsewhere, added_elsewhere, new_version_while_open, offline, link_saved_to_readeck,
              pages_turned_during_a_download,
              sleep_and_wake_from_home, sleep_during_a_full_sync, sleep_from_home_gives_up, sleep_from_another_library, wake_while_preparing,
