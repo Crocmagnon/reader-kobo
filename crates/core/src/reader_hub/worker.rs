@@ -4042,9 +4042,12 @@ mod tests {
         let mut copy = zip::ZipWriter::new(fs::File::create(path).unwrap());
         for i in 0..source.len() {
             let entry = source.by_index_raw(i).unwrap();
-            if entry.name() == "OEBPS/article.html" {
-                copy.start_file(entry.name(), zip::write::SimpleFileOptions::default())
-                    .unwrap();
+            if entry.name().unwrap() == "OEBPS/article.html" {
+                copy.start_file(
+                    "OEBPS/article.html",
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
             } else {
                 copy.raw_copy_file(entry).unwrap();
             }
@@ -4188,7 +4191,7 @@ mod tests {
         let mut copy = zip::ZipWriter::new(fs::File::create(path).unwrap());
         for i in 0..source.len() {
             let mut entry = source.by_index(i).unwrap();
-            let name = entry.name().to_string();
+            let name = entry.name().unwrap().to_string();
             let mut text = String::new();
             entry.read_to_string(&mut text).unwrap();
             if name == "OEBPS/article.html" {
