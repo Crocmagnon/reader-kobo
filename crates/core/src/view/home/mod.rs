@@ -1695,11 +1695,11 @@ impl View for Home {
                             .unwrap()
                             .clear();
                     }
-                    self.sort(false, hub, rq, context);
+                    context.library.sort(self.sort_method, self.reverse_order);
                     self.select_directory(&dir, hub, rq, context);
                     if page > 0 {
-                        self.current_page = page;
-                        self.refresh_visibles(true, false, hub, rq, context);
+                        let last = self.pages_count.saturating_sub(1);
+                        self.go_to_page(page.min(last), hub, rq, context);
                     }
                 } else {
                     self.update_bottom_bar(rq, context);

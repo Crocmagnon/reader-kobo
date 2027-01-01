@@ -85,6 +85,7 @@ pub(crate) mod fixtures {
                     position: Some(pos(0.1)),
                 },
                 pending_cycle_token: None,
+                awaits_reference: false,
             },
         );
         s

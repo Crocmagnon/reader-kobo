@@ -162,6 +162,10 @@ pub struct DocState {
     pub last_write_id: String,
     pub local: LocalSnapshot,
     pub pending_cycle_token: Option<String>,
+    /// The next page recorded only tells where Plato is: a position it could not go to made it
+    /// "reading", so no page was turned to there.
+    #[serde(default)]
+    pub awaits_reference: bool,
 }
 
 /// What the client last recorded from Plato for a document.

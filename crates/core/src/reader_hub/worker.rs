@@ -796,14 +796,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         }
     }
 
-    /// A date ahead of the clock, which is wrong or was set back, delays nothing.
     fn check_due(&self) -> bool {
-        let age = self
-            .state
-            .update_check
-            .as_ref()
-            .and_then(|c| chrono::DateTime::parse_from_rfc3339(&c.at).ok())
-            .and_then(|at| (chrono::Local::now().fixed_offset() - at).to_std().ok());
+        let age = self.state.update_check.as_ref().and_then(|c| age(&c.at));
         age.is_none_or(|age| age >= self.timing.update_every)
     }
 
@@ -1280,12 +1274,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     fn synced_recently(&self) -> bool {
         self.state.last_sync.as_ref().is_some_and(|last| {
             last.result == SyncResult::Ok
-                // An age in the future is a clock set back: not recent.
-                && chrono::DateTime::parse_from_rfc3339(&last.at).is_ok_and(|at| {
-                    (chrono::Local::now().fixed_offset() - at)
-                        .to_std()
-                        .is_ok_and(|age| age <= self.timing.fresh)
-                })
+                && age(&last.at).is_some_and(|age| age <= self.timing.fresh)
         })
     }
 
@@ -1406,6 +1395,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             eprintln!("reader-hub: can't save the state: {}", e);
         }
     }
+}
+
+/// The time since the RFC 3339 date `at`. None if unreadable, or ahead of the clock, which is
+/// then wrong or was set back: nothing is recent by it, nor put off.
+fn age(at: &str) -> Option<Duration> {
+    let at = chrono::DateTime::parse_from_rfc3339(at).ok()?;
+    (chrono::Local::now().fixed_offset() - at).to_std().ok()
 }
 
 /// A batch in the log: never its links.
@@ -3505,6 +3501,90 @@ mod tests {
         );
     }
 
+    /// Marked unread then read elsewhere, at a position this Kobo can't convert: the page left
+    /// on screen is not sent into that new cycle, a page turned there is.
+    #[test]
+    fn an_unappliable_position_of_a_new_cycle_is_not_answered_by_the_current_page() {
+        for (finished, restart) in [(false, false), (true, false), (false, true), (true, true)] {
+            let case = format!("finished: {finished}, restart: {restart}");
+            let (mut r, mut p) = Plato::rig(
+                &format!("new-cycle-{finished}-{restart}"),
+                FakeHub::default(),
+            );
+            p.set_reader(ReaderInfo {
+                current_page: offset_of(&pos(0.9)),
+                finished,
+                ..ReaderInfo::default()
+            });
+            let mut known = p.manifest.clone();
+            if finished {
+                known.documents[0].state.status = "read".into();
+            }
+            p.sync(&r, known, false);
+
+            let elsewhere = Position {
+                format: 2,
+                ..position_in(&p.v1, offset_of(&pos(0.3)))
+            };
+            let mut reply = listed(&p.v1, 9, "other", elsewhere);
+            reply.documents[0].state.cycle = 2;
+            p.sync(&r, reply.clone(), false);
+            let _dir;
+            if restart {
+                let (_, state, _, dir) = r.finish();
+                _dir = dir;
+                r = rig(
+                    &format!("new-cycle-{finished}-after"),
+                    state,
+                    WIFI_WAIT,
+                    FakeHub::default(),
+                );
+                fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
+                p.lib.flush();
+                p.restart();
+            }
+            for _ in 0..2 {
+                let sent = p.sync(&r, reply.clone(), false);
+                assert!(sent.updates.is_empty(), "{case}: {:?}", sent.updates);
+            }
+
+            p.read(&pos(0.5));
+            let sent = p.sync(&r, reply, false);
+            assert_eq!(
+                positions(&sent),
+                [Some(position_in(&p.v1, offset_of(&pos(0.5))))],
+                "{case}"
+            );
+            assert_eq!(sent.updates[0].cycle, Some(2), "{case}");
+            assert_eq!(sent.updates[0].base_rev, 3, "{case}");
+        }
+    }
+
+    /// reader-hub restored to a backup of the cycle before the one known here, first seen with
+    /// the book open: the page read next ends up in the restored cycle.
+    #[test]
+    fn a_restored_earlier_cycle_seen_with_the_book_open_gets_the_page_read_next() {
+        let (r, mut p) = Plato::rig("restored-cycle-open", FakeHub::default());
+        let mut unread = listed(&p.v1, 4, "other", position_in(&p.v1, 0));
+        (
+            unread.documents[0].state.status,
+            unread.documents[0].state.cycle,
+        ) = ("unread".into(), 2);
+        p.sync(&r, unread, false);
+        let restored = listed(&p.v1, 3, "w0", position_in(&p.v1, offset_of(&pos(0.25))));
+        p.sync(&r, restored.clone(), true);
+
+        p.read(&pos(0.81));
+        // Sent in the newer cycle, which the server ignores; then in the server's.
+        p.sync(&r, restored.clone(), false);
+        let sent = p.sync(&r, restored, false);
+        assert_eq!(
+            positions(&sent),
+            [Some(position_in(&p.v1, offset_of(&pos(0.81))))]
+        );
+        assert_eq!(sent.updates[0].cycle, Some(1));
+    }
+
     /// The library is read before the reply of the sync in flight reaches it: the position the
     /// reply brings must not be answered by the old page, nor a page turned later be lost.
     #[test]
@@ -3902,7 +3982,7 @@ mod tests {
                 "{name}"
             );
 
-            // « Mark as New » by the reader is still told.
+            // « Marquer comme non lu » by the reader is still told.
             let path = p.path();
             p.lib.set_status(path, SimpleStatus::New);
             let sent = p.sync(&r, known, false);

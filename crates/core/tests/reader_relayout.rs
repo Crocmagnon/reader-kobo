@@ -624,6 +624,7 @@ fn reopening_a_finished_book_left_at_its_start_sends_nothing() {
                     position: None,
                 },
                 pending_cycle_token: None,
+                awaits_reference: false,
             },
         );
         book.turn_to_the_end();

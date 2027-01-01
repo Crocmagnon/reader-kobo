@@ -88,12 +88,8 @@ pub fn answer(state: &mut ClientState, c: &Candidate, choice: Choice) -> bool {
     true
 }
 
-/// Adopts the reconciled manifest the server answered the batch `sent` with. `held`: the
-/// files on disk once the downloads are done.
-///
-/// Only what Plato will apply is adopted: a document whose current file is not held, or
-/// that is in `open` (the reader would overwrite its state on close), keeps its adopted state, so
-/// that its status and position are planned once it is held and closed.
+/// `adopt_applying`, Plato able to go anywhere.
+#[cfg(test)]
 pub fn adopt(
     state: &mut ClientState,
     sent: &[String],
@@ -104,8 +100,14 @@ pub fn adopt(
     adopt_applying(state, sent, reply, held, open, |_, _| true)
 }
 
-/// `adopt`, where `applies` says whether Plato can go to a position received for a document.
-/// One it can't is not adopted: the base stays, so that pages read here don't overwrite it.
+/// Adopts the reconciled manifest the server answered the batch `sent` with. `held`: the
+/// files on disk once the downloads are done.
+///
+/// Only what Plato will apply is adopted: a document whose current file is not held, or
+/// that is in `open` (the reader would overwrite its state on close), keeps its adopted state, so
+/// that its status and position are planned once it is held and closed. `applies` says whether
+/// Plato can go to a position received for a document: one it can't is not adopted either, the
+/// base staying so that pages read here don't overwrite it.
 pub fn adopt_applying(
     state: &mut ClientState,
     sent: &[String],
@@ -142,6 +144,7 @@ pub fn adopt_applying(
                 position: None,
             },
             pending_cycle_token: None,
+            awaits_reference: false,
         });
         // Our own unread: its cycle is ours, not a newer one.
         if let Some(&n) = d
@@ -190,12 +193,15 @@ pub fn adopt_applying(
             }
         }
 
-        // Server restored from a backup: its revisions went back, or came back to the same
-        // number for another write. The one adopted means nothing to it any more.
+        // Server restored from a backup: its cycle or its revisions went back, or a revision
+        // came back to the same number for another write. The one adopted means nothing to it
+        // any more. The cycle counts on its own: a pass over an open book adopts the server's
+        // revision and keeps the later cycle.
         let restored_after = prev
             .as_ref()
             .filter(|p| {
-                s.position_rev < p.position_rev
+                s.cycle < p.cycle
+                    || s.position_rev < p.position_rev
                     || (s.position_rev == p.position_rev
                         && s.position_write_id != p.position_write_id)
             })
@@ -252,10 +258,12 @@ pub fn adopt_applying(
                 next.position_rev = 0;
                 next.position_write_id.clear();
             }
+            d.awaits_reference |= started && prev.is_some();
             false
         } else {
             plan.apply_position.push((id.clone(), s.position.clone()));
             d.local.position = Some(s.position.clone());
+            d.awaits_reference = false;
             true
         };
         if let (false, Some(p)) = (adopt_position, &prev) {

@@ -333,7 +333,8 @@ fn update_sync_line(view: &mut dyn View, rq: &mut RenderQueue, context: &Context
 /// What the main loop does before dispatching `evt`, whatever the view: records the status of the
 /// sync and shows it on the sync line of a book, shows the prompts of update notices (the home view
 /// then updates its status line), installs once confirmed, keeps the position received for the open
-/// book, and tells how a sync asked from the reader ended, unless a sync line does.
+/// book, and tells how a sync asked from the reader (`ManualDone`), or that of a wake-up
+/// (`SleepDone`), ended, unless a sync line does or a position question is pending or on screen.
 /// Nothing is drawn over the sleep screen: the status line keeps the update found.
 pub fn on_app_event(
     evt: &Event,

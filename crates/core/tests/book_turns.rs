@@ -144,7 +144,7 @@ fn turn_label_toggles_before_pagination_and_remembers_scope() {
     send(&mut reader, &mut ctx, &hub, tap);
     send(&mut reader, &mut ctx, &hub, Event::Suspend);
     assert_eq!(book(&ctx).reader.unwrap().book_turns, Some(false));
-    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir).ok();
 }
 
 fn label(reader: &Reader, ctx: &mut Context) -> Vec<u8> {
@@ -207,7 +207,7 @@ fn chapter_mode_previews_new_book_count_then_restores_chapter() {
         assert_eq!(book(&ctx).reader.unwrap().book_turns, None);
         assert!(!ctx.settings.reader.progress_bar.book_turns);
     }
-    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir).ok();
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn whole_book_pass_reports_a_long_chapter_before_completion_with_zero_lookahead(
         send(&mut reader, &mut ctx, &hub, event);
     }
     send(&mut reader, &mut ctx, &hub, Event::Back);
-    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir).ok();
 }
 
 #[test]
@@ -323,7 +323,7 @@ fn switching_back_to_builtin_serif_reuses_the_opening_layout_and_font() {
     doc.set_font_family(DEFAULT_FONT_FAMILY, "fonts");
     assert_eq!(doc.pending_layout_bytes(page.clone(), &[], 0), 0);
     assert!(render(&mut doc) == original);
-    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir).ok();
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn no_pass_starts_under_the_sleep_screen_and_waking_starts_it() {
     reader.children_mut().pop();
     send(&mut reader, &mut ctx, &hub, Event::WakeUp);
     wait_for_pass(&mut reader, &mut ctx, &hub, &events);
-    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir).ok();
 }
 
 #[test]
@@ -380,7 +380,7 @@ fn a_book_under_another_view_stops_on_sleep_and_resumes_when_shown() {
     let reader = under[0].downcast_mut::<Reader>().unwrap();
     send(reader, &mut ctx, &hub, Event::Reseed);
     wait_for_pass(reader, &mut ctx, &hub, &events);
-    fs::remove_dir_all(dir).unwrap();
+    fs::remove_dir_all(dir).ok();
 }
 
 fn wait_for_pass(
