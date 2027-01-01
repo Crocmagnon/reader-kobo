@@ -226,7 +226,9 @@ The rules are the server design's ("Reading state and reconciliation"); the clie
   A document finished here but not there, with no status change queued or sent and a cycle there
   no later than ours, gets its "read" again. A status change the restored server refused or has
   not seen, being of a later cycle, moves to its cycle with what cites its token. A token no queued
-  "unread" carries is forgotten.
+  "unread" carries is forgotten. A page of a listed document citing a token the reply does not give,
+  never answered before and with no queued "unread" to carry it, is sent once more, by the server's
+  cycle number and with `base_rev` 0, unless another "unread" follows it in the queue.
 - **A status "reading" never comes without its position**: when a reply turns a document never
   read here, or read in an earlier cycle, into "reading", the server's position is applied with it,
   even at a revision that is not newer (a restored server). The start, or the earlier cycle's page,
