@@ -111,3 +111,4 @@ It checks the packages and installs the commit hooks, for every worktree of the 
 | `mise run build` | The [Kobo build](#reproducible-kobo-build-reader-kobo). |
 
 - The `rust tests` workflow runs every hook on all files (`prek run --all-files`); `contrib tests` runs the tests of `contrib/` with BusyBox ash. The `reader_hub_integration` tests are `#[ignore]`d everywhere: they need reader-hub's local stack (see the file's header to run them).
+- reader-hub's sync cases, shared with its other clients: `READER_HUB_DIR=<reader-hub clone> cargo nextest run -p plato-core --lib shared_sync_cases --run-ignored only`. The end-to-end workflow runs them too.
