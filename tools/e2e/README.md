@@ -95,7 +95,7 @@ another left.
 | `sleep_with_a_frozen_hub` | With reader-hub frozen, `suspending` `SYNC_LIMIT` after `syncing`, the banner reading "Synchronisation interrompue"; woken and reader-hub unfrozen, the sync ends without a pause and the emulator stays awake. |
 | `wake_during_the_sleep_sync` | With reader-hub frozen to hold `syncing`, the button wakes: light and book back, a page turns; unfrozen, the sync ends and the emulator stays awake past the limit and the retry. The next sleep reaches `suspending`. |
 | `question_on_wake` | Another e-reader's position, received by the sleep sync: no question under the sleep screen; at wake-up it is asked, the page not moved. |
-| `question_after_waking` | Another e-reader's position, written while the emulator sleeps: waking syncs, switching the radio on; a page turns meanwhile, then the question is asked, the page not moved. |
+| `question_after_waking` | Another e-reader's position, written while the emulator sleeps: waking syncs, switching the radio on; a page turns meanwhile, then the question is asked, the page not moved. Asleep again and woken with reader-hub stopped, the first banner reads "Serveur injoignable". |
 | `question_on_opening` | Asleep on home with reader-hub stopped, another e-reader then writes a position: woken on home, opening the book syncs, and the question is asked, the page not moved. |
 | `sleep_under_the_dictionary` | With the dictionary over the book after a page turned, the sleep sync sends that page. |
 | `sleep_cover_fills` | With Keeper open in portrait, the power button: the emulator's log says its cover (its first page, it has none) is drawn upright and fills the screen. |

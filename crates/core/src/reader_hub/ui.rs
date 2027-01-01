@@ -12,6 +12,7 @@ use crate::document::BYTES_PER_PAGE;
 use crate::framebuffer::UpdateMode;
 use crate::library::Library;
 use crate::metadata::{Info, SimpleStatus, SortMethod};
+use crate::notices::Notices;
 use crate::settings::{LibrarySettings, Settings};
 use crate::view::common::{locate, locate_by_id};
 use crate::view::dialog::Dialog;
@@ -46,6 +47,8 @@ pub struct Session {
     answered: Option<(String, i64)>,
     /// The number of the last sync started by going to sleep or waking up.
     sleeps: u32,
+    /// The number of the sync started by a wake-up, while its end is still to tell.
+    waking: Option<u32>,
     /// The number of the last `NativePlan` the library received.
     applied: u32,
 }
@@ -107,6 +110,7 @@ pub fn start(context: &mut Context, hub: &Sender<Event>) {
         shown: None,
         answered: None,
         sleeps: 0,
+        waking: None,
         applied: 0,
     });
     library_loaded(context);
@@ -249,6 +253,7 @@ impl Session {
             return;
         }
         let seq = self.light_sync(library, may_ask_wifi);
+        self.waking = Some(seq);
         eprintln!("reader-hub: woken with a book open: starting sync {seq}");
     }
 
@@ -256,6 +261,7 @@ impl Session {
     /// and starts a sync without downloads: its number.
     fn light_sync(&mut self, library: &Library, may_ask_wifi: bool) -> u32 {
         self.sleeps += 1;
+        self.waking = None;
         if self.library_path == library.home {
             snapshot(self, library);
         } else {
@@ -371,18 +377,52 @@ pub fn on_app_event(
             let Some(s) = context.reader_hub.as_mut() else {
                 return;
             };
-            // The question tells enough.
-            let asked =
-                std::mem::take(&mut s.reader_sync) && s.pending.is_none() && s.shown.is_none();
-            let told = view
-                .downcast_ref::<Reader>()
-                .is_some_and(|r| r.sync_line().is_some());
-            if asked && !told && locate::<Intermission>(view).is_none() {
-                context.notices.push(status.to_string());
+            // Even for the sync of a wake-up, joined by this one.
+            s.waking = None;
+            if std::mem::take(&mut s.reader_sync) {
+                tell_end(s, status, view, &mut context.notices);
+            }
+        }
+        Event::ReaderHub(Notice::SleepDone(seq, status)) => {
+            let Some(s) = context.reader_hub.as_mut() else {
+                return;
+            };
+            if s.waking.take_if(|waking| waking == seq).is_none() {
+                return;
+            }
+            // The others mean that no sync took place: paused, or no network or Wi-Fi.
+            if matches!(
+                status,
+                StatusLine::SyncedAt(..)
+                    | StatusLine::Unreachable
+                    | StatusLine::Unauthorized
+                    | StatusLine::SaveRefused(_)
+            ) {
+                tell_end(s, status, view, &mut context.notices);
             }
         }
         _ => {}
     }
+}
+
+/// Shows how a sync ended, unless the position question or the sync line of the book tells
+/// enough, or the sleep screen covers it.
+fn tell_end(s: &Session, status: &StatusLine, view: &dyn View, notices: &mut Notices) {
+    let asking = s.pending.is_some() || s.shown.is_some();
+    let told = view
+        .downcast_ref::<Reader>()
+        .is_some_and(|r| r.sync_line().is_some());
+    if !asking && !told && locate::<Intermission>(view).is_none() {
+        notices.push(status.to_string());
+    }
+}
+
+/// Whether the connection being made is the sync of a wake-up's, whose end is told instead.
+pub fn awaits_wake_sync(context: &Context) -> bool {
+    context
+        .reader_hub
+        .as_ref()
+        .is_some_and(|s| s.waking.is_some())
 }
 
 /// Called by the main loop before rendering: asks about the position received for the book on
@@ -613,6 +653,7 @@ pub fn reader_closed(context: &mut Context) {
     if let Some(s) = context.reader_hub.as_mut() {
         s.open.lock().unwrap().book.take();
         s.reader_sync = false;
+        s.waking = None;
         s.pending = None;
         s.shown = None;
     }
@@ -690,6 +731,8 @@ impl Session {
             return None;
         }
         let use_ = if manual {
+            // Asked by the reader: the connection is told as usual.
+            self.waking = None;
             Use::Explicit
         } else {
             Use::Automatic
@@ -835,9 +878,11 @@ const TITLE_CHARS: usize = 17;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::color::WHITE;
     use crate::library::METADATA_FILENAME;
     use crate::metadata::ReaderInfo;
     use crate::reader_hub::domain::types::{LocalStatus, NativePlan};
+    use crate::view::filler::Filler;
     use crate::wifi::WifiMode;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -857,6 +902,7 @@ mod tests {
             shown: None,
             answered: None,
             sleeps: 0,
+            waking: None,
             applied: 0,
         }
     }
@@ -1055,6 +1101,59 @@ mod tests {
         s.library_path = PathBuf::new();
         s.waking(&library, true);
         assert!(rx.try_recv().is_err(), "another library selected");
+    }
+
+    #[test]
+    fn a_wake_up_tells_only_how_a_sync_that_took_place_ended() {
+        let dir = crate::reader_hub::test_support::TempDir::new("wake-result");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        context.reader_hub = Some(synced_session(mpsc::channel().0, &context.library));
+        let mut view = Filler::new(context.fb.rect(), WHITE);
+        let (hub, _events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        // What is shown once the sync numbered `seq`, after `between`, ends on `status`.
+        let mut end = |context: &mut Context, between: fn(&mut Context), status| {
+            context.notices.clear();
+            let s = context.reader_hub.as_mut().unwrap();
+            s.waking = Some(7);
+            between(context);
+            let evt = Event::ReaderHub(Notice::SleepDone(7, status));
+            on_app_event(&evt, &mut view, &hub, &mut rq, context);
+            assert!(!awaits_wake_sync(context));
+            context.notices.advance(Instant::now());
+            context.notices.message().map(str::to_string)
+        };
+        let nothing = |_: &mut Context| {};
+        let shown = end(&mut context, nothing, StatusLine::Unreachable);
+        assert_eq!(shown.as_deref(), Some("Serveur injoignable"));
+        let synced = StatusLine::SyncedAt("19 h 26".to_string(), 0);
+        let shown = end(&mut context, nothing, synced.clone());
+        assert_eq!(shown.as_deref(), Some("Synchronisé à 19 h 26"));
+        // The position question tells enough.
+        let asking = |context: &mut Context| {
+            context.reader_hub.as_mut().unwrap().pending = Some(Proposal {
+                candidate: crate::reader_hub::domain::types::Candidate {
+                    id: "d".into(),
+                    position: serde_json::from_str(
+                        r#"{"format":1,"file":"v1","spine":0,"fraction":0.5,"approximate":false}"#,
+                    )
+                    .unwrap(),
+                    position_rev: 1,
+                    write_id: "w".into(),
+                },
+                offset: 0,
+            });
+        };
+        assert_eq!(end(&mut context, asking, synced), None);
+        context.reader_hub.as_mut().unwrap().pending = None;
+        for status in [StatusLine::Paused(1), StatusLine::WifiOff(1)] {
+            assert_eq!(end(&mut context, nothing, status), None);
+        }
+        // The reader asked for the Wi-Fi meanwhile: the usual messages.
+        let asked = |context: &mut Context| {
+            want_wifi(context, true, true);
+        };
+        assert_eq!(end(&mut context, asked, StatusLine::Unreachable), None);
     }
 
     #[test]
