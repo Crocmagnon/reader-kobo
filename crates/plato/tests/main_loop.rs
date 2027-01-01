@@ -10,7 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::env;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::{Path, PathBuf};
@@ -449,8 +449,9 @@ impl Platform for TestPlatform {
 /// working directory.
 fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
     static DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+    thread_local!(static CALLS: Cell<usize> = const { Cell::new(0) });
     let mut dir = DIR.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = dir.get_or_insert_with(|| {
+    if dir.is_none() {
         // Before anything reads `CURRENT_DEVICE`.
         env::set_var("PRODUCT", "monza");
         env::set_var("MODEL_NUMBER", "390");
@@ -462,23 +463,34 @@ fn reader() -> (MutexGuard<'static, Option<PathBuf>>, Hardware) {
         ] {
             env::remove_var(name);
         }
-        // Named after the test: with nextest, each has its own process and they run side by side.
-        let path = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-            .join("main_loop")
-            .join(thread::current().name().unwrap());
-        fs::remove_dir_all(&path).ok();
-        fs::create_dir_all(&path).unwrap();
-        let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        for name in ["css", "fonts", "icons", "keyboard-layouts"] {
-            symlink(repository.join(name), path.join(name)).unwrap();
+    }
+    // Named after the test: with nextest, each has its own process and they run side by side.
+    let test = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join("main_loop")
+        .join(thread::current().name().unwrap());
+    let call = CALLS.get();
+    CALLS.set(call + 1);
+    if call == 0 {
+        if let Err(error) = fs::remove_dir_all(&test) {
+            assert!(
+                error.kind() == ErrorKind::NotFound,
+                "{}: {error}",
+                test.display()
+            );
         }
-        env::set_current_dir(&path).unwrap();
-        path
-    });
-    fs::remove_file(".update").ok();
+    }
+    // A new folder at each call: the layout cache writer outlives `app::run`, and would write
+    // into the library of the next run.
+    let path = test.join(call.to_string());
+    fs::create_dir_all(&path).unwrap();
+    let repository = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    for name in ["css", "fonts", "icons", "keyboard-layouts"] {
+        symlink(repository.join(name), path.join(name)).unwrap();
+    }
+    env::set_current_dir(&path).unwrap();
     let library = path.join("library");
-    fs::remove_dir_all(&library).ok();
     fs::create_dir(&library).unwrap();
+    *dir = Some(path);
     fs::write(
         "Settings.toml",
         format!(
