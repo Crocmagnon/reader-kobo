@@ -491,13 +491,17 @@ mod tests {
 
     #[test]
     fn an_offer_is_bounded_as_a_whole() {
-        let head = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n";
-        // Never 400 ms without a byte, 500 ms in all.
-        let url = trickle(
-            head,
-            vec!["01", "23", "45", "67", "89"],
-            Duration::from_millis(100),
+        let body: &'static str = offer_json("kobo").leak();
+        let head = format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
         );
+        let chunks = (0..body.len())
+            .step_by(body.len().div_ceil(5))
+            .map(|i| &body[i..body.len().min(i + body.len().div_ceil(5))])
+            .collect();
+        // A valid offer, never 400 ms without a byte, 500 ms in all.
+        let url = trickle(head.leak(), chunks, Duration::from_millis(100));
         let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(400), Duration::ZERO);
         assert_eq!(fw.latest(), Err(UpdateError::Unreachable));
     }
