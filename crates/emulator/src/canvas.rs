@@ -1,5 +1,5 @@
 use plato_core::anyhow::{Context as ResultExt, Error};
-use plato_core::chrono::Local;
+use plato_core::clock;
 use plato_core::color::Color;
 use plato_core::device::{Orientation, CURRENT_DEVICE};
 use plato_core::framebuffer::{Framebuffer, UpdateMode};
@@ -74,7 +74,7 @@ impl Framebuffer for FBCanvas {
 
     fn update(&mut self, _rect: &Rectangle, _mode: UpdateMode) -> Result<u32, Error> {
         self.0.present();
-        Ok(Local::now().timestamp_subsec_millis())
+        Ok(clock::now().millisecond() as u32)
     }
 
     fn wait(&self, _tok: u32) -> Result<i32, Error> {

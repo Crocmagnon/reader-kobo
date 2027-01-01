@@ -1,6 +1,7 @@
 pub mod search_results;
 use self::search_results::{Hit, SearchResults};
 use self::sync_line::SyncLine;
+use crate::clock;
 mod bottom_bar;
 mod chapter_counter;
 mod chapter_label;
@@ -69,7 +70,6 @@ use crate::view::notification::Notification;
 use crate::view::search_bar::SearchBar;
 use crate::view::{AppCmd, Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{EntryId, Id, SliderId, ViewId, ID_FEEDER};
-use chrono::Local;
 use rustc_hash::{FxHashMap, FxHashSet};
 use septem::Digit;
 use std::cell::{Cell, RefCell};
@@ -409,7 +409,7 @@ impl Reader {
 
             // TODO: use get_or_insert_with?
             if let Some(ref mut r) = info.reader {
-                r.opened = Local::now().naive_local();
+                r.opened = clock::local_now();
                 r.unread = false;
 
                 // Without synthetic page numbers, a location is a page of the layout it was saved in.
@@ -1781,7 +1781,7 @@ impl Reader {
                             selection: [sel.start, sel.end],
                             note: String::new(),
                             text,
-                            modified: Local::now().naive_local(),
+                            modified: clock::local_now(),
                         });
                     }
                     if let Some(rect) = self.text_rect([sel.start, sel.end]) {
@@ -1899,7 +1899,7 @@ impl Reader {
             Event::Select(EntryId::RemoveAnnotationNote(sel)) => {
                 if let Some(annot) = self.find_annotation_mut(sel) {
                     annot.note.clear();
-                    annot.modified = Local::now().naive_local();
+                    annot.modified = clock::local_now();
                     self.marks_changed = true;
                     self.update_annotations();
                 }

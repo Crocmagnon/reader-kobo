@@ -282,25 +282,25 @@ impl AsciiExtension for char {
 }
 
 pub mod datetime_format {
-    use chrono::NaiveDateTime;
+    use jiff::civil::DateTime;
     use serde::{self, Deserialize, Deserializer, Serializer};
 
     pub const FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 
-    pub fn serialize<S>(date: &NaiveDateTime, serializer: S) -> Result<S::Ok, S::Error>
+    pub fn serialize<S>(date: &DateTime, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
-        let s = format!("{}", date.format(FORMAT));
+        let s = format!("{}", date.strftime(FORMAT));
         serializer.serialize_str(&s)
     }
 
-    pub fn deserialize<'de, D>(deserializer: D) -> Result<NaiveDateTime, D::Error>
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<DateTime, D::Error>
     where
         D: Deserializer<'de>,
     {
         let s = String::deserialize(deserializer)?;
-        NaiveDateTime::parse_from_str(&s, FORMAT).map_err(serde::de::Error::custom)
+        DateTime::strptime(FORMAT, &s).map_err(serde::de::Error::custom)
     }
 }
 

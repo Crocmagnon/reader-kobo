@@ -2,13 +2,14 @@ use super::menu::{Menu, MenuKind};
 use super::notification::Notification;
 use super::{AppCmd, EntryId, EntryKind, RenderData, RenderQueue, View, ViewId};
 use crate::battery::Status;
+use crate::clock;
 use crate::context::Context;
 use crate::device::{Device, CURRENT_DEVICE};
 use crate::framebuffer::UpdateMode;
 use crate::geom::{Point, Rectangle};
 use crate::settings::{ButtonScheme, RotationLock};
 use crate::wifi::WifiMode;
-use chrono::{DateTime, Datelike, Local};
+use jiff::ZonedDateTime;
 use std::sync::mpsc;
 
 pub fn shift(view: &mut dyn View, delta: Point) {
@@ -296,8 +297,8 @@ pub fn toggle_wifi_menu(
     }
 }
 
-/// The date with French day and month names, which chrono only writes in English.
-fn french_date(date: DateTime<Local>, format: &str) -> String {
+/// The date with French day and month names, which jiff only writes in English.
+fn french_date(date: &ZonedDateTime, format: &str) -> String {
     const DAYS: [&str; 7] = [
         "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
     ];
@@ -322,9 +323,9 @@ fn french_date(date: DateTime<Local>, format: &str) -> String {
         format
     };
     let format = format
-        .replace("%A", DAYS[date.weekday().num_days_from_monday() as usize])
-        .replace("%B", MONTHS[date.month0() as usize]);
-    date.format(&format).to_string()
+        .replace("%A", DAYS[date.weekday().to_monday_zero_offset() as usize])
+        .replace("%B", MONTHS[date.month() as usize - 1]);
+    clock::format(date, &format)
 }
 
 pub fn toggle_clock_menu(
@@ -344,7 +345,7 @@ pub fn toggle_clock_menu(
         if let Some(false) = enable {
             return;
         }
-        let text = french_date(Local::now(), &context.settings.date_format);
+        let text = french_date(&clock::now(), &context.settings.date_format);
         let entries = vec![EntryKind::Message(text, None)];
         let clock_menu = Menu::new(
             rect,
@@ -453,7 +454,7 @@ pub fn get_save_path(title: &str, kind: &str, context: &mut Context) -> (String,
     let mut path = format!(
         "{}  {}.{}",
         title.replace('/', "-"),
-        Local::now().format("%Y%m%d-%H%M%S"),
+        clock::now().strftime("%Y%m%d-%H%M%S"),
         kind
     );
 
@@ -505,7 +506,8 @@ mod tests {
     use crate::ssh::{Ssh, Status};
     use crate::view::intermission::tests::context;
     use crate::view::Event;
-    use chrono::TimeZone;
+    use jiff::civil;
+    use jiff::tz::TimeZone;
     use std::sync::mpsc::Sender;
 
     struct FakeSsh;
@@ -539,15 +541,15 @@ mod tests {
 
     #[test]
     fn the_date_is_written_in_french() {
-        let date = Local.with_ymd_and_hms(2026, 8, 2, 9, 5, 0).unwrap();
+        let date = civil::date(2026, 8, 2)
+            .at(9, 5, 0, 0)
+            .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(2)))
+            .unwrap();
         for format in ["%A, %B %-d, %Y", "%A %-d %B %Y"] {
-            assert_eq!(french_date(date, format), "dimanche 2 août 2026");
+            assert_eq!(french_date(&date, format), "dimanche 2 août 2026");
         }
-        assert_eq!(french_date(date, "%d/%m %H:%M"), "02/08 09:05");
-        assert_eq!(
-            french_date(date, "%A %:z"),
-            format!("dimanche {}", date.offset())
-        );
+        assert_eq!(french_date(&date, "%d/%m %H:%M"), "02/08 09:05");
+        assert_eq!(french_date(&date, "%A %:z"), "dimanche +02:00");
     }
 
     const ROTATE: &str = "0, 90, 180, 270";

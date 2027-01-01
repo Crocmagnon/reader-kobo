@@ -1,3 +1,4 @@
+use crate::clock;
 use crate::document::epub::cache::remove_book_cache;
 use crate::document::file_kind;
 use crate::helpers::{load_or_set_aside, save_json, set_aside, write_atomic, Fingerprint, Fp};
@@ -6,7 +7,6 @@ use crate::metadata::{BookQuery, FileInfo, Info, ReaderInfo, SimpleStatus, SortM
 use crate::reader_hub::ui::on_trial;
 use crate::settings::ImportSettings;
 use anyhow::{bail, format_err, Error};
-use chrono::Local;
 use indexmap::IndexMap;
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 use std::collections::BTreeSet;
@@ -821,7 +821,7 @@ impl Library {
                     let reader_info = info.reader.get_or_insert_with(ReaderInfo::default);
                     if reader_info.unread {
                         reader_info.unread = false;
-                        reader_info.opened = Local::now().naive_local();
+                        reader_info.opened = clock::local_now();
                     }
                     reader_info.finished = status == SimpleStatus::Finished;
                     self.modified_reading_states.insert(fp);

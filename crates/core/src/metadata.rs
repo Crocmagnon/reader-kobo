@@ -1,10 +1,11 @@
+use crate::clock;
 use crate::document::epub::EpubDocument;
 use crate::document::html::HtmlDocument;
 use crate::document::{Document, SimpleTocEntry, TextLocation};
 use crate::helpers::datetime_format;
 use crate::reader_hub::adapters::plato::is_ours;
 use crate::search::{is_blank, Pattern};
-use chrono::{Local, NaiveDateTime};
+use jiff::civil::DateTime;
 use regex::Regex;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -51,7 +52,7 @@ pub struct Info {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub toc: Option<Vec<SimpleTocEntry>>,
     #[serde(with = "datetime_format")]
-    pub added: NaiveDateTime,
+    pub added: DateTime,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,7 +82,7 @@ pub struct Annotation {
     pub text: String,
     pub selection: [TextLocation; 2],
     #[serde(with = "datetime_format")]
-    pub modified: NaiveDateTime,
+    pub modified: DateTime,
 }
 
 impl Default for Annotation {
@@ -90,7 +91,7 @@ impl Default for Annotation {
             note: String::new(),
             text: String::new(),
             selection: [TextLocation::Dynamic(0), TextLocation::Dynamic(1)],
-            modified: Local::now().naive_local(),
+            modified: clock::local_now(),
         }
     }
 }
@@ -123,7 +124,7 @@ pub struct ReaderInfo {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
     #[serde(with = "datetime_format")]
-    pub opened: NaiveDateTime,
+    pub opened: DateTime,
     pub current_page: usize,
     pub pages_count: usize,
     pub finished: bool,
@@ -162,7 +163,7 @@ impl Default for ReaderInfo {
     fn default() -> Self {
         ReaderInfo {
             unread: false,
-            opened: Local::now().naive_local(),
+            opened: clock::local_now(),
             current_page: 0,
             pages_count: 1,
             finished: false,
@@ -237,7 +238,7 @@ impl Default for Info {
             identifier: String::default(),
             categories: BTreeSet::new(),
             file: FileInfo::default(),
-            added: Local::now().naive_local(),
+            added: clock::local_now(),
             reader: None,
             toc: None,
         }
@@ -396,8 +397,8 @@ pub struct BookQuery {
     pub finished: Option<bool>,
     pub annotations: Option<bool>,
     pub bookmarks: Option<bool>,
-    pub opened_after: Option<(bool, NaiveDateTime)>,
-    pub added_after: Option<(bool, NaiveDateTime)>,
+    pub opened_after: Option<(bool, DateTime)>,
+    pub added_after: Option<(bool, DateTime)>,
 }
 
 impl BookQuery {
@@ -471,22 +472,18 @@ impl BookQuery {
                         Some('B') => query.bookmarks = Some(!invert),
                         Some('O') => {
                             buf.reverse();
-                            query.opened_after = NaiveDateTime::parse_from_str(
-                                &buf.join(" "),
-                                datetime_format::FORMAT,
-                            )
-                            .ok()
-                            .map(|opened| (!invert, opened));
+                            query.opened_after =
+                                DateTime::strptime(datetime_format::FORMAT, &buf.join(" "))
+                                    .ok()
+                                    .map(|opened| (!invert, opened));
                             buf.clear();
                         }
                         Some('D') => {
                             buf.reverse();
-                            query.added_after = NaiveDateTime::parse_from_str(
-                                &buf.join(" "),
-                                datetime_format::FORMAT,
-                            )
-                            .ok()
-                            .map(|added| (!invert, added));
+                            query.added_after =
+                                DateTime::strptime(datetime_format::FORMAT, &buf.join(" "))
+                                    .ok()
+                                    .map(|added| (!invert, added));
                             buf.clear();
                         }
                         Some('\'') => buf.push(&word[1..]),
@@ -820,5 +817,48 @@ pub fn extract_metadata_from_document(prefix: &Path, info: &mut Info) {
                 info.file.kind
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_written_before_are_read_and_written_unchanged() {
+        // Écrites par chrono : des dates sans fuseau, à la seconde. Les deux dernières heures
+        // n'existent pas ou existent deux fois en France.
+        for date in [
+            "1970-01-01 00:00:00",
+            "2026-08-02 09:05:07",
+            "2026-03-29 02:30:00",
+            "2026-10-25 02:30:00",
+        ] {
+            let info: Info = serde_json::from_value(serde_json::json!({"added": date})).unwrap();
+            assert_eq!(serde_json::to_value(&info).unwrap()["added"], date);
+
+            let reader: ReaderInfo = serde_json::from_value(serde_json::json!({
+                "opened": date,
+                "annotations": [{"selection": [0, 1], "modified": date}],
+            }))
+            .unwrap();
+            let written = serde_json::to_value(&reader).unwrap();
+            assert_eq!(written["opened"], date);
+            assert_eq!(written["annotations"][0]["modified"], date);
+        }
+    }
+
+    #[test]
+    fn a_search_query_takes_dates() {
+        let query = BookQuery::new("'O 2026-01-01 00:00:00 '!D 2026-08-02 09:05:07").unwrap();
+        let date = |s| DateTime::strptime(datetime_format::FORMAT, s).unwrap();
+        assert_eq!(
+            query.opened_after,
+            Some((true, date("2026-01-01 00:00:00")))
+        );
+        assert_eq!(
+            query.added_after,
+            Some((false, date("2026-08-02 09:05:07")))
+        );
     }
 }

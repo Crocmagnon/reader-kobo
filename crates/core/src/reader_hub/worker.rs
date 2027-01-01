@@ -15,9 +15,11 @@ use super::domain::types::{
     UpdateCheck,
 };
 use super::domain::update::{worth_offering, Offer, UpdateError};
+use crate::clock;
 use crate::document::epub::EpubDocument;
 use crate::document::Document;
 use crate::settings::ReaderHubSettings;
+use jiff::{Timestamp, ZonedDateTime};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
@@ -334,7 +336,7 @@ struct Worker<H, U, S, F> {
     /// Shows the elapsed time while a sync runs.
     ticker: Option<Ticker>,
     /// When the reply of the running pass arrived.
-    replied: Option<chrono::DateTime<chrono::Local>>,
+    replied: Option<ZonedDateTime>,
     /// The status the last pass ended on.
     last_status: Option<StatusLine>,
     /// When the last Wi-Fi wait failed: for `timing.pause` from then, automatic syncs that may
@@ -748,7 +750,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         };
         eprintln!(
             "reader-hub: {} sync {}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            clock::now().strftime("%Y-%m-%d %H:%M:%S"),
             trigger(ask)
         );
         // A document open at some point of the pass stays so until its end: the reader records
@@ -813,7 +815,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         }
         eprintln!(
             "reader-hub: {} sync {}: {} after {} s, Wi-Fi {}{}",
-            chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
+            clock::now().strftime("%Y-%m-%d %H:%M:%S"),
             trigger(ask),
             if interrupted {
                 "Interrupted".to_string()
@@ -905,7 +907,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         match self.updates.firmware.latest() {
             Ok(latest) => {
                 self.state.update_check = Some(UpdateCheck {
-                    at: chrono::Local::now().to_rfc3339(),
+                    at: clock::rfc3339(&clock::now()),
                     release: latest
                         .as_ref()
                         .map(|o| (o.version().into(), o.size(), o.sha256().into())),
@@ -1197,7 +1199,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 return Some((SyncResult::Unreachable, Some(e)));
             }
         };
-        self.replied = Some(chrono::Local::now());
+        self.replied = Some(clock::now());
         let sent: Vec<String> = batch.updates.into_iter().map(|u| u.id).collect();
         let refused = ack_saves(&mut self.state, &std::mem::take(&mut reply.saves));
         let ask_open = ask.manual || ask.sleep.is_some() || ask.opened;
@@ -1254,7 +1256,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         };
         (self.notify)(Notice::Applied(plan, manifest));
         let status = if refused.is_empty() {
-            let at = chrono::Local::now().format("%-H h %M").to_string();
+            let at = clock::now().strftime("%-H h %M").to_string();
             StatusLine::SyncedAt(at, missing)
         } else {
             StatusLine::SaveRefused(refused.join(" ; "))
@@ -1461,11 +1463,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         self.ticker = None;
         self.state.last_sync = Some(SyncOutcome {
             // A position written during the downloads is not in the reply.
-            at: self
-                .replied
-                .take()
-                .unwrap_or_else(chrono::Local::now)
-                .to_rfc3339(),
+            at: clock::rfc3339(&self.replied.take().unwrap_or_else(clock::now)),
             result,
         });
         self.save();
@@ -1483,8 +1481,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 /// The time since the RFC 3339 date `at`. None if unreadable, or ahead of the clock, which is
 /// then wrong or was set back: nothing is recent by it, nor put off.
 fn age(at: &str) -> Option<Duration> {
-    let at = chrono::DateTime::parse_from_rfc3339(at).ok()?;
-    (chrono::Local::now().fixed_offset() - at).to_std().ok()
+    let at = at.parse::<Timestamp>().ok()?;
+    clock::now().timestamp().duration_since(at).try_into().ok()
 }
 
 /// A batch in the log: never its links.
@@ -1634,6 +1632,7 @@ mod tests {
         Batch, ClientState, Kind, LocalStatus, SaveResult, ServerState, UpdateCheck,
     };
     use crate::settings::ImportSettings;
+    use jiff::SignedDuration;
     use sha2::Digest;
     use std::collections::{BTreeSet, VecDeque};
     use std::fs;
@@ -4878,7 +4877,7 @@ mod tests {
     fn automatic_sync_after_an_opening_stays_silent() {
         let state = ClientState {
             last_sync: Some(SyncOutcome {
-                at: chrono::Local::now().to_rfc3339(),
+                at: clock::rfc3339(&clock::now()),
                 result: SyncResult::Ok,
             }),
             ..reading()
@@ -5051,9 +5050,29 @@ mod tests {
     }
 
     #[test]
+    fn age_reads_the_dates_written_before() {
+        // Écrites par `to_rfc3339` de chrono.
+        for at in [
+            "2026-11-29T10:00:00+01:00",
+            "2026-11-29T10:00:00.123456789+01:00",
+        ] {
+            let since = SystemTime::UNIX_EPOCH + Duration::from_secs(1_795_942_800);
+            let expected = SystemTime::now().duration_since(since).ok();
+            assert_eq!(
+                age(at).map(|a| a.as_secs() / 60),
+                expected.map(|a| a.as_secs() / 60),
+                "{at}"
+            );
+        }
+        for at in ["9000-01-01T00:00:00+00:00", "", "2026-11-29"] {
+            assert_eq!(age(at), None, "{at}");
+        }
+    }
+
+    #[test]
     fn opening_asks_reader_hub_unless_a_sync_just_succeeded() {
         let ago = |secs, result| SyncOutcome {
-            at: (chrono::Local::now() - chrono::Duration::seconds(secs)).to_rfc3339(),
+            at: clock::rfc3339(&(clock::now() - SignedDuration::from_secs(secs))),
             result,
         };
         for (name, last_sync, requests) in [
@@ -5569,7 +5588,7 @@ mod tests {
     fn checked(hours: i64, release: Option<&Offer>) -> ClientState {
         ClientState {
             update_check: Some(UpdateCheck {
-                at: (chrono::Local::now() - chrono::Duration::hours(hours)).to_rfc3339(),
+                at: clock::rfc3339(&(clock::now() - SignedDuration::from_hours(hours))),
                 release: release.map(|o| (o.version().into(), o.size(), o.sha256().into())),
             }),
             ..reading()

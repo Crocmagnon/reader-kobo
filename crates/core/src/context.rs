@@ -1,4 +1,5 @@
 use crate::battery::Battery;
+use crate::clock;
 use crate::dictionary::{load_dictionary_from_file, Dictionary};
 use crate::font::Fonts;
 use crate::framebuffer::{Display, Framebuffer};
@@ -13,7 +14,6 @@ use crate::ssh::Ssh;
 use crate::view::keyboard::Layout;
 use crate::view::ViewId;
 use crate::wifi::{Radio, WifiManager};
-use chrono::Local;
 use rand_core::SeedableRng;
 use rand_xoshiro::Xoroshiro128Plus;
 use rustc_hash::FxHashMap;
@@ -64,7 +64,7 @@ impl Context {
     ) -> Context {
         let dims = fb.dims();
         let rotation = fb.rotation();
-        let rng = Xoroshiro128Plus::seed_from_u64(Local::now().timestamp_subsec_nanos() as u64);
+        let rng = Xoroshiro128Plus::seed_from_u64(clock::now().subsec_nanosecond() as u64);
         // A radio left connected (by Nickel) raises no `NetUp`.
         let online = matches!(wifi.radio(), Radio::Connected(_));
         Context {

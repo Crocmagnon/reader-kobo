@@ -1,5 +1,7 @@
+use crate::clock;
 use anyhow::Error;
-use chrono::{Datelike, Duration, Timelike, Utc};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use nix::{ioctl_none, ioctl_read, ioctl_write_ptr};
 use std::fs::File;
 use std::mem;
@@ -72,26 +74,62 @@ impl Rtc {
     }
 
     pub fn set_alarm(&self, days: f32) -> Result<i32, Error> {
-        let wt = Utc::now() + Duration::seconds((86_400.0 * days) as i64);
         let rwa = RtcWkalrm {
             enabled: 1,
             pending: 0,
-            time: RtcTime {
-                tm_sec: wt.second() as libc::c_int,
-                tm_min: wt.minute() as libc::c_int,
-                tm_hour: wt.hour() as libc::c_int,
-                tm_mday: wt.day() as libc::c_int,
-                tm_mon: wt.month0() as libc::c_int,
-                tm_year: (wt.year() - 1900) as libc::c_int,
-                tm_wday: -1,
-                tm_yday: -1,
-                tm_isdst: -1,
-            },
+            time: alarm_time(clock::now().timestamp(), days)?,
         };
         unsafe { rtc_write_alarm(self.0.as_raw_fd(), &rwa).map_err(|e| e.into()) }
     }
 
     pub fn disable_alarm(&self) -> Result<i32, Error> {
         unsafe { rtc_disable_alarm(self.0.as_raw_fd()).map_err(|e| e.into()) }
+    }
+}
+
+/// L'heure, en UTC comme l'horloge matérielle, `days` jours après `now`.
+fn alarm_time(now: Timestamp, days: f32) -> Result<RtcTime, Error> {
+    let delay = SignedDuration::from_secs((86_400.0 * days) as i64);
+    let time = now.checked_add(delay)?.to_zoned_datetime(TimeZone::UTC);
+    Ok(RtcTime {
+        tm_sec: time.second() as libc::c_int,
+        tm_min: time.minute() as libc::c_int,
+        tm_hour: time.hour() as libc::c_int,
+        tm_mday: time.day() as libc::c_int,
+        tm_mon: time.month() as libc::c_int - 1,
+        tm_year: time.year() as libc::c_int - 1900,
+        tm_wday: -1,
+        tm_yday: -1,
+        tm_isdst: -1,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alarm(now: &str, days: f32) -> [libc::c_int; 6] {
+        let t = alarm_time(now.parse().unwrap(), days).unwrap();
+        [
+            t.tm_year, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min, t.tm_sec,
+        ]
+    }
+
+    #[test]
+    fn the_alarm_is_in_utc_whatever_the_daylight_saving() {
+        // Passages à l'heure d'été et d'hiver en France.
+        assert_eq!(alarm("2026-03-28T12:30:15Z", 1.0), [126, 2, 29, 12, 30, 15]);
+        assert_eq!(
+            alarm("2026-10-24T23:59:59.9Z", 0.5),
+            [126, 9, 25, 11, 59, 59]
+        );
+        assert_eq!(alarm("1970-01-01T00:00:00Z", 3.0), [70, 0, 4, 0, 0, 0]);
+    }
+
+    #[test]
+    fn an_absurd_delay_is_an_error() {
+        for days in [1e9, f32::MAX, f32::INFINITY] {
+            assert!(alarm_time(Timestamp::UNIX_EPOCH, days).is_err(), "{days}");
+        }
     }
 }

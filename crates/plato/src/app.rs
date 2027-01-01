@@ -1,6 +1,6 @@
 use crate::platform::Platform;
 use plato_core::anyhow::{format_err, Context as ResultExt, Error};
-use plato_core::chrono::Local;
+use plato_core::clock;
 use plato_core::context::Context;
 use plato_core::device::{Orientation, CURRENT_DEVICE};
 use plato_core::document::sys_info_as_html;
@@ -13,6 +13,7 @@ use plato_core::input::{button_scheme_event, display_rotate_event};
 use plato_core::input::{
     ButtonCode, ButtonStatus, DeviceEvent, PowerSource, VAL_PRESS, VAL_RELEASE,
 };
+use plato_core::jiff::SignedDuration;
 use plato_core::library::Library;
 use plato_core::reader_hub::{ui as reader_hub, worker::Notice};
 use plato_core::settings::{
@@ -716,20 +717,20 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 }
                 // The radio switched off at PrepareSuspend must be off before sleeping.
                 platform.wait_for_wifi();
-                let before = Local::now();
+                let before = clock::now();
                 println!(
                     "{}",
-                    before.format("Went to sleep on %B %-d, %Y at %H:%M:%S.")
+                    before.strftime("Went to sleep on %B %-d, %Y at %H:%M:%S.")
                 );
                 platform.suspend();
-                let after = Local::now();
-                println!("{}", after.format("Woke up on %B %-d, %Y at %H:%M:%S."));
+                let after = clock::now();
+                println!("{}", after.strftime("Woke up on %B %-d, %Y at %H:%M:%S."));
                 platform.resume();
                 inactive_since = Instant::now();
                 // If the wake is legitimate, the retry will be cancelled by `wake`.
                 sleep.retry_suspend(&tx);
                 if context.settings.auto_power_off > 0.0 {
-                    let dur = plato_core::chrono::Duration::seconds(
+                    let dur = SignedDuration::from_secs(
                         (86_400.0 * context.settings.auto_power_off) as i64,
                     );
                     if let Some(fired) = context.rtc.as_ref().and_then(|rtc| {
@@ -738,7 +739,11 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                             .map(|rwa| {
                                 !rwa.enabled()
                                     || (rwa.year() <= 1970
-                                        && ((after - before) - dur).num_seconds().abs() < 3)
+                                        && (after.timestamp().duration_since(before.timestamp())
+                                            - dur)
+                                            .as_secs()
+                                            .unsigned_abs()
+                                            < 3)
                             })
                             .ok()
                     }) {
@@ -1200,7 +1205,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 }
             }
             Event::Select(EntryId::TakeScreenshot) => {
-                let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");
+                let name = clock::now().strftime("screenshot-%Y%m%d_%H%M%S.png");
                 let msg = match context.fb.save(&name.to_string()) {
                     Err(e) => format!("{}", e),
                     Ok(_) => format!("Enregistré : {}.", name),

@@ -1,4 +1,5 @@
 use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
+use crate::clock;
 use crate::color::{BLACK, WHITE};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
@@ -6,25 +7,22 @@ use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::Rectangle;
 use crate::gesture::GestureEvent;
-use chrono::{DateTime, Local};
+use jiff::ZonedDateTime;
 
 pub struct Clock {
     id: Id,
     rect: Rectangle,
     children: Vec<Box<dyn View>>,
     format: String,
-    time: DateTime<Local>,
+    time: ZonedDateTime,
 }
 
 impl Clock {
     pub fn new(rect: &mut Rectangle, context: &mut Context) -> Clock {
-        let time = Local::now();
+        let time = clock::now();
         let format = context.settings.time_format.clone();
         let font = font_from_style(&mut context.fonts, &NORMAL_STYLE, CURRENT_DEVICE.dpi);
-        let width = font
-            .plan(&time.format(&format).to_string(), None, None)
-            .width
-            + font.em() as i32;
+        let width = font.plan(&clock::format(&time, &format), None, None).width + font.em() as i32;
         rect.min.x = rect.max.x - width;
         Clock {
             id: ID_FEEDER.next(),
@@ -36,7 +34,7 @@ impl Clock {
     }
 
     pub fn update(&mut self, rq: &mut RenderQueue) {
-        self.time = Local::now();
+        self.time = clock::now();
         rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));
     }
 }
@@ -66,7 +64,7 @@ impl View for Clock {
     fn render(&self, fb: &mut dyn Framebuffer, _rect: Rectangle, fonts: &mut Fonts) {
         let dpi = CURRENT_DEVICE.dpi;
         let font = font_from_style(fonts, &NORMAL_STYLE, dpi);
-        let plan = font.plan(&self.time.format(&self.format).to_string(), None, None);
+        let plan = font.plan(&clock::format(&self.time, &self.format), None, None);
         let dx = (self.rect.width() as i32 - plan.width) / 2;
         let dy = (self.rect.height() as i32 - font.x_heights.0 as i32) / 2;
         let pt = pt!(self.rect.min.x + dx, self.rect.max.y - dy);

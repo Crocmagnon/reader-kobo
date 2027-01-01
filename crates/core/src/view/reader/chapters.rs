@@ -1,5 +1,6 @@
 use super::bottom_bar::BottomBar;
 use super::{chapter_counter, pagination, Chapter, Reader};
+use crate::clock;
 use crate::color::{BLACK, WHITE};
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
@@ -340,9 +341,9 @@ impl Reader {
         let x = self.rect.min.x as i32 + margin;
         let y = self.rect.max.y as i32 - y_margin;
         let clock_width = font.x_heights.0 as i32 * self.time_format.chars().count() as i32;
-        let time = chrono::Local::now();
+        let time = clock::now();
         let plan = font.plan(
-            time.format(&self.time_format).to_string(),
+            clock::format(&time, &self.time_format),
             Some(clock_width + margin),
             None,
         );
