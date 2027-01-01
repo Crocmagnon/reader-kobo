@@ -8,6 +8,9 @@ They replace those already installed in `.adds/reader-kobo/dictionaries/`, and e
 dictionary is tied to its language in `Settings.toml`, so that a book only loads the
 dictionaries of its language.
 
+Each index is written sorted, by the code Plato reads it with, so that Plato searches it on
+the e-reader without loading it: building that code needs the repository's Rust toolchain.
+
 All are licensed under CC BY-SA 4.0. See doc/MANUAL.md, "Dictionary".
 
 Run it while Plato is stopped, the e-reader shared over USB:
@@ -19,7 +22,9 @@ import getpass
 import os
 import shutil
 import struct
+import subprocess
 import sys
+import tempfile
 import tomllib
 import urllib.request
 import zipfile
@@ -27,6 +32,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PLATO_DIR = Path(".adds/reader-kobo")
+ROOT = Path(__file__).resolve().parents[1]
+CARGO = ["cargo", "run", "--quiet", "--release", "--locked", "-p", "plato-core",
+         "--example", "sort_index", "--"]
 USER_AGENT = "reader-kobo-install-dictionaries"
 
 FRENCH = ["fr", "fr-FR", "fr-BE", "fr-CA", "fr-CH"]
@@ -120,27 +128,42 @@ def check_archive(source, archive):
             raise SystemExit(f"{source.name}: {archive} is corrupted ({bad})")
 
 
-def install(source, archive, dictionaries):
+def build_sorter():
+    """Builds the sorting tool, so that a failure leaves the e-reader as it was."""
+    if not shutil.which("cargo"):
+        sys.exit("cargo not found: install the repository's Rust toolchain (doc/BUILD.md)")
+    build = ["cargo", "build", *CARGO[2:CARGO.index("--")]]
+    if subprocess.run(build, cwd=ROOT).returncode:
+        sys.exit("The index sorting tool does not build: nothing changed on the e-reader")
+
+
+def sort_index(index, output):
+    subprocess.run([*CARGO, index, output], cwd=ROOT, check=True)
+
+
+def install(source, archive, dictionaries, sort=sort_index):
     target = dictionaries / source.name
     staging = dictionaries / f".{source.name}.part"
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir()
     base = staging / source.name
-    with zipfile.ZipFile(archive) as z:
+    with zipfile.ZipFile(archive) as z, tempfile.TemporaryDirectory() as tmp:
+        unsorted = Path(tmp) / "index"
         if source.stardict:
             syn = f"{source.prefix}.syn"
             index = stardict_to_dictd_index(z.read(f"{source.prefix}.ifo").decode(),
                                             z.read(f"{source.prefix}.idx"),
                                             z.read(syn) if syn in z.namelist() else None)
-            base.with_name(f"{source.name}.index").write_text(index)
+            unsorted.write_text(index)
             with z.open(f"{source.prefix}.dict") as src, \
                  open(base.with_name(f"{source.name}.dict"), "wb") as dst:
                 shutil.copyfileobj(src, dst)
         else:
-            for ext in ("index", "dict.dz"):
-                with z.open(f"{source.prefix}.{ext}") as src, \
-                     open(base.with_name(f"{source.name}.{ext}"), "wb") as dst:
-                    shutil.copyfileobj(src, dst)
+            unsorted.write_bytes(z.read(f"{source.prefix}.index"))
+            with z.open(f"{source.prefix}.dict.dz") as src, \
+                 open(base.with_name(f"{source.name}.dict.dz"), "wb") as dst:
+                shutil.copyfileobj(src, dst)
+        sort(unsorted, base.with_name(f"{source.name}.index").resolve())
     shutil.rmtree(target, ignore_errors=True)
     staging.rename(target)
     size = sum(f.stat().st_size for f in target.iterdir()) / 1e6
@@ -182,6 +205,7 @@ def main():
     plato = args.reader / PLATO_DIR
     if not (plato / "plato").is_file():
         sys.exit(f"No reader-kobo in {plato}: is the e-reader mounted?")
+    build_sorter()
     dictionaries = plato / "dictionaries"
     dictionaries.mkdir(exist_ok=True)
     args.cache.mkdir(parents=True, exist_ok=True)

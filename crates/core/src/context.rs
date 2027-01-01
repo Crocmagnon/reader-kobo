@@ -20,6 +20,7 @@ use rand_core::SeedableRng;
 use rand_xoshiro::Xoroshiro128Plus;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 use walkdir::WalkDir;
 
 const KEYBOARD_LAYOUTS_DIRNAME: &str = "keyboard-layouts";
@@ -33,7 +34,7 @@ pub struct Context {
     pub settings: Settings,
     pub library: Library,
     pub fonts: Fonts,
-    pub dictionaries: BTreeMap<String, Dictionary>,
+    pub dictionaries: BTreeMap<String, Arc<Mutex<Dictionary>>>,
     pub keyboard_layouts: BTreeMap<String, Layout>,
     pub input_history: FxHashMap<ViewId, VecDeque<String>>,
     pub frontlight: Box<dyn Frontlight>,
@@ -172,7 +173,7 @@ impl Context {
                         .map(|s| s.to_string_lossy().into_owned())
                         .unwrap_or_default()
                 });
-                self.dictionaries.insert(name, dict);
+                self.dictionaries.insert(name, Arc::new(Mutex::new(dict)));
             }
         }
     }

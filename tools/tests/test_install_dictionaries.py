@@ -1,3 +1,4 @@
+import shutil
 import struct
 import sys
 import tempfile
@@ -5,6 +6,7 @@ import tomllib
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -57,6 +59,10 @@ def stardict_archive(path):
     return data
 
 
+def copy(index, output):
+    shutil.copyfile(index, output)
+
+
 class StardictTest(unittest.TestCase):
     def test_encodes_numbers_as_dictd_does(self):
         self.assertEqual([d.dictd_number(n) for n in (0, 1, 63, 64, 4096 + 2)],
@@ -73,7 +79,7 @@ class StardictTest(unittest.TestCase):
             (dictionaries / "WikDict fr-en").mkdir(parents=True)
             (dictionaries / "WikDict fr-en" / "old.ifo").write_text("old")
 
-            d.install(source, tmp / "a.zip", dictionaries)
+            d.install(source, tmp / "a.zip", dictionaries, sort=copy)
 
             target = dictionaries / "WikDict fr-en"
             self.assertEqual(sorted(p.name for p in target.iterdir()),
@@ -103,7 +109,7 @@ class InstallTest(unittest.TestCase):
                 z.writestr("reader.dict-fr.index", "chat\tA\tB\n")
                 z.writestr("reader.dict-fr.dict.dz", b"dz")
             source = d.Source("Wiktionnaire (fr)", "https://example.invalid/a.zip", "reader.dict-fr", ["fr"])
-            d.install(source, tmp / "a.zip", tmp)
+            d.install(source, tmp / "a.zip", tmp, sort=copy)
             self.assertEqual(sorted(p.name for p in (tmp / "Wiktionnaire (fr)").iterdir()),
                              ["Wiktionnaire (fr).dict.dz", "Wiktionnaire (fr).index"])
 
@@ -115,6 +121,19 @@ class InstallTest(unittest.TestCase):
             source = d.Source("X", "https://example.invalid/a.zip", "x", ["fr"])
             with self.assertRaises(SystemExit):
                 d.check_archive(source, archive)
+
+    def test_leaves_the_reader_untouched_without_cargo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reader = Path(tmp) / "reader"
+            (reader / d.PLATO_DIR).mkdir(parents=True)
+            (reader / d.PLATO_DIR / "plato").write_text("")
+            argv = ["install_dictionaries.py", "--reader", str(reader), "--cache", f"{tmp}/cache"]
+            with mock.patch.object(sys, "argv", argv), \
+                 mock.patch.object(d.shutil, "which", return_value=None), \
+                 mock.patch.object(d, "download", side_effect=AssertionError("downloaded")), \
+                 self.assertRaisesRegex(SystemExit, "cargo"):
+                d.main()
+            self.assertEqual([p.name for p in (reader / d.PLATO_DIR).iterdir()], ["plato"])
 
 
 if __name__ == "__main__":

@@ -21,8 +21,6 @@ use std::fs::File;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
-use levenshtein::levenshtein;
-
 use super::errors::DictError;
 use super::errors::DictError::*;
 use super::Metadata;
@@ -162,16 +160,46 @@ impl Entries {
         });
     }
 
+    pub fn iter(&self) -> impl Iterator<Item = Entry> + '_ {
+        (0..self.len()).map(|i| self.get(i))
+    }
+
     fn shrink_to_fit(&mut self) {
         self.text.shrink_to_fit();
         self.records.shrink_to_fit();
     }
 }
 
-pub trait IndexReader {
+pub trait IndexReader: Send {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, metadata: &Metadata) -> Vec<Entry>;
     fn find(&self, headword: &str, fuzzy: bool) -> Vec<Entry>;
     fn is_dictfmt(&self) -> bool;
+
+    /// Looks up a metadata entry, before the index is loaded.
+    fn find_metadata(&self, headword: &str) -> Vec<Entry> {
+        self.find(headword, false)
+    }
+}
+
+/// Whether at most one character has to be inserted, removed or replaced to get `b` from `a`.
+pub fn within_one_edit(a: &str, b: &str) -> bool {
+    // One edit changes the length by one character at most.
+    if a.len().abs_diff(b.len()) > 4 {
+        return false;
+    }
+    let (mut a, mut b) = (a.chars(), b.chars());
+    loop {
+        let (rest_a, rest_b) = (a.as_str(), b.as_str());
+        match (a.next(), b.next()) {
+            (Some(x), Some(y)) if x == y => (),
+            (None, None) => return true,
+            (x, y) => {
+                return (x.is_some() && y.is_some() && a.as_str() == b.as_str())
+                    || (x.is_some() && a.as_str() == rest_b)
+                    || (y.is_some() && b.as_str() == rest_a);
+            }
+        }
+    }
 }
 
 fn normalize(headword: &str, metadata: &Metadata) -> String {
@@ -191,7 +219,7 @@ fn normalize(headword: &str, metadata: &Metadata) -> String {
     headword
 }
 
-impl<R: BufRead> Index<R> {
+impl<R: BufRead + Send> Index<R> {
     /// The entries already loaded followed by the rest of the index, leaving `self` untouched.
     fn load_all(&self, mut br: R, normalization: Option<&Metadata>) -> Result<Entries, DictError> {
         let mut entries = Entries::default();
@@ -217,9 +245,23 @@ impl<R: BufRead> Index<R> {
         entries.shrink_to_fit();
         Ok(entries)
     }
+
+    /// All the entries of a lazily parsed index, sorted by headword, and whether dictfmt wrote
+    /// it.
+    pub fn into_sorted(mut self) -> Result<(Entries, bool), DictError> {
+        let metadata = Metadata::of(&self);
+        if let Some(br) = self.state.take() {
+            self.entries = self.load_all(br, (!self.dictfmt).then_some(&metadata))?;
+        }
+        // Normalizing sorts the entries: only dictfmt's are left as written.
+        if self.dictfmt {
+            self.entries.sort();
+        }
+        Ok((self.entries, self.dictfmt))
+    }
 }
 
-impl<R: BufRead> IndexReader for Index<R> {
+impl<R: BufRead + Send> IndexReader for Index<R> {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, metadata: &Metadata) -> Vec<Entry> {
         if let Some(br) = self.state.take() {
             let start = std::time::Instant::now();
@@ -248,7 +290,7 @@ impl<R: BufRead> IndexReader for Index<R> {
         if fuzzy {
             records
                 .iter()
-                .filter(|record| levenshtein(headword, record.headword(text)) <= 1)
+                .filter(|record| within_one_edit(headword, record.headword(text)))
                 .map(|record| record.to_entry(text))
                 .collect()
         } else {
@@ -297,7 +339,10 @@ pub fn decode_number(word: &str) -> Result<u64, DictError> {
 }
 
 /// Parse a single line from the index file.
-fn parse_line(line: &str, line_number: usize) -> Result<(&str, u64, u64, Option<&str>), DictError> {
+pub fn parse_line(
+    line: &str,
+    line_number: usize,
+) -> Result<(&str, u64, u64, Option<&str>), DictError> {
     // First column: headword.
     let mut split = line.split('\t');
     let headword = split.next().ok_or(MissingColumnInIndex(line_number))?;
@@ -389,6 +434,25 @@ mod tests {
 
     const PATH_CASE_SENSITIVE_INDEX: &str = "src/dictionary/testdata/case_sensitive_dict.index";
     const PATH_CASE_INSENSITIVE_INDEX: &str = "src/dictionary/testdata/case_insensitive_dict.index";
+
+    #[test]
+    fn test_within_one_edit_agrees_with_levenshtein() {
+        let mut words = vec![String::new()];
+        for start in 0.. {
+            let Some(word) = words.get(start).cloned() else {
+                break;
+            };
+            if word.chars().count() < 4 {
+                words.extend(['a', 'b', 'é', '𜳜'].map(|c| format!("{word}{c}")));
+            }
+        }
+        for a in &words {
+            for b in &words {
+                let expected = levenshtein::levenshtein(a, b) <= 1;
+                assert_eq!(within_one_edit(a, b), expected, "{a:?} {b:?}");
+            }
+        }
+    }
 
     #[test]
     fn test_index_find() {

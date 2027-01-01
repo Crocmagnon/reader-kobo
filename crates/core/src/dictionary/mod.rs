@@ -6,11 +6,14 @@
 mod dictreader;
 mod errors;
 mod indexing;
+mod sorted;
 
 use std::path::Path;
 
 use self::dictreader::DictReader;
 use self::indexing::{Entry, IndexReader};
+pub use self::sorted::sort_index;
+use self::sorted::SortedIndex;
 
 const APOSTROPHES: [char; 2] = ['\'', '’'];
 const ELIDED_WORDS: [&str; 13] = [
@@ -42,6 +45,22 @@ pub struct Dictionary {
 pub struct Metadata {
     pub all_chars: bool,
     pub case_sensitive: bool,
+}
+
+impl Metadata {
+    fn of(index: &dyn IndexReader) -> Metadata {
+        let all_chars = !index.find_metadata("00-database-allchars").is_empty();
+        let word = if all_chars {
+            "00-database-case-sensitive"
+        } else {
+            "00databasecasesensitive"
+        };
+        let case_sensitive = !index.find_metadata(word).is_empty();
+        Metadata {
+            all_chars,
+            case_sensitive,
+        }
+    }
 }
 
 impl Dictionary {
@@ -116,7 +135,7 @@ impl Dictionary {
         if !self.metadata.all_chars {
             query = query.replace(|c: char| !c.is_alphanumeric(), "");
         }
-        let entries = self.index.find(&query, false);
+        let entries = self.index.find_metadata(&query);
         let entry = entries
             .get(0)
             .ok_or_else(|| errors::DictError::WordNotFound(name.into()))?;
@@ -149,7 +168,10 @@ pub fn load_dictionary_from_file<P: AsRef<Path>>(
     index_path: P,
 ) -> Result<Dictionary, errors::DictError> {
     let content = dictreader::load_dict(content_path)?;
-    let index = Box::new(indexing::parse_index_from_file(index_path, true)?);
+    let index: Box<dyn IndexReader> = match SortedIndex::open(index_path.as_ref())? {
+        Some(index) => Box::new(index),
+        None => Box::new(indexing::parse_index_from_file(index_path, true)?),
+    };
     Ok(load_dictionary(content, index))
 }
 
@@ -160,20 +182,11 @@ pub fn load_dictionary_from_file<P: AsRef<Path>>(
 /// `dictReader` as trait object. This way, dictionaries from RAM or similar can be
 /// implemented.
 pub fn load_dictionary(content: Box<dyn DictReader>, index: Box<dyn IndexReader>) -> Dictionary {
-    let all_chars = !index.find("00-database-allchars", false).is_empty();
-    let word = if all_chars {
-        "00-database-case-sensitive"
-    } else {
-        "00databasecasesensitive"
-    };
-    let case_sensitive = !index.find(word, false).is_empty();
+    let metadata = Metadata::of(index.as_ref());
     Dictionary {
         content,
         index,
-        metadata: Metadata {
-            all_chars,
-            case_sensitive,
-        },
+        metadata,
     }
 }
 
