@@ -19,6 +19,7 @@ pub mod notices;
 pub mod picture;
 pub mod reader_hub;
 pub mod rtc;
+pub mod search;
 pub mod settings;
 pub mod sleep;
 pub mod ssh;
