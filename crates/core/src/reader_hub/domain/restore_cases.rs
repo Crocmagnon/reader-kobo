@@ -518,6 +518,89 @@ fn a_reading_made_elsewhere_survives_an_unread_refused_unnoticed() {
     }
 }
 
+#[test]
+fn a_read_made_after_an_unread_refused_unnoticed_is_sent_again_once() {
+    let (mut s, mut server) = restored(LocalStatus::Finished);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Finished, 0.9);
+    let batch = send(&mut s);
+    server.sync(&batch);
+    server.state = server_state(2, "unread", 0.0, 6, "other");
+    exchange(&mut s, &mut server);
+    let mut reads_left = 0;
+    for _ in 0..20 {
+        let batch = send(&mut s);
+        reads_left += batch.iter().filter(|u| u.kind == Kind::MarkRead).count();
+        receive(&mut s, &mut server, &batch, &[]);
+    }
+    assert_eq!(reads_left, 1);
+    assert!(s.queue.is_empty(), "{:?}", s.queue);
+    assert_eq!(
+        (server.state.cycle, server.state.status.as_str()),
+        (2, "read")
+    );
+}
+
+/// The second unread cites the first's token: the server takes it into its cycle.
+#[test]
+fn a_page_followed_by_another_unread_is_not_sent_again() {
+    let (mut s, mut server) = restored(LocalStatus::Finished);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.7);
+    let batch = send(&mut s);
+    server.sync(&batch);
+    server.state = server_state(2, "unread", 0.0, 6, "other");
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.3);
+    exchange(&mut s, &mut server);
+    assert!(s.queue.is_empty(), "{:?}", s.queue);
+    assert_eq!(
+        (server.state.cycle, server.state.position.fraction),
+        (2, 0.3)
+    );
+}
+
+/// The file missing for two syncs, nothing adopted: the second unread cites the first's token,
+/// which is all that spares it cycle 0.
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn a_second_unread_before_adoption_keeps_what_is_read_after_it() {
+    let mut s = ClientState::default();
+    let mut server = Server::at(1, "reading", 0.1, 2, "other");
+    let missing = BTreeMap::new();
+    let reply = server.sync(&[]);
+    adopt(&mut s, &[], reply, &missing, &[]);
+    read_to(&mut s, LocalStatus::Reading, 0.2);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.9);
+    let batch = send(&mut s);
+    let reply = server.sync(&batch);
+    adopt(&mut s, &sent_ids(&batch), reply, &missing, &[]);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.4);
+    settle(&mut s, &mut server);
+    assert_eq!(server.state.position.fraction, 0.4);
+    assert_eq!(s.docs["d"].local.position, Some(pos(0.4)));
+}
+
+/// A state saved by a version which kept the token of a dropped unread, a page read under it,
+/// then the book marked unread and maybe read elsewhere.
+#[test]
+fn a_page_under_a_token_left_without_its_unread_spares_a_newer_reading() {
+    for (status, there) in [("unread", 0.0), ("reading", 0.3)] {
+        let mut s = client(server_state(1, "reading", 0.5, 2, "other"));
+        let mut server = Server::at(2, status, there, 4, "elsewhere");
+        s.docs.get_mut("d").unwrap().pending_cycle_token = Some("never taken".into());
+        read_to(&mut s, LocalStatus::Reading, 0.8);
+        settle(&mut s, &mut server);
+        let now = &server.state;
+        assert_eq!(
+            (now.cycle, now.status.as_str(), now.position.fraction),
+            (2, status, there)
+        );
+    }
+}
+
 /// Another device opened a newer cycle: our unread joins it.
 #[test]
 fn an_unread_absorbed_by_a_newer_cycle_is_not_sent_again() {
