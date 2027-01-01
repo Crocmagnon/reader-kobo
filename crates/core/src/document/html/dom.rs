@@ -100,7 +100,7 @@ pub struct TextData {
     pub text: String,
 }
 
-fn escape_xml(text: &str, in_attribute: bool, out: &mut String) {
+pub(crate) fn escape_xml(text: &str, in_attribute: bool, out: &mut String) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),

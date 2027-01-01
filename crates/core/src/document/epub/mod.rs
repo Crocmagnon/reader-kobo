@@ -1,5 +1,5 @@
 use super::html::css::CssParser;
-use super::html::dom::{NodeData, NodeRef, XmlTree};
+use super::html::dom::{escape_xml, NodeData, NodeRef, XmlTree};
 use super::html::engine::{
     image_at, is_block_for_layout, open_picture, Engine, Page, ResourceFetcher,
 };
@@ -553,8 +553,24 @@ impl EpubDocument {
                     None
                 }
             });
+        // The popup lays the note out alone: the language it hyphenates with comes along.
+        let language = note
+            .attribute("xml:lang")
+            .or_else(|| note.attribute("lang"))
+            .map(|lang| decode_entities(lang).into_owned())
+            .or_else(|| self.language())
+            .or_else(|| {
+                let html = tree.root().find("html")?;
+                html.attribute("xml:lang").map(String::from)
+            });
+        let mut root = String::from("<html");
+        if let Some(language) = language {
+            root.push_str(" xml:lang=\"");
+            escape_xml(&language, true, &mut root);
+            root.push('"');
+        }
         Ok(FootnoteContent {
-            html: format!("<html><body>{html}</body></html>"),
+            html: format!("{root}><body>{html}</body></html>"),
             image,
         })
     }
@@ -2529,7 +2545,7 @@ mod chapter_turn_tests {
         ]);
         let offset = doc.offset(0);
         let html = doc.note_html(offset, "b.xhtml#n1").unwrap().html;
-        assert!(html.starts_with("<html><body>") && html.ends_with("</body></html>"));
+        assert!(html.starts_with("<html") && html.ends_with("</body></html>"));
         assert!(html.contains("Lire <i>Chaos</i> &amp; <b>roman</b>."));
         assert!(!html.contains("doc-backlink"));
         assert!(!html.contains("More."));
