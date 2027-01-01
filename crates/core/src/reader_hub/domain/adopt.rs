@@ -279,8 +279,12 @@ pub fn adopt_applying(
         };
         if let (false, Some(p)) = (adopt_position, &prev) {
             next.position = p.position.clone();
-            next.position_rev = p.position_rev;
-            next.position_write_id = p.position_write_id.clone();
+            // Our own write, acknowledged: its revision is what shows a later restore, even
+            // while Plato can't go to its place in the new file.
+            if !(own && new_file) {
+                next.position_rev = p.position_rev;
+                next.position_write_id = p.position_write_id.clone();
+            }
         }
         d.adopted = Some(next);
 

@@ -4260,6 +4260,32 @@ mod tests {
     }
 
     #[test]
+    fn a_server_restored_while_the_old_version_is_open_gets_our_page_back() {
+        let (r, mut p) = Plato::rig("restored-old-open", FakeHub::default());
+        let announced = listed("v2", 3, "w0", position_in("v2", offset_of(&pos(0.1))));
+        p.sync(&r, announced, true);
+        p.read(&pos(0.6));
+        r.send(p.snapshot());
+        let write = (0..1000)
+            .find_map(|_| {
+                std::thread::sleep(Duration::from_millis(5));
+                r.store.lock().unwrap().queue.first().map(|u| u.id.clone())
+            })
+            .expect("a page queued");
+        let read = offset_of(&pos(0.6));
+        p.sync(&r, listed("v2", 5, &write, position_in("v2", read)), true);
+
+        let behind = position_in("v2", offset_of(&pos(0.2)));
+        let restored = listed("v2", 4, "other", behind);
+        fs::copy(ARTICLE, r.dir.join(file_name("d", "v2"))).unwrap();
+        p.sync(&r, restored.clone(), false);
+        assert_eq!(p.reader().unwrap().current_page, read);
+        let sent = p.sync(&r, restored, false);
+        assert_eq!(positions(&sent), [Some(position_in("v2", read))]);
+        assert_eq!(sent.updates[0].base_rev, 0);
+    }
+
+    #[test]
     fn pages_read_over_a_new_version_are_sent() {
         pages_read_over_a_new_version("new-version", false);
     }
