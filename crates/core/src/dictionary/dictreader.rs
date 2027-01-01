@@ -274,11 +274,16 @@ impl<B: Read + Seek> DictReaderDz<B> {
 
     fn get_chunks_for(&self, start_offset: u64, length: u64) -> Result<Vec<Chunk>, DictError> {
         let mut chunks = Vec::new();
-        let start_chunk = start_offset as usize / self.uchunk_length;
+        // In `u64`: an offset beyond 4 GiB does not fit in a 32-bit `usize`.
+        let uchunk_length = self.uchunk_length as u64;
+        let start_chunk = start_offset / uchunk_length;
         // The chunk of the last byte: the one after it may not exist.
-        let end_chunk = (start_offset + length).saturating_sub(1) as usize / self.uchunk_length;
+        let end_chunk = (start_offset + length).saturating_sub(1) / uchunk_length;
         for id in start_chunk..=end_chunk {
-            let Some(&offset) = self.chunk_offsets.get(id) else {
+            let Some((id, &offset)) = usize::try_from(id)
+                .ok()
+                .and_then(|id| Some((id, self.chunk_offsets.get(id)?)))
+            else {
                 return Err(DictError::InvalidFileFormat(
                     "Definition beyond the last chunk".into(),
                     None,
@@ -344,7 +349,7 @@ impl<B: Read + Seek + Send> DictReader for DictReaderDz<B> {
         }
 
         // Cut definition, convert to string.
-        let cut_front = start_offset as usize % self.uchunk_length;
+        let cut_front = (start_offset % self.uchunk_length as u64) as usize;
         let data = data
             .concat()
             .get(cut_front..cut_front + length as usize)
@@ -432,6 +437,17 @@ mod tests {
             let mut file = dz();
             file[offset] = value;
             assert!(fetch(file, 2, 7).is_err(), "byte {offset} set to {value}");
+        }
+    }
+
+    // On the 32-bit e-reader, these offsets do not fit in a `usize`.
+    #[test]
+    fn an_offset_beyond_four_gibibytes_is_an_error() {
+        let mut file = dz();
+        let size = file.len() - 4;
+        file[size..].copy_from_slice(&(-1i32).to_le_bytes());
+        for start in [(1 << 32) - 2, (1 << 32) + 2] {
+            assert!(fetch(file.clone(), start, 4).is_err(), "{start}");
         }
     }
 
