@@ -8,7 +8,7 @@ use super::adapters::wire::HttpHub;
 use super::domain::adopt::{adopt_applying, answer, candidate, downloads};
 use super::domain::file_name;
 use super::domain::ports::{Firmware, Hub, HubError, StateStore};
-use super::domain::queue::{ack_saves, record_local, record_save};
+use super::domain::queue::{ack_saves, mark_sent, record_local, record_save, unmark_sent};
 use super::domain::types::{
     Batch, Candidate, Choice, ClientState, LocalDoc, LocalSnapshot, LocalStatus, NativeDoc,
     NativePlan, Position, Reply, SaveRequest, SyncOutcome, SyncResult, Update,
@@ -958,6 +958,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             .as_ref()
             .map(|m| self.held(m))
             .unwrap_or_default();
+        // Saved before the request: the device may stop before anything of the reply is.
+        let marked = mark_sent(&mut self.state);
+        if !marked.is_empty() {
+            self.save();
+        }
         let batch = Batch {
             updates: self.state.queue.clone(),
             held: held.clone(),
@@ -974,8 +979,17 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         eprintln!("reader-hub: {}", describe(&batch.updates));
         let mut reply = match self.hub.sync(&batch) {
             Ok(r) => r,
-            Err(HubError::NoNetwork) => return None,
+            Err(HubError::NoNetwork) => {
+                unmark_sent(&mut self.state, &marked);
+                if !marked.is_empty() {
+                    self.save();
+                }
+                return None;
+            }
+            // reader-hub checks the token before reading the body: nothing was applied.
             Err(HubError::Unauthorized) => {
+                // `finish` saves.
+                unmark_sent(&mut self.state, &marked);
                 self.finish(SyncResult::Unauthorized, StatusLine::Unauthorized);
                 return Some((SyncResult::Unauthorized, Some(HubError::Unauthorized)));
             }
@@ -1332,7 +1346,9 @@ mod tests {
     use crate::reader_hub::domain::fixtures::*;
     use crate::reader_hub::domain::ports::{Downloaded, HubError};
     use crate::reader_hub::domain::queue::{record_local, record_save};
-    use crate::reader_hub::domain::types::{Batch, ClientState, Kind, LocalStatus, SaveResult};
+    use crate::reader_hub::domain::types::{
+        Batch, ClientState, Kind, LocalStatus, SaveResult, ServerState,
+    };
     use crate::settings::ImportSettings;
     use sha2::Digest;
     use std::collections::{BTreeSet, VecDeque};
@@ -1898,9 +1914,10 @@ mod tests {
             .lock()
             .unwrap()
             .push_back(Err(HubError::Incomplete));
-        let before = queued();
+        let mut before = queued();
         let r = rig("truncated", before.clone(), WIFI_WAIT, hub);
         r.send(AUTO);
+        mark_sent(&mut before);
         let (notices, state, _, _dir) = r.finish();
         assert_eq!(state.queue, before.queue);
         assert_eq!(state.docs, before.docs);
@@ -1909,6 +1926,152 @@ mod tests {
             vec![StatusLine::Syncing(None), StatusLine::Unreachable]
         );
         assert!(!notices.iter().any(|n| matches!(n, Notice::Applied(..))));
+    }
+
+    /// What reader-hub ends on after `batches`, by the rules of its `reconcile.go`.
+    fn reconcile(mut server: ServerState, batches: &[Batch]) -> ServerState {
+        for u in batches.iter().flat_map(|b| &b.updates) {
+            let position = u.position.clone().unwrap();
+            let current =
+                u.base_rev == server.position_rev || u.prev_write_id == server.position_write_id;
+            if current || position.fraction > server.position.fraction {
+                server.position = position;
+                server.position_rev += 1;
+                server.position_write_id = u.id.clone();
+            }
+        }
+        server
+    }
+
+    /// A step back after a reply lost on the way: reader-hub applied what was sent.
+    struct LostReply {
+        /// The server's state before the first request.
+        server: (f64, i64, &'static str),
+        /// Native offsets read before the lost reply, then after it.
+        read: (usize, usize),
+    }
+
+    const LOST_REPLY: LostReply = LostReply {
+        server: (0.1, 3, "w0"),
+        read: (2000, 900),
+    };
+
+    #[test]
+    fn a_step_back_survives_a_lost_reply() {
+        let LostReply {
+            server: (fraction, rev, write),
+            read: (ahead, back),
+        } = LOST_REPLY;
+        let hub = FakeHub::default();
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::Unreachable));
+        let (entered, syncing) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let r = rig(
+            "lost-reply",
+            reading(),
+            WIFI_WAIT,
+            FakeHub {
+                gate: Some((entered, Mutex::new(released))),
+                ..hub
+            },
+        );
+        fs::copy(ARTICLE, r.dir.join("d-v1.epub")).unwrap();
+        r.send(snapshot_of(native(LocalStatus::Reading, Some(ahead))));
+        r.send(AUTO);
+        syncing.recv().unwrap();
+        release.send(()).unwrap();
+        r.send(snapshot_of(native(LocalStatus::Reading, Some(back))));
+        r.send(AUTO);
+        syncing.recv().unwrap();
+        let server = reconcile(
+            server_state(1, "reading", fraction, rev, write),
+            &r.hub.sent.lock().unwrap(),
+        );
+        assert_eq!(server.position, article_at(back));
+        r.hub
+            .replies
+            .lock()
+            .unwrap()
+            .push_back(Ok(manifest(vec![doc("d", server)])));
+        release.send(()).unwrap();
+        let (notices, state, _, _dir) = r.finish();
+        assert!(state.queue.is_empty(), "{:?}", state.queue);
+        assert_eq!(state.docs["d"].local.position, Some(article_at(back)));
+        assert!(plans(&notices).iter().all(|p| p.apply_position.is_empty()));
+    }
+
+    /// The device stops while the reply's files download: nothing of the reply is saved.
+    #[test]
+    fn a_position_in_flight_is_not_replaced_after_a_stop_during_the_downloads() {
+        let hub = FakeHub::default();
+        hub.replies.lock().unwrap().push_back(Ok(manifest(vec![doc(
+            "e",
+            server_state(1, "unread", 0.0, 0, ""),
+        )])));
+        let (entered, fetching) = mpsc::channel();
+        let (release, released) = mpsc::channel();
+        let mut before = reading();
+        record_local(&mut before, &local(LocalStatus::Reading, Some(0.6)));
+        let r = rig(
+            "stop-downloading",
+            before,
+            WIFI_WAIT,
+            FakeHub {
+                fetch_gate: Some((entered, Mutex::new(released))),
+                ..hub
+            },
+        );
+        r.send(AUTO);
+        fetching.recv().unwrap();
+        let mut stopped = r.store.lock().unwrap().clone();
+        release.send(()).unwrap();
+        r.finish();
+        record_local(&mut stopped, &local(LocalStatus::Reading, Some(0.4)));
+        assert_eq!(stopped.queue.len(), 2);
+        assert_eq!(stopped.queue[1].prev_write_id, stopped.queue[0].id);
+    }
+
+    /// Without a connection nothing left the device: the next position replaces the waiting one.
+    #[test]
+    fn a_position_that_never_left_is_replaced() {
+        let mut before = reading();
+        before.docs.get_mut("d").unwrap().last_write_id = "w0".into();
+        record_local(&mut before, &local(LocalStatus::Reading, Some(0.6)));
+        let r = rig("never-left", before, WIFI_WAIT, offline_hub());
+        r.send(AUTO_NO_WIFI);
+        let (_, mut state, _, _dir) = r.finish();
+        record_local(&mut state, &local(LocalStatus::Reading, Some(0.4)));
+        assert_eq!(state.queue.len(), 1);
+        assert_eq!(state.queue[0].prev_write_id, "w0");
+    }
+
+    #[test]
+    fn an_offline_sync_keeps_the_mark_of_a_lost_reply() {
+        let hub = FakeHub::default();
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::Unreachable));
+        let mut before = reading();
+        record_local(&mut before, &local(LocalStatus::Reading, Some(0.6)));
+        let r = rig("lost-then-offline", before, WIFI_WAIT, hub);
+        r.send(AUTO);
+        let (_, mut state, _, _dir) = r.finish();
+        let lost = state.queue[0].id.clone();
+
+        record_local(&mut state, &local(LocalStatus::Reading, Some(0.4)));
+        let r = rig("offline-after-lost", state, WIFI_WAIT, offline_hub());
+        r.send(AUTO_NO_WIFI);
+        let (_, mut state, _, _dir) = r.finish();
+
+        record_local(&mut state, &local(LocalStatus::Reading, Some(0.2)));
+        assert_eq!(state.queue.len(), 2);
+        assert!(state.queue[0].sent);
+        assert_eq!(state.queue[0].id, lost);
+        assert_eq!(state.queue[1].prev_write_id, lost);
     }
 
     #[test]
