@@ -391,9 +391,9 @@ pub fn on_app_event(
             let Some(s) = context.reader_hub.as_mut() else {
                 return;
             };
-            // Even for the sync of a wake-up or an opening, joined by this one.
-            s.untold = None;
             if std::mem::take(&mut s.reader_sync) {
+                // Even for the sync of a wake-up or an opening, joined by this one.
+                s.untold = None;
                 tell_end(s, status, view, &mut context.notices);
             }
         }
@@ -1327,6 +1327,21 @@ mod tests {
             assert_eq!(end(&mut context, false, status), None);
         }
         assert_eq!(end(&mut context, true, unreachable), None);
+
+        // A sync asked from home, still running as the book opens, ends first.
+        context.notices.clear();
+        reader_closed(&mut context);
+        opened(&mut context, &path);
+        let seq = context.reader_hub.as_ref().unwrap().last_seq;
+        for notice in [
+            Notice::ManualDone(StatusLine::Unreachable),
+            Notice::OpenDone(seq, Some(StatusLine::Unreachable)),
+        ] {
+            let evt = Event::ReaderHub(notice);
+            on_app_event(&evt, &mut view, &hub, &mut rq, &mut context);
+        }
+        context.notices.advance(Instant::now());
+        assert_eq!(context.notices.message(), Some("Serveur injoignable"));
     }
 
     #[test]
