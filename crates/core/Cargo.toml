@@ -21,7 +21,7 @@ zstd = "0.14.6"
 unicode-normalization = "0.1.25"
 toml = "1.2.3"
 zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-sha2 = "0.10.9"
+sha2 = "0.11.3"
 kl-hyphenate = "0.7.3"
 entities = "1.0.1"
 paragraph-breaker = "0.4.4"
