@@ -1,16 +1,18 @@
 //! reader-hub's firmware bridge: `GET /api/v1/firmware/latest?board=kobo`, then
 //! `GET /api/v1/firmware/{sha256}`.
 
+use super::Response;
 use crate::reader_hub::domain::ports::{Downloaded, Firmware};
 use crate::reader_hub::domain::update::{Offer, UpdateError};
-use reqwest::blocking::{Client, Response};
-use reqwest::header::{CONTENT_RANGE, RANGE};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fs::File;
 use std::io::{Read, Seek, Write};
 use std::path::Path;
 use std::time::Duration;
+use ureq::http::header::{AUTHORIZATION, CONTENT_RANGE, RANGE};
+use ureq::typestate::WithoutBody;
+use ureq::{Agent, RequestBuilder};
 
 const BOARD: &str = "kobo";
 
@@ -26,8 +28,9 @@ struct OfferReply {
 }
 
 pub struct HttpFirmware {
-    /// None if it could not be built: every call is then Unreachable.
-    client: Option<Client>,
+    client: Agent,
+    /// Bounds the whole body of the offer.
+    timeout: Duration,
     url: String,
     token: String,
     /// Between two attempts of a download: a Wi-Fi hiccup would otherwise use them all at once.
@@ -47,33 +50,25 @@ impl HttpFirmware {
         timeout: Duration,
         retry_pause: Duration,
     ) -> Self {
-        // No idle connections kept, as for the sync: the radio goes off in between.
-        let client = super::http_client()
-            .user_agent(crate::reader_hub::user_agent())
-            .timeout(timeout)
-            .pool_max_idle_per_host(0)
-            .build()
-            .inspect_err(|e| eprintln!("reader-hub: can't build the firmware HTTP client: {e}"))
-            .ok();
         HttpFirmware {
-            client,
+            client: super::http_client(timeout),
+            timeout,
             url: url.trim_end_matches('/').to_string(),
             token: token.to_string(),
             retry_pause,
         }
     }
 
-    fn get(&self, path: &str) -> Result<reqwest::blocking::RequestBuilder, UpdateError> {
-        let client = self.client.as_ref().ok_or(UpdateError::Unreachable)?;
-        Ok(client
+    fn get(&self, path: &str) -> RequestBuilder<WithoutBody> {
+        self.client
             .get(format!("{}{path}", self.url))
-            .bearer_auth(&self.token))
+            .header(AUTHORIZATION, format!("Bearer {}", self.token))
     }
 }
 
-fn sent(r: reqwest::Result<Response>) -> Result<Response, UpdateError> {
+fn sent(r: Result<Response, ureq::Error>) -> Result<Response, UpdateError> {
     r.map_err(|e| {
-        if e.is_connect() {
+        if super::is_connect(&e) {
             UpdateError::NoNetwork
         } else {
             UpdateError::Unreachable
@@ -121,8 +116,9 @@ impl Partial<'_> {
     /// Appends the body, up to `limit` bytes in all.
     fn append(&mut self, r: &mut Response, limit: u64) -> Result<Attempt, UpdateError> {
         let mut buf = vec![0; 64 * 1024];
+        let mut body = r.body_mut().as_reader();
         loop {
-            let n = match r.read(&mut buf) {
+            let n = match body.read(&mut buf) {
                 Ok(0) => return Ok(Attempt::Done),
                 Ok(n) => n,
                 Err(_) => return Ok(Attempt::Cut(UpdateError::Unreachable)),
@@ -144,12 +140,12 @@ impl HttpFirmware {
     /// One request: from the start, or from `partial.written` with `Range`. A server that
     /// ignores the range sends it all again.
     fn attempt(&self, offer: &Offer, partial: &mut Partial) -> Result<Attempt, UpdateError> {
-        let mut req = self.get(&format!("/api/v1/firmware/{}", offer.sha256()))?;
+        let mut req = self.get(&format!("/api/v1/firmware/{}", offer.sha256()));
         let from = partial.written;
         if from > 0 {
             req = req.header(RANGE, format!("bytes={from}-"));
         }
-        let mut r = match sent(req.send()) {
+        let mut r = match sent(req.call()) {
             Ok(r) => r,
             Err(e @ (UpdateError::NoNetwork | UpdateError::Unreachable)) if from > 0 => {
                 return Ok(Attempt::Cut(e))
@@ -179,16 +175,22 @@ impl HttpFirmware {
 
 impl Firmware for HttpFirmware {
     fn latest(&self) -> Result<Option<Offer>, UpdateError> {
-        let r = sent(
-            self.get(&format!("/api/v1/firmware/latest?board={BOARD}"))?
-                .send(),
+        let mut r = sent(
+            self.get(&format!("/api/v1/firmware/latest?board={BOARD}"))
+                .config()
+                .timeout_recv_body(Some(self.timeout))
+                .build()
+                .call(),
         )?;
         match r.status().as_u16() {
             200 => {}
             404 => return Ok(None),
             s => return Err(status_error(s)),
         }
-        let body = r.bytes().map_err(|_| UpdateError::Unreachable)?;
+        let body = r
+            .body_mut()
+            .read_to_vec()
+            .map_err(|_| UpdateError::Unreachable)?;
         let offer = serde_json::from_slice::<OfferReply>(&body)
             .ok()
             .filter(|o| o.board == BOARD)
@@ -476,6 +478,36 @@ mod tests {
         let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200), Duration::ZERO);
         let got = fw.download(&digits_offer(), &dest, &mut |_| {}).unwrap();
         assert_eq!(got.sha256, DIGITS_SHA);
+    }
+
+    #[test]
+    fn an_unknown_host_is_no_network() {
+        // RFC 2606: .invalid never resolves.
+        assert_eq!(
+            firmware("http://no-such-host.invalid").latest(),
+            Err(UpdateError::NoNetwork)
+        );
+    }
+
+    #[test]
+    fn an_offer_is_bounded_as_a_whole() {
+        let head = "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n";
+        // Never 400 ms without a byte, 500 ms in all.
+        let url = trickle(
+            head,
+            vec!["01", "23", "45", "67", "89"],
+            Duration::from_millis(100),
+        );
+        let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(400), Duration::ZERO);
+        assert_eq!(fw.latest(), Err(UpdateError::Unreachable));
+    }
+
+    #[test]
+    fn a_silent_server_is_unreachable() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200), Duration::ZERO);
+        assert_eq!(fw.latest(), Err(UpdateError::Unreachable));
     }
 
     #[test]
