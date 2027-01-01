@@ -1671,11 +1671,22 @@ mod tests {
         fn sync(&self, batch: &Batch) -> Result<Reply, HubError> {
             self.sent.lock().unwrap().push(batch.clone());
             pass_gate(&self.gate);
-            self.replies
+            let mut reply = self
+                .replies
                 .lock()
                 .unwrap()
                 .pop_front()
-                .unwrap_or_else(|| Ok(fixture()))
+                .unwrap_or_else(|| Ok(fixture()));
+            // reader-hub answers the token of every unread it takes.
+            if let Ok(reply) = &mut reply {
+                for u in &batch.updates {
+                    let doc = reply.documents.iter().find(|d| d.id == u.document_id);
+                    if let (Some(t), Some(d)) = (&u.new_cycle_token, doc) {
+                        reply.tokens.entry(t.clone()).or_insert(d.state.cycle);
+                    }
+                }
+            }
+            reply
         }
 
         fn fetch(&self, version: &str, _: u64, dest: &Path) -> Result<(), String> {
@@ -4627,11 +4638,11 @@ mod tests {
             } else {
                 let path = p.path();
                 p.lib.set_status(path, SimpleStatus::New);
+                reply.documents[0].state.status = "unread".into();
+                reply.documents[0].state.cycle = 2;
                 let sent = p.sync(&r, reply.clone(), false);
                 let kinds: Vec<_> = sent.updates.iter().map(|u| u.kind.clone()).collect();
                 assert_eq!(kinds, [Kind::MarkUnread], "{name}");
-                reply.documents[0].state.status = "unread".into();
-                reply.documents[0].state.cycle = 2;
             }
             p.sync(&r, reply.clone(), false);
             for _ in 0..2 {

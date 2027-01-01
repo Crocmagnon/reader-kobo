@@ -404,7 +404,6 @@ fn reading_goes_on(s: &mut ClientState, server: &mut Server) {
 /// The refusal's reply is lost, and an unread made elsewhere brings the restored server to our
 /// cycle: nothing but the missing token says ours was not taken.
 #[test]
-#[ignore = "reproducer, not fixed yet"]
 fn an_unread_refused_unnoticed_is_sent_again_once_the_server_reaches_our_cycle() {
     let (mut s, mut server) = restored(LocalStatus::Finished);
     mark_unread(&mut s);
@@ -418,13 +417,48 @@ fn an_unread_refused_unnoticed_is_sent_again_once_the_server_reaches_our_cycle()
 
 /// A state saved by a version which dropped a refused unread and kept its token.
 #[test]
-#[ignore = "reproducer, not fixed yet"]
 fn a_token_left_without_its_unread_is_forgotten() {
     let mut s = client(server_state(1, "reading", 0.5, 2, "other"));
     let mut server = Server::at(1, "reading", 0.5, 2, "other");
     s.docs.get_mut("d").unwrap().pending_cycle_token = Some("never taken".into());
     exchange(&mut s, &mut server);
     reading_goes_on(&mut s, &mut server);
+}
+
+/// Made while a sync was in flight, then sent with its reply yet to come: the token stays, and
+/// pages cite it. The document may be missing from the reply.
+#[test]
+fn the_token_of_an_unread_still_queued_is_kept() {
+    for listed in [true, false] {
+        let mut s = client(server_state(1, "reading", 0.5, 2, "other"));
+        let mut server = Server::at(1, "reading", 0.5, 2, "other");
+        let answer = |s: &mut ClientState, server: &mut Server, batch: &[Update]| {
+            let mut reply = server.sync(batch);
+            if !listed {
+                reply.documents.clear();
+            }
+            adopt(s, &sent_ids(batch), reply, &held(), &["d"]);
+        };
+
+        let batch = send(&mut s);
+        mark_unread(&mut s);
+        let token = s.docs["d"].pending_cycle_token.clone();
+        assert!(token.is_some());
+        answer(&mut s, &mut server, &batch);
+        assert_eq!(s.docs["d"].pending_cycle_token, token, "listed {listed}");
+
+        let unread = send(&mut s);
+        answer(&mut s, &mut server, &[]);
+        assert_eq!(s.docs["d"].pending_cycle_token, token, "listed {listed}");
+        read_to(&mut s, LocalStatus::Reading, 0.2);
+        assert_eq!(s.queue.last().unwrap().cycle_token, token);
+
+        // Its reply lost, it is sent again with the page.
+        server.sync(&unread);
+        settle(&mut s, &mut server);
+        assert_eq!((server.state.cycle, cycle(&s)), (2, Some(2)));
+        assert_eq!(server.state.position.fraction, 0.2);
+    }
 }
 
 /// Another device opened a newer cycle: our unread joins it.
