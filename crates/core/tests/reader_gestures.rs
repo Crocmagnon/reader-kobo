@@ -43,7 +43,7 @@ struct Book {
     events: mpsc::Receiver<Event>,
 }
 
-fn write_epub(path: &std::path::Path, filler: usize) {
+fn write_epub(path: &std::path::Path, head: &str, filler: usize) {
     let mut archive = zip::ZipWriter::new(fs::File::create(path).unwrap());
     let mut add = |name: &str, text: &str| {
         archive
@@ -59,7 +59,7 @@ fn write_epub(path: &std::path::Path, filler: usize) {
         "book.opf",
         r#"<package><manifest><item id="c" href="c.xhtml"/></manifest><spine><itemref idref="c"/></spine></package>"#,
     );
-    let mut body = String::new();
+    let mut body = head.to_string();
     for line in WORDS.chunks(4) {
         body.push_str(&format!("<p>{}</p>", line.join(" ")));
     }
@@ -79,11 +79,16 @@ impl Book {
 
     /// With `filler` paragraphs after the first four.
     fn open_sized(name: &str, filler: usize) -> Book {
+        Book::open_headed(name, "", filler)
+    }
+
+    /// With `head` before the text.
+    fn open_headed(name: &str, head: &str, filler: usize) -> Book {
         std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
         let dir =
             std::env::temp_dir().join(format!("plato-gestures-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        write_epub(&dir.join("book.epub"), filler);
+        write_epub(&dir.join("book.epub"), head, filler);
         let mut library = Library::new(&dir).unwrap();
         library.import(&Settings::default().import);
         let mut context = Context::new(
@@ -401,6 +406,25 @@ fn a_book_is_new_until_read_past_its_start() {
     book.send(Event::Page(CycleDir::Previous));
     assert_eq!(book.page(), start);
     assert_eq!(saved(&mut book).simple_status(), SimpleStatus::Reading);
+}
+
+#[test]
+fn text_counted_but_not_drawn_before_the_first_page_does_not_hide_the_start() {
+    for (name, head) in [
+        ("blank-head", "<p>&#160;</p>"),
+        ("hidden-head", r#"<p style="display:none">Hidden title</p>"#),
+    ] {
+        let mut book = Book::open_headed(name, head, 600);
+        let path = PathBuf::from("book.epub");
+        book.send(Event::SaveReading);
+        let info = book.context.library.book(&path).unwrap();
+        assert_eq!(info.simple_status(), SimpleStatus::New, "{name}");
+
+        book.send(Event::Page(CycleDir::Next));
+        book.send(Event::SaveReading);
+        let info = book.context.library.book(&path).unwrap();
+        assert_eq!(info.simple_status(), SimpleStatus::Reading, "{name}");
+    }
 }
 
 #[test]

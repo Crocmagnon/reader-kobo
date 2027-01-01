@@ -463,7 +463,8 @@ impl Reader {
 
                 info.reader = Some(ReaderInfo {
                     at_start: true,
-                    current_page,
+                    // The start itself: the first page drawn may begin after counted text.
+                    current_page: 0,
                     pages_count,
                     ..Default::default()
                 });
