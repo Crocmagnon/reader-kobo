@@ -303,7 +303,9 @@ impl Engine {
     #[inline]
     pub fn load_fonts(&mut self) {
         if self.fonts.is_none() {
-            self.fonts = default_fonts(Path::new("fonts")).ok();
+            self.fonts = default_fonts(Path::new("fonts"))
+                .map_err(|e| eprintln!("Can't load the fonts: {e:#}."))
+                .ok();
         }
     }
 
@@ -3813,54 +3815,83 @@ fn format_list_prefix(kind: ListStyleType, index: usize) -> Option<String> {
     }
 }
 
+/// The family of the user's `[regular, italic, bold, bold italic]` files when the first one is
+/// there and all open, else that of the shipped ones.
+fn font_family(
+    opener: &FontOpener,
+    directory: &Path,
+    users: [&str; 4],
+    shipped: [&str; 4],
+) -> Result<FontFamily, Error> {
+    let open = |[regular, italic, bold, bold_italic]: [&str; 4]| -> Result<FontFamily, Error> {
+        Ok(FontFamily {
+            regular: opener.open(directory.join(regular))?,
+            italic: opener.open(directory.join(italic))?,
+            bold: opener.open(directory.join(bold))?,
+            bold_italic: opener.open(directory.join(bold_italic))?,
+        })
+    };
+    if directory.join(users[0]).exists() {
+        match open(users) {
+            Ok(family) => return Ok(family),
+            Err(e) => eprintln!("Can't load the font family of {}: {e:#}.", users[0]),
+        }
+    }
+    open(shipped)
+}
+
 fn default_fonts(directory: &Path) -> Result<Fonts, Error> {
     let opener = FontOpener::new()?;
     let mut fonts = Fonts {
-        serif: if directory.join("book-serif-Regular.ttf").exists() {
-            FontFamily {
-                regular: opener.open(directory.join("book-serif-Regular.ttf"))?,
-                italic: opener.open(directory.join("book-serif-Italic.ttf"))?,
-                bold: opener.open(directory.join("book-serif-Bold.ttf"))?,
-                bold_italic: opener.open(directory.join("book-serif-BoldItalic.ttf"))?,
-            }
-        } else {
-            FontFamily {
-                regular: opener.open(directory.join("LibertinusSerif-Regular.otf"))?,
-                italic: opener.open(directory.join("LibertinusSerif-Italic.otf"))?,
-                bold: opener.open(directory.join("LibertinusSerif-Bold.otf"))?,
-                bold_italic: opener.open(directory.join("LibertinusSerif-BoldItalic.otf"))?,
-            }
-        },
-        sans_serif: if directory.join("book-sans-Regular.ttf").exists() {
-            FontFamily {
-                regular: opener.open(directory.join("book-sans-Regular.ttf"))?,
-                italic: opener.open(directory.join("book-sans-Italic.ttf"))?,
-                bold: opener.open(directory.join("book-sans-Bold.ttf"))?,
-                bold_italic: opener.open(directory.join("book-sans-BoldItalic.ttf"))?,
-            }
-        } else {
-            FontFamily {
-                regular: opener.open(directory.join("NotoSans-Regular.ttf"))?,
-                italic: opener.open(directory.join("NotoSans-Italic.ttf"))?,
-                bold: opener.open(directory.join("NotoSans-Bold.ttf"))?,
-                bold_italic: opener.open(directory.join("NotoSans-BoldItalic.ttf"))?,
-            }
-        },
-        monospace: if directory.join("book-monospace-Regular.ttf").exists() {
-            FontFamily {
-                regular: opener.open(directory.join("book-monospace-Regular.ttf"))?,
-                italic: opener.open(directory.join("book-monospace-Italic.ttf"))?,
-                bold: opener.open(directory.join("book-monospace-Regular.ttf"))?,
-                bold_italic: opener.open(directory.join("book-monospace-Italic.ttf"))?,
-            }
-        } else {
-            FontFamily {
-                regular: opener.open(directory.join("SourceCodeVariable-Roman.otf"))?,
-                italic: opener.open(directory.join("SourceCodeVariable-Italic.otf"))?,
-                bold: opener.open(directory.join("SourceCodeVariable-Roman.otf"))?,
-                bold_italic: opener.open(directory.join("SourceCodeVariable-Italic.otf"))?,
-            }
-        },
+        serif: font_family(
+            &opener,
+            directory,
+            [
+                "book-serif-Regular.ttf",
+                "book-serif-Italic.ttf",
+                "book-serif-Bold.ttf",
+                "book-serif-BoldItalic.ttf",
+            ],
+            [
+                "LibertinusSerif-Regular.otf",
+                "LibertinusSerif-Italic.otf",
+                "LibertinusSerif-Bold.otf",
+                "LibertinusSerif-BoldItalic.otf",
+            ],
+        )?,
+        sans_serif: font_family(
+            &opener,
+            directory,
+            [
+                "book-sans-Regular.ttf",
+                "book-sans-Italic.ttf",
+                "book-sans-Bold.ttf",
+                "book-sans-BoldItalic.ttf",
+            ],
+            [
+                "NotoSans-Regular.ttf",
+                "NotoSans-Italic.ttf",
+                "NotoSans-Bold.ttf",
+                "NotoSans-BoldItalic.ttf",
+            ],
+        )?,
+        // The bold faces of the monospace family are its regular ones.
+        monospace: font_family(
+            &opener,
+            directory,
+            [
+                "book-monospace-Regular.ttf",
+                "book-monospace-Italic.ttf",
+                "book-monospace-Regular.ttf",
+                "book-monospace-Italic.ttf",
+            ],
+            [
+                "SourceCodeVariable-Roman.otf",
+                "SourceCodeVariable-Italic.otf",
+                "SourceCodeVariable-Roman.otf",
+                "SourceCodeVariable-Italic.otf",
+            ],
+        )?,
         cursive: opener.open(directory.join("Parisienne-Regular.ttf"))?,
         fantasy: opener.open(directory.join("Delius-Regular.ttf"))?,
     };
@@ -4040,6 +4071,26 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn an_incomplete_font_family_of_the_user_gives_way_to_the_shipped_one() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts");
+        for family in ["serif", "sans", "monospace"] {
+            let dir = crate::reader_hub::test_support::TempDir::new("incomplete-font-family");
+            for entry in std::fs::read_dir(&shipped).unwrap() {
+                let entry = entry.unwrap();
+                let to = dir.join(entry.file_name());
+                std::os::unix::fs::symlink(entry.path(), to).unwrap();
+            }
+            // A regular face without its italic and bold ones.
+            std::os::unix::fs::symlink(
+                shipped.join("Delius-Regular.ttf"),
+                dir.join(format!("book-{family}-Regular.ttf")),
+            )
+            .unwrap();
+            default_fonts(&dir).unwrap();
+        }
     }
 
     #[test]
