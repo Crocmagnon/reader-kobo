@@ -445,6 +445,7 @@ def highlighted_word_looked_up():
     open_book(KEEPER)
     word_menu("removed", REMOVE_HIGHLIGHT_ENTRY)
     close_book()
+    assert not annotations_of(book), annotations_of(book)
 
 
 def received_position_kept():
