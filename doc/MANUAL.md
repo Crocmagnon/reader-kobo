@@ -292,7 +292,7 @@ Keyboard layouts are described through a JSON object with the following keys:
 
 # Dictionary
 
-*Dictionary* is launched from the *Reader* view by tapping and holding a word or by making a text selection and tapping *Dictionnaire* in the selection menu. The top-left *back arrow* leads back to the book.
+*Dictionary* is launched from the *Reader* view by tapping and holding a word or by making a text selection and tapping *Dictionnaire* in the selection menu. On a highlight, tap and hold it then tap *Dictionnaire*, or keep holding: the first words of the highlight are looked up. The top-left *back arrow* leads back to the book.
 
 A word written after a French elision (*l'homme*, *qu’il*, *lorsqu'elle*) is looked up whole first, then without the elided word; either apostrophe works.
 

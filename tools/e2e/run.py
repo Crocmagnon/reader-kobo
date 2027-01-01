@@ -46,7 +46,7 @@ ANNOTATIONS_ENTRY = BOOKMARKS_ENTRY  # "Annotations", above "Marque-pages" once 
 WORD = (400, 600)             # a word of Keeper's second page
 ANNOTATE_ENTRY = (400, 887)   # "Annoter" in the menu of the word held
 HIGHLIGHT_ENTRY = (725, 887)  # "Surligner" in its submenu
-REMOVE_HIGHLIGHT_ENTRY = (400, 676)  # "Supprimer le surlignage" in the menu of a highlighted word
+REMOVE_HIGHLIGHT_ENTRY = (400, 782)  # "Supprimer le surlignage" in the menu of a highlighted word
 MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
 SYSTEM_ENTRY = (1040, 477)    # "System" in that menu
 SSH_ENTRY = (500, 683)        # in its submenu
@@ -67,7 +67,7 @@ FIRST_HIT = (632, 200)        # in the list of search results
 CLOSE_SEARCH = (1203, 60)     # the cross over the page, after a result was opened
 OUTSIDE_NOTE = (632, 250)
 OUTSIDE_QUESTION = (632, 250)
-DEFINE_ENTRY = (400, 677)     # "Dictionnaire" in the menu of the word held
+DEFINE_ENTRY = (400, 677)     # "Dictionnaire" in the menu of the word held, highlighted or not
 BACK_ARROW = (55, 52)             # top left of the dictionary
 BOTTOM_BANNER_RIGHT = (1200, 1650)  # in the south-east corner
 LEFT_EDGE_UP = (20, 1000, 20, 600)  # raises the frontlight
@@ -416,6 +416,35 @@ def word_menu(name, *entries):
         emu("tap", *entry)
         pause()
     shot(name)
+
+
+def annotations_of(path):
+    books = json.loads((LIBRARY / ".metadata.json").read_text())
+    fp = next(fp for fp, book in books.items() if book["file"]["path"] == path)
+    return json.loads((LIBRARY / ".reading-states" / f"{fp}.json").read_text()).get("annotations", [])
+
+
+def back_from_dictionary(name):
+    wait(lambda: state()["view"] == "other", "the dictionary")
+    shot(name)
+    emu("tap", *BACK_ARROW)
+    wait(lambda: state()["view"] == "reader", "the book again")
+
+
+def highlighted_word_looked_up():
+    open_at_start(KEEPER)
+    book = state()["path"]
+    forward()
+    word_menu("highlighted", ANNOTATE_ENTRY, HIGHLIGHT_ENTRY)
+    word_menu("looked-up", DEFINE_ENTRY)
+    back_from_dictionary("dictionary")
+    emu("hold", *WORD, 3000)  # the very long hold, without going through the menu
+    back_from_dictionary("dictionary-held")
+    close_book()
+    assert len(annotations_of(book)) == 1, annotations_of(book)
+    open_book(KEEPER)
+    word_menu("removed", REMOVE_HIGHLIGHT_ENTRY)
+    close_book()
 
 
 def received_position_kept():
@@ -1610,7 +1639,7 @@ def ssh_from_menu():
 
 
 SCENARIOS = [ssh_from_menu, first_sync, read_then_close, finish_archives, mark_new_from_menu, received_position_kept,
-             bookmarks_keep_the_book_open, question_go, same_page_adopted, question_stay, question_dismissed,
+             bookmarks_keep_the_book_open, highlighted_word_looked_up, question_go, same_page_adopted, question_stay, question_dismissed,
              question_waits_for_the_toc, answer_survives_a_crash, book_reopened_after_restart,
              search_in_book, note_in_a_window,
              archived_elsewhere, added_elsewhere, new_version_while_open, offline, link_saved_to_readeck,

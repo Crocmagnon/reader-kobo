@@ -737,6 +737,7 @@ pub enum EntryId {
     HighlightSelection,
     AnnotateSelection,
     DefineSelection,
+    DefineAnnotation([TextLocation; 2]),
     SearchForSelection,
     AdjustSelection,
     Annotations,
