@@ -216,6 +216,8 @@ struct BlankScreen {
     pixmap: Pixmap,
     updates: Rc<RefCell<Vec<Update>>>,
     last: Rc<RefCell<Option<Shown>>>,
+    /// The last update has not been waited for.
+    drawing: Rc<Cell<bool>>,
     /// Kept here: a pixmap has no inversion nor dithering.
     inverted: bool,
     dithered: bool,
@@ -231,6 +233,7 @@ impl BlankScreen {
             pixmap,
             updates,
             last: Rc::default(),
+            drawing: Rc::default(),
             inverted: false,
             dithered: false,
             on_update: Box::new(|_| ()),
@@ -249,10 +252,12 @@ impl Framebuffer for BlankScreen {
             .gray();
         self.updates.borrow_mut().push((*rect, corner));
         *self.last.borrow_mut() = Some((*rect, mode, self.pixmap.data.clone()));
+        self.drawing.set(true);
         (self.on_update)(rect);
         self.pixmap.update(rect, mode)
     }
     fn wait(&self, token: u32) -> Result<i32, Error> {
+        self.drawing.set(false);
         self.pixmap.wait(token)
     }
     fn set_pixel(&mut self, x: u32, y: u32, color: Color) {
@@ -772,6 +777,7 @@ fn leaving_a_book(
     let drawn = expected.clone();
     let screen = BlankScreen::new(Rc::default());
     let last = screen.last.clone();
+    let drawing = screen.drawing.clone();
     let mut steps = vec![
         send(Event::Open(Box::new(text_book(dir)))),
         then(move |seen| first.set(seen.page())),
@@ -788,6 +794,11 @@ fn leaving_a_book(
     let (rect, mode, pixels) = last.take().unwrap();
     assert_eq!((rect, mode), (rect![0, 0, 1264, 1680], UpdateMode::Full));
     assert!(pixels == *expected.borrow(), "not the expected screen");
+    // The launcher cuts the power at once.
+    assert!(
+        status != ExitStatus::PowerOff || !drawing.get(),
+        "the screen is still being drawn"
+    );
 
     run(
         hardware,

@@ -209,7 +209,14 @@ fn power_off(
     let interm = Intermission::new(context.fb.rect(), IntermKind::PowerOff, context);
     wait_for_all(updating, context);
     interm.render(context.fb.as_mut(), *interm.rect(), &mut context.fonts);
-    context.fb.update(interm.rect(), UpdateMode::Full).ok();
+    // The launcher cuts the power as soon as the application exits: a refresh still going on would
+    // stay half drawn.
+    context
+        .fb
+        .update(interm.rect(), UpdateMode::Full)
+        .and_then(|token| context.fb.wait(token))
+        .map_err(|e| eprintln!("Can't show the power-off screen: {:#}.", e))
+        .ok();
 }
 
 /// Carries out what the Wi-Fi manager decided, and logs it with its `reason`. The manager's
