@@ -2875,7 +2875,7 @@ impl Engine {
             let max_width = *line_lengths
                 .iter()
                 .min()
-                .expect("there are at least two line lengths");
+                .expect("there is at least one line length");
 
             for itm in &mut items {
                 if let ParagraphItem::Box { width, data } = itm {
