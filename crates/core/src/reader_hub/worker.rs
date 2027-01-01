@@ -4237,6 +4237,29 @@ mod tests {
     }
 
     #[test]
+    fn a_position_plato_cannot_go_to_in_a_new_version_takes_only_one_page_as_reference() {
+        for (case, rev, write) in [("own", 3, "w0"), ("other", 4, "other")] {
+            let (r, mut p) = Plato::rig(&format!("nowhere-{case}"), FakeHub::default());
+            fs::copy(ARTICLE, r.dir.join(file_name("d", "v2"))).unwrap();
+            let mut nowhere = position_in("v2", offset_of(&pos(0.1)));
+            nowhere.spine = 99;
+            let reply = listed("v2", rev, write, nowhere);
+            p.sync(&r, reply.clone(), false);
+
+            let sent: Vec<_> = [0.3, 0.5, 0.7, 0.9]
+                .iter()
+                .map(|&at| {
+                    p.read(&pos(at));
+                    positions(&p.sync(&r, reply.clone(), false))
+                })
+                .collect();
+
+            let page = |at| vec![Some(position_in("v2", offset_of(&pos(at))))];
+            assert_eq!(sent, [vec![], page(0.5), page(0.7), page(0.9)], "{case}");
+        }
+    }
+
+    #[test]
     fn pages_read_over_a_new_version_are_sent() {
         pages_read_over_a_new_version("new-version", false);
     }

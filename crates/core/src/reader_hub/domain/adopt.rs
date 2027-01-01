@@ -263,7 +263,13 @@ pub fn adopt_applying(
                 next.position_rev = 0;
                 next.position_write_id.clear();
             }
-            d.awaits_reference |= (started || new_file) && prev.is_some();
+            // Once a page of the new file is recorded, the next ones are pages read there.
+            let unplaced = new_file
+                && d.local
+                    .position
+                    .as_ref()
+                    .is_none_or(|p| p.file != s.position.file);
+            d.awaits_reference |= (started || unplaced) && prev.is_some();
             false
         } else {
             plan.apply_position.push((id.clone(), s.position.clone()));
