@@ -19,8 +19,9 @@ pub enum HubError {
 /// The reader-hub server.
 pub trait Hub {
     fn sync(&self, batch: &Batch) -> Result<Reply, HubError>;
-    /// Downloads the file `version` to `dest`.
-    fn fetch(&self, version: &str, dest: &Path) -> Result<(), HubError>;
+    /// Downloads the file `version` to `dest`. Ok only if it is that file: `size` bytes whose
+    /// SHA-256 is `version`. Otherwise why not, for the log.
+    fn fetch(&self, version: &str, size: u64, dest: &Path) -> Result<(), String>;
 }
 
 /// Where the client state persists between syncs.
