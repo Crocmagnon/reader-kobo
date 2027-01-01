@@ -313,10 +313,13 @@ mod tests {
         layout(&disk, 6, false);
         // A delayed write from an obsolete layout must not promote it.
         layout(&disk, 2, true);
+        let earlier_version = disk.directory.join("0-0000000000000002.zst");
+        fs::write(&earlier_version, [1; 10]).unwrap();
         prune(&home.join(".layout-cache"), u64::MAX);
         let history = History::read(&disk.directory);
         assert_eq!(history.opened, 1);
         assert_eq!(history.layouts.len(), 5);
+        assert!(!earlier_version.exists());
         for id in 1..=6 {
             for index in 0..2 {
                 assert_eq!(
