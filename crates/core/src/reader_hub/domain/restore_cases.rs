@@ -406,9 +406,9 @@ fn reading_goes_on(s: &mut ClientState, server: &mut Server) {
 }
 
 /// The refusal's reply is lost, and an unread made elsewhere brings the restored server to our
-/// cycle: nothing but the missing token says ours was not taken.
+/// cycle: ours joins it.
 #[test]
-fn an_unread_refused_unnoticed_is_sent_again_once_the_server_reaches_our_cycle() {
+fn an_unread_refused_unnoticed_joins_the_one_made_elsewhere() {
     let (mut s, mut server) = restored(LocalStatus::Finished);
     mark_unread(&mut s);
     read_to(&mut s, LocalStatus::Reading, 0.2);
@@ -416,6 +416,7 @@ fn an_unread_refused_unnoticed_is_sent_again_once_the_server_reaches_our_cycle()
     server.sync(&batch);
     server.state = server_state(2, "unread", 0.0, 3, "other");
     settle(&mut s, &mut server);
+    assert_eq!(server.state.cycle, 2);
     reading_goes_on(&mut s, &mut server);
 }
 
@@ -468,7 +469,6 @@ fn the_token_of_an_unread_still_queued_is_kept() {
 /// The state lost, the first sync finds the book open: nothing is adopted, and the server takes
 /// no unread citing no cycle.
 #[test]
-#[ignore = "reproducer, not fixed yet"]
 fn an_unread_made_before_anything_was_adopted_is_not_sent_for_ever() {
     let mut s = ClientState::default();
     let mut server = Server::at(1, "reading", 0.5, 2, "other");
@@ -492,7 +492,6 @@ fn an_unread_made_before_anything_was_adopted_is_not_sent_for_ever() {
 
 /// The refusal's reply is lost, and the book is marked unread and read elsewhere, in our cycle.
 #[test]
-#[ignore = "reproducer, not fixed yet"]
 fn a_reading_made_elsewhere_survives_an_unread_refused_unnoticed() {
     for page in [None, Some(0.2)] {
         let (mut s, mut server) = restored(LocalStatus::Finished);

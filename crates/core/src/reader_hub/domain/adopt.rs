@@ -342,11 +342,9 @@ pub fn adopt_applying(
 
 /// Drops the updates of `sent`, which the server took or had no use for, except after a restore
 /// to an earlier cycle: it refused the status changes of a later one, and what cites the token
-/// of an unread so refused. It answers the token of every unread it took, even sent before: one
-/// of a listed document left without was refused, whatever the cycle there now. Those stay,
-/// under new IDs since it ignores one it has seen, in its cycle if that is earlier, like the
-/// updates queued since. The tokens of those unreads leave `reply`: the server may have answered
-/// one of them with its own cycle.
+/// of an unread so refused. Those stay, under new IDs since it ignores one it has seen, in its
+/// cycle, like the updates queued since. The tokens of those unreads leave `reply`: the server
+/// may have answered one of them with its own cycle.
 fn drop_answered(state: &mut ClientState, sent: &[String], reply: &mut Reply) {
     let mut renamed = BTreeMap::new();
     let mut refused = BTreeSet::new();
@@ -362,13 +360,8 @@ fn drop_answered(state: &mut ClientState, sent: &[String], reply: &mut Reply) {
         if !sent.contains(&u.id) {
             return true;
         }
-        let not_taken = listed.is_some()
-            && u.new_cycle_token
-                .as_ref()
-                .is_some_and(|t| !reply.tokens.contains_key(t));
         // A position of a later cycle is not kept: the one read here goes back by itself.
-        let again = not_taken
-            || (ahead.is_some() && u.kind != Kind::SetPosition)
+        let again = (ahead.is_some() && u.kind != Kind::SetPosition)
             || u.cycle_token.as_ref().is_some_and(|t| refused.contains(t));
         if !again {
             return false;
