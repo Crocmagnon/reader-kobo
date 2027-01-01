@@ -1998,6 +1998,15 @@ impl Engine {
         }
     }
 
+    // The stretch on each side of a centred line.
+    fn centering_stretch(&mut self, style: &StyleData) -> i32 {
+        let font_size = (style.font_size * 64.0) as u32;
+        let font =
+            loaded(&mut self.fonts).get_mut(style.font_kind, style.font_style, style.font_weight);
+        font.set_size(font_size, self.dpi);
+        3 * font.plan(" ", None, None).width
+    }
+
     fn make_paragraph_items(
         &mut self,
         inlines: &[InlineMaterial],
@@ -2007,16 +2016,7 @@ impl Engine {
     ) -> (Vec<ParagraphItem<ParagraphElement>>, Vec<FloatElement>) {
         let mut items = Vec::new();
         let mut floats = Vec::new();
-        let big_stretch = 3 * {
-            let font_size = (parent_style.font_size * 64.0) as u32;
-            let font = loaded(&mut self.fonts).get_mut(
-                parent_style.font_kind,
-                parent_style.font_style,
-                parent_style.font_weight,
-            );
-            font.set_size(font_size, self.dpi);
-            font.plan(" ", None, None).width
-        };
+        let big_stretch = self.centering_stretch(parent_style);
 
         if parent_style.text_align == TextAlign::Center {
             items.push(ParagraphItem::Box {
@@ -2872,6 +2872,9 @@ impl Engine {
                 .min()
                 .expect("there is at least one line length");
 
+            items = self.cut_oversized_words(style, items, max_width, &mut hyph_indices);
+
+            // Only images and single glyph clusters can still be too wide.
             for itm in &mut items {
                 if let ParagraphItem::Box { width, data } = itm {
                     if *width > max_width {
@@ -3552,6 +3555,104 @@ impl Engine {
         hyph_items
     }
 
+    /// Cuts each word wider than `max_width` into pieces that fit, between two glyph clusters
+    /// and without a hyphen. The ranges of `hyph_indices` follow the items they cover.
+    fn cut_oversized_words(
+        &mut self,
+        style: &StyleData,
+        items: Vec<ParagraphItem<ParagraphElement>>,
+        max_width: i32,
+        hyph_indices: &mut [[usize; 2]],
+    ) -> Vec<ParagraphItem<ParagraphElement>> {
+        let mut cut_items = Vec::with_capacity(items.len());
+        let mut new_indices = Vec::with_capacity(items.len() + 1);
+        let centred = style.text_align == TextAlign::Center;
+        let centering_stretch = self.centering_stretch(style);
+
+        for itm in items {
+            new_indices.push(cut_items.len());
+            let element = match itm {
+                ParagraphItem::Box {
+                    width,
+                    data: ParagraphElement::Text(element),
+                } if width > max_width => element,
+                _ => {
+                    cut_items.push(itm);
+                    continue;
+                }
+            };
+            let clusters = element.plan.cluster_widths();
+            let (mut first, mut start) = (0, 0);
+
+            while start < element.text.len() {
+                let mut width = 0;
+                let mut last = first;
+                while last < clusters.len()
+                    && (last == first || width + clusters[last].1 <= max_width)
+                {
+                    width += clusters[last].1;
+                    last += 1;
+                }
+                // A piece shaped on its own may be a little wider than within the word.
+                let (end, piece) = loop {
+                    let end = clusters.get(last).map_or(element.text.len(), |c| c.0);
+                    let piece = self.box_from_chunk(&element.text[start..end], start, &element);
+                    match piece {
+                        ParagraphItem::Box { width, .. }
+                            if width > max_width && last > first + 1 =>
+                        {
+                            last -= 1
+                        }
+                        _ => break (end, piece),
+                    }
+                };
+
+                if start > 0 {
+                    // As around the spaces of centred text, each side of the break stretches.
+                    let stretch = || {
+                        [
+                            ParagraphItem::Penalty {
+                                width: 0,
+                                penalty: INFINITE_PENALTY,
+                                flagged: false,
+                            },
+                            ParagraphItem::Glue {
+                                width: 0,
+                                stretch: centering_stretch,
+                                shrink: 0,
+                            },
+                        ]
+                    };
+                    if centred {
+                        cut_items.extend(stretch());
+                    }
+                    cut_items.push(ParagraphItem::Penalty {
+                        width: 0,
+                        penalty: 0,
+                        flagged: false,
+                    });
+                    if centred {
+                        cut_items.push(ParagraphItem::Box {
+                            width: 0,
+                            data: ParagraphElement::Nothing,
+                        });
+                        cut_items.extend(stretch());
+                    }
+                }
+                cut_items.push(piece);
+                first = last;
+                start = end;
+            }
+        }
+
+        new_indices.push(cut_items.len());
+        for index in hyph_indices.iter_mut().flatten() {
+            *index = new_indices[*index];
+        }
+
+        cut_items
+    }
+
     fn cleanup_paragraph(
         &mut self,
         items: Vec<ParagraphItem<ParagraphElement>>,
@@ -4115,6 +4216,51 @@ mod tests {
         for lang in [None, Some("zz")] {
             let words = lines_of_a_narrow_paragraph(lang);
             assert_eq!(words.len(), 8, "{lang:?}: {words:?}");
+        }
+    }
+
+    // The words of a paragraph, laid out 240 pixels wide.
+    fn words_of(paragraph: &str, css: &str) -> Vec<TextCommand> {
+        let markup = format!("<html><body><p>{paragraph}</p></body></html>");
+        let (_, pages) = layout(&markup, css, 800, 0);
+        texts(&pages).into_iter().cloned().collect()
+    }
+
+    #[test]
+    fn a_word_wider_than_the_line_is_cut_instead_of_cropped() {
+        let address = "https://exemple.org/un_chemin_tres_long_sans_aucune_coupure_possible";
+        let decomposed = "e\u{301}".repeat(60);
+        let number = "1234567890".repeat(6);
+        for (word, css) in [
+            (address, ""),
+            (address, "p { lang: zz }"),
+            (decomposed.as_str(), ""),
+            // Hyphenation runs first, and leaves this one whole.
+            (number.as_str(), "p { lang: fr }"),
+        ] {
+            let paragraph = format!("Voir {word} ici");
+            let words = words_of(&paragraph, css);
+            let pieces = &words[1..words.len() - 1];
+            assert!(pieces.len() > 1, "{word}");
+            let mut offset = pieces[0].offset;
+            for piece in pieces {
+                assert!(piece.rect.max.x <= 240, "{word}: {:?}", piece.rect);
+                assert_eq!(piece.offset, offset, "{word}");
+                assert!(!piece.text.starts_with('\u{301}'), "{word}");
+                offset += piece.text.len();
+            }
+            let joined: String = pieces.iter().map(|p| p.text.as_str()).collect();
+            assert_eq!(joined, word);
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_cut_word_stay_centred() {
+        let words = words_of(&"1234567890".repeat(10), "p { text-align: center }");
+        assert!(words.len() > 1);
+        for word in words {
+            let (left, right) = (word.rect.min.x, 240 - word.rect.max.x);
+            assert!((left - right).abs() <= 1, "{left} {right}: {}", word.text);
         }
     }
 
