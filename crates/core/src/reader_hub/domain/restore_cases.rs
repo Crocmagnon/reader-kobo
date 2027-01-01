@@ -26,6 +26,10 @@ impl Server {
         if !self.seen.insert(u.id.clone()) {
             return;
         }
+        // Invalid: neither a cycle nor a token, as before anything was adopted.
+        if u.cycle_token.is_none() && u.cycle.unwrap_or(0) == 0 {
+            return;
+        }
         let s = &mut self.state;
         let cycle = match &u.cycle_token {
             Some(t) => self.tokens.get(t).copied().unwrap_or(0),
@@ -458,6 +462,60 @@ fn the_token_of_an_unread_still_queued_is_kept() {
         settle(&mut s, &mut server);
         assert_eq!((server.state.cycle, cycle(&s)), (2, Some(2)));
         assert_eq!(server.state.position.fraction, 0.2);
+    }
+}
+
+/// The state lost, the first sync finds the book open: nothing is adopted, and the server takes
+/// no unread citing no cycle.
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn an_unread_made_before_anything_was_adopted_is_not_sent_for_ever() {
+    let mut s = ClientState::default();
+    let mut server = Server::at(1, "reading", 0.5, 2, "other");
+    let reply = server.sync(&[]);
+    adopt(&mut s, &[], reply, &held(), &["d"]);
+    read_to(&mut s, LocalStatus::Reading, 0.2);
+    mark_unread(&mut s);
+    settle(&mut s, &mut server);
+    for page in [0.6, 0.7] {
+        read_to(&mut s, LocalStatus::Reading, page);
+        exchange(&mut s, &mut server);
+        assert_eq!(server.state.position.fraction, page);
+    }
+    mark_unread(&mut s);
+    settle(&mut s, &mut server);
+    assert_eq!(
+        (server.state.cycle, server.state.status.as_str()),
+        (2, "unread")
+    );
+}
+
+/// The refusal's reply is lost, and the book is marked unread and read elsewhere, in our cycle.
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn a_reading_made_elsewhere_survives_an_unread_refused_unnoticed() {
+    for page in [None, Some(0.2)] {
+        let (mut s, mut server) = restored(LocalStatus::Finished);
+        mark_unread(&mut s);
+        if let Some(p) = page {
+            read_to(&mut s, LocalStatus::Reading, p);
+        }
+        let batch = send(&mut s);
+        server.sync(&batch);
+        server.state = server_state(2, "reading", 0.6, 4, "other");
+        settle(&mut s, &mut server);
+        assert_eq!(
+            (server.state.cycle, server.state.position.fraction),
+            (2, 0.6),
+            "page {page:?}"
+        );
+        read_to(&mut s, LocalStatus::Reading, 0.7);
+        exchange(&mut s, &mut server);
+        assert_eq!(
+            (server.state.cycle, server.state.position.fraction),
+            (2, 0.7),
+            "page {page:?}"
+        );
     }
 }
 
