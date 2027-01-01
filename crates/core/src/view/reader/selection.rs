@@ -722,6 +722,9 @@ impl Reader {
         if let Some(sel) = selection {
             // Empty when a new layout left the words off the page: the note stays.
             let text = self.text_excerpt(sel).unwrap_or_default();
+            if text.is_empty() {
+                eprintln!("Note sans extrait : sélection hors de la page.");
+            }
             if let Some(r) = self.info.reader.as_mut() {
                 r.annotations.push(Annotation {
                     selection: sel,

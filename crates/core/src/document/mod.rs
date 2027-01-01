@@ -441,6 +441,10 @@ pub fn annotations_as_html(
     for annot in annotations {
         let mut note = annot.note.replace('<', "&lt;").replace('>', "&gt;");
         let mut text = annot.text.replace('<', "&lt;").replace('>', "&gt;");
+        // A link with no content cannot be touched.
+        if text.is_empty() {
+            text = "(sans extrait)".to_string();
+        }
         let start = annot.selection[0];
         if active_range.map_or(false, |(first, last)| start >= first && start <= last) {
             if !note.is_empty() {
@@ -670,6 +674,29 @@ pub fn sys_info_as_html() -> String {
 
     buf.push_str("\t\t</table>\n\t</body>\n</html>");
     buf
+}
+
+#[cfg(test)]
+mod annotations_tests {
+    use super::*;
+
+    #[test]
+    fn an_annotation_without_excerpt_still_has_a_link_to_touch() {
+        let annot = |note: &str| Annotation {
+            selection: [TextLocation::Dynamic(10), TextLocation::Dynamic(20)],
+            note: note.to_string(),
+            ..Default::default()
+        };
+        let html = annotations_as_html(&[annot(""), annot("kept")], None);
+        assert!(
+            html.contains("<a href=\"@10\">(sans extrait)</a>"),
+            "{html}"
+        );
+        assert!(
+            html.contains("<a href=\"@10\"><i>kept</i> — (sans extrait)</a>"),
+            "{html}"
+        );
+    }
 }
 
 #[cfg(test)]
