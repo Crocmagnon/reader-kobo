@@ -2915,6 +2915,13 @@ impl Engine {
             }
 
             bps = standard_fit(&items, &line_lengths, self.stretch_tolerance);
+
+            // Boxes that fit one by one may not fit together: no line at all would be drawn.
+            if bps.is_empty() {
+                let stretch = self.centred_stretch(style);
+                items = break_touching_boxes(items, stretch, &mut hyph_indices);
+                bps = standard_fit(&items, &line_lengths, self.stretch_tolerance);
+            }
         }
 
         // Remove unselected optional hyphens (prevents broken ligatures).
@@ -3566,8 +3573,7 @@ impl Engine {
     ) -> Vec<ParagraphItem<ParagraphElement>> {
         let mut cut_items = Vec::with_capacity(items.len());
         let mut new_indices = Vec::with_capacity(items.len() + 1);
-        let centred = style.text_align == TextAlign::Center;
-        let centering_stretch = self.centering_stretch(style);
+        let stretch = self.centred_stretch(style);
 
         for itm in items {
             new_indices.push(cut_items.len());
@@ -3608,36 +3614,7 @@ impl Engine {
                 };
 
                 if start > 0 {
-                    // As around the spaces of centred text, each side of the break stretches.
-                    let stretch = || {
-                        [
-                            ParagraphItem::Penalty {
-                                width: 0,
-                                penalty: INFINITE_PENALTY,
-                                flagged: false,
-                            },
-                            ParagraphItem::Glue {
-                                width: 0,
-                                stretch: centering_stretch,
-                                shrink: 0,
-                            },
-                        ]
-                    };
-                    if centred {
-                        cut_items.extend(stretch());
-                    }
-                    cut_items.push(ParagraphItem::Penalty {
-                        width: 0,
-                        penalty: 0,
-                        flagged: false,
-                    });
-                    if centred {
-                        cut_items.push(ParagraphItem::Box {
-                            width: 0,
-                            data: ParagraphElement::Nothing,
-                        });
-                        cut_items.extend(stretch());
-                    }
+                    push_break(&mut cut_items, stretch);
                 }
                 cut_items.push(piece);
                 first = last;
@@ -3646,11 +3623,14 @@ impl Engine {
         }
 
         new_indices.push(cut_items.len());
-        for index in hyph_indices.iter_mut().flatten() {
-            *index = new_indices[*index];
-        }
+        move_hyph_indices(hyph_indices, &new_indices);
 
         cut_items
+    }
+
+    // What `push_break` needs to keep the lines of centred text centred.
+    fn centred_stretch(&mut self, style: &StyleData) -> Option<i32> {
+        (style.text_align == TextAlign::Center).then(|| self.centering_stretch(style))
     }
 
     fn cleanup_paragraph(
@@ -4121,6 +4101,70 @@ fn dictionary_breaks(word: &str, lang: Lang) -> Vec<usize> {
     breaks
 }
 
+/// A place to break a line where the text has none, without a hyphen. `centred_stretch` is given
+/// for centred text: as around its spaces, each side of the break then stretches.
+fn push_break(items: &mut Vec<ParagraphItem<ParagraphElement>>, centred_stretch: Option<i32>) {
+    let stretch = |stretch| {
+        [
+            ParagraphItem::Penalty {
+                width: 0,
+                penalty: INFINITE_PENALTY,
+                flagged: false,
+            },
+            ParagraphItem::Glue {
+                width: 0,
+                stretch,
+                shrink: 0,
+            },
+        ]
+    };
+    items.extend(centred_stretch.map(stretch).into_iter().flatten());
+    items.push(ParagraphItem::Penalty {
+        width: 0,
+        penalty: 0,
+        flagged: false,
+    });
+    if let Some(width) = centred_stretch {
+        items.push(ParagraphItem::Box {
+            width: 0,
+            data: ParagraphElement::Nothing,
+        });
+        items.extend(stretch(width));
+    }
+}
+
+/// Follows the items covered by the ranges of `hyph_indices`: `new_indices` gives where each
+/// former index, and the former length, now are.
+fn move_hyph_indices(hyph_indices: &mut [[usize; 2]], new_indices: &[usize]) {
+    for index in hyph_indices.iter_mut().flatten() {
+        *index = new_indices[*index];
+    }
+}
+
+fn break_touching_boxes(
+    items: Vec<ParagraphItem<ParagraphElement>>,
+    centred_stretch: Option<i32>,
+    hyph_indices: &mut [[usize; 2]],
+) -> Vec<ParagraphItem<ParagraphElement>> {
+    let mut broken_items = Vec::with_capacity(items.len());
+    let mut new_indices = Vec::with_capacity(items.len() + 1);
+    let mut after_box = false;
+
+    for itm in items {
+        if after_box && itm.is_box() {
+            push_break(&mut broken_items, centred_stretch);
+        }
+        after_box = itm.is_box();
+        new_indices.push(broken_items.len());
+        broken_items.push(itm);
+    }
+
+    new_indices.push(broken_items.len());
+    move_hyph_indices(hyph_indices, &new_indices);
+
+    broken_items
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::css::CssParser;
@@ -4251,6 +4295,27 @@ mod tests {
             }
             let joined: String = pieces.iter().map(|p| p.text.as_str()).collect();
             assert_eq!(joined, word);
+        }
+    }
+
+    // Hyphenation leaves such words in boxes that touch, with nowhere to break between them.
+    #[test]
+    fn pieces_too_wide_together_are_broken_apart_instead_of_losing_the_paragraph() {
+        let address = "https://doi.org/10.1000/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8";
+        for word in [&"abc123".repeat(15), &"ab_cd_".repeat(15), address] {
+            for align in ["left", "justify", "center"] {
+                let css = format!("p {{ lang: fr; text-align: {align} }}");
+                let words = words_of(&format!("Voir {word} ici"), &css);
+                let mut offset = None;
+                let mut joined = String::new();
+                for piece in &words {
+                    assert!(piece.rect.max.x <= 240, "{word}: {:?}", piece.rect);
+                    assert!(offset.is_none_or(|end| piece.offset >= end), "{word}");
+                    offset = Some(piece.offset + piece.text.len());
+                    joined.extend(piece.text.chars().filter(|&c| c != '\u{ad}'));
+                }
+                assert_eq!(joined, format!("Voir{word}ici"), "{align}");
+            }
         }
     }
 
