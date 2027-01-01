@@ -78,7 +78,7 @@ The settings are read from `Settings.toml`: edit it when reader-kobo is not runn
 
 - `plato.sh` has a few settings that `config.sh` overrides (start from `config-sample.sh`), such as disabling the conversion of *StarDict* dictionaries at startup.
 - The style sheets `css/{epub,html,dictionary,toc}.css` can be overridden by `css/{epub,html,dictionary,toc}-user.css`.
-- Hyphenation patterns and their bounds are built into the program: they cannot be changed, and no setting turns hyphenation off. `hyphen-penalty = 10000` under `[reader.paragraph-breaker]` stops words from being hyphenated, but also stops lines from breaking after a hyphen already in the text (« peut-être »).
+- Hyphenation patterns and their bounds are built into the program: they cannot be changed, and no setting turns hyphenation off. `hyphen-penalty = 10000` under `[reader.paragraph-breaker]` makes hyphenation rare without removing it: words are still cut in text that is not justified, or when a word is wider than the line. In justified text, lines also stop breaking after a hyphen already in the text (« peut-être »).
 - Dictionaries in the *dictd* or *StarDict* format go in `dictionaries`.
 - The scripts `scripts/wifi-{pre,post}-{up,down}.sh` can be created to run before or after the Wi-Fi is enabled or disabled.
 
