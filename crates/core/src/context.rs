@@ -15,7 +15,6 @@ use crate::view::ViewId;
 use crate::wifi::{Radio, WifiManager};
 use chrono::Local;
 use fxhash::FxHashMap;
-use globset::Glob;
 use rand_core::SeedableRng;
 use rand_xoshiro::Xoroshiro128Plus;
 use std::collections::{BTreeMap, VecDeque};
@@ -124,7 +123,6 @@ impl Context {
     }
 
     pub fn load_keyboard_layouts(&mut self) {
-        let glob = Glob::new("**/*.json").unwrap().compile_matcher();
         for entry in WalkDir::new(Path::new(KEYBOARD_LAYOUTS_DIRNAME))
             .min_depth(1)
             .into_iter()
@@ -135,7 +133,7 @@ impl Context {
             }
             let entry = entry.unwrap();
             let path = entry.path();
-            if !glob.is_match(path) {
+            if path.extension().is_none_or(|e| e != "json") {
                 continue;
             }
             if let Ok(layout) = load_json::<Layout, _>(path)
@@ -147,7 +145,6 @@ impl Context {
     }
 
     pub fn load_dictionaries(&mut self) {
-        let glob = Glob::new("**/*.index").unwrap().compile_matcher();
         for entry in WalkDir::new(Path::new(DICTIONARIES_DIRNAME))
             .min_depth(1)
             .into_iter()
@@ -157,7 +154,7 @@ impl Context {
                 continue;
             }
             let entry = entry.unwrap();
-            if !glob.is_match(entry.path()) {
+            if entry.path().extension().is_none_or(|e| e != "index") {
                 continue;
             }
             let index_path = entry.path().to_path_buf();

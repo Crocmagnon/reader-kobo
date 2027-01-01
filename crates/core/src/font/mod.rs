@@ -11,7 +11,6 @@ use crate::geom::{Point, Vec2};
 use anyhow::{format_err, Error};
 use bitflags::bitflags;
 use fxhash::FxHashMap;
-use globset::Glob;
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -132,7 +131,6 @@ pub struct FontFamily {
 
 // The font files of a directory, without those the Kobo software keeps in its `kobo` folder.
 fn font_paths(search_path: &Path) -> Result<Vec<PathBuf>, Error> {
-    let glob = Glob::new("**/*.[ot]tf")?.compile_matcher();
     let kobo = search_path.join("kobo");
     Ok(WalkDir::new(search_path)
         .min_depth(1)
@@ -140,7 +138,7 @@ fn font_paths(search_path: &Path) -> Result<Vec<PathBuf>, Error> {
         .filter_entry(|e| !e.is_hidden() && e.path() != kobo)
         .filter_map(Result::ok)
         .map(|e| e.into_path())
-        .filter(|path| glob.is_match(path))
+        .filter(|path| path.extension().is_some_and(|e| e == "ttf" || e == "otf"))
         .collect())
 }
 
@@ -2109,6 +2107,7 @@ impl From<FtError> for FreetypeError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::reader_hub::test_support::TempDir;
     use std::fs;
 
     #[test]
@@ -2133,5 +2132,26 @@ mod tests {
         assert!(FontFamily::from_name("Delius", &dir).is_ok());
         assert!(FontFamily::from_name("Varela Round", &dir).is_err());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn only_lowercase_ttf_and_otf_files_are_fonts() {
+        let dir = TempDir::new("font-extensions");
+        fs::create_dir(dir.join("sub")).unwrap();
+        for name in [
+            "a.ttf",
+            "sub/b.otf",
+            "c.TTF",
+            "d.Otf",
+            "e.woff",
+            "f.ttf.bak",
+            "ttf",
+            ".g.ttf",
+        ] {
+            fs::write(dir.join(name), "").unwrap();
+        }
+        let mut paths = font_paths(&dir).unwrap();
+        paths.sort();
+        assert_eq!(paths, [dir.join("a.ttf"), dir.join("sub/b.otf")]);
     }
 }
