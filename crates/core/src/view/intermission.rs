@@ -14,7 +14,7 @@ use crate::settings::{IntermKind, COVER_FILL_SPECIAL_PATH, COVER_SPECIAL_PATH, L
 use chrono::Local;
 use globset::GlobBuilder;
 use lazy_static::lazy_static;
-use rand_core::{RngCore, SeedableRng};
+use rand_core::{Rng, SeedableRng};
 use rand_xoshiro::Xoroshiro128Plus;
 use std::cell::Cell;
 use std::fs::metadata;
