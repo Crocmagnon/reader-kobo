@@ -166,7 +166,7 @@ Simultaneous swipe sequences:
 
 ### Text Selection
 
-To select text, tap and hold the first or last word of the selection. Wait for the selection feedback. Move your finger on the other end of the selection and lift it. If you've made a mistake, select *Annotate*, then *Adjust Selection*, and tap on the correct ends; tap and hold the selection when you're done.
+To select text, tap and hold the first or last word of the selection. Wait for the selection feedback. Move your finger on the other end of the selection and lift it. If you've made a mistake, select *Annoter*, then *Ajuster la sélection*, and tap on the correct ends; tap and hold the selection when you're done.
 
 ### Images
 
@@ -178,7 +178,7 @@ In EPUB and HTML books, *Aa* in the bottom bar opens the layout panel: size, lin
 
 These settings are common to all books and saved in the `[reader]` section of `Settings.toml` when the panel closes. The values a book was given by an earlier version are kept in its reading state and ignored. The display of the progress bar remains per book.
 
-*Weight* goes from -3.0 to +3.0 in 0.5 steps: negative lightens, positive boldens, and zero keeps the font's original strokes. It preserves the text layout. Its units are pixels at 300 DPI, scaled for the device.
+*Graisse* goes from -3.0 to +3.0 in 0.5 steps: negative lightens, positive boldens, and zero keeps the font's original strokes. It preserves the text layout. Its units are pixels at 300 DPI, scaled for the device.
 
 *Style du livre* is *Oui* or *Non*; a tap switches it. *Oui* applies all of the book's CSS. *Non* leaves out its margins, sizes, fonts and alignment, and keeps its italics, bold, small caps, underlining and strikethrough, superscripts and subscripts, and the text it hides. It also removes the blank between two dialogue lines: a paragraph that opens with a dash (`—`, `–`, `―`, or `-` and a space) sticks to the paragraph just before it when that one opens with a dash or a quotation mark (`«`, `“`, `„`, `"`). It is `ignore-document-css` in `Settings.toml`: `true` for *Non*. Either way, underlined and struck through text is drawn as such (`text-decoration`, `<u>`, `<ins>`, `<s>`, `<del>`, `<strike>`), links included when the book underlines them.
 
@@ -257,17 +257,17 @@ You can select a menu entry *without closing the menu* by tapping and holding it
 
 The menu icon at the right of the top bar opens it:
 
-- *Rotation*: what the gyroscope may do (*Auto*, *Portrait*, *Landscape*, *Ignore*), and the screen orientation.
-- *Button Scheme*.
-- *USB Connect*.
-- *System*: *About*, *System Info*, *SSH* ([if the firmware has the server](SSH.md)), and two troubleshooting screens, *Touch Events* and *Rotation Values*. The arrow in the middle of the screen leads back from *Touch Events*; *Rotation Values* closes once you have tapped every mark it shows.
-- *Quit*: *Restart*, *Reboot* and *Quit*.
+- *Rotation*: what the gyroscope may do (*Auto*, *Portrait*, *Paysage*, *Ignorer*), and the screen orientation.
+- *Sens des boutons*.
+- *Lecteur USB*.
+- *Système*: *À propos*, *Informations système*, *SSH* ([if the firmware has the server](SSH.md)), and two troubleshooting screens, *Événements tactiles* and *Valeurs de rotation*. The arrow in the middle of the screen leads back from *Événements tactiles*; *Valeurs de rotation* closes once you have tapped every mark it shows.
+- *Quitter*: *Relancer*, *Redémarrer* and *Quitter*.
 
-The Wi-Fi setting is behind the Wi-Fi icon of the top bar, *Invert Colors* in the frontlight window.
+The Wi-Fi setting is behind the Wi-Fi icon of the top bar, *Inverser les couleurs* in the frontlight window.
 
 ## Top bar
 
-The frontlight can be toggled by holding the frontlight icon. Tapping it opens the frontlight window: the intensity and warmth sliders, and *Invert Colors*. Tap outside the window to close it.
+The frontlight can be toggled by holding the frontlight icon. Tapping it opens the frontlight window: the intensity and warmth sliders, and *Inverser les couleurs*. Tap outside the window to close it.
 
 ## Bottom bar
 
@@ -275,9 +275,9 @@ Tap the page indicator to go a specific page.
 
 ## Keyboard
 
-The *ALT* and *SHIFT* keys can be locked by tapping them twice.
+The *ALT* and *MAJ* keys can be locked by tapping them twice.
 
-The *CMB* (combine) key can be used to enter special characters, e.g.: `CMB o e` produces `œ` (cf. [Combination Sequences](#combination-sequences)).
+The *COMP* (combine) key can be used to enter special characters, e.g.: `COMP o e` produces `œ` (cf. [Combination Sequences](#combination-sequences)).
 
 A tap and hold on the delete or motion keys will act on words instead of characters.
 
@@ -292,7 +292,7 @@ Keyboard layouts are described through a JSON object with the following keys:
 
 # Dictionary
 
-*Dictionary* is launched from the *Reader* view by tapping and holding a word or by making a text selection and tapping *Define* in the selection menu. The top-left *back arrow* leads back to the book.
+*Dictionary* is launched from the *Reader* view by tapping and holding a word or by making a text selection and tapping *Dictionnaire* in the selection menu. The top-left *back arrow* leads back to the book.
 
 A word written after a French elision (*l'homme*, *qu’il*, *lorsqu'elle*) is looked up whole first, then without the elided word; either apostrophe works.
 
@@ -357,7 +357,7 @@ Tap and hold inside an input field to bring up the input history menu.
 	C '   Ć       U :   Ü       ' 2   ″       
 	N '   Ń       Y :   Ÿ       [ [   ⟦       
 
-Menus use the available space above or below their anchor, with a small screen-edge clearance. Additional columns and a “More” submenu appear only when entries exceed the available height and width.
+Menus use the available space above or below their anchor, with a small screen-edge clearance. Additional columns and a “Plus” submenu appear only when entries exceed the available height and width.
 
 ### Search results list
 
@@ -367,18 +367,18 @@ shows a bold page location and a context snippet with the matching text highligh
 inline. The search term appears at the upper left. Libra displays six results per
 page, with whitespace between chapter groups.
 
-Use Prev/Next, swipe, or the hardware page buttons to browse the list. Tap a result
-to open its book page. The right-aligned **Book »** footer control opens the book
-without selecting a different result. Tap the **« nn found...** or **« nn results**
+Use *Préc.*/*Suiv.*, swipe, or the hardware page buttons to browse the list. Tap a result
+to open its book page. The right-aligned **Livre »** footer control opens the book
+without selecting a different result. Tap the **« nn trouvés…** or **« nn résultats**
 link in the book's results bar to return to the same list page.
 
-Before the first result arrives, the list displays **Searching: <term>**. The
+Before the first result arrives, the list displays **Recherche : <term>**. The
 upper-right Stop button stops scanning and preserves the results. After scanning
 stops or finishes, it becomes Close; tapping Close exits search mode and returns
 to the book. Search results remain interactive while scanning continues.
 
 In book search mode, the top status bar and ordinary page arrows are hidden.
-The results bar shows **nn found...** while scanning and **nn results** when
+The results bar shows **nn trouvés…** while scanning and **nn résultats** when
 stopped or complete. Page labels use lowercase **page** and omit percentages.
 Stop/Close appears immediately at the upper right. The search input bar retains
 its original smaller X.

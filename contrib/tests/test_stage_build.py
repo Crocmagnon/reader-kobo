@@ -13,7 +13,7 @@ import unittest
 from test_update import CONTRIB, PROBE, Adds, pending
 
 
-READY = 'ready: tap "Quit" > "Restart" in the main menu'
+READY = 'ready: tap "Quitter" > "Relancer" in the main menu'
 
 NEW_BUILD = {
     "plato": PROBE,

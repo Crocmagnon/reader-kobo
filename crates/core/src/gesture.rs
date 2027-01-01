@@ -68,29 +68,75 @@ pub enum GestureEvent {
     HoldButtonLong(ButtonCode),
 }
 
+fn dir_name(dir: Dir) -> &'static str {
+    match dir {
+        Dir::North => "haut",
+        Dir::East => "droite",
+        Dir::South => "bas",
+        Dir::West => "gauche",
+    }
+}
+
+fn diag_dir_name(dir: DiagDir) -> &'static str {
+    match dir {
+        DiagDir::NorthWest => "haut gauche",
+        DiagDir::NorthEast => "haut droite",
+        DiagDir::SouthEast => "bas droite",
+        DiagDir::SouthWest => "bas gauche",
+    }
+}
+
+fn button_name(code: ButtonCode) -> String {
+    match code {
+        ButtonCode::Power => "Alimentation".to_string(),
+        ButtonCode::Home => "Accueil".to_string(),
+        ButtonCode::Light => "Lumière".to_string(),
+        ButtonCode::Backward => "Arrière".to_string(),
+        ButtonCode::Forward => "Avant".to_string(),
+        ButtonCode::Erase => "Effacer".to_string(),
+        ButtonCode::Highlight => "Surligner".to_string(),
+        ButtonCode::Raw(code) => code.to_string(),
+    }
+}
+
+/// What the touch events screen shows.
 impl fmt::Display for GestureEvent {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match self {
-            GestureEvent::Tap(pt) => write!(f, "Tap {}", pt),
-            GestureEvent::MultiTap(pts) => write!(f, "Multitap {} {}", pts[0], pts[1]),
-            GestureEvent::Swipe { dir, .. } => write!(f, "Swipe {}", dir),
-            GestureEvent::SlantedSwipe { dir, .. } => write!(f, "SlantedSwipe {}", dir),
-            GestureEvent::MultiSwipe { dir, .. } => write!(f, "Multiswipe {}", dir),
-            GestureEvent::Arrow { dir, .. } => write!(f, "Arrow {}", dir),
-            GestureEvent::MultiArrow { dir, .. } => write!(f, "Multiarrow {}", dir),
-            GestureEvent::Corner { dir, .. } => write!(f, "Corner {}", dir),
-            GestureEvent::MultiCorner { dir, .. } => write!(f, "Multicorner {}", dir),
+            GestureEvent::Tap(pt) => write!(f, "Appui {}", pt),
+            GestureEvent::MultiTap(pts) => write!(f, "Appui à deux doigts {} {}", pts[0], pts[1]),
+            GestureEvent::Swipe { dir, .. } => write!(f, "Glissement : {}", dir_name(*dir)),
+            GestureEvent::SlantedSwipe { dir, .. } => {
+                write!(f, "Glissement en biais : {}", diag_dir_name(*dir))
+            }
+            GestureEvent::MultiSwipe { dir, .. } => {
+                write!(f, "Glissement à deux doigts : {}", dir_name(*dir))
+            }
+            GestureEvent::Arrow { dir, .. } => write!(f, "Flèche : {}", dir_name(*dir)),
+            GestureEvent::MultiArrow { dir, .. } => {
+                write!(f, "Flèche à deux doigts : {}", dir_name(*dir))
+            }
+            GestureEvent::Corner { dir, .. } => write!(f, "Angle : {}", diag_dir_name(*dir)),
+            GestureEvent::MultiCorner { dir, .. } => {
+                write!(f, "Angle à deux doigts : {}", diag_dir_name(*dir))
+            }
             GestureEvent::Rotate {
                 center,
                 quarter_turns,
                 ..
-            } => write!(f, "Rotate {} {}", center, *quarter_turns as i32 * 90),
-            GestureEvent::Cross(pt) => write!(f, "Cross {}", pt),
-            GestureEvent::Diamond(pt) => write!(f, "Diamond {}", pt),
-            GestureEvent::HoldFingerShort(pt, id) => write!(f, "Short-held finger {} {}", id, pt),
-            GestureEvent::HoldFingerLong(pt, id) => write!(f, "Long-held finger {} {}", id, pt),
-            GestureEvent::HoldButtonShort(code) => write!(f, "Short-held button {:?}", code),
-            GestureEvent::HoldButtonLong(code) => write!(f, "Long-held button {:?}", code),
+            } => write!(f, "Rotation {} {}°", center, *quarter_turns as i32 * 90),
+            GestureEvent::Cross(pt) => write!(f, "Croix {}", pt),
+            GestureEvent::Diamond(pt) => write!(f, "Losange {}", pt),
+            GestureEvent::HoldFingerShort(pt, id) => write!(f, "Appui long, doigt {} {}", id, pt),
+            GestureEvent::HoldFingerLong(pt, id) => {
+                write!(f, "Appui très long, doigt {} {}", id, pt)
+            }
+            GestureEvent::HoldButtonShort(code) => {
+                write!(f, "Appui long, bouton {}", button_name(*code))
+            }
+            GestureEvent::HoldButtonLong(code) => {
+                write!(f, "Appui très long, bouton {}", button_name(*code))
+            }
         }
     }
 }

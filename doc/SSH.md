@@ -50,7 +50,7 @@ For an e-reader where reader-kobo is already installed.
    contrib/ssh/restart.sh <ip>
    ```
 
-   It saves the reading position and the settings, a book open included, and ends with a line that starts with `restarted`. It refuses when the running reader-kobo is too old for it: then, and at any time, tap « Quit » > « Restart » in the main menu. From Nickel, opening « Reader hub » does the same, and so does the end of a USB share started from reader-kobo.
+   It saves the reading position and the settings, a book open included, and ends with a line that starts with `restarted`. It refuses when the running reader-kobo is too old for it: then, and at any time, tap « Quitter » > « Relancer » in the main menu (« Quit » > « Restart » in such an old version). From Nickel, opening « Reader hub » does the same, and so does the end of a USB share started from reader-kobo.
 
    Your files in `.adds/reader-kobo` (dictionaries, styles, `config.sh`) are copied when the build is sent. Do not add or change any between sending and restarting: the new build would not have them.
 5. Check in `info.log` that the build was taken: `update: switched to dev`, then `dev validated` after 30 seconds. `not switching to dev` says why it was not.
@@ -94,7 +94,7 @@ Good to know:
   tools/kobo/drive.py <ip> run <dir> 'sh:mv /mnt/onboard/.reader-hub/pilot-test-book.epub /mnt/onboard/'
   ```
 
-- Screen: on the Libra H₂O and the Libra Colour, `/dev/fb0` is read, whose stride changes with the rotation. On the Sage only the app's own screenshot gives the image (two fingers, bottom left and top right corners), and it leaves a « Saved … » message on the screen.
+- Screen: on the Libra H₂O and the Libra Colour, `/dev/fb0` is read, whose stride changes with the rotation. On the Sage only the app's own screenshot gives the image (two fingers, bottom left and top right corners), and it leaves an « Enregistré : … » message on the screen.
 - Rotation: the two-finger gesture needs an arc of about 110° in one go (`turn:632,840,400,110`); 85° is read as a swipe. `open` locks the rotation against the gyroscope. While the screen is turned, the driver refuses to touch it, except with `turn`, to turn it back. On the Sage, whose rotation cannot be read, it refuses from any `turn` until reader-kobo restarts (`contrib/ssh/restart.sh <ip>`); a rotation chosen in a menu goes unnoticed there, so restart after one.
 - Nickel turns the Wi-Fi off, and SSH goes with it. `drive.py <ip> nickel <dir> step...` leaves a script on the e-reader, plays the steps, which must quit to Nickel, then waits for that script to start reader-kobo again through its launcher. It can take a while: on the Libra Colour, about 2 min 30. Nickel's screen is in `<dir>/nickel.png`, except on the Sage.
 

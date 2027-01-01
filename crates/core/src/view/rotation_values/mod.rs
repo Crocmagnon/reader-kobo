@@ -9,12 +9,12 @@ use crate::view::{Bus, Event, Hub, RenderData, RenderQueue, View};
 use crate::view::{Id, ID_FEEDER};
 use std::mem;
 
-const MESSAGE_1: &str = "Hold you device in portrait mode\n\
-                         with the Kobo logo at the bottom,\n\
-                         and tap each gray corner\n\
-                         in clockwise order\n\
-                         starting from the top left.";
-const MESSAGE_2: &str = "Tap the black corner.";
+const MESSAGE_1: &str = "Tenez la liseuse en portrait,\n\
+                         le logo Kobo en bas,\n\
+                         puis touchez chaque coin gris\n\
+                         dans le sens horaire,\n\
+                         en commençant en haut à gauche.";
+const MESSAGE_2: &str = "Touchez le coin noir.";
 const CORNERS_COUNT: usize = 4;
 
 pub struct RotationValues {

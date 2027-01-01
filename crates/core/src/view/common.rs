@@ -1,6 +1,7 @@
 use super::menu::{Menu, MenuKind};
 use super::notification::Notification;
 use super::{AppCmd, EntryId, EntryKind, RenderData, RenderQueue, View, ViewId};
+use crate::battery::Status;
 use crate::context::Context;
 use crate::device::{Device, CURRENT_DEVICE};
 use crate::framebuffer::UpdateMode;
@@ -171,6 +172,15 @@ pub fn toggle_main_menu(
     }
 }
 
+fn battery_state(status: Status) -> &'static str {
+    match status {
+        Status::Discharging => "Décharge",
+        Status::Charging => "En charge",
+        Status::Charged => "Chargée",
+        Status::Unknown => "État inconnu",
+    }
+}
+
 pub fn toggle_battery_menu(
     view: &mut dyn View,
     rect: Rectangle,
@@ -200,7 +210,7 @@ pub fn toggle_battery_menu(
             Some((status, capacity)) => {
                 for (i, (s, c)) in status.iter().zip(capacity.iter()).enumerate() {
                     entries.push(EntryKind::Message(
-                        format!("{:?} {}%", s, c),
+                        format!("{} {} %", battery_state(*s), c),
                         if i > 0 {
                             Some("cover".to_string())
                         } else {
@@ -211,7 +221,7 @@ pub fn toggle_battery_menu(
             }
             _ => {
                 entries.push(EntryKind::Message(
-                    "Information Unavailable".to_string(),
+                    "Informations indisponibles".to_string(),
                     None,
                 ));
             }

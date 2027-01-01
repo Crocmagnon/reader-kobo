@@ -48,4 +48,4 @@ if ! printf 'version=dev\nfrom=dev\nstate=pending\n' > "$NEW/.update"; then
 	fail "cannot write $NEW/.update"
 fi
 sync
-echo 'ready: tap "Quit" > "Restart" in the main menu'
+echo 'ready: tap "Quitter" > "Relancer" in the main menu'

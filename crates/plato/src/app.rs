@@ -323,7 +323,11 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
         }
         let mut splash =
             plato_core::view::filler::Filler::new(context.fb.rect(), plato_core::color::WHITE);
-        let notif = Notification::new("Resume reading...".to_string(), Band::Bottom, &mut context);
+        let notif = Notification::new(
+            "Reprise de la lecture…".to_string(),
+            Band::Bottom,
+            &mut context,
+        );
         rq.add(RenderData::new(notif.id(), *notif.rect(), UpdateMode::Gui));
         splash.children_mut().push(Box::new(notif));
         process_render_queue(&splash, &mut rq, &mut context, &mut updating);
@@ -360,7 +364,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
     tx.send(Event::WakeUp).ok();
     if usb_result == "failed" {
         tx.send(Event::Notify(
-            "Could not start USB sharing. See info.log.".to_string(),
+            "Impossible de démarrer le lecteur USB. Voir info.log.".to_string(),
         ))
         .ok();
     }
@@ -542,7 +546,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                                     let dialog = Dialog::new(
                                         ViewId::ShareDialog,
                                         Some(Event::PrepareShare),
-                                        "Share storage via USB?".to_string(),
+                                        "Activer le lecteur USB ?".to_string(),
                                         &mut context,
                                     );
                                     rq.add(RenderData::new(
@@ -653,9 +657,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         exit_status = ExitStatus::PowerOff;
                         break;
                     } else if v < context.settings.battery.warn {
-                        context
-                            .notices
-                            .push("The battery capacity is getting low.".to_string());
+                        context.notices.push("Batterie faible.".to_string());
                     }
                 }
             }
@@ -760,7 +762,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 }
                 if env::var_os("PLATO_USB_SUPERVISOR").is_none() {
                     tx.send(Event::Notify(
-                        "USB sharing requires the updated Plato launcher.".to_string(),
+                        "Lecteur USB : mettez à jour le lanceur Plato.".to_string(),
                     ))
                     .ok();
                     continue;
@@ -1201,7 +1203,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                 let name = Local::now().format("screenshot-%Y%m%d_%H%M%S.png");
                 let msg = match context.fb.save(&name.to_string()) {
                     Err(e) => format!("{}", e),
-                    Ok(_) => format!("Saved {}.", name),
+                    Ok(_) => format!("Enregistré : {}.", name),
                 };
                 context.notices.push(msg);
             }

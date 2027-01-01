@@ -116,7 +116,7 @@ west-strip = "previous-page"
 # Possible values: "previous-page", "next-page", "none".
 east-strip = "next-page"
 # The width ratio, relative to `min(W, H) / 2`, of the strip and corner touch regions.
-# Launch the *Touch Events* application to display the current touch regions.
+# Launch the *Événements tactiles* application to display the current touch regions.
 strip-width = 0.6
 corner-width = 0.4
 # The path for the user's custom font directory.
