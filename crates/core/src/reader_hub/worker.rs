@@ -4932,19 +4932,38 @@ mod tests {
             let r = rig_holding_d(name, state, hub, &[moved_elsewhere(pos(0.5))]);
             reader_opens_d(&r);
             let (notices, ..) = r.finish();
-            let told: Vec<_> = notices
-                .iter()
-                .filter_map(|n| match n {
-                    Notice::OpenDone(1, s) => Some(s.as_ref().map(|s| match s {
-                        StatusLine::SyncedAt(..) => "synced",
-                        StatusLine::Unauthorized => "refused",
-                        _ => "other",
-                    })),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(told, [expected], "{name}");
+            assert_eq!(openings_told(&notices), [expected], "{name}");
         }
+
+        // Paused, no sync takes place.
+        let r = paused("open-done-paused");
+        reader_opens_d(&r);
+        let (notices, ..) = r.finish();
+        assert_eq!(openings_told(&notices), [None], "paused");
+
+        // Opened during the Wi-Fi wait: the sync waiting answers it.
+        let r = rig("open-done-in-wait", reading(), WIFI_WAIT, offline_hub());
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        reader_opens_d(&r);
+        r.send(NET_UP);
+        let (notices, ..) = r.finish();
+        assert_eq!(openings_told(&notices), [Some("synced")], "in wait");
+    }
+
+    /// What each answer to the opening 1 reports.
+    fn openings_told(notices: &[Notice]) -> Vec<Option<&'static str>> {
+        notices
+            .iter()
+            .filter_map(|n| match n {
+                Notice::OpenDone(1, s) => Some(s.as_ref().map(|s| match s {
+                    StatusLine::SyncedAt(..) => "synced",
+                    StatusLine::Unauthorized => "refused",
+                    _ => "other",
+                })),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The book is open when the request leaves, its `Opened` still queued behind the sync.
