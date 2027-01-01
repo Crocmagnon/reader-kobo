@@ -526,13 +526,20 @@ mod tests {
                 let mut reader = std::io::BufReader::new(stream.try_clone().unwrap());
                 crate::reader_hub::test_support::read_request(&mut reader);
                 stream.write_all(&cut("0", 10)).unwrap();
-                std::thread::sleep(Duration::from_secs(2));
+                // Far past the bound checked below: the server never closes first.
+                std::thread::sleep(Duration::from_secs(10));
             }
         });
         let fw = HttpFirmware::with_timeout(&url, "t", Duration::from_millis(200), Duration::ZERO);
+        let start = std::time::Instant::now();
         assert_eq!(
             fw.download(&digits_offer(), &dest, &mut |_| {}),
             Err(UpdateError::Unreachable)
+        );
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
         );
     }
 }

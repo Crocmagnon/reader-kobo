@@ -157,6 +157,8 @@ pub fn parse_reply(body: &[u8]) -> Result<Reply, HubError> {
 /// The reader-hub server over HTTP.
 pub struct HttpHub {
     client: Agent,
+    /// Bounds the whole body of the sync's reply.
+    timeout: Duration,
     url: String,
     token: String,
 }
@@ -166,6 +168,7 @@ impl HttpHub {
         // ponytail: one 30 s timeout covers downloads too; split it if big files time out.
         HttpHub {
             client: super::http_client(TIMEOUT),
+            timeout: TIMEOUT,
             url: super::base_url(url),
             token: token.to_string(),
         }
@@ -220,7 +223,7 @@ impl Hub for HttpHub {
             .header(AUTHORIZATION, self.bearer())
             .header(CONTENT_TYPE, "application/json")
             .config()
-            .timeout_recv_body(Some(TIMEOUT))
+            .timeout_recv_body(Some(self.timeout))
             .build()
             .send(&request[..]);
         // ureq stops at 10 MB unless told otherwise; a large library's manifest may exceed it.
@@ -825,6 +828,22 @@ mod tests {
         assert_eq!(
             HttpHub::new(&url, "t").sync(&batch()),
             Err(HubError::Unreachable)
+        );
+    }
+
+    #[test]
+    fn a_stalled_reply_to_a_sync_times_out() {
+        let half = b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhalf";
+        let url = answer_once("http", half, Duration::from_secs(10));
+        let mut hub = HttpHub::new(&url, "t");
+        // Only this bound is shortened: the client's own, per read, stays at 30 s.
+        hub.timeout = Duration::from_millis(200);
+        let start = std::time::Instant::now();
+        assert_eq!(hub.sync(&batch()), Err(HubError::Unreachable));
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            start.elapsed()
         );
     }
 
