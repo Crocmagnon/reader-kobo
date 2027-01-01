@@ -31,6 +31,8 @@ use super::Metadata;
 pub struct Index<R: BufRead> {
     pub entries: Entries,
     pub state: Option<R>,
+    /// Written by dictfmt: its headwords are already normalized and sorted.
+    pub dictfmt: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -169,6 +171,7 @@ impl Entries {
 pub trait IndexReader {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, metadata: &Metadata) -> Vec<Entry>;
     fn find(&self, headword: &str, fuzzy: bool) -> Vec<Entry>;
+    fn is_dictfmt(&self) -> bool;
 }
 
 fn normalize(headword: &str, metadata: &Metadata) -> String {
@@ -220,22 +223,24 @@ impl<R: BufRead> IndexReader for Index<R> {
     fn load_and_find(&mut self, headword: &str, fuzzy: bool, metadata: &Metadata) -> Vec<Entry> {
         if let Some(br) = self.state.take() {
             let start = std::time::Instant::now();
-            let has_dictfmt =
-                (0..self.entries.len()).any(|i| self.entries.headword(i).contains("dictfmt"));
-            match self.load_all(br, (!has_dictfmt).then_some(metadata)) {
+            match self.load_all(br, (!self.dictfmt).then_some(metadata)) {
                 Ok(entries) => {
                     self.entries = entries;
                     eprintln!(
                         "Dictionary index loaded: {} entries in {:.1} s (normalized: {}).",
                         self.entries.len(),
                         start.elapsed().as_secs_f32(),
-                        !has_dictfmt
+                        !self.dictfmt
                     );
                 }
                 Err(e) => eprintln!("Can't load dictionary index: {:#}.", e),
             }
         }
         self.find(headword, fuzzy)
+    }
+
+    fn is_dictfmt(&self) -> bool {
+        self.dictfmt
     }
 
     fn find(&self, headword: &str, fuzzy: bool) -> Vec<Entry> {
@@ -357,7 +362,14 @@ pub fn parse_index<B: BufRead>(mut br: B, lazy: bool) -> Result<Index<B>, DictEr
 
     let state = if lazy { Some(br) } else { None };
 
-    Ok(Index { entries, state })
+    // dictfmt names itself among the metadata, which even a lazy load reads.
+    let dictfmt = (0..entries.len()).any(|i| entries.headword(i).contains("dictfmt"));
+
+    Ok(Index {
+        entries,
+        state,
+        dictfmt,
+    })
 }
 
 /// Parse the index for a dictionary from a given path.
@@ -388,6 +400,7 @@ mod tests {
         let index: Index<Empty> = Index {
             entries,
             state: None,
+            dictfmt: false,
         };
 
         let r = index.find("apples", false);
