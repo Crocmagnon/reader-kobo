@@ -67,7 +67,7 @@ Le menu principal du lecteur commence par « Synchroniser » quand le livre ouve
 
 ### Quand la question apparaît
 
-- Après une synchro manuelle, de veille ou de réveil seulement. Les synchros automatiques qui peuvent déjà tourner pendant la lecture (« Ajouter à Readeck », retour du réseau après une pause) restent muettes. *(Choix de conception : ne pas interrompre une lecture que personne n'a interrompue.)*
+- Après une synchro manuelle, de veille ou de réveil seulement. Les synchros automatiques qui peuvent déjà tourner pendant la lecture (« Ajouter à Readeck », retour du réseau après une pause) restent muettes. *(Choix de conception : ne pas interrompre une lecture que personne n'a interrompue.)* Depuis le 2026-12-31, un livre ouvert pendant l'une d'elles, ou pour lequel une synchro est lancée à l'ouverture, reçoit la question (voir « À l'ouverture d'un livre »).
 - Dès la réponse du serveur, sans attendre les téléchargements.
 - Si elle arrive sous l'écran de veille, ou pendant qu'autre chose est affiché par-dessus le livre (dictionnaire…), elle attend que le livre soit de nouveau à l'écran. Rien ne se dessine sur l'écran de veille.
 - Pas de question si la position reçue tombe sur la page affichée : elle est adoptée en silence.
@@ -100,6 +100,10 @@ Avec un livre reader-hub ouvert, un réveil lance la même passe que la mise en 
 
 Contrepartie acceptée par Gabriel : le Wi-Fi s'allume à chaque réveil, et la question peut arriver alors que la lecture a repris. En mode « Autorisé », la radio reste allumée après la synchro jusqu'à `wifi-idle-off` minutes sans usage (3 par défaut), ou jusqu'à la veille suivante.
 
+## À l'ouverture d'un livre
+
+Ajouté le 2026-12-31 (`docs/decisions/2026-12-31-position-a-l-ouverture.md`). Ouvrir un livre reader-hub lance la même passe qu'au réveil, avec les mêmes limites, sans retarder l'ouverture ; aucune requête si la dernière synchro, réussie, date d'une minute ou moins. Une synchro en cours sert, même automatique et pendant ses téléchargements : la question s'affiche dès que la position est connue.
+
 ## Pourquoi 20 s
 
 Journaux des deux liseuses, du 19 au 28/12, radio éteinte au départ, avec le script Wi-Fi de #81 :
@@ -119,7 +123,7 @@ Avec 20 s, seul le cas de 48 s aurait été coupé. La limite est une constante,
   - Y aller : la position reçue devient aussi la position locale connue.
   - Rester ici : la position locale connue est oubliée, si bien que l'enregistrement suivant remet la page courante en file, avec la nouvelle base. Le serveur l'accepte alors même si elle est moins avancée. C'est ce que prévoit la conception de reader-hub (« the reader declined the jump »).
 - Une réponse donnée pendant une passe attend la fin de celle-ci, comme toute commande au worker.
-- Un livre ouvert à l'envoi de la demande ou à l'arrivée de la réponse du serveur reste traité comme ouvert jusqu'à la fin de la passe, même s'il est fermé pendant la requête ou les téléchargements. Sinon la passe appliquerait la position reçue par-dessus la page enregistrée à la fermeture, et une réponse déjà donnée serait annulée. La synchro de fermeture, qui suit, tranche.
+- Un livre ouvert à un moment quelconque de la passe (depuis le 2026-12-31 ; auparavant à l'envoi de la demande ou à la réponse) reste traité comme ouvert jusqu'à la fin de celle-ci, même s'il est fermé pendant la requête, l'attente du Wi-Fi ou les téléchargements. Sinon la passe appliquerait la position reçue par-dessus la page enregistrée à la fermeture, et une réponse déjà donnée serait annulée. La synchro de fermeture, qui suit, tranche ; fermé pendant l'attente du Wi-Fi, elle se confond avec la passe et la position reçue attend la synchro ou l'ouverture suivante (contrepartie acceptée).
 
 ### Worker (`reader_hub/worker.rs`)
 
@@ -176,7 +180,8 @@ Essais sur la H₂O et la Colour :
 ## Plus tard
 
 - Si tu recules sur une liseuse et tournes une page sur l'autre avant de synchroniser, la position la plus avancée gagne sans question (règle du serveur).
-- Livre ouvert puis fermé entièrement pendant une même requête (30 s au plus) : si la réponse apporte une position d'une autre liseuse pour ce livre, elle l'emporte et la page tournée se perd ; de même si elle apporte une nouvelle version du fichier. *(Le risque accepté par Gabriel le 2026-12-28 était l'inverse, l'ancienne page écrasant la position reçue : corrigé dans `2026-12-28-veille-menus-design.md`.)*
+- Livre ouvert pendant des téléchargements puis fermé avant leur fin : son fichier peut avoir été remplacé par une nouvelle version pendant qu'il était lu. *(La position reçue n'écrase plus la page tournée, y compris quand la requête repart après l'attente du Wi-Fi : corrigé le 2026-12-31.)*
+- Livre fermé sans répondre à la question puis rouvert pendant les téléchargements de la même passe : la question ne revient qu'après eux. Rien n'est perdu.
 - Réponse du serveur perdue, puis retour d'une page en arrière : la question peut proposer une page venue de cette même liseuse. Aucune position perdue. *(Accepté par Gabriel le 2026-12-28 ; à réexaminer avec la synchro de mise en veille.)*
 - Après « Y aller » ou une adoption silencieuse, changer la taille du texte ou les marges sans tourner de page peut renvoyer une position en arrière d'environ une page au plus. *(Accepté par Gabriel le 2026-12-28.)*
 - Plato arrêté entre l'adoption d'une position avec une nouvelle version du fichier et l'écriture de la bibliothèque : des pages lues ensuite peuvent être perdues si une position plus récente arrive à la fermeture, et une page immobile peut remplacer la position adoptée. Déjà le cas avant cette conception. *(Accepté par Gabriel le 2026-12-28.)*

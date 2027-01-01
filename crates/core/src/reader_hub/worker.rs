@@ -40,6 +40,8 @@ pub(crate) struct Timing {
     pub tick: Duration,
     /// A successful sync checks for an update of reader-kobo at most this often.
     pub update_every: Duration,
+    /// A book opened this soon after a successful sync starts none.
+    pub fresh: Duration,
 }
 
 impl Default for Timing {
@@ -50,6 +52,7 @@ impl Default for Timing {
             show_after: Duration::from_secs(10),
             tick: Duration::from_secs(2),
             update_every: Duration::from_secs(3600),
+            fresh: Duration::from_secs(60),
         }
     }
 }
@@ -67,6 +70,9 @@ pub enum Command {
     /// The device is going to sleep, or woke up with a book open: a light sync (no download, no
     /// update check), always answered by `Notice::SleepDone(seq)`. `may_ask_wifi` as in `Sync`.
     Sleep { seq: u32, may_ask_wifi: bool },
+    /// A book was opened: a light sync for its position, unless one succeeded just before.
+    /// `may_ask_wifi` as in `Sync`.
+    Opened { may_ask_wifi: bool },
     /// The time given to the sleep sync ran out, at `at`: ends a Wi-Fi wait, as a failure if
     /// the wait had started by then, without pausing otherwise. A sleep sync still queued won't
     /// wait for Wi-Fi, unless another command asks for a sync after this one. Nothing otherwise.
@@ -96,9 +102,43 @@ pub struct Proposal {
     pub offset: usize,
 }
 
-/// The ID of the document open on screen, if any: set by the UI thread as it opens and
-/// closes it, read by the worker as late as it can.
-pub type Open = Arc<Mutex<Option<String>>>;
+/// What the UI thread and the worker tell each other in the middle of a pass, when no command
+/// or notice can.
+#[derive(Debug, Default)]
+pub struct Screen {
+    /// The ID of the document open on screen, if any: set by the UI thread as it opens and
+    /// closes it, read by the worker as late as it can.
+    pub book: Option<String>,
+    /// Positions the running pass received for documents then closed.
+    received: Vec<Proposal>,
+    /// Every document open at some point of the running pass, to leave alone until it ends.
+    opened: Vec<String>,
+    /// A document was opened and the worker has not read its `Opened` yet.
+    opening: bool,
+    /// The open document's position was sent since it was opened.
+    told: bool,
+}
+
+impl Screen {
+    /// The reader opens `id`: the position the running pass received for it, if any.
+    pub(super) fn open(&mut self, id: String) -> Option<Proposal> {
+        let proposal = self.received.iter().find(|p| p.candidate.id == id).cloned();
+        self.opened.push(id.clone());
+        self.opening = true;
+        self.told = proposal.is_some();
+        self.book = Some(id);
+        proposal
+    }
+}
+
+#[cfg(test)]
+impl Screen {
+    pub(super) fn receive(&mut self, proposal: Proposal) {
+        self.received.push(proposal);
+    }
+}
+
+pub type Open = Arc<Mutex<Screen>>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Notice {
@@ -112,8 +152,8 @@ pub enum Notice {
     /// A reply was adopted: Plato applies the plan and refreshes from the manifest.
     Applied(NativePlan, Reply),
     Update(UpdateNotice),
-    /// Another device moved the open document: sent by a manual sync, before its downloads,
-    /// or by a sleep or wake-up sync.
+    /// Another device moved the open document: sent before the downloads by a manual, sleep or
+    /// wake-up sync, and by any sync the document was opened during or for.
     Proposed(Proposal),
     /// The last status of a manual sync, however it ended: after `Applied`, before the check
     /// for an update.
@@ -257,6 +297,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             timing,
             notify: Arc::new(notices),
             ticker: None,
+            replied: None,
             last_status: None,
             paused: false,
             adopted: 0,
@@ -282,6 +323,8 @@ struct Worker<H, U, S, F> {
     notify: Arc<F>,
     /// Shows the elapsed time while a sync runs.
     ticker: Option<Ticker>,
+    /// When the reply of the running pass arrived.
+    replied: Option<chrono::DateTime<chrono::Local>>,
     /// The status the last pass ended on.
     last_status: Option<StatusLine>,
     /// Automatic syncs that may ask for Wi-Fi send nothing after a failed Wi-Fi wait; never
@@ -409,7 +452,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                             Command::Sync { .. }
                             | Command::Update { .. }
                             | Command::ModeChanged { may_ask_wifi: true }
-                            | Command::Sleep { .. },
+                            | Command::Sleep { .. }
+                            | Command::Opened { .. },
                         ) => ask.expired = false,
                         _ => {}
                     }
@@ -428,6 +472,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     | Command::NetUp { .. }
                     | Command::ModeChanged { .. }
                     | Command::Update { .. }
+                    | Command::Opened { .. }
             )
         {
             eprintln!("reader-hub: update: restarting, ignoring {cmd:?}");
@@ -457,9 +502,31 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     manual: false,
                     may_ask_wifi,
                     sleep: Some(seq),
+                    opened: false,
                     light: true,
                     expired: false,
                 });
+            }
+            Command::Opened { may_ask_wifi } => {
+                self.open.lock().unwrap().opening = false;
+                let open = self.open()?;
+                if self.synced_recently() {
+                    let told = self.open.lock().unwrap().told;
+                    if !told {
+                        self.propose_known(&open);
+                    }
+                } else if may_ask_wifi && self.paused {
+                    eprintln!("reader-hub: sync not started for the book opened: paused");
+                } else {
+                    return Some(Ask {
+                        manual: false,
+                        may_ask_wifi,
+                        sleep: None,
+                        opened: true,
+                        light: true,
+                        expired: false,
+                    });
+                }
             }
             // With Wi-Fi off there is no pause: the sync only tries the request.
             Command::Sync {
@@ -590,6 +657,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let trigger = |ask: Ask| match ask {
             Ask { manual: true, .. } => "manual",
             Ask { sleep: Some(_), .. } => "sleep",
+            Ask { opened: true, .. } => "open",
             _ => "auto",
         };
         eprintln!(
@@ -597,6 +665,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),
             trigger(ask)
         );
+        // A document open at some point of the pass stays so until its end: the reader records
+        // it on close, and the sync that follows settles it. Not reset at the retry after a
+        // Wi-Fi wait: a page recorded during the wait is still queued behind it.
+        {
+            let mut screen = self.open.lock().unwrap();
+            screen.opened = screen.book.iter().cloned().collect();
+        }
         let mut asked = false;
         let mut interrupted = false;
         let (result, error) = match self.post(ask) {
@@ -903,6 +978,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 Ok(Command::Expire { at }) if at < start => return WaitEnd::Interrupted,
                 Ok(Command::Expire { .. }) => return WaitEnd::GaveUp,
                 Ok(Command::Sleep { seq, .. }) => ask.sleep = ask.sleep.max(Some(seq)),
+                Ok(Command::Opened { .. }) => {
+                    ask.opened = true;
+                    self.open.lock().unwrap().opening = false;
+                }
                 Ok(Command::ModeChanged { may_ask_wifi }) => {
                     ask.may_ask_wifi = may_ask_wifi;
                     // With Wi-Fi off, automatic syncs don't wait.
@@ -949,9 +1028,6 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// `None` for lack of a network, nothing finished; otherwise the finished outcome.
     fn post(&mut self, ask: Ask) -> Option<(SyncResult, Option<HubError>)> {
-        // A document open now or as the reply arrives stays open for the whole pass: the reader
-        // records it on close, and the sync that follows settles it.
-        let open_sent = self.open();
         let held = self
             .state
             .manifest
@@ -998,24 +1074,24 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 return Some((SyncResult::Unreachable, Some(e)));
             }
         };
-        let open_replied = self.open();
+        self.replied = Some(chrono::Local::now());
         let sent: Vec<String> = batch.updates.into_iter().map(|u| u.id).collect();
         let refused = ack_saves(&mut self.state, &std::mem::take(&mut reply.saves));
-        if ask.manual || ask.sleep.is_some() {
-            self.propose(&sent, &reply, open_replied.as_deref());
-        }
+        let ask_open = ask.manual || ask.sleep.is_some() || ask.opened;
+        self.propose(&sent, &reply, ask_open);
         // A failed download is fetched next time; until then its document is not adopted.
         // The files on disk, not the saved manifest: a lost state file must not refetch them.
-        let open_downloading = self.open();
-        let open = open_ids([&open_sent, &open_replied, &open_downloading]);
         if !ask.light {
+            let open = self.opened();
+            let open: Vec<&str> = open.iter().map(String::as_str).collect();
             self.download_all(&downloads(&reply, &self.held(&reply), &open));
         }
         let held = self.held(&reply);
         let manifest = reply.clone();
         // Read last: a document opened during the downloads is still deferred.
-        let open = self.open();
-        let open = open_ids([&open_sent, &open_replied, &open]);
+        let open = self.opened();
+        self.open.lock().unwrap().received.clear();
+        let open: Vec<&str> = open.iter().map(String::as_str).collect();
         let mut native = HashMap::new();
         let applies = |id: &str, pos: &Position| {
             let offset = manifest
@@ -1060,42 +1136,107 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         Some((SyncResult::Ok, None))
     }
 
-    /// Sends what `reply` holds for the open document, if another device moved it.
-    fn propose(&self, sent: &[String], reply: &Reply, open: Option<&str>) {
-        let Some(c) = candidate(&self.state, sent, reply, &self.held(reply), open) else {
+    /// Asks about the position `reply` holds for the open document, if another device moved
+    /// it and `ask_open` or it was just opened. Keeps those of the other documents, for one
+    /// opened before the pass ends.
+    fn propose(&mut self, sent: &[String], reply: &Reply, ask_open: bool) {
+        let held = self.held(reply);
+        let asks = |screen: &Screen, id: &str| {
+            screen.book.as_deref() == Some(id) && (ask_open || screen.opening)
+        };
+        // The open document first: its question must not wait for the others' files.
+        let first = self.open();
+        let mut documents: Vec<&str> = reply.documents.iter().map(|d| d.id.as_str()).collect();
+        documents.sort_by_key(|&id| first.as_deref() != Some(id));
+        for id in documents {
+            let log = asks(&self.open.lock().unwrap(), id);
+            let Some(p) = self.proposal(sent, reply, &held, id, log) else {
+                continue;
+            };
+            let mut screen = self.open.lock().unwrap();
+            if asks(&screen, id) {
+                screen.told = true;
+                drop(screen);
+                self.ask(p);
+            } else {
+                screen.received.push(p);
+            }
+        }
+    }
+
+    /// Asks about the position the last reply left pending for `id`, without a request.
+    fn propose_known(&mut self, id: &str) {
+        let Some(reply) = self.state.manifest.clone() else {
             return;
         };
-        // Its page would be another one in the version on screen: the position stays pending.
-        if self
-            .versions
-            .get(&c.id)
-            .is_some_and(|v| *v != c.position.file)
-        {
-            eprintln!(
-                "reader-hub: position received for {} at revision {}, not asked: another version is open",
-                c.id, c.position_rev,
-            );
-            return;
+        let held = self.held(&reply);
+        if let Some(p) = self.proposal(&[], &reply, &held, id, true) {
+            self.ask(p);
         }
+    }
+
+    fn ask(&self, p: Proposal) {
+        let c = &p.candidate;
         let local = self
             .state
             .docs
             .get(&c.id)
             .and_then(|d| d.local.position.as_ref());
-        let offset = self.positions.offset_of(&c.id, &c.position);
         eprintln!(
-            "reader-hub: position received for {}: local {local:?}, received {:?} at revision {}{}",
-            c.id,
-            c.position,
-            c.position_rev,
-            if offset.is_none() { ", unreadable" } else { "" },
+            "reader-hub: position received for {}: local {local:?}, received {:?} at revision {}",
+            c.id, c.position, c.position_rev,
         );
-        if let Some(offset) = offset {
-            (self.notify)(Notice::Proposed(Proposal {
-                candidate: c,
-                offset,
-            }));
+        (self.notify)(Notice::Proposed(p));
+    }
+
+    /// What to ask about `id`, if another device moved it. `log`: say why it can't be asked.
+    fn proposal(
+        &mut self,
+        sent: &[String],
+        reply: &Reply,
+        held: &BTreeMap<String, String>,
+        id: &str,
+        log: bool,
+    ) -> Option<Proposal> {
+        let c = candidate(&self.state, sent, reply, held, Some(id))?;
+        let not_asked = |why: &str| {
+            if log {
+                eprintln!(
+                    "reader-hub: position received for {} at revision {}, not asked: {why}",
+                    c.id, c.position_rev,
+                );
+            }
+        };
+        // Its page would be another one in the version of the library: the position stays
+        // pending.
+        if self
+            .versions
+            .get(&c.id)
+            .is_some_and(|v| *v != c.position.file)
+        {
+            not_asked("another version is here");
+            return None;
         }
+        let Some(offset) = self.positions.offset_of(&c.id, &c.position) else {
+            not_asked("unreadable");
+            return None;
+        };
+        Some(Proposal {
+            candidate: c,
+            offset,
+        })
+    }
+
+    fn synced_recently(&self) -> bool {
+        self.state.last_sync.as_ref().is_some_and(|last| {
+            last.result == SyncResult::Ok
+                // An age in the future is a clock set back: not recent.
+                && chrono::DateTime::parse_from_rfc3339(&last.at).is_ok_and(|at| {
+                    (chrono::Local::now().fixed_offset() - at)
+                        .to_std()
+                        .is_ok_and(|age| age <= self.timing.fresh)
+                })
+        })
     }
 
     /// Downloads `todo`, showing the progress at start, at the end, and at most every
@@ -1179,7 +1320,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     }
 
     fn open(&self) -> Option<String> {
-        self.open.lock().unwrap().clone()
+        self.open.lock().unwrap().book.clone()
+    }
+
+    fn opened(&self) -> Vec<String> {
+        self.open.lock().unwrap().opened.clone()
     }
 
     /// Records the outcome (read by tools/e2e) and shows it, the ticker stopped.
@@ -1187,7 +1332,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         // Joins the ticker before the final status.
         self.ticker = None;
         self.state.last_sync = Some(SyncOutcome {
-            at: chrono::Local::now().to_rfc3339(),
+            // A position written during the downloads is not in the reply.
+            at: self
+                .replied
+                .take()
+                .unwrap_or_else(chrono::Local::now)
+                .to_rfc3339(),
             result,
         });
         self.save();
@@ -1231,11 +1381,6 @@ fn whole_version(dir: &Path, id: &str, start: &str) -> String {
     }
 }
 
-/// The documents that any of `readings` of `Open` saw on screen.
-fn open_ids(readings: [&Option<String>; 3]) -> Vec<&str> {
-    readings.into_iter().flatten().map(String::as_str).collect()
-}
-
 enum WaitEnd {
     NetUp,
     /// Out of time (the wait's or the sleep sync's), or Wi-Fi switched off for an automatic pass.
@@ -1250,7 +1395,9 @@ struct Ask {
     may_ask_wifi: bool,
     /// The latest `Command::Sleep` to answer.
     sleep: Option<u32>,
-    /// Only sleep syncs asked: no download, no update check.
+    /// A book was opened: its position is asked about even by an automatic pass.
+    opened: bool,
+    /// Only sleep syncs and book openings asked: no download, no update check.
     light: bool,
     /// The sleep sync's time ran out while it was queued: without network, no Wi-Fi.
     expired: bool,
@@ -1262,6 +1409,7 @@ impl Ask {
             manual,
             may_ask_wifi,
             sleep: None,
+            opened: false,
             light: false,
             expired: false,
         }
@@ -1274,6 +1422,7 @@ fn merge(a: Option<Ask>, b: Option<Ask>) -> Option<Ask> {
             manual: a.manual || b.manual,
             may_ask_wifi: a.may_ask_wifi || b.may_ask_wifi,
             sleep: a.sleep.max(b.sleep),
+            opened: a.opened || b.opened,
             light: a.light && b.light,
             expired: a.expired,
         }),
@@ -2641,7 +2790,7 @@ mod tests {
         let r = rig("opened", ClientState::default(), WIFI_WAIT, hub);
         r.send(AUTO);
         entered.recv().unwrap();
-        *r.open.lock().unwrap() = Some("d2".into());
+        let _ = r.open.lock().unwrap().open("d2".into());
         release.send(()).unwrap();
         drop(release);
         let (notices, state, _, dir) = r.finish();
@@ -2689,11 +2838,11 @@ mod tests {
     }
 
     fn open_d(r: &Rig) {
-        *r.open.lock().unwrap() = Some("d".into());
+        r.open.lock().unwrap().book = Some("d".into());
     }
 
     fn close(r: &Rig) {
-        r.open.lock().unwrap().take();
+        r.open.lock().unwrap().book.take();
     }
 
     fn page(offset: usize) -> Command {
@@ -2956,8 +3105,8 @@ mod tests {
         );
         r.send(AUTO);
         requested.recv().unwrap();
-        // Opened once the batch is sent: only the reading made as the reply arrives sees it.
-        open_d(&r);
+        // Opened once the batch is sent, after the pass noted the open book.
+        let _ = r.open.lock().unwrap().open("d".into());
         release_request.send(()).unwrap();
         fetching.recv().unwrap();
         close(&r);
@@ -3745,7 +3894,7 @@ mod tests {
         );
         r.send(AUTO);
         fetching.recv().unwrap();
-        open_d(&r);
+        let _ = r.open.lock().unwrap().open("d".into());
         release.send(()).unwrap();
         drop(release);
         let (notices, state, ..) = r.finish();
@@ -3773,11 +3922,385 @@ mod tests {
         );
         r.send(MANUAL);
         entered.recv().unwrap();
-        open_d(&r);
+        let _ = r.open.lock().unwrap().open("d".into());
         release.send(()).unwrap();
         drop(release);
         let (notices, ..) = r.finish();
         assert!(proposed(&notices), "{notices:?}");
+    }
+
+    const OPENED: Command = Command::Opened { may_ask_wifi: true };
+
+    /// What the UI does as a reader opens "d": the position the running pass holds for it.
+    fn reader_opens_d(r: &Rig) -> Option<Proposal> {
+        let received = r.open.lock().unwrap().open("d".into());
+        r.send(OPENED);
+        received
+    }
+
+    fn proposals(notices: &[Notice]) -> usize {
+        notices
+            .iter()
+            .filter(|n| matches!(n, Notice::Proposed(_)))
+            .count()
+    }
+
+    /// Whether `Proposed` came before the first download.
+    fn proposed_before_downloading(notices: &[Notice]) -> bool {
+        let first = |is: fn(&Notice) -> bool| notices.iter().position(is);
+        let proposal = first(|n| matches!(n, Notice::Proposed(_)));
+        let download =
+            first(|n| matches!(n, Notice::Status(StatusLine::Downloading { .. }))).unwrap();
+        proposal.is_some_and(|p| p < download)
+    }
+
+    /// The book is open when the request leaves, its `Opened` still queued behind the sync.
+    #[test]
+    fn book_opened_before_the_request_leaves_is_proposed_before_downloading() {
+        let r = rig_holding_d(
+            "opened-queued",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.5))],
+        );
+        let _ = r.open.lock().unwrap().open("d".into());
+        r.send(AUTO);
+        r.send(OPENED);
+        let (notices, ..) = r.finish();
+        assert_eq!(proposals(&notices), 1, "{notices:?}");
+        assert!(proposed_before_downloading(&notices), "{notices:?}");
+    }
+
+    #[test]
+    fn automatic_sync_after_an_opening_stays_silent() {
+        let state = ClientState {
+            last_sync: Some(SyncOutcome {
+                at: chrono::Local::now().to_rfc3339(),
+                result: SyncResult::Ok,
+            }),
+            ..reading()
+        };
+        let r = rig_holding_d(
+            "opened-then-auto",
+            state,
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.5))],
+        );
+        reader_opens_d(&r);
+        r.send(AUTO);
+        let (notices, ..) = r.finish();
+        assert_eq!(proposals(&notices), 0, "{notices:?}");
+    }
+
+    #[test]
+    fn opening_merged_with_an_automatic_sync_proposes() {
+        let (hub, entered, release) = gated();
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::Unreachable));
+        let r = rig_holding_d(
+            "opened-merged",
+            reading(),
+            hub,
+            &[moved_elsewhere(pos(0.5))],
+        );
+        r.send(AUTO);
+        entered.recv().unwrap();
+        reader_opens_d(&r);
+        r.send(AUTO);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 2);
+        assert!(proposed(&notices), "{notices:?}");
+    }
+
+    #[test]
+    fn positions_received_by_a_finished_pass_are_dropped() {
+        let r = rig_holding_d(
+            "dropped",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.5))],
+        );
+        r.send(AUTO);
+        wait_synced(&r, &mut Vec::new());
+        assert_eq!(r.open.lock().unwrap().open("d".into()), None);
+    }
+
+    #[test]
+    fn the_minute_runs_from_the_reply_not_from_the_downloads() {
+        let (fetch, fetching, release) = gate();
+        let hub = FakeHub {
+            fetch_gate: Some(fetch),
+            ..FakeHub::default()
+        };
+        let timing = Timing {
+            fresh: Duration::from_millis(300),
+            ..Timing::default()
+        };
+        let r = rig_timing("fresh-reply", reading(), hub, timing);
+        r.send(AUTO);
+        fetching.recv().unwrap();
+        thread::sleep(Duration::from_millis(500));
+        release.send(()).unwrap();
+        drop(release);
+        wait_synced(&r, &mut Vec::new());
+        reader_opens_d(&r);
+        let (_, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn book_opened_and_closed_during_downloads_stays_deferred() {
+        let (fetch, fetching, release) = gate();
+        let hub = FakeHub {
+            fetch_gate: Some(fetch),
+            ..FakeHub::default()
+        };
+        let r = rig_holding_d(
+            "opened-closed",
+            reading(),
+            hub,
+            &[moved_elsewhere(pos(0.5))],
+        );
+        r.send(AUTO);
+        fetching.recv().unwrap();
+        // As if nothing had been received for it.
+        r.open.lock().unwrap().received.clear();
+        let _ = r.open.lock().unwrap().open("d".into());
+        close(&r);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, ..) = r.finish();
+        assert!(plans(&notices)[0]
+            .apply_position
+            .iter()
+            .all(|(id, ..)| id != "d"));
+    }
+
+    #[test]
+    fn book_opened_during_an_automatic_request_is_proposed() {
+        let (hub, entered, release) = gated();
+        let r = rig_holding_d("opened-auto", reading(), hub, &[moved_elsewhere(pos(0.5))]);
+        r.send(AUTO);
+        entered.recv().unwrap();
+        assert_eq!(reader_opens_d(&r), None);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(proposals(&notices), 1, "{notices:?}");
+        assert!(proposed_before_downloading(&notices), "{notices:?}");
+        assert_eq!(hub.sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn book_opened_during_automatic_downloads_is_proposed_and_left_alone() {
+        let (fetch, fetching, release) = gate();
+        let hub = FakeHub {
+            fetch_gate: Some(fetch),
+            ..FakeHub::default()
+        };
+        let r = rig_holding_d(
+            "opened-download",
+            reading(),
+            hub,
+            &[moved_elsewhere(pos(0.5))],
+        );
+        r.send(AUTO);
+        fetching.recv().unwrap();
+        let received = reader_opens_d(&r).expect("the position received");
+        assert_eq!(received.offset, offset_of(&pos(0.5)));
+        // Closed before the pass ends: its answer may still be on its way.
+        close(&r);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, state, hub, _dir) = r.finish();
+        assert_eq!(proposals(&notices), 0, "{notices:?}");
+        assert!(plans(&notices)[0]
+            .apply_position
+            .iter()
+            .all(|(id, ..)| id != "d"));
+        assert_eq!(state.docs["d"].adopted.as_ref().unwrap().position_rev, 3);
+        assert_eq!(hub.sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn opening_after_a_recent_sync_asks_about_what_it_left_pending() {
+        let r = rig_holding_d(
+            "opened-recent",
+            reading(),
+            FakeHub::default(),
+            &[moved_elsewhere(pos(0.5))],
+        );
+        // Deferred and silent: the book was open when the request left.
+        open_d(&r);
+        r.send(AUTO);
+        let mut seen = Vec::new();
+        wait_synced(&r, &mut seen);
+        assert_eq!(proposals(&seen), 0, "{seen:?}");
+        close(&r);
+        reader_opens_d(&r);
+        let (notices, _, hub, _dir) = r.finish();
+        assert_eq!(proposals(&notices), 1, "{notices:?}");
+        assert_eq!(hub.sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn opening_asks_reader_hub_unless_a_sync_just_succeeded() {
+        let ago = |secs, result| SyncOutcome {
+            at: (chrono::Local::now() - chrono::Duration::seconds(secs)).to_rfc3339(),
+            result,
+        };
+        for (name, last_sync, requests) in [
+            ("never", None, 1),
+            ("old", Some(ago(61, SyncResult::Ok)), 1),
+            ("failed", Some(ago(1, SyncResult::Unreachable)), 1),
+            ("clock-set-back", Some(ago(-3600, SyncResult::Ok)), 1),
+            ("recent", Some(ago(50, SyncResult::Ok)), 0),
+        ] {
+            let state = ClientState {
+                last_sync,
+                ..reading()
+            };
+            let r = rig_holding_d(
+                name,
+                state,
+                FakeHub::default(),
+                &[moved_elsewhere(pos(0.5))],
+            );
+            reader_opens_d(&r);
+            let (notices, _, hub, _dir) = r.finish();
+            assert_eq!(hub.sent.lock().unwrap().len(), requests, "{name}");
+            assert_eq!(proposals(&notices), requests, "{name}: {notices:?}");
+            assert_eq!(fetched(&hub), 0, "{name}: downloaded");
+        }
+    }
+
+    #[test]
+    fn opening_during_a_wifi_wait_proposes() {
+        let hub = offline_hub();
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Ok(moved_elsewhere(pos(0.5))));
+        let r = rig_holding_d("opened-wait", reading(), hub, &[]);
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        reader_opens_d(&r);
+        r.send(NET_UP);
+        let (notices, ..) = r.finish();
+        assert_eq!(proposals(&notices), 1, "{notices:?}");
+    }
+
+    /// `NetUp` queued before the book closes: the request goes out again ahead of its page.
+    #[test]
+    fn book_closed_before_the_retry_after_a_wifi_wait_keeps_its_page() {
+        let (hub, entered, release) = gated();
+        hub.replies
+            .lock()
+            .unwrap()
+            .push_back(Err(HubError::NoNetwork));
+        let local = pos(0.1);
+        let turned = offset_of(&pos(0.3));
+        let reply = moved_elsewhere(pos(0.5));
+        let r = rig_holding_d("close-retry", read_at(local), hub, &[reply.clone(), reply]);
+        open_d(&r);
+        r.send(AUTO);
+        entered.recv().unwrap();
+        r.send(NET_UP);
+        close(&r);
+        r.send(page(turned));
+        r.send(AUTO);
+        release.send(()).unwrap();
+        drop(release);
+        let (notices, _, hub, _dir) = r.finish();
+
+        let plan = &plans(&notices)[0];
+        assert!(
+            plan.apply_position.iter().all(|(id, ..)| id != "d"),
+            "{plan:?}"
+        );
+        let sent = hub.sent.lock().unwrap();
+        let last = &sent.last().unwrap().updates;
+        assert_eq!(last.len(), 1, "{last:?}");
+        assert_eq!(last[0].base_rev, 3);
+        assert_eq!(offset_of(last[0].position.as_ref().unwrap()), turned);
+    }
+
+    #[test]
+    fn automatic_sync_after_an_opening_during_a_wifi_wait_stays_silent() {
+        let reply = moved_elsewhere(pos(0.5));
+        let r = rig_holding_d(
+            "opened-wait-then-auto",
+            reading(),
+            offline_hub(),
+            &[reply.clone(), reply],
+        );
+        r.send(AUTO);
+        wait_for(&r, StatusLine::Connecting(None));
+        reader_opens_d(&r);
+        r.send(NET_UP);
+        let mut seen = Vec::new();
+        wait_synced(&r, &mut seen);
+        assert_eq!(proposals(&seen), 1, "{seen:?}");
+        r.send(AUTO);
+        let (notices, ..) = r.finish();
+        assert_eq!(proposals(&notices), 0, "{notices:?}");
+    }
+
+    #[test]
+    fn the_open_book_is_asked_about_before_the_others_are_looked_at() {
+        let mut state = reading();
+        let other = state.docs["d"].clone();
+        state.docs.insert("c".into(), other);
+        let mut reply = moved_elsewhere(pos(0.5));
+        let mut moved = reply.documents[0].clone();
+        moved.id = "c".into();
+        reply.documents.insert(0, moved);
+
+        // How many positions of other books are already worked out when the question goes.
+        let screen = Arc::new(std::sync::OnceLock::<Open>::new());
+        let before = Arc::new(Mutex::new(None));
+        let (open, seen) = (screen.clone(), before.clone());
+        let hub = FakeHub::default();
+        hub.replies.lock().unwrap().push_back(Ok(reply));
+        let r = rig_hooked(
+            "open-first",
+            state,
+            hub,
+            FakeFirmware::default(),
+            Timing::default(),
+            move |n, _| {
+                if let Notice::Proposed(_) = n {
+                    let screen = open.get().unwrap().lock().unwrap();
+                    *seen.lock().unwrap() = Some(screen.received.len());
+                }
+            },
+        );
+        screen.set(r.open.clone()).unwrap();
+        for id in ["c", "d"] {
+            fs::copy(ARTICLE, r.dir.join(format!("{id}-v1.epub"))).unwrap();
+        }
+        reader_opens_d(&r);
+        r.finish();
+        assert_eq!(*before.lock().unwrap(), Some(0));
+    }
+
+    #[test]
+    fn opening_while_paused_or_closed_again_sends_nothing() {
+        let r = paused("opened-paused");
+        let before = sent(&r);
+        reader_opens_d(&r);
+        let (_, _, hub, _dir) = r.finish();
+        assert_eq!(hub.sent.lock().unwrap().len(), before);
+
+        let r = rig("opened-closed", reading(), WIFI_WAIT, FakeHub::default());
+        r.send(OPENED);
+        let (notices, _, hub, _dir) = r.finish();
+        assert!(notices.is_empty(), "{notices:?}");
+        assert!(hub.sent.lock().unwrap().is_empty());
     }
 
     #[test]
@@ -3962,7 +4485,7 @@ mod tests {
             WIFI_WAIT,
             FakeHub::default(),
         );
-        *r.open.lock().unwrap() = Some("d2".into());
+        r.open.lock().unwrap().book = Some("d2".into());
         r.send(AUTO);
         let (_, _, _, dir) = r.finish();
         assert!(dir.join("d1-v1.epub").exists());

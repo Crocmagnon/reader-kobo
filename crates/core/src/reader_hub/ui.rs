@@ -161,7 +161,7 @@ pub fn sync(context: &Context, manual: bool) {
 
 /// Whether the reader-hub library is selected and one of its books is open.
 pub fn book_open(context: &Context) -> bool {
-    active(context).is_some_and(|s| s.open.lock().unwrap().is_some())
+    active(context).is_some_and(|s| s.open.lock().unwrap().book.is_some())
 }
 
 /// A manual sync asked from the reader, which tells how it ended.
@@ -245,7 +245,7 @@ pub fn update_selected(context: &Context) {
 
 impl Session {
     fn waking(&mut self, library: &Library, may_ask_wifi: bool) {
-        if self.library_path != library.home || self.open.lock().unwrap().is_none() {
+        if self.library_path != library.home || self.open.lock().unwrap().book.is_none() {
             return;
         }
         let seq = self.light_sync(library, may_ask_wifi);
@@ -362,7 +362,7 @@ pub fn on_app_event(
         Event::Select(EntryId::ReaderHubInstall) => install(context),
         Event::ReaderHub(Notice::Proposed(proposal)) => {
             if let Some(s) = context.reader_hub.as_mut() {
-                if s.open.lock().unwrap().as_ref() == Some(&proposal.candidate.id) {
+                if s.open.lock().unwrap().book.as_ref() == Some(&proposal.candidate.id) {
                     s.pending = Some(proposal.clone());
                 }
             }
@@ -417,7 +417,7 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
         Some((&proposal.candidate.id, proposal.candidate.position_rev)),
         s.shown.as_ref().map(|p| p.candidate.position_rev),
         s.answered.as_ref().map(|(id, rev)| (id.as_str(), *rev)),
-        s.open.lock().unwrap().as_deref(),
+        s.open.lock().unwrap().book.as_deref(),
         current_page,
         || {
             let start = Instant::now();
@@ -580,29 +580,36 @@ fn snapshot(s: &Session, library: &Library) {
 }
 
 /// A reader is opening the document at `path` (relative to the library): the sync leaves it
-/// alone from now on. Returns what `not_opened` needs if it fails.
+/// alone from now on, and asks for its position without holding the opening. Returns what
+/// `not_opened` needs if it fails.
 pub fn opened(context: &mut Context, path: &Path) -> Option<String> {
     let id = active(context).and_then(|_| plato::document_id(&context.library, path));
-    let mut open = context.reader_hub.as_ref()?.open.lock().unwrap();
-    let before = open.clone();
-    if id.is_some() {
-        open.clone_from(&id);
-    }
+    let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
+    let s = context.reader_hub.as_mut()?;
+    let before = s.open.lock().unwrap().book.clone();
     // At startup the book is declared twice.
+    if let Some(id) = id.clone().filter(|id| before.as_ref() != Some(id)) {
+        let received = s.open.lock().unwrap().open(id);
+        if received.is_some() {
+            s.pending = received;
+        }
+        snapshot(s, &context.library);
+        s.tx.send(Command::Opened { may_ask_wifi }).ok();
+    }
     before.filter(|b| Some(b) != id.as_ref())
 }
 
 /// The opening failed: `before`, what `opened` returned, is open again.
 pub fn not_opened(context: &Context, before: Option<String>) {
     if let Some(s) = &context.reader_hub {
-        *s.open.lock().unwrap() = before;
+        s.open.lock().unwrap().book = before;
     }
 }
 
 /// A reader closed, after saving its reading state to the library.
 pub fn reader_closed(context: &mut Context) {
     if let Some(s) = context.reader_hub.as_mut() {
-        s.open.lock().unwrap().take();
+        s.open.lock().unwrap().book.take();
         s.reader_sync = false;
         s.pending = None;
         s.shown = None;
@@ -721,7 +728,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
             // Timed to know whether it holds up the reading.
             let applied = || eprintln!("reader-hub: applied in {} ms", start.elapsed().as_millis());
             s.manifest = Some(manifest.clone());
-            let open = s.open.lock().unwrap().clone();
+            let open = s.open.lock().unwrap().book.clone();
             let open = open.as_deref();
             if active {
                 plato::apply(&mut context.library, plan, manifest, open);
@@ -889,7 +896,7 @@ mod tests {
         let library = Library::new(&*dir).unwrap();
         let (tx, rx) = mpsc::channel();
         let mut s = synced_session(tx, &library);
-        *s.open.lock().unwrap() = Some("doc".to_string());
+        s.open.lock().unwrap().book = Some("doc".to_string());
         for (seq, may_ask_wifi) in [(1, true), (2, false)] {
             assert_eq!(s.light_sync(&library, may_ask_wifi), seq);
             assert_eq!(
@@ -1023,7 +1030,7 @@ mod tests {
         let mut s = synced_session(tx, &library);
         s.waking(&library, true);
         assert!(rx.try_recv().is_err(), "no book open");
-        *s.open.lock().unwrap() = Some("doc".to_string());
+        s.open.lock().unwrap().book = Some("doc".to_string());
         s.light_sync(&library, true);
         assert_eq!(
             rx.try_iter().last(),
@@ -1044,6 +1051,60 @@ mod tests {
         s.library_path = PathBuf::new();
         s.waking(&library, true);
         assert!(rx.try_recv().is_err(), "another library selected");
+    }
+
+    #[test]
+    fn opening_a_book_asks_the_worker_once() {
+        let dir = crate::reader_hub::test_support::TempDir::new("open-sync");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        let (tx, rx) = mpsc::channel();
+        context.reader_hub = Some(synced_session(tx, &context.library));
+        let info = plato::info_from_manifest_document(
+            &crate::reader_hub::test_support::manifest().documents[0],
+        );
+        let path = info.file.path.clone();
+        fs::write(dir.join(&path), "book").unwrap();
+        context.library.add_document(info);
+        // At startup the book is declared twice.
+        assert_eq!(opened(&mut context, &path), None);
+        assert_eq!(opened(&mut context, &path), None);
+        let sent: Vec<_> = rx.try_iter().collect();
+        assert!(
+            matches!(sent[..], [Command::Snapshot { .. }, Command::Opened { .. }]),
+            "{sent:?}"
+        );
+        assert!(book_open(&context));
+        opened(&mut context, Path::new("test.epub"));
+        assert!(rx.try_recv().is_err(), "not a book of reader-hub");
+    }
+
+    #[test]
+    fn a_book_opened_on_a_position_of_the_running_sync_has_it_to_show() {
+        let dir = crate::reader_hub::test_support::TempDir::new("open-received");
+        let mut context = crate::view::intermission::tests::context(&dir);
+        context.reader_hub = Some(synced_session(mpsc::channel().0, &context.library));
+        let info = plato::info_from_manifest_document(
+            &crate::reader_hub::test_support::manifest().documents[0],
+        );
+        let path = info.file.path.clone();
+        fs::write(dir.join(&path), "book").unwrap();
+        context.library.add_document(info);
+        let proposal = Proposal {
+            candidate: crate::reader_hub::domain::types::Candidate {
+                id: plato::document_id(&context.library, &path).unwrap(),
+                position: serde_json::from_str(
+                    r#"{"format":1,"file":"v1","spine":0,"fraction":0.5,"approximate":false}"#,
+                )
+                .unwrap(),
+                position_rev: 4,
+                write_id: "other".into(),
+            },
+            offset: 900,
+        };
+        let s = context.reader_hub.as_ref().unwrap();
+        s.open.lock().unwrap().receive(proposal.clone());
+        opened(&mut context, &path);
+        assert_eq!(context.reader_hub.unwrap().pending, Some(proposal));
     }
 
     #[test]
