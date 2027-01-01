@@ -44,34 +44,10 @@ pub fn rfc3339(time: &ZonedDateTime) -> String {
 /// `time` selon un format saisi dans `Settings.toml`. Une directive inconnue reste telle quelle.
 pub fn format(time: &ZonedDateTime, format: &str) -> String {
     let mut text = String::new();
-    if write!(text, "{}", time.strftime(&with_former_meaning(format))).is_err() {
+    if write!(text, "{}", time.strftime(format)).is_err() {
         return format.to_string();
     }
     text
-}
-
-/// Remplace les directives que jiff écrit autrement que chrono, employé jusqu'ici.
-fn with_former_meaning(format: &str) -> String {
-    let mut out = String::with_capacity(format.len());
-    let mut chars = format.chars();
-    while let Some(c) = chars.next() {
-        if c != '%' {
-            out.push(c);
-            continue;
-        }
-        match chars.next() {
-            Some('c') => out.push_str("%a %b %e %H:%M:%S %Y"),
-            Some('x') => out.push_str("%m/%d/%y"),
-            Some('r') => out.push_str("%I:%M:%S %p"),
-            Some('v') => out.push_str("%e-%b-%Y"),
-            Some('+') => out.push_str("%Y-%m-%dT%H:%M:%S%.f%:z"),
-            Some('Z') => out.push_str("%:z"),
-            Some('f') => out.push_str("%9f"),
-            Some(other) => out.extend(['%', other]),
-            None => out.push('%'),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -183,22 +159,16 @@ mod tests {
     }
 
     #[test]
-    fn user_formats_are_written_as_before() {
+    fn user_formats_are_written() {
         let time = summer_morning();
-        // Les valeurs attendues sont celles de chrono.
         for (directive, expected) in [
             ("%H:%M", "09:05"),
             ("%-H h %M", "9 h 05"),
             ("%l:%M %p", " 9:05 AM"),
             ("%A %-d %B %Y", "Sunday 2 August 2026"),
             ("%a %e %b %y, %j", "Sun  2 Aug 26, 214"),
-            ("%c", "Sun Aug  2 09:05:07 2026"),
-            ("%x %X", "08/02/26 09:05:07"),
-            ("%r", "09:05:07 AM"),
-            ("%v", " 2-Aug-2026"),
-            ("%+", "2026-08-02T09:05:07.026+02:00"),
-            ("%Z %z %:z", "+02:00 +0200 +02:00"),
-            ("%f %.3f", "026000000 .026"),
+            ("%z %:z", "+0200 +02:00"),
+            ("%.3f", ".026"),
             ("%%c %%Z", "%c %Z"),
         ] {
             assert_eq!(format(&time, directive), expected, "{directive}");

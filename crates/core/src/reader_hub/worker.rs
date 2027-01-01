@@ -5057,11 +5057,13 @@ mod tests {
             "2026-11-29T10:00:00.123456789+01:00",
         ] {
             let since = SystemTime::UNIX_EPOCH + Duration::from_secs(1_795_942_800);
-            let expected = SystemTime::now().duration_since(since).ok();
-            assert_eq!(
-                age(at).map(|a| a.as_secs() / 60),
-                expected.map(|a| a.as_secs() / 60),
-                "{at}"
+            let before = SystemTime::now().duration_since(since).unwrap();
+            let read = age(at).unwrap();
+            let after = SystemTime::now().duration_since(since).unwrap();
+            // Une seconde de marge pour les décimales de `at`.
+            assert!(
+                before <= read + Duration::from_secs(1) && read <= after,
+                "{at}: {read:?}"
             );
         }
         for at in ["9000-01-01T00:00:00+00:00", "", "2026-11-29"] {
