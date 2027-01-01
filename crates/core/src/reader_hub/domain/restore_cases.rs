@@ -518,6 +518,143 @@ fn a_reading_made_elsewhere_survives_an_unread_refused_unnoticed() {
     }
 }
 
+/// Sent with an unread whose refusal went unnoticed, and refused with it. The revisions there
+/// may show the restore or not; a reading further on elsewhere still wins.
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn a_page_sent_with_an_unread_refused_unnoticed_arrives() {
+    let cases = [
+        ("unread", 0.0, 3, 0.2),
+        ("unread", 0.0, 6, 0.2),
+        ("reading", 0.6, 4, 0.6),
+        ("reading", 0.6, 7, 0.6),
+    ];
+    for (status, there, rev, kept) in cases {
+        let (mut s, mut server) = restored(LocalStatus::Finished);
+        mark_unread(&mut s);
+        read_to(&mut s, LocalStatus::Reading, 0.2);
+        let batch = send(&mut s);
+        server.sync(&batch);
+        server.state = server_state(2, status, there, rev, "other");
+        settle(&mut s, &mut server);
+        assert_eq!(
+            (server.state.cycle, server.state.position.fraction),
+            (2, kept),
+            "{status} at revision {rev}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn a_page_queued_under_a_token_left_without_its_unread_arrives() {
+    let mut s = client(server_state(1, "reading", 0.5, 2, "other"));
+    let mut server = Server::at(1, "reading", 0.5, 2, "other");
+    s.docs.get_mut("d").unwrap().pending_cycle_token = Some("never taken".into());
+    read_to(&mut s, LocalStatus::Reading, 0.8);
+    settle(&mut s, &mut server);
+    assert_eq!(server.state.position.fraction, 0.8);
+    reading_goes_on(&mut s, &mut server);
+}
+
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn a_page_read_after_an_unread_made_before_anything_was_adopted_arrives() {
+    let mut s = ClientState::default();
+    let mut server = Server::at(1, "reading", 0.5, 2, "other");
+    let reply = server.sync(&[]);
+    adopt(&mut s, &[], reply, &held(), &["d"]);
+    read_to(&mut s, LocalStatus::Reading, 0.2);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.8);
+    settle(&mut s, &mut server);
+    assert_eq!(server.state.position.fraction, 0.8);
+}
+
+/// The restored server can have counted its revisions back up to the page's base, for another
+/// write.
+#[test]
+fn a_page_sent_again_does_not_claim_to_follow_the_revision_it_was_read_at() {
+    let (mut s, mut server) = restored(LocalStatus::Finished);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.2);
+    let batch = send(&mut s);
+    assert_eq!(batch[1].base_rev, 5);
+    server.sync(&batch);
+    server.state = server_state(2, "reading", 0.6, 5, "other");
+    exchange(&mut s, &mut server);
+    let bases: Vec<_> = s.queue.iter().map(|u| u.base_rev).collect();
+    assert_eq!(bases, [0]);
+    settle(&mut s, &mut server);
+    assert_eq!(server.state.position.fraction, 0.6);
+}
+
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn a_read_made_after_an_unread_refused_unnoticed_is_sent_again_once() {
+    let (mut s, mut server) = restored(LocalStatus::Finished);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Finished, 0.9);
+    let batch = send(&mut s);
+    server.sync(&batch);
+    server.state = server_state(2, "unread", 0.0, 6, "other");
+    exchange(&mut s, &mut server);
+    let mut reads_left = 0;
+    for _ in 0..20 {
+        let batch = send(&mut s);
+        reads_left += batch.iter().filter(|u| u.kind == Kind::MarkRead).count();
+        receive(&mut s, &mut server, &batch, &[]);
+    }
+    assert_eq!(reads_left, 1);
+    assert!(s.queue.is_empty(), "{:?}", s.queue);
+    assert_eq!(
+        (server.state.cycle, server.state.status.as_str()),
+        (2, "read")
+    );
+    assert_eq!(server.state.position.fraction, 0.9);
+}
+
+/// The second unread cites the first's token: the server takes it into its cycle, and the page
+/// it followed is not one to send any more.
+#[test]
+fn a_page_followed_by_another_unread_is_not_sent_again() {
+    let (mut s, mut server) = restored(LocalStatus::Finished);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.7);
+    let batch = send(&mut s);
+    server.sync(&batch);
+    server.state = server_state(2, "unread", 0.0, 6, "other");
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.3);
+    exchange(&mut s, &mut server);
+    assert!(s.queue.is_empty(), "{:?}", s.queue);
+    assert_eq!(
+        (server.state.cycle, server.state.position.fraction),
+        (2, 0.3)
+    );
+}
+
+/// A token answered by an earlier sync, which the server has since lost, or a document the reply
+/// does not list.
+#[test]
+fn a_page_of_a_known_token_or_of_an_unlisted_document_is_not_sent_again() {
+    for known in [true, false] {
+        let mut s = reading();
+        s.docs.get_mut("d").unwrap().pending_cycle_token = Some("t".into());
+        read_to(&mut s, LocalStatus::Reading, 0.8);
+        if known {
+            s.tokens.insert("t".into(), 1);
+        }
+        let batch = send(&mut s);
+        let mut reply = Server::at(1, "reading", 0.1, 3, "w0").sync(&batch);
+        if !known {
+            reply.documents.clear();
+        }
+        adopt(&mut s, &sent_ids(&batch), reply, &held(), &["d"]);
+        assert!(s.queue.is_empty(), "known {known}: {:?}", s.queue);
+    }
+}
+
 /// Another device opened a newer cycle: our unread joins it.
 #[test]
 fn an_unread_absorbed_by_a_newer_cycle_is_not_sent_again() {
