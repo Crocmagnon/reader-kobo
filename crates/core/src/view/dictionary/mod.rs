@@ -13,7 +13,7 @@ use crate::font::Fonts;
 use crate::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use crate::geom::{halves, CycleDir, Dir, Point, Rectangle};
 use crate::gesture::GestureEvent;
-use crate::helpers::trim_non_alphanumeric;
+use crate::helpers::{primary_language, trim_non_alphanumeric};
 use crate::input::{ButtonCode, ButtonStatus, DeviceEvent};
 use crate::unit::scale_by_dpi;
 use crate::view::common::{locate, locate_by_id};
@@ -66,22 +66,6 @@ pub struct Dictionary {
     is_stand_alone: bool,
     search: Option<Search>,
     has_content: bool,
-}
-
-// A book's language comes from its metadata as written by its publisher: `fr-FR`, `en-us`, but
-// also ISO 639-2 codes (`fra`, `eng`) or names (`French`). Dictionaries are tied to languages
-// with IETF tags (`fr`, `en-US`).
-fn primary_language(tag: &str) -> String {
-    let primary = tag
-        .split(['-', '_'])
-        .next()
-        .unwrap_or_default()
-        .to_lowercase();
-    match primary.as_str() {
-        "fra" | "fre" | "french" | "français" | "francais" => "fr".to_string(),
-        "eng" | "english" | "anglais" => "en".to_string(),
-        _ => primary,
-    }
 }
 
 fn language_matches(language: &str, languages: &[String]) -> bool {

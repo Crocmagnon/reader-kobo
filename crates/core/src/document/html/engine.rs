@@ -1,5 +1,5 @@
 use super::dom::{ElementData, NodeData, NodeRef, TextData, WRAPPER_TAG_NAME};
-use super::layout::{collapse_margins, hyph_bounds, hyph_lang, DEFAULT_HYPH_LANG};
+use super::layout::{collapse_margins, hyph_bounds, hyph_lang};
 use super::layout::{BackgroundCommand, FloatElement, FloatMaterial};
 use super::layout::{ChildArtifact, GlueMaterial, LoopContext, PenaltyMaterial, SiblingStyle};
 use super::layout::{Decorations, Decorator};
@@ -2835,12 +2835,7 @@ impl Engine {
         let mut glue_drifts = Vec::new();
 
         if bps.is_empty() && style.text_align != TextAlign::Center {
-            if let Some(lang) = hyph_lang(
-                style
-                    .language
-                    .as_ref()
-                    .map_or(DEFAULT_HYPH_LANG, String::as_str),
-            ) {
+            if let Some(lang) = style.language.as_deref().and_then(hyph_lang) {
                 items = self.hyphenate_paragraph(style, lang, items, &mut hyph_indices);
                 bps = total_fit(&items, &line_lengths, self.stretch_tolerance, 0);
             }
@@ -4091,6 +4086,36 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn lines_of_a_narrow_paragraph(lang: Option<&str>) -> Vec<String> {
+        let css = lang.map_or_else(String::new, |lang| format!("p {{ lang: {lang} }}"));
+        let (_, pages) = layout(
+            "<html><body><p>anticonstitutionnellement extraordinairement \
+             développement gouvernementalement anticonstitutionnellement \
+             extraordinairement développement gouvernementalement</p></body></html>",
+            &css,
+            800,
+            0,
+        );
+        texts(&pages).iter().map(|t| t.text.clone()).collect()
+    }
+
+    #[test]
+    fn a_book_is_hyphenated_however_its_language_is_written() {
+        let french = lines_of_a_narrow_paragraph(Some("fr"));
+        assert!(french.len() > 8, "no word was cut: {french:?}");
+        for tag in ["fra", "fre", "French", "fr_FR", "fra-FR"] {
+            assert_eq!(lines_of_a_narrow_paragraph(Some(tag)), french, "{tag}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_or_missing_language_is_not_hyphenated() {
+        for lang in [None, Some("zz")] {
+            let words = lines_of_a_narrow_paragraph(lang);
+            assert_eq!(words.len(), 8, "{lang:?}: {words:?}");
+        }
     }
 
     #[test]
