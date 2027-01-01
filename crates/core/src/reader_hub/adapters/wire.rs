@@ -182,6 +182,7 @@ fn describe(e: ureq::Error) -> String {
     let e = format!("{e:?}");
     let quotes_address = [
         "BadUri",
+        "BadLocationHeader",
         "NotValidForName",
         "RequireHttpsOnly",
         "ConnectProxyFailed",
@@ -890,6 +891,11 @@ mod tests {
             .fetch(EPUB_SHA, 10, &dir.join("f"))
             .unwrap_err();
         assert!(!err.contains("private") && !err.contains("secret"), "{err}");
+        let (url, _req) = serve(redirect("302 Found", "https://private example/x"));
+        let err = HttpHub::new(&url, "t")
+            .fetch(EPUB_SHA, 10, &dir.join("f"))
+            .unwrap_err();
+        assert!(!err.contains("private"), "{err}");
         let wrong_name =
             rustls::Error::InvalidCertificate(rustls::CertificateError::NotValidForNameContext {
                 expected: rustls::pki_types::ServerName::try_from("private.example").unwrap(),
