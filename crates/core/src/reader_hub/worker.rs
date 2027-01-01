@@ -4686,6 +4686,37 @@ mod tests {
         }
     }
 
+    /// Nothing was read in it: reader-hub, restored to an earlier cycle, is not sent its start.
+    #[test]
+    fn a_book_left_at_its_start_takes_the_position_of_an_earlier_cycle() {
+        let (r, mut p) = Plato::rig("at-start-restored", FakeHub::default());
+        let mut unread = listed(&p.v1, 4, "w1", position_in(&p.v1, 0));
+        (
+            unread.documents[0].state.status,
+            unread.documents[0].state.cycle,
+        ) = ("unread".into(), 2);
+        p.sync(&r, unread.clone(), false);
+        p.set_reader(ReaderInfo {
+            at_start: true,
+            ..ReaderInfo::default()
+        });
+        let sent = p.sync(&r, unread, false);
+        assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+
+        let mut restored = listed(&p.v1, 3, "w0", position_in(&p.v1, offset_of(&pos(0.5))));
+        restored.documents[0].state.status = "reading".into();
+        restored.documents[0].state.cycle = 1;
+        for _ in 0..2 {
+            let sent = p.sync(&r, restored.clone(), false);
+            assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+            p.lib.flush();
+        }
+        let reader = p.reader().unwrap();
+        assert_eq!(reader.current_page, offset_of(&pos(0.5)));
+        let info = p.lib.db.values().next().unwrap();
+        assert_eq!(info.simple_status(), SimpleStatus::Reading);
+    }
+
     /// reader-hub says unread: nothing comes back, and the book is still not told unread.
     #[test]
     fn an_unreadable_state_of_a_book_unread_elsewhere_stays_untold() {

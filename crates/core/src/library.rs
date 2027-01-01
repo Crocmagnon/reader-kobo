@@ -828,6 +828,7 @@ impl Library {
                         reader_info.unread = false;
                         reader_info.opened = clock::local_now();
                     }
+                    reader_info.at_start = false;
                     reader_info.finished = status == SimpleStatus::Finished;
                     self.modified_reading_states.insert(fp);
                 }

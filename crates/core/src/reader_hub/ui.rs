@@ -890,9 +890,10 @@ const TITLE_CHARS: usize = 17;
 mod tests {
     use super::*;
     use crate::color::WHITE;
+    use crate::font::Fonts;
     use crate::library::METADATA_FILENAME;
-    use crate::metadata::ReaderInfo;
-    use crate::reader_hub::domain::types::{LocalStatus, NativePlan};
+    use crate::metadata::{ReaderInfo, SimpleStatus};
+    use crate::reader_hub::domain::types::{Candidate, LocalStatus, NativePlan, Position};
     use crate::view::filler::Filler;
     use crate::wifi::WifiMode;
     use std::sync::mpsc;
@@ -1102,6 +1103,56 @@ mod tests {
         let taken = Taken::load(&dir).unwrap();
         assert_eq!(taken.plan, 3);
         assert_eq!(taken.skipped.into_iter().collect::<Vec<_>>(), ["open"]);
+    }
+
+    #[test]
+    fn rester_ici_on_the_first_page_of_an_unread_book_keeps_it_in_progress() {
+        let dir = crate::reader_hub::test_support::TempDir::new("stay-at-start");
+        fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/reader_hub/article.epub"
+            ),
+            dir.join("a.epub"),
+        )
+        .unwrap();
+        let mut context = crate::view::intermission::tests::context(&dir);
+        context.library.import(&Default::default());
+        // The book's own fonts are found from Plato's directory.
+        std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
+        context.fonts = Fonts::load().unwrap();
+        let (tx, _rx) = mpsc::channel();
+        let mut s = synced_session(tx, &context.library);
+        s.shown = Some(Proposal {
+            candidate: Candidate {
+                id: "d".into(),
+                position: Position {
+                    format: 1,
+                    file: "v".into(),
+                    spine: 0,
+                    fraction: 0.5,
+                    approximate: true,
+                },
+                position_rev: 2,
+                write_id: "w".into(),
+            },
+            offset: 1000,
+        });
+        context.reader_hub = Some(s);
+        let (hub, _events) = mpsc::channel();
+        let info = context.library.list(&*dir, None, false).0.remove(0);
+        let mut reader = Reader::new(context.fb.rect(), info, &hub, &mut context).unwrap();
+
+        reader.handle_event(
+            &Event::Select(EntryId::ReaderHubPosition(Choice::Stay)),
+            &hub,
+            &mut Default::default(),
+            &mut RenderQueue::new(),
+            &mut context,
+        );
+
+        let info = context.library.book(Path::new("a.epub")).unwrap();
+        assert_eq!(info.simple_status(), SimpleStatus::Reading);
     }
 
     #[test]

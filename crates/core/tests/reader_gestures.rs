@@ -7,7 +7,7 @@ use plato_core::document::BYTES_PER_PAGE;
 use plato_core::font::Fonts;
 use plato_core::framebuffer::{Pixmap, UpdateMode};
 use plato_core::frontlight::LightLevels;
-use plato_core::geom::{Dir, Point, Rectangle};
+use plato_core::geom::{CycleDir, Dir, Point, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{DeviceEvent, FingerStatus};
 use plato_core::library::Library;
@@ -43,7 +43,7 @@ struct Book {
     events: mpsc::Receiver<Event>,
 }
 
-fn write_epub(path: &std::path::Path) {
+fn write_epub(path: &std::path::Path, head: &str, filler: usize) {
     let mut archive = zip::ZipWriter::new(fs::File::create(path).unwrap());
     let mut add = |name: &str, text: &str| {
         archive
@@ -59,11 +59,11 @@ fn write_epub(path: &std::path::Path) {
         "book.opf",
         r#"<package><manifest><item id="c" href="c.xhtml"/></manifest><spine><itemref idref="c"/></spine></package>"#,
     );
-    let mut body = String::new();
+    let mut body = head.to_string();
     for line in WORDS.chunks(4) {
         body.push_str(&format!("<p>{}</p>", line.join(" ")));
     }
-    for i in 0..600 {
+    for i in 0..filler {
         body.push_str(&format!(
             "<p>Filler paragraph {i} keeps the book long enough to jump around in it.</p>"
         ));
@@ -74,11 +74,21 @@ fn write_epub(path: &std::path::Path) {
 
 impl Book {
     fn open(name: &str) -> Book {
+        Book::open_sized(name, 600)
+    }
+
+    /// With `filler` paragraphs after the first four.
+    fn open_sized(name: &str, filler: usize) -> Book {
+        Book::open_headed(name, "", filler)
+    }
+
+    /// With `head` before the text.
+    fn open_headed(name: &str, head: &str, filler: usize) -> Book {
         std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
         let dir =
             std::env::temp_dir().join(format!("plato-gestures-{name}-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        write_epub(&dir.join("book.epub"));
+        write_epub(&dir.join("book.epub"), head, filler);
         let mut library = Library::new(&dir).unwrap();
         library.import(&Settings::default().import);
         let mut context = Context::new(
@@ -357,8 +367,78 @@ fn a_book_marked_new_reopens_at_the_start_with_its_highlights() {
     book.send(Event::SaveReading);
 
     let info = book.context.library.book(&path).unwrap();
-    assert_eq!(info.simple_status(), SimpleStatus::Reading);
+    assert_eq!(info.simple_status(), SimpleStatus::New);
     assert_eq!(info.reader.unwrap().annotations.len(), 1);
+}
+
+#[test]
+fn a_book_is_new_until_read_past_its_start() {
+    let mut book = Book::open("past-start");
+    let path = PathBuf::from("book.epub");
+    let saved = |book: &mut Book| {
+        book.send(Event::SaveReading);
+        book.context
+            .library
+            .book(&PathBuf::from("book.epub"))
+            .unwrap()
+    };
+    let start = book.page();
+
+    // Opened, then written on its first page: what was written and the opening stay.
+    let w = book.words();
+    book.hold(w[1].center());
+    book.send(Event::Device(DeviceEvent::Finger {
+        id: 1,
+        time: 0.0,
+        status: FingerStatus::Up,
+        position: w[1].center(),
+    }));
+    book.highlight();
+    let info = saved(&mut book);
+    assert_eq!(info.simple_status(), SimpleStatus::New);
+    assert_eq!(info.reader.as_ref().unwrap().annotations.len(), 1);
+    assert!(info.reading().is_some());
+    assert!(book.context.library.resume_book(&path).is_some());
+
+    book.send(Event::Page(CycleDir::Next));
+    assert_eq!(saved(&mut book).simple_status(), SimpleStatus::Reading);
+
+    book.send(Event::Page(CycleDir::Previous));
+    assert_eq!(book.page(), start);
+    assert_eq!(saved(&mut book).simple_status(), SimpleStatus::Reading);
+}
+
+#[test]
+fn text_counted_but_not_drawn_before_the_first_page_does_not_hide_the_start() {
+    for (name, head) in [
+        ("blank-head", "<p>&#160;</p>"),
+        ("hidden-head", r#"<p style="display:none">Hidden title</p>"#),
+    ] {
+        let mut book = Book::open_headed(name, head, 600);
+        let path = PathBuf::from("book.epub");
+        book.send(Event::SaveReading);
+        let info = book.context.library.book(&path).unwrap();
+        assert_eq!(info.simple_status(), SimpleStatus::New, "{name}");
+
+        book.send(Event::Page(CycleDir::Next));
+        book.send(Event::SaveReading);
+        let info = book.context.library.book(&path).unwrap();
+        assert_eq!(info.simple_status(), SimpleStatus::Reading, "{name}");
+    }
+}
+
+#[test]
+fn a_book_of_one_page_is_finished_by_turning_it() {
+    let mut book = Book::open_sized("one-page", 0);
+    book.send(Event::SaveReading);
+    let path = PathBuf::from("book.epub");
+    let info = book.context.library.book(&path).unwrap();
+    assert_eq!(info.simple_status(), SimpleStatus::New);
+
+    book.send(Event::Page(CycleDir::Next));
+    book.send(Event::SaveReading);
+    let info = book.context.library.book(&path).unwrap();
+    assert_eq!(info.simple_status(), SimpleStatus::Finished);
 }
 
 #[test]
