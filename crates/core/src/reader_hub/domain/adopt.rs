@@ -165,9 +165,11 @@ pub fn adopt_applying(
             }
         }
         // With its unread gone, a token is never answered, and the server refuses what cites it.
+        // Before anything is adopted it stays: without it, a later unread cites cycle 0, which the
+        // server takes for invalid.
         d.pending_cycle_token.take_if(|t| {
             let mut queue = state.queue.iter();
-            !queue.any(|u| u.new_cycle_token.as_ref() == Some(t))
+            d.adopted.is_some() && !queue.any(|u| u.new_cycle_token.as_ref() == Some(t))
         });
         let mut prev = d.adopted.clone();
         let never_read = d.local.status == LocalStatus::New;

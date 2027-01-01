@@ -563,7 +563,6 @@ fn a_page_followed_by_another_unread_is_not_sent_again() {
 /// The file missing for two syncs, nothing adopted: the second unread cites the first's token,
 /// which is all that spares it cycle 0.
 #[test]
-#[ignore = "reproducer, not fixed yet"]
 fn a_second_unread_before_adoption_keeps_what_is_read_after_it() {
     let mut s = ClientState::default();
     let mut server = Server::at(1, "reading", 0.1, 2, "other");
