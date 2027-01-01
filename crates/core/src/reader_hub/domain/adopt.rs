@@ -237,11 +237,16 @@ pub fn adopt_applying(
             && !never_read
             && !started
             && d.local.position.is_some();
-        let adopt_position = if !started && own {
+        // The same place in another file: Plato kept the old file's offset and has to go there.
+        let new_file = prev
+            .as_ref()
+            .is_some_and(|p| p.position.file != s.position.file);
+        let adopt_position = if !started && own && !new_file {
             true
         } else if position_queued || resend {
             false
         } else if !started
+            && !new_file
             && prev
                 .as_ref()
                 .is_some_and(|p| p.position_rev == s.position_rev)
@@ -258,7 +263,7 @@ pub fn adopt_applying(
                 next.position_rev = 0;
                 next.position_write_id.clear();
             }
-            d.awaits_reference |= started && prev.is_some();
+            d.awaits_reference |= (started || new_file) && prev.is_some();
             false
         } else {
             plan.apply_position.push((id.clone(), s.position.clone()));

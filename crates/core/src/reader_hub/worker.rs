@@ -4183,6 +4183,59 @@ mod tests {
         assert_eq!(p.reader().unwrap().current_page, turned);
     }
 
+    /// `ARTICLE` with a paragraph added before its text, as a new extraction may hold it.
+    fn longer_article(path: &Path) {
+        use std::io::{Read, Write};
+        let mut source = zip::ZipArchive::new(fs::File::open(ARTICLE).unwrap()).unwrap();
+        let mut copy = zip::ZipWriter::new(fs::File::create(path).unwrap());
+        for i in 0..source.len() {
+            let mut entry = source.by_index(i).unwrap();
+            let name = entry.name().to_string();
+            let mut text = String::new();
+            entry.read_to_string(&mut text).unwrap();
+            if name == "OEBPS/article.html" {
+                let added = format!("<body><p>{}</p>", "ajout ".repeat(300));
+                text = text.replacen("<body>", &added, 1);
+            }
+            copy.start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            copy.write_all(text.as_bytes()).unwrap();
+        }
+        copy.finish().unwrap();
+    }
+
+    /// The server's position, unchanged but now in the new version, is where Plato goes: the
+    /// old version's offset is another place there, not a page turned to.
+    #[test]
+    fn a_new_version_moves_plato_to_the_position_kept_by_the_server() {
+        fn half_way(s: &mut ClientState) {
+            let d = s.docs.get_mut("d").unwrap();
+            let at = position_in(&article_version(), offset_of(&pos(0.5)));
+            d.adopted.as_mut().unwrap().position = at.clone();
+            d.local.position = Some(at);
+        }
+        let own: fn(&mut ClientState) = half_way;
+        let other: fn(&mut ClientState) = |s| {
+            half_way(s);
+            s.docs.get_mut("d").unwrap().last_write_id.clear();
+        };
+        for (case, change) in [("own", own), ("other", other)] {
+            let (r, mut p) = Plato::rig_with(&format!("longer-{case}"), FakeHub::default(), change);
+            p.read(&pos(0.5));
+            let v2 = r.dir.join(file_name("d", "v2"));
+            longer_article(&v2);
+            let kept = position_in("v2", offset_of(&pos(0.5)));
+            let there = epub::to_native(&mut EpubDocument::new(&v2).unwrap(), &kept).unwrap();
+            let reply = listed("v2", 3, "w0", kept);
+
+            p.sync(&r, reply.clone(), false);
+            let sent = p.sync(&r, reply, false);
+
+            assert!(sent.updates.is_empty(), "{case}: {:?}", sent.updates);
+            assert_eq!(p.reader().unwrap().current_page, there, "{case}");
+        }
+    }
+
     #[test]
     fn pages_read_over_a_new_version_are_sent() {
         pages_read_over_a_new_version("new-version", false);
@@ -4211,7 +4264,8 @@ mod tests {
             3
         );
 
-        // A page turned, then acknowledged: reader-hub converted it, and it is adopted.
+        // A page turned, then acknowledged: reader-hub converted it. Still not adopted while
+        // the old version is open, then applied once it is closed.
         p.read(&pos(0.6));
         r.send(p.snapshot());
         let write = (0..1000)
@@ -4220,21 +4274,18 @@ mod tests {
                 r.store.lock().unwrap().queue.first().map(|u| u.id.clone())
             })
             .expect("a page queued");
-        let translated = position_in("v2", offset_of(&pos(0.6)) + 1);
-        let ack = listed("v2", 5, &write, translated.clone());
+        let translated = offset_of(&pos(0.6)) + 1;
+        let ack = listed("v2", 5, &write, position_in("v2", translated));
         assert_eq!(
             positions(&p.sync(&r, ack.clone(), true)),
             [Some(position_in(&v1, offset_of(&pos(0.6))))]
         );
-        assert_eq!(
-            r.store.lock().unwrap().docs["d"]
-                .adopted
-                .as_ref()
-                .unwrap()
-                .position,
-            translated
-        );
-        assert!(p.sync(&r, ack, true).updates.is_empty());
+        assert!(p.sync(&r, ack.clone(), true).updates.is_empty());
+        fs::copy(ARTICLE, r.dir.join(file_name("d", "v2"))).unwrap();
+        for _ in 0..2 {
+            assert!(p.sync(&r, ack.clone(), false).updates.is_empty());
+        }
+        assert_eq!(p.reader().unwrap().current_page, translated);
     }
 
     /// The new version's position was adopted but never reached the library (Plato stopped in

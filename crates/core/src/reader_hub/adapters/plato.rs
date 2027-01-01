@@ -213,8 +213,7 @@ pub fn apply(
         if open == Some(d.id.as_str()) || !lib.home.join(path).exists() {
             continue;
         }
-        // ponytail: a new version keeps the old one's offset as is; convert it through the
-        // protocol position if re-extracted articles shift text much.
+        // The old file's offset, until the plan brings the position converted into this one.
         info.reader = inherited.map(|mut reader| {
             add_writings(&mut reader);
             reader
