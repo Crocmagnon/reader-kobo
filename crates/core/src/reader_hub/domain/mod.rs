@@ -4,6 +4,8 @@ pub mod adopt;
 pub mod ports;
 pub mod queue;
 #[cfg(test)]
+mod restore_cases;
+#[cfg(test)]
 mod shared_cases;
 pub mod types;
 pub mod update;

@@ -295,6 +295,20 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "not fixed yet"]
+    fn a_page_turned_replaces_the_latest_of_the_unsent_positions() {
+        let mut s = reading();
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.4)));
+        let sent = mark_sent(&mut s);
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.6)));
+        unmark_sent(&mut s, &sent);
+        record_local(&mut s, &local(LocalStatus::Reading, Some(0.5)));
+        let positions: Vec<_> = s.queue.iter().map(|u| u.position.clone()).collect();
+        assert_eq!(positions, [Some(pos(0.4)), Some(pos(0.5))]);
+        assert_eq!(s.queue[1].prev_write_id, sent[0]);
+    }
+
+    #[test]
     fn a_link_already_queued_is_not_queued_again() {
         let mut s = ClientState::default();
         record_save(&mut s, "https://a.example/1");
