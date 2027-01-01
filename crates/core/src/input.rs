@@ -439,7 +439,7 @@ pub fn parse_device_events(
                                 status: FingerStatus::Motion,
                                 position: state.position,
                             })
-                            .unwrap();
+                            .ok();
                             fingers.insert(id, state.position);
                         }
                     } else {
@@ -449,7 +449,7 @@ pub fn parse_device_events(
                             status: FingerStatus::Up,
                             position: state.position,
                         })
-                        .unwrap();
+                        .ok();
                         fingers.remove(&id);
                     }
                 } else if state.pressure > 0 {
@@ -459,7 +459,7 @@ pub fn parse_device_events(
                         status: FingerStatus::Down,
                         position: state.position,
                     })
-                    .unwrap();
+                    .ok();
                     fingers.insert(id, state.position);
                 }
             }
@@ -500,7 +500,7 @@ pub fn parse_device_events(
                         code: ButtonCode::from_raw(evt.code, rotation, button_scheme),
                         status: button_status,
                     })
-                    .unwrap();
+                    .ok();
                 }
             }
         } else if evt.kind == EV_MSC && evt.code == MSC_RAW {
@@ -515,6 +515,44 @@ pub fn parse_device_events(
                     ty.send(DeviceEvent::RotateScreen(next_rotation)).ok();
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn events_still_coming_once_nobody_listens_are_dropped() {
+        let event = |kind, code, value| InputEvent {
+            time: libc::timeval {
+                tv_sec: 0,
+                tv_usec: 0,
+            },
+            kind,
+            code,
+            value,
+        };
+        let touch = vec![
+            event(EV_ABS, ABS_MT_TRACKING_ID, 0),
+            event(EV_ABS, MULTI_TOUCH_CODES.pressure, 1),
+            event(EV_SYN, SYN_REPORT, 0),
+        ];
+        let button = vec![event(EV_KEY, KEY_FORWARD, VAL_PRESS)];
+        for events in [touch, button] {
+            let (tx, rx) = mpsc::channel();
+            let (ty, listener) = mpsc::channel();
+            drop(listener);
+            for event in events {
+                tx.send(event).unwrap();
+            }
+            drop(tx);
+            let display = Display {
+                dims: (1000, 1000),
+                rotation: 0,
+            };
+            parse_device_events(&rx, &ty, display, ButtonScheme::Natural);
         }
     }
 }
