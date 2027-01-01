@@ -40,7 +40,7 @@ pub fn info_from_manifest_document(doc: &ServerDoc) -> Info {
 
 /// Plato's reading state of a document, as the sync reads it.
 pub fn native_doc(doc: &ServerDoc, reader: Option<&ReaderInfo>) -> NativeDoc {
-    let (status, offset) = match reader.filter(|r| !r.unread) {
+    let (status, offset) = match reader.filter(|r| !r.unread && !r.at_start) {
         None => (LocalStatus::New, None),
         Some(r) if r.finished => (LocalStatus::Finished, Some(r.current_page)),
         Some(r) => (LocalStatus::Reading, Some(r.current_page)),

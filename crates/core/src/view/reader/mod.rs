@@ -411,7 +411,8 @@ impl Reader {
             // TODO: use get_or_insert_with?
             if let Some(ref mut r) = info.reader {
                 r.opened = clock::local_now();
-                r.unread = false;
+                // Marked new: nothing read yet.
+                r.at_start |= std::mem::take(&mut r.unread);
 
                 // Without synthetic page numbers, a location is a page of the layout it was saved in.
                 if !synthetic {
@@ -461,6 +462,7 @@ impl Reader {
                 exact_position = current_page;
 
                 info.reader = Some(ReaderInfo {
+                    at_start: true,
                     current_page,
                     pages_count,
                     ..Default::default()
@@ -1084,6 +1086,8 @@ impl Reader {
             if kept_position(&mut **doc, r.current_page, self.current_page) != r.current_page {
                 r.current_page = kept_position(&mut **doc, self.exact_position, self.current_page);
             }
+            // For good: coming back to the start does not make the book new again.
+            r.at_start = r.at_start && !self.finished && doc.is_start(r.current_page);
             drop(doc);
             r.pages_count = self.pages_count;
             r.finished = self.finished;
@@ -1833,6 +1837,10 @@ impl Reader {
                             self.keep_received(proposal.offset, context);
                         }
                         Choice::Stay => {
+                            // Chosen over another position: sent, even from the start.
+                            if let Some(ref mut r) = self.info.reader {
+                                r.at_start = false;
+                            }
                             self.save_reading(context);
                             context.library.flush();
                         }

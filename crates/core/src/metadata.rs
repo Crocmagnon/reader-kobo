@@ -123,6 +123,9 @@ pub struct ReaderInfo {
     /// Marked new, kept for what was written in the book: to be read through `Info::reading`.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub unread: bool,
+    /// Opened but never read past its start: still new to the reader.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub at_start: bool,
     #[serde(with = "datetime_format")]
     pub opened: DateTime,
     pub current_page: usize,
@@ -163,6 +166,7 @@ impl Default for ReaderInfo {
     fn default() -> Self {
         ReaderInfo {
             unread: false,
+            at_start: false,
             opened: clock::local_now(),
             current_page: 0,
             pages_count: 1,
@@ -260,13 +264,18 @@ pub enum SimpleStatus {
 }
 
 impl Info {
+    /// The reading state the reader is shown: new until read past the start.
+    fn read_past_start(&self) -> Option<&ReaderInfo> {
+        self.reading().filter(|r| !r.at_start)
+    }
+
     /// The reading in progress or done: `None` for a new book, even one holding annotations.
     pub fn reading(&self) -> Option<&ReaderInfo> {
         self.reader.as_ref().filter(|r| !r.unread)
     }
 
     pub fn status(&self) -> Status {
-        if let Some(r) = self.reading() {
+        if let Some(r) = self.read_past_start() {
             if r.finished {
                 Status::Finished
             } else {
@@ -278,7 +287,7 @@ impl Info {
     }
 
     pub fn simple_status(&self) -> SimpleStatus {
-        if let Some(r) = self.reading() {
+        if let Some(r) = self.read_past_start() {
             if r.finished {
                 SimpleStatus::Finished
             } else {

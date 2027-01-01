@@ -405,7 +405,7 @@ impl View for Book {
                 let (small_radius, big_radius) = halves(circle_height);
                 let center_x;
                 let color;
-                if self.info.reading().is_none() {
+                if matches!(self.info.status(), Status::New) {
                     center_x = start_x - padding / 2;
                     color = BLACK;
                 } else {
@@ -512,5 +512,44 @@ impl View for Book {
 
     fn id(&self) -> Id {
         self.id
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::framebuffer::Pixmap;
+    use crate::metadata::ReaderInfo;
+    use crate::view::intermission::tests::context;
+
+    #[test]
+    fn a_book_left_at_its_start_is_listed_as_a_new_one() {
+        let dir = crate::reader_hub::test_support::TempDir::new("row-at-start");
+        let mut context = context(&dir);
+        let mut drawn = |reader: Option<ReaderInfo>| {
+            let info = Info {
+                reader,
+                ..Info::default()
+            };
+            let rect = rect![0, 0, 600, 200];
+            let book = Book::new(
+                rect,
+                info,
+                0,
+                FirstColumn::TitleAndAuthor,
+                false,
+                None,
+                1.0,
+                0,
+            );
+            let mut fb = Pixmap::new(600, 200, 1);
+            book.render(&mut fb, rect, &mut context.fonts);
+            fb.data
+        };
+        let opened = drawn(Some(ReaderInfo {
+            at_start: true,
+            ..ReaderInfo::default()
+        }));
+        assert!(opened == drawn(None), "not drawn as a new book");
     }
 }
