@@ -210,7 +210,7 @@ impl KoboFramebuffer2 {
 
         Ok(KoboFramebuffer2 {
             ion,
-            display: display.unwrap(),
+            display: display.expect("a display that failed to open has returned above"),
             fd_data: data,
             layer,
             frame,

@@ -389,7 +389,7 @@ pub fn parse_text_indent(value: &str, em: f32, rem: f32, width: i32, dpi: u16) -
 }
 
 pub fn parse_font_features(value: &str) -> Vec<String> {
-    let re = Regex::new(r#""([^"]+)"\s*(on|off|\d+)?"#).unwrap();
+    let re = Regex::new(r#""([^"]+)"\s*(on|off|\d+)?"#).expect("a valid pattern");
     let mut features = Vec::new();
 
     for cap in re.captures_iter(value) {

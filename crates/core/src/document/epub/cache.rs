@@ -54,7 +54,7 @@ impl Reservation {
                      // Cancellation does not signal this condition variable.
             busy = PUBLISHED
                 .wait_timeout(busy, Duration::from_millis(50))
-                .unwrap()
+                .expect("lock poisoned by a panic in another thread")
                 .0;
         }
         busy.insert(path.clone());
@@ -444,7 +444,10 @@ impl DiskCache {
         let decode = |bytes: &[u8]| {
             bytes
                 .chunks_exact(4)
-                .map(|n| u32::from_le_bytes(n.try_into().unwrap()) as usize)
+                .map(|n| {
+                    u32::from_le_bytes(n.try_into().expect("chunks_exact yields four bytes"))
+                        as usize
+                })
                 .collect::<Vec<_>>()
         };
         let counts = decode(&body[8..end]);
@@ -506,7 +509,12 @@ impl DiskCache {
             .join(format!("counts.{}.{seq}.tmp", std::process::id()));
         let result = fs::write(&temp, data).and_then(|_| fs::rename(&temp, self.counts_path(key)));
         if result.is_ok() {
-            dirty.insert(self.directory.parent().unwrap().to_owned());
+            dirty.insert(
+                self.directory
+                    .parent()
+                    .expect("a book cache directory has a parent")
+                    .to_owned(),
+            );
         } else {
             fs::remove_file(temp).ok();
         }
@@ -582,7 +590,10 @@ impl DiskCache {
         anchors: &AnchorOffsets,
         content_starts: &std::collections::BTreeSet<String>,
     ) -> io::Result<u64> {
-        let root = self.directory.parent().unwrap();
+        let root = self
+            .directory
+            .parent()
+            .expect("a book cache directory has a parent");
         let mut dirty = DIRTY.lock().unwrap_or_else(|e| e.into_inner());
         if FileStamp::read(&self.book_path)? != self.book_stamp {
             return Err(io::Error::new(

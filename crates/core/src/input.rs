@@ -279,7 +279,7 @@ pub fn usb_events() -> Receiver<DeviceEvent> {
 }
 
 fn parse_usb_events(tx: &Sender<DeviceEvent>) {
-    let path = CString::new("/tmp/nickel-hardware-status").unwrap();
+    let path = c"/tmp/nickel-hardware-status";
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_NONBLOCK | libc::O_RDWR) };
 
     if fd < 0 {
@@ -301,7 +301,7 @@ fn parse_usb_events(tx: &Sender<DeviceEvent>) {
             break;
         }
 
-        let buf = CString::new(vec![1; BUF_LEN]).unwrap();
+        let buf = CString::new(vec![1; BUF_LEN]).expect("a buffer of ones holds no nul byte");
         let c_buf = buf.into_raw();
 
         if pfd.revents & libc::POLLIN != 0 {

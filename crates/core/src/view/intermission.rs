@@ -122,7 +122,10 @@ impl Intermission {
                                 }
                             }
                             Message::Image {
-                                path: images[v.pop().unwrap()].clone(),
+                                path: images[v
+                                    .pop()
+                                    .expect("the shuffle was just refilled if it was empty")]
+                                .clone(),
                                 fill: false,
                             }
                         } else {

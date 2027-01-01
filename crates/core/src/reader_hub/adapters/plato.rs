@@ -358,7 +358,10 @@ pub fn virtual_dirs(manifest: &Reply) -> VirtualDirs {
         .iter()
         .map(|l| {
             let dir = match manifest.groups.iter().find(|g| g.id == l.group) {
-                None => PathBuf::from(lone.pop_front().unwrap()),
+                None => PathBuf::from(
+                    lone.pop_front()
+                        .expect("one name was reserved per lone library"),
+                ),
                 Some(g) => {
                     let (name, taken) = groups
                         .entry(&g.id)
@@ -403,7 +406,7 @@ fn unique(name: String, taken: &mut HashSet<String>) -> String {
     (2..)
         .map(|n| format!("{name} ({n})"))
         .find(|c| taken.insert(c.clone()))
-        .unwrap()
+        .expect("an endless range of names has a free one")
 }
 
 fn entry<'a>(lib: &'a Library, path: &str) -> Option<&'a Info> {

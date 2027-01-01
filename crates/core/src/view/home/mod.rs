@@ -552,7 +552,8 @@ impl Home {
                 return;
             }
 
-            let index = rlocate::<BottomBar>(self).unwrap() - 1;
+            let index =
+                rlocate::<BottomBar>(self).expect("the home screen always has its bottom bar") - 1;
             let mut kb_rect = rect![
                 self.rect.min.x,
                 self.rect.max.y - (small_height + 3 * big_height) as i32 + big_thickness,
@@ -1346,9 +1347,8 @@ impl Home {
             self.child_mut(index)
                 .children_mut()
                 .last_mut()
-                .unwrap()
-                .downcast_mut::<MenuEntry>()
-                .unwrap()
+                .expect("the sort menu has entries")
+                .expect_mut::<MenuEntry>()
                 .update(sort_method.reverse_order(), rq);
         }
 
@@ -1381,14 +1381,11 @@ impl Home {
         }
 
         let library_settings = context.settings.libraries[index].clone();
-        let library = Library::new(&library_settings.path)
-            .map_err(|e| eprintln!("Can't load library: {:#}.", e));
-
-        if library.is_err() {
+        let Ok(library) = Library::new(&library_settings.path)
+            .map_err(|e| eprintln!("Can't load library: {:#}.", e))
+        else {
             return;
-        }
-
-        let library = library.unwrap();
+        };
 
         self.current_directory = PathBuf::new();
 
@@ -1913,7 +1910,8 @@ impl View for Home {
         }
 
         // Bottom bar.
-        let bottom_bar_index = rlocate::<BottomBar>(self).unwrap();
+        let bottom_bar_index =
+            rlocate::<BottomBar>(self).expect("the home screen always has its bottom bar");
         index = bottom_bar_index;
 
         let separator_rect = rect![

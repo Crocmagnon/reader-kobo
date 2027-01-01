@@ -418,7 +418,10 @@ impl Reader {
             }
         }
 
-        let selection = self.selection.as_mut().unwrap();
+        let selection = self
+            .selection
+            .as_mut()
+            .expect("a selection is being made or adjusted");
 
         if let Some(word) = nearest_word {
             let old_start = selection.start;
@@ -514,7 +517,10 @@ impl Reader {
             }
         }
 
-        let selection = self.selection.as_mut().unwrap();
+        let selection = self
+            .selection
+            .as_mut()
+            .expect("a selection is being made or adjusted");
 
         if let Some((word, index)) = found {
             let old_start = selection.start;

@@ -421,12 +421,18 @@ impl Document for HtmlDocument {
                 .iter()
                 .filter_map(|dc| match dc {
                     DrawCommand::Text(TextCommand {
-                        uri, rect, offset, ..
+                        uri: Some(uri),
+                        rect,
+                        offset,
+                        ..
                     })
                     | DrawCommand::Image(ImageCommand {
-                        uri, rect, offset, ..
-                    }) if uri.is_some() => Some(BoundedText {
-                        text: uri.clone().unwrap(),
+                        uri: Some(uri),
+                        rect,
+                        offset,
+                        ..
+                    }) => Some(BoundedText {
+                        text: uri.clone(),
                         rect: (*rect).into(),
                         location: TextLocation::Dynamic(*offset),
                     }),

@@ -263,12 +263,21 @@ pub fn parse_gesture_events(rx: &Receiver<DeviceEvent>, ty: &Sender<Event>) {
                 if ct.is_empty() && !sg.is_empty() {
                     let len = sg.len();
                     if len == 1 {
-                        let gesture = interpret_segment(&sg.pop().unwrap(), tap_jitter);
+                        let gesture = interpret_segment(
+                            &sg.pop().expect("one segment was counted"),
+                            tap_jitter,
+                        );
                         let event = Event::Gesture(gesture);
                         ty.send(event).ok();
                     } else if len == 2 {
-                        let ge1 = interpret_segment(&sg.pop().unwrap(), tap_jitter);
-                        let ge2 = interpret_segment(&sg.pop().unwrap(), tap_jitter);
+                        let ge1 = interpret_segment(
+                            &sg.pop().expect("two segments were counted"),
+                            tap_jitter,
+                        );
+                        let ge2 = interpret_segment(
+                            &sg.pop().expect("two segments were counted"),
+                            tap_jitter,
+                        );
                         match (ge1, ge2) {
                             (GestureEvent::Tap(c1), GestureEvent::Tap(c2)) => {
                                 ty.send(Event::Gesture(GestureEvent::MultiTap([c1, c2])))

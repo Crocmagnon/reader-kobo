@@ -981,16 +981,32 @@ impl Reader {
         rq.add(RenderData::new(self.id, self.rect, update_mode));
         hub.send(Event::PersistLayout(self.id, self.prefetch_generation))
             .ok();
-        let first_location = self.chunks.first().map(|c| c.location).unwrap();
-        let last_location = self.chunks.last().map(|c| c.location).unwrap();
+        let first_location = self
+            .chunks
+            .first()
+            .map(|c| c.location)
+            .expect("a chunk was just pushed");
+        let last_location = self
+            .chunks
+            .last()
+            .map(|c| c.location)
+            .expect("a chunk was just pushed");
 
         while self.cache.len() > 3 {
             let left_count = self.cache.range(..first_location).count();
             let right_count = self.cache.range(last_location + 1..).count();
             let extremum = if left_count >= right_count {
-                self.cache.keys().next().cloned().unwrap()
+                self.cache
+                    .keys()
+                    .next()
+                    .cloned()
+                    .expect("the cache holds more than three pages")
             } else {
-                self.cache.keys().next_back().cloned().unwrap()
+                self.cache
+                    .keys()
+                    .next_back()
+                    .cloned()
+                    .expect("the cache holds more than three pages")
             };
             self.cache.remove(&extremum);
         }
@@ -1158,7 +1174,13 @@ impl Reader {
                         if self.search.is_none() {
                             self.go_to_chapter(CycleDir::Next, hub, rq, context);
                         } else {
-                            let last_page = self.search.as_ref().unwrap().highlights.len() - 1;
+                            let last_page = self
+                                .search
+                                .as_ref()
+                                .expect("there is a search in this branch")
+                                .highlights
+                                .len()
+                                - 1;
                             self.go_to_results_page(last_page, hub, rq, context);
                         }
                     }

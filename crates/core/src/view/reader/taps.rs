@@ -58,8 +58,8 @@ impl Reader {
         }
 
         if let Some(link) = nearest_link.take() {
-            let pdf_page = Regex::new(r"^#page=(\d+).*$").unwrap();
-            let toc_page = Regex::new(r"^@(.+)$").unwrap();
+            let pdf_page = Regex::new(r"^#page=(\d+).*$").expect("a valid pattern");
+            let toc_page = Regex::new(r"^@(.+)$").expect("a valid pattern");
             if let Some(caps) = toc_page.captures(&link.text) {
                 let loc_opt = if caps[1].chars().all(|c| c.is_digit(10)) {
                     caps[1].parse::<usize>().map(Location::Exact).ok()

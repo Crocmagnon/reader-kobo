@@ -408,7 +408,10 @@ impl Ticker {
             while *current != Phase::Done {
                 let left = next.saturating_duration_since(Instant::now());
                 if !left.is_zero() {
-                    current = wake.wait_timeout(current, left).unwrap().0;
+                    current = wake
+                        .wait_timeout(current, left)
+                        .expect("lock poisoned by a panic in another thread")
+                        .0;
                     continue;
                 }
                 if let Some(status) = current.status(Some(start.elapsed().as_secs())) {

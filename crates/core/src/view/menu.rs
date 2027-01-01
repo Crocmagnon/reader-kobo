@@ -128,8 +128,10 @@ fn available_rows(
 }
 
 fn append_overflow(columns: &mut [MenuColumn], remaining: &[EntryKind]) {
-    let last = columns.last_mut().unwrap();
-    let mut overflow = vec![last.entries.pop().unwrap()];
+    let last = columns
+        .last_mut()
+        .expect("a column was laid out before any overflow");
+    let mut overflow = vec![last.entries.pop().expect("a column is never left empty")];
     overflow.extend_from_slice(remaining);
     while last.entries.last().is_some_and(EntryKind::is_separator) {
         last.entries.pop();

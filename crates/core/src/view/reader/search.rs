@@ -39,7 +39,12 @@ impl Reader {
         if let Some(ref mut s) = self.search {
             if index < s.highlights.len() {
                 s.current_page = index;
-                loc = Some(*s.highlights.keys().nth(index).unwrap());
+                loc = Some(
+                    *s.highlights
+                        .keys()
+                        .nth(index)
+                        .expect("the index is below the number of pages"),
+                );
             }
         }
         if let Some(location) = loc {
@@ -103,7 +108,7 @@ impl Reader {
             return;
         }
         let (count, current_page, pages_count, completed) = {
-            let s = self.search.as_ref().unwrap();
+            let s = self.search.as_ref().expect("the search was checked above");
             (
                 s.results_count,
                 s.current_page,

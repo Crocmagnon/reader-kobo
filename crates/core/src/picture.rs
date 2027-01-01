@@ -509,7 +509,7 @@ fn svg_options() -> usvg::Options {
         dpi: 72.0,
         font_family: "Noto Serif".to_string(),
         // MuPDF's page, for an SVG that gives no size.
-        default_size: usvg::Size::from_wh(612.0, 792.0).unwrap(),
+        default_size: usvg::Size::from_wh(612.0, 792.0).expect("a positive size"),
         ..Default::default()
     }
 }

@@ -819,7 +819,7 @@ impl Reader {
         rq: &mut RenderQueue,
         context: &mut Context,
     ) -> bool {
-        let re = Regex::new(r#"^([-+'])?(.+)$"#).unwrap();
+        let re = Regex::new(r#"^([-+'])?(.+)$"#).expect("a valid pattern");
         if let Some(caps) = re.captures(text) {
             let prefix = caps.get(1).map(|m| m.as_str());
             if prefix == Some("'") {

@@ -314,8 +314,8 @@ impl Info {
         }
 
         if !self.subtitle.is_empty() {
-            title = if self.subtitle.chars().next().unwrap().is_alphanumeric()
-                && title.chars().last().unwrap().is_alphanumeric()
+            title = if self.subtitle.starts_with(char::is_alphanumeric)
+                && title.ends_with(char::is_alphanumeric)
             {
                 format!("{}: {}", title, self.subtitle)
             } else {
@@ -775,10 +775,10 @@ pub fn sort_filepath(i1: &Info, i2: &Info) -> Ordering {
 
 pub static TITLE_PREFIXES: LazyLock<FxHashMap<&'static str, Regex>> = LazyLock::new(|| {
     let mut p = FxHashMap::default();
-    p.insert("en", Regex::new(r"^(The|An?)\s").unwrap());
+    p.insert("en", Regex::new(r"^(The|An?)\s").expect("a valid pattern"));
     p.insert(
         "fr",
-        Regex::new(r"^(Les?\s|La\s|L’|Une?\s|Des?\s|Du\s)").unwrap(),
+        Regex::new(r"^(Les?\s|La\s|L’|Une?\s|Des?\s|Du\s)").expect("a valid pattern"),
     );
     p
 });

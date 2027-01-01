@@ -855,7 +855,8 @@ impl Engine {
                     )
                 })
                 .unwrap_or_else(|| {
-                    parse_length("2px", style.font_size, root_font_size, self.dpi).unwrap()
+                    parse_length("2px", style.font_size, root_font_size, self.dpi)
+                        .expect("a valid length")
                 })
                 .max(0);
             let x = style.start_x
@@ -879,13 +880,16 @@ impl Engine {
             if !props.keys().any(|key| key.starts_with("border-")) && style.background.is_none() {
                 style.background = Some(style.color);
             }
-            display_list.last_mut().unwrap().extend(box_commands(
-                &style,
-                rect,
-                root_data.start_offset + node.offset(),
-                true,
-                true,
-            ));
+            display_list
+                .last_mut()
+                .expect("the display list starts with a page")
+                .extend(box_commands(
+                    &style,
+                    rect,
+                    root_data.start_offset + node.offset(),
+                    true,
+                    true,
+                ));
             draw_state.position.y = rect.max.y;
             return ChildArtifact {
                 cell_style: None,
@@ -902,7 +906,7 @@ impl Engine {
             if node.id().is_some() {
                 display_list
                     .last_mut()
-                    .unwrap()
+                    .expect("the display list starts with a page")
                     .push(DrawCommand::Marker(root_data.start_offset + node.offset()));
             }
             if node.has_children() {
@@ -1227,7 +1231,7 @@ impl Engine {
                 if node.id().is_some() {
                     display_list
                         .last_mut()
-                        .unwrap()
+                        .expect("the display list starts with a page")
                         .push(DrawCommand::Marker(root_data.start_offset + node.offset()));
                 }
             }
@@ -1538,7 +1542,10 @@ impl Engine {
                 // the start of the line; don't decorate the following letter.
                 _ => return,
             };
-            let start = material.text.find(|c: char| !c.is_whitespace()).unwrap();
+            let start = material
+                .text
+                .find(|c: char| !c.is_whitespace())
+                .expect("a text with more than blanks");
             let mut end = start;
             let mut found_letter = false;
             for (offset, ch) in material.text[start..].char_indices() {
@@ -2525,7 +2532,9 @@ impl Engine {
         resource_fetcher: &mut dyn ResourceFetcher,
     ) -> FloatElement {
         let mut style = material.style.clone();
-        let side = style.float.unwrap();
+        let side = style
+            .float
+            .expect("only floated content is laid out as a float");
         let margin = style.margin;
         let padding = style.padding;
         let max_width = (line_width - margin.left - margin.right - padding.left - padding.right)
@@ -2695,8 +2704,10 @@ impl Engine {
 
         position.y += style.margin.top + space_top;
 
-        let mut page = display_list.pop().unwrap();
-        let mut page_rect = rects.pop().unwrap();
+        let mut page = display_list
+            .pop()
+            .expect("the display list starts with a page");
+        let mut page_rect = rects.pop().expect("there is one rectangle per page");
         let float_height = floats
             .iter()
             .map(|element| element.height + element.margin.top + element.margin.bottom)
@@ -2861,7 +2872,10 @@ impl Engine {
         }
 
         if bps.is_empty() {
-            let max_width = *line_lengths.iter().min().unwrap();
+            let max_width = *line_lengths
+                .iter()
+                .min()
+                .expect("there are at least two line lengths");
 
             for itm in &mut items {
                 if let ParagraphItem::Box { width, data } = itm {
@@ -3797,7 +3811,10 @@ fn format_list_prefix(kind: ListStyleType, index: usize) -> Option<String> {
             } else {
                 0x41
             };
-            Some(format!("{}. ", char::try_from(start + i).unwrap()))
+            Some(format!(
+                "{}. ",
+                char::try_from(start + i).expect("a lowercase or uppercase Latin letter")
+            ))
         }
         ListStyleType::LowerGreek | ListStyleType::UpperGreek => {
             let mut i = index as u32 % 24;
@@ -3810,7 +3827,10 @@ fn format_list_prefix(kind: ListStyleType, index: usize) -> Option<String> {
             } else {
                 0x0391
             };
-            Some(format!("{}. ", char::try_from(start + i).unwrap()))
+            Some(format!(
+                "{}. ",
+                char::try_from(start + i).expect("a Greek letter")
+            ))
         }
     }
 }

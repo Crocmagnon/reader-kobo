@@ -318,8 +318,18 @@ impl TocView {
                 self.rect.max.x,
                 self.rect.max.y
             ],
-            Pressed::CollapseAll => self.footer_controls.get().unwrap().0,
-            Pressed::ExpandAll => self.footer_controls.get().unwrap().1,
+            Pressed::CollapseAll => {
+                self.footer_controls
+                    .get()
+                    .expect("a footer control is only pressed once drawn")
+                    .0
+            }
+            Pressed::ExpandAll => {
+                self.footer_controls
+                    .get()
+                    .expect("a footer control is only pressed once drawn")
+                    .1
+            }
             Pressed::Toggle(row) | Pressed::Link(row) => {
                 let position = self
                     .visible
@@ -396,7 +406,7 @@ impl View for TocView {
                     true
                 }
                 FingerStatus::Up if self.pressed.is_some() => {
-                    let target = self.pressed.take().unwrap();
+                    let target = self.pressed.take().expect("checked by the match guard");
                     rq.add(RenderData::new(
                         self.id,
                         self.target_rect(target),

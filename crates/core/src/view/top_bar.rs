@@ -105,7 +105,7 @@ impl TopBar {
             .iter_mut()
             .filter_map(|c| c.downcast_mut::<Icon>())
             .find(|icon| icon.name.starts_with("frontlight"))
-            .unwrap();
+            .expect("the top bar is built with a frontlight icon");
         icon.name = name.to_string();
         rq.add(RenderData::new(icon.id(), *icon.rect(), UpdateMode::Gui));
     }

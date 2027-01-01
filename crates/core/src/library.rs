@@ -383,7 +383,10 @@ impl Library {
                     fp2,
                     fp
                 );
-                let mut info = self.db.swap_remove(&fp2).unwrap();
+                let mut info = self
+                    .db
+                    .swap_remove(&fp2)
+                    .expect("a fingerprint of a listed path is in the database");
                 if settings.sync_metadata && settings.metadata_kinds.contains(&info.file.kind) {
                     extract_metadata_from_document(&self.home, &mut info);
                 }
@@ -431,7 +434,10 @@ impl Library {
                         nfp,
                         fp
                     );
-                    let info = self.db.swap_remove(&nfp).unwrap();
+                    let info = self
+                        .db
+                        .swap_remove(&nfp)
+                        .expect("just found in the database");
                     self.db.insert(fp, info);
                     let rp1 = self.reading_state_path(nfp);
                     let rp2 = self.reading_state_path(fp);

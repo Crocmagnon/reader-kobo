@@ -20,7 +20,7 @@ impl Framebuffer for FBCanvas {
         self.0.set_draw_color(SdlColor::RGB(red, green, blue));
         self.0
             .draw_point(SdlPoint::new(x as i32, y as i32))
-            .unwrap();
+            .expect("SDL draws a point on the window");
     }
 
     fn set_blended_pixel(&mut self, x: u32, y: u32, color: Color, alpha: f32) {
@@ -29,7 +29,7 @@ impl Framebuffer for FBCanvas {
             .set_draw_color(SdlColor::RGBA(red, green, blue, (alpha * 255.0) as u8));
         self.0
             .draw_point(SdlPoint::new(x as i32, y as i32))
-            .unwrap();
+            .expect("SDL draws a point on the window");
     }
 
     fn invert_region(&mut self, rect: &Rectangle) {

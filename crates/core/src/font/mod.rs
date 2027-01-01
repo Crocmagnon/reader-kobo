@@ -187,7 +187,7 @@ impl FontFamily {
         }
 
         let regular_path = if styles.len() == 1 {
-            styles.values().next().unwrap()
+            styles.values().next().expect("there is exactly one style")
         } else {
             styles
                 .get("Regular")
@@ -863,7 +863,7 @@ impl FontOpener {
     pub fn open<P: AsRef<Path>>(&self, path: P) -> Result<Font, Error> {
         unsafe {
             let mut face = ptr::null_mut();
-            let c_path = CString::new(path.as_ref().as_os_str().as_bytes()).unwrap();
+            let c_path = CString::new(path.as_ref().as_os_str().as_bytes())?;
             let ret = FT_New_Face((self.0).0, c_path.as_ptr(), 0, &mut face);
             if ret != FT_ERR_OK {
                 return Err(Error::from(FreetypeError::from(ret)));

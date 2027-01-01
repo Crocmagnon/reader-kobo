@@ -75,9 +75,10 @@ pub static ICONS_PIXMAPS: LazyLock<FxHashMap<&'static str, Pixmap>> = LazyLock::
         } else {
             scale
         };
-        let pixmap = Picture::from_file(path)
-            .and_then(|picture| picture.render(scale, 1))
-            .unwrap();
+        let Some(pixmap) = Picture::from_file(&path).and_then(|picture| picture.render(scale, 1))
+        else {
+            panic!("the icon {} ships with the application", path.display());
+        };
         m.insert(name, pixmap);
     }
     m

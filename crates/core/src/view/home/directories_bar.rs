@@ -294,7 +294,12 @@ impl DirectoriesBar {
                         }
                     }
                     if line.labels_count == 1 {
-                        let occupied_width = line.width - line.items.last().unwrap().width();
+                        let occupied_width = line.width
+                            - line
+                                .items
+                                .last()
+                                .expect("a line with a label is not empty")
+                                .width();
                         if let Some(&mut Item::Label {
                             ref mut width,
                             ref mut max_width,
@@ -339,7 +344,12 @@ impl DirectoriesBar {
                         }
                     }
                 } else {
-                    let occupied_width = line.width - line.items.last().unwrap().width();
+                    let occupied_width = line.width
+                        - line
+                            .items
+                            .last()
+                            .expect("a line with a label is not empty")
+                            .width();
                     if let Some(&mut Item::Label {
                         ref mut width,
                         ref mut max_width,

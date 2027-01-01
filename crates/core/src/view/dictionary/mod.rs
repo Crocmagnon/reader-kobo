@@ -91,8 +91,9 @@ fn language_matches(language: &str, languages: &[String]) -> bool {
 
 // HtmlDocument parses XML: an unclosed <br> would swallow what follows it.
 fn close_void_elements(html: &str) -> Cow<'_, str> {
-    static VOID_ELEMENT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)<((?:br|hr)(?:\s[^>]*[^>\s/])?)\s*(/?)>").unwrap());
+    static VOID_ELEMENT: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)<((?:br|hr)(?:\s[^>]*[^>\s/])?)\s*(/?)>").expect("a valid pattern")
+    });
     VOID_ELEMENT.replace_all(html, |caps: &regex::Captures| {
         if caps[2].is_empty() {
             format!("<{}/>", &caps[1])
@@ -103,8 +104,9 @@ fn close_void_elements(html: &str) -> Cow<'_, str> {
 }
 
 // regex does not support back reference so this will have to do
-static DETECT_HTML: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").unwrap());
+static DETECT_HTML: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"<[a-zA-Z]+(\s+[^>]+)?>[^<]+</[a-zA-Z]+>").expect("a valid pattern")
+});
 
 struct Request {
     query: String,
@@ -288,7 +290,7 @@ impl Dictionary {
             Some(matches[0].clone())
         } else {
             if context.dictionaries.len() == 1 {
-                Some(context.dictionaries.keys().next().cloned().unwrap())
+                context.dictionaries.keys().next().cloned()
             } else {
                 None
             }
@@ -548,7 +550,8 @@ impl Dictionary {
             ];
 
             let number = id == Some(ViewId::GoToPageInput);
-            let index = locate::<BottomBar>(self).unwrap() + 1;
+            let index =
+                locate::<BottomBar>(self).expect("the dictionary always has its bottom bar") + 1;
 
             let keyboard = Keyboard::new(&mut kb_rect, number, context);
             self.children
@@ -983,7 +986,7 @@ impl View for Dictionary {
             }
             Event::Submit(ViewId::EditLanguagesInput, ref text) => {
                 if let Some(name) = self.target.as_ref() {
-                    let re = Regex::new(r"\s*,\s*").unwrap();
+                    let re = Regex::new(r"\s*,\s*").expect("a valid pattern");
                     context
                         .settings
                         .dictionary
