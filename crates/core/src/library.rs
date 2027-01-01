@@ -815,9 +815,6 @@ impl Library {
                 });
                 if kept {
                     self.modified_reading_states.insert(fp);
-                    // The sync records the unread at once: an old state left on disk by a stop
-                    // would pass for a new gesture.
-                    self.flush_reading_states();
                 } else {
                     self.erase_reading_state(fp).ok();
                     self.modified_reading_states.remove(&fp);

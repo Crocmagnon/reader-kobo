@@ -148,13 +148,24 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         let mut info = info_from_manifest_document(d);
         // Already listed, or imported by Plato from the EPUB: the manifest's metadata wins.
         let fp = lib.paths.get(Path::new(path)).copied();
-        let inherited = ours
+        let states = ours
             .iter()
             .filter(|(id, ..)| id == &d.id)
-            .filter_map(|(.., r)| r.clone())
-            .max_by_key(|r| r.opened);
+            .filter_map(|(_, p, r)| Some((p, r.as_ref()?)));
+        let inherited = states
+            .clone()
+            .map(|(_, r)| r)
+            .max_by_key(|r| r.opened)
+            .cloned();
+        // The versions about to go: what was written in them stays.
+        let add_writings = |reader: &mut ReaderInfo| {
+            states
+                .clone()
+                .filter(|(p, _)| p.as_path() != Path::new(path))
+                .fold(false, |added, (_, r)| reader.add_writings(r) | added)
+        };
         if let Some(old) = fp.and_then(|fp| lib.db.get_mut(&fp)) {
-            let unread = old.reader.is_none();
+            let own = old.reader.clone();
             if (
                 &old.title,
                 &old.author,
@@ -187,9 +198,13 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
                 );
                 lib.has_db_changed = true;
             }
-            // Imported before this ran: the old version, about to go, hands its state over.
-            if let Some(reader) = inherited.filter(|_| unread && open != Some(d.id.as_str())) {
-                lib.sync_reader_info(path, &reader);
+            // Imported before this ran: the old version, about to go, hands its state over, or
+            // only its writings if this one has been read since.
+            let unread = own.is_none();
+            if let Some(mut reader) = own.or(inherited).filter(|_| open != Some(d.id.as_str())) {
+                if add_writings(&mut reader) || unread {
+                    lib.sync_reader_info(path, &reader);
+                }
             }
             continue;
         }
@@ -198,7 +213,10 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         }
         // ponytail: a new version keeps the old one's offset as is; convert it through the
         // protocol position if re-extracted articles shift text much.
-        info.reader = inherited;
+        info.reader = inherited.map(|mut reader| {
+            add_writings(&mut reader);
+            reader
+        });
         lib.add_document(info);
     }
 
@@ -419,6 +437,7 @@ pub fn is_ours(info: &Info) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::TextLocation;
     use crate::library::{METADATA_FILENAME, READING_STATES_DIRNAME};
     use crate::metadata::Annotation;
     use crate::reader_hub::domain::adopt::adopt;
@@ -643,6 +662,47 @@ mod tests {
         let home = TempDir::new(&format!("plato-{name}"));
         let lib = Library::new(&home).unwrap();
         (home, lib)
+    }
+
+    /// A stop must not leave a received status without its position: the old page would go to
+    /// the server as a new reading.
+    #[test]
+    fn a_status_received_is_not_on_disk_before_its_position() {
+        let (home, mut lib) = library("status-with-position");
+        let m = manifest();
+        for (n, d) in m.documents.iter().enumerate() {
+            let mut info = super::info_from_manifest_document(d);
+            copy(&lib, info.file.path.to_str().unwrap(), n as u64);
+            info.reader = Some(ReaderInfo {
+                current_page: 900,
+                finished: true,
+                annotations: vec![Annotation::default()],
+                ..ReaderInfo::default()
+            });
+            lib.add_document(info);
+        }
+        lib.flush();
+        let ids: Vec<String> = m.documents.iter().map(|d| d.id.clone()).collect();
+        let plan = NativePlan {
+            apply_status: vec![
+                (ids[0].clone(), LocalStatus::Reading),
+                // Marked unread with annotations to keep: its state is written, not erased.
+                (ids[1].clone(), LocalStatus::New),
+            ],
+            apply_position: vec![(ids[0].clone(), 100, 1000)],
+            ..NativePlan::default()
+        };
+
+        apply(&mut lib, &plan, &m, None);
+
+        let on_disk = Library::new(&home).unwrap();
+        let first = super::info_from_manifest_document(&m.documents[0])
+            .file
+            .path;
+        let r = entry(&on_disk, first.to_str().unwrap())
+            .and_then(|i| i.reader.clone())
+            .unwrap();
+        assert_eq!((r.finished, r.current_page), (true, 900));
     }
 
     #[test]
@@ -1068,6 +1128,75 @@ mod tests {
             ..Default::default()
         });
         lib.add_document(info);
+    }
+
+    /// A new version downloaded, the power cut before `apply`, then the new one read before
+    /// the first sync: what was written in the old one joins it.
+    #[test]
+    fn a_new_version_read_before_the_sync_takes_over_what_was_written() {
+        let old = format!("{HUB_ID}-000000000001.epub");
+        let new = format!("{HUB_ID}-000000000002.epub");
+        let (home, mut lib) = library("written-taken-over");
+        let note = |note: &str, at: usize| Annotation {
+            note: note.into(),
+            selection: [TextLocation::Dynamic(at), TextLocation::Dynamic(at + 1)],
+            ..Default::default()
+        };
+        add_version(&mut lib, "000000000001", Some(900));
+        let mut reader = entry(&lib, &old).unwrap().reader.clone().unwrap();
+        reader.finished = true;
+        reader.annotations = vec![note("old", 1), note("both", 2)];
+        reader.bookmarks = [12, 30].into();
+        reader.page_names = [(12, "old".to_string()), (30, "old".to_string())].into();
+        lib.sync_reader_info(&old, &reader);
+        add_version(&mut lib, "000000000002", Some(10));
+        let mut reader = entry(&lib, &new).unwrap().reader.clone().unwrap();
+        reader.annotations = vec![note("both", 2), note("new", 3)];
+        reader.bookmarks = [12, 40].into();
+        reader.page_names = [(12, "new".to_string())].into();
+        lib.sync_reader_info(&new, &reader);
+        lib.flush();
+
+        let m = hub_manifest("000000000002");
+        apply(&mut lib, &NativePlan::default(), &m, Some(HUB_ID));
+        assert!(lib.home.join(&old).exists(), "removed while open");
+        apply(&mut lib, &NativePlan::default(), &m, None);
+        assert!(!lib.home.join(&old).exists());
+
+        let lib = Library::new(&home).unwrap();
+        let r = entry(&lib, &new).unwrap().reader.as_ref().unwrap();
+        let mut notes: Vec<&str> = r.annotations.iter().map(|a| a.note.as_str()).collect();
+        notes.sort_unstable();
+        assert_eq!(notes, ["both", "new", "old"]);
+        assert_eq!(r.bookmarks, [12, 30, 40].into());
+        assert_eq!(
+            r.page_names,
+            [(12, "new".to_string()), (30, "old".to_string())].into()
+        );
+        assert_eq!((r.current_page, r.finished), (10, false));
+    }
+
+    /// Two old versions left: the new one, added by the sync, keeps what both hold.
+    #[test]
+    fn a_new_version_takes_over_what_every_old_one_holds() {
+        let (_home, mut lib) = library("written-every-version");
+        for (version, page) in [("000000000001", 3), ("000000000002", 5)] {
+            add_version(&mut lib, version, Some(page));
+            let name = file_name(HUB_ID, version);
+            let mut reader = entry(&lib, &name).unwrap().reader.clone().unwrap();
+            reader.bookmarks = [page].into();
+            lib.sync_reader_info(&name, &reader);
+        }
+        let new = file_name(HUB_ID, "000000000003");
+        copy(&lib, &new, 3);
+        apply(
+            &mut lib,
+            &NativePlan::default(),
+            &hub_manifest("000000000003"),
+            None,
+        );
+        let r = entry(&lib, &new).unwrap().reader.as_ref().unwrap();
+        assert_eq!(r.bookmarks, [3, 5].into());
     }
 
     /// The old version goes only once the state the new one took over is written.

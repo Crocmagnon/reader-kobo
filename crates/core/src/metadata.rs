@@ -186,6 +186,26 @@ impl Default for ReaderInfo {
 }
 
 impl ReaderInfo {
+    /// Adds the annotations, bookmarks and page names of `other` that are not here yet, and
+    /// tells whether there were any. A page already named keeps its name.
+    pub fn add_writings(&mut self, other: &ReaderInfo) -> bool {
+        let count = |r: &ReaderInfo| r.annotations.len() + r.bookmarks.len() + r.page_names.len();
+        let before = count(self);
+        for a in &other.annotations {
+            let known = |b: &Annotation| {
+                (&b.selection, &b.text, &b.note) == (&a.selection, &a.text, &a.note)
+            };
+            if !self.annotations.iter().any(known) {
+                self.annotations.push(a.clone());
+            }
+        }
+        self.bookmarks.extend(&other.bookmarks);
+        for (&page, name) in &other.page_names {
+            self.page_names.entry(page).or_insert_with(|| name.clone());
+        }
+        count(self) > before
+    }
+
     /// What is left once the book is marked new: nothing if nothing was written in it.
     pub fn marked_new(self) -> Option<ReaderInfo> {
         let written = !self.annotations.is_empty()

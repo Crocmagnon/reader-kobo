@@ -1288,6 +1288,9 @@ impl Home {
         context: &mut Context,
     ) {
         context.library.set_status(path, status);
+        // At once: after a stop, the old status would go to the server as a new gesture. Not in
+        // `Library::set_status`, which a sync calls before it has the position to go with it.
+        context.library.flush_reading_states();
 
         // Is the current sort method affected by this change?
         if self.sort_method.is_status_related() {
