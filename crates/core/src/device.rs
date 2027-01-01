@@ -1,7 +1,7 @@
 use crate::input::TouchProto;
-use lazy_static::lazy_static;
 use std::env;
 use std::fmt;
+use std::sync::LazyLock;
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum Model {
@@ -163,15 +163,13 @@ impl Device {
     }
 }
 
-lazy_static! {
-    pub static ref CURRENT_DEVICE: Device = {
-        // The Kobo binary refuses to start without `PRODUCT`: the default serves the tests
-        // and the emulator.
-        let product = env::var("PRODUCT").unwrap_or_else(|_| "storm".to_string());
+pub static CURRENT_DEVICE: LazyLock<Device> = LazyLock::new(|| {
+    // The Kobo binary refuses to start without `PRODUCT`: the default serves the tests
+    // and the emulator.
+    let product = env::var("PRODUCT").unwrap_or_else(|_| "storm".to_string());
 
-        Device::new(&product)
-    };
-}
+    Device::new(&product)
+});
 
 #[cfg(test)]
 mod tests {

@@ -10,7 +10,6 @@ use crate::framebuffer::Framebuffer;
 use crate::geom::{Point, Vec2};
 use anyhow::{format_err, Error};
 use bitflags::bitflags;
-use lazy_static::lazy_static;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -20,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::ptr;
 use std::rc::Rc;
 use std::str;
+use std::sync::LazyLock;
 use thiserror::Error;
 use walkdir::WalkDir;
 
@@ -67,21 +67,17 @@ pub const DISPLAY_STYLE: Style = Style {
     size: DISPLAY_FONT_SIZE,
 };
 
-lazy_static! {
-    pub static ref MD_TITLE: Style = {
-        // Compute the ratio between the physical width of the
-        // current device and that of the Aura ONE.
-        let ratio = (CURRENT_DEVICE.dims.0 as f32 * 300.0) /
-                    (CURRENT_DEVICE.dpi as f32 * 1404.0);
-        let size = ((FONT_SIZES[2] as f32 * ratio) as u32).clamp(FONT_SIZES[1],
-                                                                 FONT_SIZES[2]);
-        Style {
-            family: Family::Serif,
-            variant: Variant::REGULAR,
-            size,
-        }
-    };
-}
+pub static MD_TITLE: LazyLock<Style> = LazyLock::new(|| {
+    // Compute the ratio between the physical width of the
+    // current device and that of the Aura ONE.
+    let ratio = (CURRENT_DEVICE.dims.0 as f32 * 300.0) / (CURRENT_DEVICE.dpi as f32 * 1404.0);
+    let size = ((FONT_SIZES[2] as f32 * ratio) as u32).clamp(FONT_SIZES[1], FONT_SIZES[2]);
+    Style {
+        family: Family::Serif,
+        variant: Variant::REGULAR,
+        size,
+    }
+});
 
 pub const MD_AUTHOR: Style = Style {
     family: Family::Serif,

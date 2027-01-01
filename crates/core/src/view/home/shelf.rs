@@ -15,14 +15,12 @@ use crate::view::filler::Filler;
 use crate::view::label::Label;
 use crate::view::BIG_BAR_HEIGHT;
 use crate::view::{Align, Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
-use lazy_static::lazy_static;
 use std::path::PathBuf;
+use std::sync::LazyLock;
 use std::sync::Mutex;
 use std::thread;
 
-lazy_static! {
-    static ref EXCLUSIVE_ACCESS: Mutex<u8> = Mutex::new(0);
-}
+static EXCLUSIVE_ACCESS: LazyLock<Mutex<u8>> = LazyLock::new(|| Mutex::new(0));
 
 pub struct Shelf {
     id: Id,
