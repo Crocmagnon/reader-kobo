@@ -710,7 +710,8 @@ impl Reader {
         let selection = self.selection.take().map(|sel| [sel.start, sel.end]);
 
         if let Some(sel) = selection {
-            let text = self.text_excerpt(sel).unwrap();
+            // Empty when a new layout left the words off the page: the note stays.
+            let text = self.text_excerpt(sel).unwrap_or_default();
             if let Some(r) = self.info.reader.as_mut() {
                 r.annotations.push(Annotation {
                     selection: sel,

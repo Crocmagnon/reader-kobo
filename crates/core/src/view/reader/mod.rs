@@ -1765,7 +1765,8 @@ impl Reader {
             }
             Event::Select(EntryId::HighlightSelection) => {
                 if let Some(sel) = self.selection.take() {
-                    let text = self.text_excerpt([sel.start, sel.end]).unwrap();
+                    // Empty when a new layout left the words off the page: the mark stays.
+                    let text = self.text_excerpt([sel.start, sel.end]).unwrap_or_default();
                     if let Some(r) = self.info.reader.as_mut() {
                         r.annotations.push(Annotation {
                             selection: [sel.start, sel.end],
@@ -2469,6 +2470,40 @@ mod tests {
             }
             assert_eq!(locate::<Keyboard>(&reader).is_some(), reopened.is_some());
         }
+    }
+
+    /// A rotation lays the book out anew while the selection menu is open: the words selected
+    /// may no longer be on the page.
+    #[test]
+    fn a_selection_whose_words_are_off_the_page_is_still_annotated() {
+        let library = TempDir::new("selection-off-page");
+        let mut context = context(&library);
+        let (hub, _events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        reader.info.reader = Some(Default::default());
+        let select = |reader: &mut Reader| {
+            reader.selection = Some(Selection {
+                start: TextLocation::Dynamic(10),
+                end: TextLocation::Dynamic(20),
+                anchor: TextLocation::Dynamic(10),
+            });
+        };
+        select(&mut reader);
+        crate::view::handle_event(
+            &mut reader,
+            &Event::Select(EntryId::HighlightSelection),
+            &hub,
+            &mut Bus::new(),
+            &mut rq,
+            &mut context,
+        );
+        select(&mut reader);
+        reader.save_note("kept", &hub, &mut rq, &mut context);
+        let annotations = &reader.info.reader.as_ref().unwrap().annotations;
+        let notes: Vec<_> = annotations.iter().map(|a| a.note.as_str()).collect();
+        assert_eq!(notes, ["", "kept"]);
     }
 
     #[test]
