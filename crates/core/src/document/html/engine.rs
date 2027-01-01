@@ -47,6 +47,12 @@ use std::sync::{
 };
 use unicode_linebreak::linebreaks;
 
+#[cfg(not(test))]
+const FONTS_DIR: &str = "fonts";
+/// The library's tests run from the crate's folder, not from Plato's.
+#[cfg(test)]
+const FONTS_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fonts");
+
 const DEFAULT_DPI: u16 = 300;
 const DEFAULT_WIDTH: u32 = 1404;
 
@@ -295,15 +301,13 @@ impl Engine {
 
     #[cfg(test)]
     pub(crate) fn load_test_fonts(&mut self) {
-        self.fonts = Some(
-            default_fonts(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts")).unwrap(),
-        );
+        self.fonts = Some(default_fonts(Path::new(FONTS_DIR)).unwrap());
     }
 
     #[inline]
     pub fn load_fonts(&mut self) {
         if self.fonts.is_none() {
-            self.fonts = default_fonts(Path::new("fonts"))
+            self.fonts = default_fonts(Path::new(FONTS_DIR))
                 .map_err(|e| eprintln!("Can't load the fonts: {e:#}."))
                 .ok();
         }

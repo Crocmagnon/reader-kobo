@@ -908,7 +908,6 @@ const TITLE_CHARS: usize = 17;
 mod tests {
     use super::*;
     use crate::color::WHITE;
-    use crate::font::Fonts;
     use crate::library::METADATA_FILENAME;
     use crate::metadata::{ReaderInfo, SimpleStatus};
     use crate::reader_hub::domain::types::{Candidate, LocalStatus, NativePlan, Position};
@@ -1136,9 +1135,6 @@ mod tests {
         .unwrap();
         let mut context = crate::view::intermission::tests::context(&dir);
         context.library.import(&Default::default());
-        // The book's own fonts are found from Plato's directory.
-        std::env::set_current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).unwrap();
-        context.fonts = Fonts::load().unwrap();
         let (tx, _rx) = mpsc::channel();
         let mut s = synced_session(tx, &context.library);
         s.shown = Some(Proposal {
