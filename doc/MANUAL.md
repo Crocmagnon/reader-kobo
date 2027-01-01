@@ -45,6 +45,8 @@ This bar shows at most `max-levels` directory levels starting at the current dir
 - Swipe north/south to resize.
 - Swipe west/east to go to the next/previous page.
 
+The selected directory is remembered for each library, and shown again after a restart. If it is gone, or is an empty reader-hub collection, its parent is shown instead.
+
 ## Shelf
 
 This is a view of the books within the current directory.

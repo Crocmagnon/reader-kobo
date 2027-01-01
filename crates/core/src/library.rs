@@ -1,6 +1,8 @@
 use crate::document::epub::cache::remove_book_cache;
 use crate::document::file_kind;
-use crate::helpers::{load_or_set_aside, save_json, set_aside, Fingerprint, Fp, IsHidden};
+use crate::helpers::{
+    load_or_set_aside, save_json, set_aside, write_atomic, Fingerprint, Fp, IsHidden,
+};
 use crate::metadata::{extract_metadata_from_document, sort, sorter};
 use crate::metadata::{BookQuery, FileInfo, Info, ReaderInfo, SimpleStatus, SortMethod};
 use crate::reader_hub::ui::on_trial;
@@ -10,9 +12,11 @@ use chrono::Local;
 use fxhash::{FxBuildHasher, FxHashMap, FxHashSet};
 use indexmap::IndexMap;
 use std::collections::BTreeSet;
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io;
 use std::io::{Error as IoError, ErrorKind};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
@@ -25,6 +29,8 @@ pub const FAT32_EPOCH_FILENAME: &str = ".fat32-epoch";
 pub const READING_STATES_DIRNAME: &str = ".reading-states";
 pub const LAYOUT_CACHE_DIRNAME: &str = ".layout-cache";
 pub const THUMBNAIL_PREVIEWS_DIRNAME: &str = ".thumbnail-cache";
+/// The directory last shown, relative to the library.
+pub const CURRENT_DIRECTORY_FILENAME: &str = ".current-directory";
 
 /// Libraries are loaded from many places, the sync's included: the main loop asks here.
 static LIST_SET_ASIDE: Mutex<Option<String>> = Mutex::new(None);
@@ -256,6 +262,24 @@ impl Library {
             None => up().find(|d| d.is_dir()),
         };
         found.unwrap_or(&self.home).to_path_buf()
+    }
+
+    /// Written at once: a crash or a power cut saves nothing on its way out.
+    pub fn remember_dir(&self, dir: &Path) {
+        let relat = dir.strip_prefix(&self.home).unwrap_or(Path::new(""));
+        let path = self.home.join(CURRENT_DIRECTORY_FILENAME);
+        if let Err(e) = write_atomic(&path, relat.as_os_str().as_bytes()) {
+            eprintln!("Can't write {}: {e}.", path.display());
+        }
+    }
+
+    /// The directory to show when the library is loaded. Set the virtual directories first.
+    pub fn remembered_dir(&self) -> PathBuf {
+        let relat = fs::read(self.home.join(CURRENT_DIRECTORY_FILENAME)).unwrap_or_default();
+        if relat.is_empty() {
+            return self.home.clone();
+        }
+        self.fallback_dir(&self.home.join(OsStr::from_bytes(&relat)))
     }
 
     /// Get the current metadata for a book.
@@ -951,6 +975,20 @@ mod tests {
         lib.set_virtual_dirs(Some(vd(&[("G/A", &[])])));
         assert_eq!(fallback(&lib, "G/A"), home.join("G/A"));
         assert_eq!(fallback(&lib, "G/Gone"), home.join("G"));
+    }
+
+    #[test]
+    fn a_remembered_directory_is_that_of_the_folders_still_there() {
+        let (_tmp, lib) = library("remembered", &[]);
+        let home = lib.home.clone();
+        assert_eq!(lib.remembered_dir(), home);
+        fs::create_dir_all(home.join("G/A")).unwrap();
+        lib.remember_dir(&home.join("G/A"));
+        assert_eq!(lib.remembered_dir(), home.join("G/A"));
+        fs::remove_dir(home.join("G/A")).unwrap();
+        assert_eq!(lib.remembered_dir(), home.join("G"));
+        lib.remember_dir(&home);
+        assert_eq!(lib.remembered_dir(), home);
     }
 
     #[test]

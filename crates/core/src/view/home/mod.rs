@@ -92,12 +92,12 @@ impl Home {
         let selected_library = context.settings.selected_library;
         let library_settings = &context.settings.libraries[selected_library];
 
-        let current_directory = context.library.home.clone();
         let sort_method = library_settings.sort_method;
         let reverse_order = sort_method.reverse_order();
 
         context.library.sort(sort_method, reverse_order);
 
+        let current_directory = context.library.remembered_dir();
         let (visible_books, dirs) = context.library.list(&current_directory, None, false);
         let count = visible_books.len();
         let current_page = 0;
@@ -176,7 +176,7 @@ impl Home {
 
         shelf.update(
             &visible_books[index_lower..index_upper],
-            empty_text(&context.library, &current_directory, false),
+            empty_text(&context.library, &visible_books, &current_directory, false),
             hub,
             &mut RenderQueue::new(),
             context,
@@ -206,7 +206,7 @@ impl Home {
             pages_count,
             &library_settings.name,
             count,
-            false,
+            current_directory != context.library.home,
         );
         children.push(Box::new(bottom_bar) as Box<dyn View>);
 
@@ -476,6 +476,7 @@ impl Home {
             &self.visible_books[index_lower..index_upper],
             empty_text(
                 &context.library,
+                &self.visible_books,
                 &self.current_directory,
                 self.query.is_some(),
             ),
@@ -1453,8 +1454,14 @@ impl Home {
             shelf.set_library_view(library_settings.library_view);
         }
 
-        let home = context.library.home.clone();
-        self.select_directory(&home, hub, rq, context);
+        if let Some(index) = locate::<NavigationBar>(self) {
+            self.children[index]
+                .downcast_mut::<NavigationBar>()
+                .unwrap()
+                .clear();
+        }
+        let dir = context.library.remembered_dir();
+        self.select_directory(&dir, hub, rq, context);
     }
 
     fn import(&mut self, hub: &Hub, rq: &mut RenderQueue, context: &mut Context) {
@@ -1562,6 +1569,7 @@ impl View for Home {
                     Dir::North => {
                         let path = context.library.home.clone();
                         self.select_directory(&path, hub, rq, context);
+                        context.library.remember_dir(&self.current_directory);
                     }
                     Dir::South => self.toggle_search_bar(None, true, hub, rq, context),
                 };
@@ -1788,10 +1796,12 @@ impl View for Home {
             Event::SelectDirectory(ref path)
             | Event::Select(EntryId::SelectDirectory(ref path)) => {
                 self.select_directory(path, hub, rq, context);
+                context.library.remember_dir(&self.current_directory);
                 true
             }
             Event::ToggleSelectDirectory(ref path) => {
                 self.toggle_select_directory(path, hub, rq, context);
+                context.library.remember_dir(&self.current_directory);
                 true
             }
             Event::Select(EntryId::SearchAuthor(ref author)) => {
@@ -2076,9 +2086,12 @@ fn file_entries(path: &Path, synced: bool) -> Vec<EntryKind> {
     ]
 }
 
-/// What an empty shelf says.
-fn empty_text(library: &Library, dir: &Path, searching: bool) -> &'static str {
-    if searching {
+/// What the shelf says when `books` is empty.
+fn empty_text(library: &Library, books: &[Info], dir: &Path, searching: bool) -> &'static str {
+    // Telling why lists the library again.
+    if !books.is_empty() {
+        ""
+    } else if searching {
         "Aucun document ne correspond à cette recherche"
     } else if dir != library.home && library.list(dir, None, true).1.is_empty() {
         "Aucun document de cette collection sur la liseuse"

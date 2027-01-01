@@ -29,7 +29,7 @@ use plato_core::document::TextLocation;
 use plato_core::font::Fonts;
 use plato_core::framebuffer::{Framebuffer, Pixmap, UpdateMode};
 use plato_core::frontlight::{Frontlight, LightLevels};
-use plato_core::geom::{CycleDir, DiagDir, Rectangle};
+use plato_core::geom::{CycleDir, DiagDir, Dir, Point, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{ButtonCode, ButtonStatus, DeviceEvent, InputEvent, PowerSource};
 use plato_core::library::Library;
@@ -2274,6 +2274,15 @@ fn assert_start_not_sent_over_it(hub: &ReaderHub) {
     );
 }
 
+/// A sync ended, and saved its state, since this step was made.
+fn sync_ended(library: &Path) -> Step {
+    let before = last_sync(library);
+    let library = library.to_path_buf();
+    until("the end of the sync", move |_| {
+        last_sync(&library) != before
+    })
+}
+
 /// When the sync last ended, as the client state tells.
 fn last_sync(library: &Path) -> serde_json::Value {
     fs::read(library.join(".reader-hub-state.json"))
@@ -2464,4 +2473,81 @@ fn a_collection_gone_after_a_sync_gives_way_to_its_group_then_to_everything() {
             send(Event::Select(EntryId::Quit)),
         ],
     );
+}
+
+#[test]
+fn the_collection_chosen_is_shown_again_after_a_restart() {
+    let (dir, hardware) = reader();
+    let library = dir.as_ref().unwrap().join("library");
+    text_book(&dir);
+    for name in ["a-v1.epub", "c-v1.epub"] {
+        fs::copy(library.join("book.epub"), library.join(name)).unwrap();
+    }
+    fs::remove_file(library.join("book.epub")).unwrap();
+    let reply = collections(&[("A", "g", &["a"]), ("C", "", &["c"])]);
+    let hub = ReaderHub::start(&library, reply);
+    let synced = || {
+        let group = library.join("G");
+        until("the manifest", move |seen| {
+            let library = &seen.context.library;
+            library.list(&library.home, None, true).1.contains(&group)
+        })
+    };
+
+    // Kept as soon as it is chosen: a power cut saves nothing on its way out.
+    let kept = library.join(".current-directory");
+    run(
+        &hardware,
+        vec![
+            shows("everything", &["A", "C"]),
+            send(Event::ToggleSelectDirectory(library.join("G/A"))),
+            shows("the collection", &["A"]),
+            then(move |_| assert_eq!(fs::read_to_string(&kept).unwrap(), "G/A")),
+            sync_ended(&library),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    run(
+        &hardware,
+        vec![
+            shows("the collection after a restart", &["A"]),
+            // Its last save would bring back the state file removed below.
+            sync_ended(&library),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+
+    // Without a cached manifest there is no collection to show, and the choice outlives it.
+    fs::remove_file(library.join(".reader-hub-state.json")).unwrap();
+    run(
+        &hardware,
+        vec![
+            synced(),
+            shows("everything, without a manifest", &["A", "C"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    run(
+        &hardware,
+        vec![
+            shows("the collection once the manifest is back", &["A"]),
+            // Up across the shelf, back to everything.
+            send(Event::Gesture(GestureEvent::Arrow {
+                dir: Dir::North,
+                start: Point::new(600, 1200),
+                end: Point::new(600, 800),
+            })),
+            shows("everything again", &["A", "C"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    run(
+        &hardware,
+        vec![
+            synced(),
+            shows("everything after a restart", &["A", "C"]),
+            send(Event::Select(EntryId::Quit)),
+        ],
+    );
+    drop(hub);
 }
