@@ -570,4 +570,31 @@ mod tests {
         let book = Book::new(Rectangle::default(), info, 0, column, false, None, 1.0, 0);
         assert_eq!(book.heading(), ("Title".to_string(), "example.org"));
     }
+
+    /// Rows from one too narrow for the title to one it fits on a single line of.
+    #[test]
+    fn a_title_on_two_lines_keeps_its_number_in_the_series() {
+        let dir = crate::reader_hub::test_support::TempDir::new("row-series-number");
+        let mut context = context(&dir);
+        let mut drawn = |width: u32, number: &str| {
+            let info = Info {
+                title: "La Huitième Couleur".to_string(),
+                author: "Terry Pratchett".to_string(),
+                series: "Cycle de Rincevent".to_string(),
+                number: number.to_string(),
+                ..Info::default()
+            };
+            let rect = rect![0, 0, width as i32, 200];
+            let column = FirstColumn::TitleAndAuthor;
+            let book = Book::new(rect, info, 0, column, false, None, 1.0, 0);
+            let mut fb = Pixmap::new(width, 200, 1);
+            book.render(&mut fb, rect, &mut context.fonts);
+            fb.data
+        };
+        let lost: Vec<u32> = (900..1500)
+            .step_by(10)
+            .filter(|&width| drawn(width, "1") == drawn(width, "2"))
+            .collect();
+        assert!(lost.is_empty(), "number not drawn at widths {lost:?}");
+    }
 }

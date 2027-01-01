@@ -311,6 +311,8 @@ impl Info {
             .into_owned()
     }
 
+    /// The title as shown, with a non-breaking space before the number: a title cut in two lines
+    /// keeps it with the word before, a number alone being too short for a second line.
     pub fn title(&self) -> String {
         if self.title.is_empty() {
             return self.file_stem();
@@ -319,7 +321,7 @@ impl Info {
         let mut title = self.title.clone();
 
         if !self.number.is_empty() && self.series.is_empty() {
-            title = format!("{} #{}", title, self.number);
+            title = format!("{}\u{a0}#{}", title, self.number);
         }
 
         if !self.volume.is_empty() {
@@ -337,7 +339,7 @@ impl Info {
         }
 
         if !self.series.is_empty() && !self.number.is_empty() {
-            title = format!("{} ({} #{})", title, self.series, self.number);
+            title = format!("{} ({}\u{a0}#{})", title, self.series, self.number);
         }
 
         title
