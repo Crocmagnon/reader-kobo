@@ -2,10 +2,10 @@ use crate::document::html::engine::Page;
 use crate::helpers::{Fingerprint, Fp};
 use crate::library::{FAT32_EPOCH_FILENAME, LAYOUT_CACHE_DIRNAME};
 use crate::metadata::TextAlign;
-use bincode::Options;
+use flate2::{read::ZlibDecoder, write::ZlibEncoder, Compression};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,7 +21,7 @@ use crate::document::TocEntry;
 mod retention;
 use self::retention::prune;
 
-const CACHE_FORMAT: u32 = 7;
+const CACHE_FORMAT: u32 = 8;
 const MAX_SPINE_BYTES: u64 = 32 * 1024 * 1024;
 const MAX_DECODED_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
@@ -197,10 +197,7 @@ impl LayoutKey {
     }
 
     fn id(&self) -> u64 {
-        let bytes = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .serialize(self)
-            .expect("layout cache key must serialize");
+        let bytes = postcard::to_allocvec(self).expect("layout cache key must serialize");
         hash_bytes(&bytes)
     }
 }
@@ -259,7 +256,7 @@ fn toc_hash(toc: &[TocEntry]) -> u64 {
         pending.extend(&entry.children);
         locations.push(&entry.location);
     }
-    hash_bytes(&bincode::serialize(&locations).expect("serializable TOC locations"))
+    hash_bytes(&postcard::to_allocvec(&locations).expect("serializable TOC locations"))
 }
 
 fn hash_bytes(bytes: &[u8]) -> u64 {
@@ -413,7 +410,7 @@ impl DiskCache {
 
     pub(super) fn entry_path(&self, key: &LayoutKey, index: usize) -> PathBuf {
         self.directory
-            .join(format!("{index}-{:016x}.zst", key.id()))
+            .join(format!("{index}-{:016x}.zlib", key.id()))
     }
 
     // A complete index is independent of individual display-list evictions.
@@ -516,7 +513,7 @@ impl DiskCache {
     }
 
     // On the first pass, other workers may have written some files already.
-    // Read only the fixed-int SpineRef prefix through the pages sequence length.
+    // Read only the SpineRef prefix through the pages sequence length.
     pub(super) fn read_count(
         &self,
         key: &LayoutKey,
@@ -524,13 +521,11 @@ impl DiskCache {
         spine: &super::Chunk,
     ) -> Option<usize> {
         let file = File::open(self.entry_path(key, index)).ok()?;
-        let decoder = zstd::stream::read::Decoder::new(file).ok()?;
-        let (stored, i, path, size, pages): (LayoutKey, usize, String, usize, usize) =
-            bincode::DefaultOptions::new()
-                .with_fixint_encoding()
-                .with_limit(MAX_DECODED_BYTES)
-                .deserialize_from(decoder)
-                .ok()?;
+        let decoder = ZlibDecoder::new(file).take(MAX_DECODED_BYTES);
+        // Holds the strings of the prefix, and bounds what a damaged length can ask for.
+        let mut strings = vec![0; 64 * 1024];
+        let ((stored, i, path, size, pages), _): ((LayoutKey, usize, String, usize, usize), _) =
+            postcard::from_io((decoder, strings.as_mut_slice())).ok()?;
         (stored == *key && i == index && path == spine.path && size == spine.size && pages > 0)
             .then_some(pages)
     }
@@ -548,22 +543,16 @@ impl DiskCache {
             fs::remove_file(&path).ok();
             return None;
         }
-        let decoder = match zstd::stream::read::Decoder::new(file) {
-            Ok(decoder) => decoder,
-            Err(_) => {
-                fs::remove_file(&path).ok();
-                return None;
-            }
-        };
-        let options = bincode::DefaultOptions::new()
-            .with_fixint_encoding()
-            .with_limit(MAX_DECODED_BYTES);
-        let entry: SpineOwned = match options.deserialize_from(decoder) {
-            Ok(entry) => entry,
-            Err(_) => {
-                fs::remove_file(path).ok();
-                return None;
-            }
+        // Decoded to the end of the stream, where zlib checks its checksum.
+        let mut bytes = Vec::new();
+        let decoded = ZlibDecoder::new(file)
+            .take(MAX_DECODED_BYTES)
+            .read_to_end(&mut bytes)
+            .ok()
+            .and_then(|_| postcard::from_bytes::<SpineOwned>(&bytes).ok());
+        let Some(entry) = decoded else {
+            fs::remove_file(path).ok();
+            return None;
         };
         if entry.key != *key
             || entry.index != index
@@ -625,7 +614,7 @@ impl DiskCache {
                 .write(true)
                 .create_new(true)
                 .open(&temp)?;
-            let mut encoder = zstd::stream::Encoder::new(file, 1)?;
+            let mut encoder = ZlibEncoder::new(file, Compression::fast());
             let entry = SpineRef {
                 key,
                 index,
@@ -635,14 +624,8 @@ impl DiskCache {
                 anchors,
                 content_starts,
             };
-            bincode::DefaultOptions::new()
-                .with_fixint_encoding()
-                .serialize_into(&mut encoder, &entry)
-                .map_err(|error| match *error {
-                    bincode::ErrorKind::Io(error) => error,
-                    other => io::Error::new(io::ErrorKind::InvalidData, other),
-                })?;
-            encoder.flush()?;
+            // Serialized first: postcard's writer would lose the I/O error.
+            encoder.write_all(&postcard::to_allocvec(&entry).map_err(io::Error::other)?)?;
             let file = encoder.finish()?;
             let bytes = file.metadata()?.len();
             if bytes > MAX_SPINE_BYTES {
@@ -678,10 +661,11 @@ impl DiskCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::document::html::layout::DrawCommand;
 
     #[test]
     fn cancelled_waiter_and_failed_producer_release_the_entry() {
-        let path = PathBuf::from("reservation-test.zst");
+        let path = PathBuf::from("reservation-test.zlib");
         let owner = Reservation::acquire(path.clone(), None).unwrap();
         let cancel = Arc::new(AtomicBool::new(false));
         let token = cancel.clone();
@@ -728,6 +712,120 @@ mod tests {
         fs::write(dir.join("Unrelated.ttf"), b"added").unwrap();
         assert_eq!(original, key());
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    const PAGES: usize = 300;
+
+    /// A saved spine, and where it is.
+    fn saved_spine(name: &str) -> (PathBuf, DiskCache, LayoutKey, PathBuf) {
+        let home = std::env::temp_dir().join(format!("plato-{name}-{}", std::process::id()));
+        fs::create_dir_all(&home).unwrap();
+        let book = home.join("book.epub");
+        fs::write(&book, b"epub").unwrap();
+        let disk = DiskCache::new(&home, &book).unwrap();
+        let key = LayoutKey::new(
+            &book,
+            disk.book_stamp.clone(),
+            (600, 800),
+            300,
+            11.0,
+            [0; 4],
+            TextAlign::Left,
+            1.2,
+            0,
+            1.0,
+            false,
+            None,
+        )
+        .unwrap();
+        let pages: Vec<Page> = (0..PAGES)
+            .map(|page| (0..20).map(|n| DrawCommand::Marker(page * n)).collect())
+            .collect();
+        let anchors = [("anchor".to_owned(), 3)].into_iter().collect();
+        let starts = ["start".to_owned()].into();
+        disk.write(&key, 0, "c.xhtml", 100, &pages, &anchors, &starts)
+            .unwrap();
+        let path = disk.entry_path(&key, 0);
+        (home, disk, key, path)
+    }
+
+    fn chunk() -> super::super::Chunk {
+        super::super::Chunk {
+            path: "c.xhtml".to_owned(),
+            size: 100,
+        }
+    }
+
+    fn zlib(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(bytes).unwrap();
+        encoder.finish().unwrap()
+    }
+
+    fn read(disk: &DiskCache, key: &LayoutKey) -> Option<usize> {
+        disk.read(key, 0, "c.xhtml", 100)
+            .map(|spine| format!("{:?}", spine.pages).len())
+    }
+
+    #[test]
+    fn a_damaged_entry_is_dropped_or_read_as_written() {
+        let (home, disk, key, path) = saved_spine("damaged");
+        let good = fs::read(&path).unwrap();
+        let written = read(&disk, &key);
+        assert!(written.is_some());
+        let mut damaged: Vec<Vec<u8>> = (0..good.len()).map(|n| good[..n].to_vec()).collect();
+        damaged.extend((0..good.len()).map(|n| {
+            let mut bytes = good.clone();
+            bytes[n] ^= 0x55;
+            bytes
+        }));
+        for (i, bytes) in damaged.into_iter().enumerate() {
+            fs::write(&path, &bytes).unwrap();
+            // A truncation can't change the count. A damaged byte can: `read_count` stops
+            // before the checksum.
+            if i < good.len() {
+                let count = disk.read_count(&key, 0, &chunk());
+                assert!(count.is_none() || count == Some(PAGES), "{count:?}");
+            }
+            let found = read(&disk, &key);
+            if found.is_none() {
+                assert!(!path.exists());
+            } else {
+                assert_eq!(found, written);
+            }
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn an_entry_of_an_earlier_version_or_with_absurd_lengths_is_dropped() {
+        let (home, disk, key, path) = saved_spine("foreign");
+        // A zstd frame, what earlier versions wrote.
+        let zstd = [
+            40, 181, 47, 253, 4, 72, 225, 0, 0, 97, 110, 99, 105, 101, 110, 32, 99, 97, 99, 104,
+            101, 32, 100, 101, 32, 109, 105, 115, 101, 32, 101, 110, 32, 112, 97, 103, 101, 200,
+            35, 34, 37,
+        ];
+        // Every length read from it is about 4 billions.
+        let absurd = zlib(&[0xff, 0xff, 0xff, 0xff, 0x0f].repeat(100));
+        for bytes in [&zstd[..], &absurd] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(disk.read_count(&key, 0, &chunk()), None);
+            assert_eq!(read(&disk, &key), None);
+            assert!(!path.exists());
+        }
+        fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn counting_pages_reads_only_the_start_of_the_entry() {
+        let (home, disk, key, path) = saved_spine("prefix");
+        assert_eq!(disk.read_count(&key, 0, &chunk()), Some(PAGES));
+        let good = fs::read(&path).unwrap();
+        fs::write(&path, &good[..good.len() / 2]).unwrap();
+        assert_eq!(disk.read_count(&key, 0, &chunk()), Some(PAGES));
+        assert_eq!(read(&disk, &key), None);
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]

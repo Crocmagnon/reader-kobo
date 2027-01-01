@@ -310,7 +310,7 @@ fn switching_back_to_builtin_serif_reuses_the_opening_layout_and_font() {
                 fs::read_dir(d.path())
                     .unwrap()
                     .flatten()
-                    .any(|e| e.path().extension().is_some_and(|ext| ext == "zst"))
+                    .any(|e| e.path().extension().is_some_and(|ext| ext == "zlib"))
             })
         {
             break;

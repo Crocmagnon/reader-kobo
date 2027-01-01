@@ -1980,7 +1980,7 @@ mod persistent_cache_tests {
                 entries
                     .filter_map(Result::ok)
                     .map(|entry| entry.path())
-                    .find(|path| path.extension().and_then(|e| e.to_str()) == Some("zst"))
+                    .find(|path| path.extension().and_then(|e| e.to_str()) == Some("zlib"))
             });
             if cached_file.is_some() {
                 break;
