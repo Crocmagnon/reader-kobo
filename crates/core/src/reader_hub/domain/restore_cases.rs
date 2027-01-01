@@ -206,6 +206,21 @@ fn a_book_marked_read_unopened_takes_the_restored_position() {
     }
 }
 
+/// The restored server takes our unread: its start is no position to go back to.
+#[test]
+fn a_page_read_in_a_book_marked_read_survives_our_unread_restored() {
+    let mut s = client(server_state(1, "reading", 0.3, 5, "other"));
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Finished, 0.0);
+
+    let mut server = Server::at(1, "reading", 0.2, 3, "older");
+    let batch = send(&mut s);
+    receive(&mut s, &mut server, &batch, &["d"]);
+    read_to(&mut s, LocalStatus::Finished, 0.75);
+    let plan = exchange(&mut s, &mut server);
+    assert!(plan.apply_position.is_empty(), "{plan:?}");
+}
+
 /// The restored position may be our own write of an earlier cycle, and the page Plato reports for
 /// the book may be unknown.
 #[test]

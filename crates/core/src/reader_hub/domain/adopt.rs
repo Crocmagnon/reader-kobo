@@ -233,7 +233,7 @@ pub fn adopt_applying(
         let unopened = !position_queued
             && d.local.status == LocalStatus::Finished
             && d.local.position.as_ref().is_none_or(is_start);
-        if restored_after.is_some() && unopened {
+        if restored_after.is_some() && unopened && !is_start(&s.position) {
             // Else the server's position, if it is an old write of ours, passes for the one held
             // here once the book is closed, and is never applied.
             d.last_write_id.clear();
