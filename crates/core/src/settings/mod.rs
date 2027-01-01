@@ -4,7 +4,7 @@ use crate::metadata::{SortMethod, TextAlign};
 use crate::reader_hub::ui::on_trial;
 use crate::wifi::WifiMode;
 use anyhow::{format_err, Context, Error};
-use fxhash::FxHashSet;
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::env;
@@ -725,6 +725,28 @@ mod tests {
         let s: Settings = toml::from_str("").unwrap();
         assert_eq!(s.wifi, WifiMode::OnDemand);
         assert_eq!(s.wifi_idle_off, 3.0);
+    }
+
+    #[test]
+    fn sets_of_kinds_load_whatever_their_order() {
+        let settings: Settings = toml::from_str(
+            "[import]\nmetadata-kinds = [\"pdf\", \"epub\", \"djvu\"]\n\n\
+             [reader]\ndithered-kinds = [\"cbz\", \"jpg\", \"png\"]\n",
+        )
+        .unwrap();
+        let sorted = |kinds: &FxHashSet<String>| {
+            let mut kinds: Vec<_> = kinds.iter().cloned().collect();
+            kinds.sort();
+            kinds
+        };
+        assert_eq!(
+            sorted(&settings.import.metadata_kinds),
+            ["djvu", "epub", "pdf"]
+        );
+        assert_eq!(
+            sorted(&settings.reader.dithered_kinds),
+            ["cbz", "jpg", "png"]
+        );
     }
 
     #[test]

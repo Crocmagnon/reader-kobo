@@ -14,7 +14,7 @@ use crate::view::page_label::location_label;
 use crate::view::{
     Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER, THICKNESS_MEDIUM,
 };
-use fxhash::FxHashSet;
+use rustc_hash::FxHashSet;
 use std::cell::Cell;
 use std::sync::{Mutex, Weak};
 

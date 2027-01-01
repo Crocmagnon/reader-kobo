@@ -412,7 +412,7 @@ pub(crate) mod tests {
     use crate::view::filler::Filler;
     use crate::view::{process_render_queue, render};
     use crate::wifi::{Radio, WifiManager, WifiMode};
-    use fxhash::FxHashMap;
+    use rustc_hash::FxHashMap;
     use std::fs;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::{Duration, Instant};

@@ -63,7 +63,7 @@ use crate::metadata::{Info, SimpleStatus, SortMethod, TextAlign};
 use crate::settings::{ButtonScheme, FirstColumn, LibraryView, RotationLock};
 use crate::wifi::WifiMode;
 use downcast_rs::{impl_downcast, Downcast};
-use fxhash::FxHashMap;
+use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 use std::fmt::{self, Debug};
 use std::ops::{Deref, DerefMut};

@@ -1,10 +1,10 @@
-use fxhash::FxHashMap;
 use plato_core::color::{Color, GRAY08};
 use plato_core::font::Fonts;
 use plato_core::framebuffer::{Framebuffer, Pixmap};
 use plato_core::geom::{Point, Rectangle};
 use plato_core::reader_hub::qr::QrOverlay;
 use plato_core::view::{render, RenderQueue, View};
+use rustc_hash::FxHashMap;
 
 /// The overlay has a child (its button): it must still draw its own white background, QR code
 /// and URL under it.
