@@ -3560,6 +3560,43 @@ mod tests {
         }
     }
 
+    /// `ARTICLE` as a damaged copy holds it: its one chapter has 0 bytes.
+    fn empty_chapters(path: &Path) {
+        let mut source = zip::ZipArchive::new(fs::File::open(ARTICLE).unwrap()).unwrap();
+        let mut copy = zip::ZipWriter::new(fs::File::create(path).unwrap());
+        for i in 0..source.len() {
+            let entry = source.by_index_raw(i).unwrap();
+            if entry.name() == "OEBPS/article.html" {
+                copy.start_file(entry.name(), zip::write::SimpleFileOptions::default())
+                    .unwrap();
+            } else {
+                copy.raw_copy_file(entry).unwrap();
+            }
+        }
+        copy.finish().unwrap();
+    }
+
+    #[test]
+    fn a_position_in_an_empty_chapter_is_neither_applied_nor_answered() {
+        let (r, mut p) = Plato::rig("empty-chapter", FakeHub::default());
+        let file = r.dir.join(file_name("d", &p.v1));
+        empty_chapters(&file);
+        let reply = listed(&p.v1, 4, "other", position_in(&p.v1, offset_of(&pos(0.5))));
+        for _ in 0..2 {
+            let sent = p.sync(&r, reply.clone(), false);
+            assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+        }
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.1)));
+
+        // Repaired: the position kept by the server is applied, nothing to send back.
+        fs::copy(ARTICLE, &file).unwrap();
+        for _ in 0..2 {
+            let sent = p.sync(&r, reply.clone(), false);
+            assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+        }
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
+    }
+
     /// reader-hub restored to a backup of the cycle before the one known here, first seen with
     /// the book open: the page read next ends up in the restored cycle.
     #[test]

@@ -2890,6 +2890,43 @@ mod kept_position_tests {
     }
 
     #[test]
+    fn a_page_without_text_takes_a_position_a_damaged_file_does_not() {
+        let svg = r#"<svg xmlns="http://www.w3.org/2000/svg"><image href="p.png"/></svg>"#;
+        let pages = [
+            r#"<?xml version="1.0"?><html><body><img src="cover.png"/></body></html>"#,
+            r#"<html><body><div><svg:svg><svg:image href="p.png"/></svg:svg></div></body></html>"#,
+            r#"<html><head><title>Title</title></head><body/></html>"#,
+            svg,
+        ];
+        let damaged = [
+            "",
+            "  \n",
+            "\0\0\0\0\0\0\0\0",
+            r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            "<!DOCTYPE html>",
+        ];
+        for (markup, applies) in pages
+            .map(|m| (m, true))
+            .into_iter()
+            .chain(damaged.map(|m| (m, false)))
+        {
+            let mut doc = super::chapter_turn_tests::notes_document(&[
+                ("page.xhtml", markup),
+                ("text.xhtml", "<html><body><p>Text.</p></body></html>"),
+            ]);
+            let received = Position {
+                format: 1,
+                file: "v1".into(),
+                spine: 0,
+                fraction: 0.4,
+                approximate: true,
+            };
+            let offset = to_native(&mut doc, &received);
+            assert_eq!(offset, applies.then_some(0), "{markup:?}");
+        }
+    }
+
+    #[test]
     fn a_position_within_the_displayed_page_is_kept() {
         let (mut doc, current) = book();
         let next = doc.resolve_location(Location::Next(current)).unwrap();

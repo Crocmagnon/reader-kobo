@@ -31,12 +31,17 @@ pub fn to_protocol(doc: &mut EpubDocument, version: &str, offset: usize) -> Opti
     })
 }
 
-/// None for a position in another format than 1, the only one this client reads.
+/// None for a position this copy of the book can't hold: another format than 1, the only one
+/// this client reads, or a spine document without any markup, its file being damaged. A page
+/// without text, such as a picture, has markup and is its own start.
 pub fn to_native(doc: &mut EpubDocument, pos: &Position) -> Option<usize> {
     if pos.format != 1 {
         return None;
     }
     let (start, source) = doc.spine_source(pos.spine)?;
+    if !has_element(&source) {
+        return None;
+    }
     let units = text_units(&source);
     let Some(last) = units.len().checked_sub(1) else {
         return Some(start);
@@ -51,6 +56,14 @@ pub(crate) fn no_text_before(source: &str, offset: usize) -> bool {
     text_units(source)
         .first()
         .is_none_or(|&first| offset <= first)
+}
+
+fn has_element(source: &str) -> bool {
+    XmlParser::new(source)
+        .parse()
+        .root()
+        .descendants()
+        .any(|node| matches!(node.data(), NodeData::Element(_)))
 }
 
 /// Byte offset in `source` of each counted text unit, in increasing order.
