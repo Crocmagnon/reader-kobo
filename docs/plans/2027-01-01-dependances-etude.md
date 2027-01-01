@@ -8,7 +8,7 @@ Base : e205d34b (tête de la PR #324). Analyse du 2027-01-01. Rien n'a été pou
 - **Poids par dépendance** (tableau, point 3) : carte de l'éditeur de liens, qui attribue chaque octet à sa crate. Le code générique est compilé dans l'application : il est compté à part (« + générique »), d'après le nom des symboles. C'est un ordre de grandeur, pas le gain d'un retrait.
 - **Crates** : `cargo tree` pour la cible de la liseuse, dépendances normales ; le compte inclut `plato` et `plato-core`, et les macros de compilation.
 - **Maintenance** : pages GitHub (archivé, dernier commit), crates.io (versions) et base RustSec du 2027-01-01, passée avec `cargo audit`.
-- Les dix essais sont gardés en patchs dans `/home/gaugendre/.cache/claude-tmp/claude-1000/s/167363145908/scratchpad/deps320/essais/`. Ce sont des essais, pas du code relu.
+- Les dix essais sont gardés en patchs, hors du dépôt. Ce sont des essais, pas du code relu.
 
 ## 1. Liste classée par intérêt
 
@@ -74,7 +74,7 @@ Découpage proposé : (a) ménage : 5, 6, 8, 9 ; (b) cache et césure : 1, 3 ; (
 
 ### À toi de choisir
 
-**Le texte dans les images SVG : −1 569 Ko et −12 crates s'il est retiré.** C'est le plus gros gain possible. Mais un schéma SVG contenant du texte s'afficherait sans ce texte. Dans les 87 EPUB de ta bibliothèque présents sur ce poste (`pCloudSync/Lecture`), aucun ne contient d'image SVG avec du texte. Les articles du web envoyés par reader-hub n'ont pas été regardés, et les schémas techniques y sont plus probables. **Ma recommandation : ne pas faire**, pour ne pas risquer un schéma muet.
+**Le texte dans les images SVG : −1 569 Ko et −12 crates s'il est retiré.** C'est le plus gros gain possible. Mais un schéma SVG contenant du texte s'afficherait sans ce texte. Dans 87 EPUB locaux, aucun ne contient d'image SVG avec du texte. Les articles du web envoyés par reader-hub n'ont pas été regardés, et les schémas techniques y sont plus probables. **Ma recommandation : ne pas faire**, pour ne pas risquer un schéma muet.
 
 ### À ne pas faire
 
