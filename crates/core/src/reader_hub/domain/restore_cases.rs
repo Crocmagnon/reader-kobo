@@ -206,6 +206,44 @@ fn a_book_marked_read_unopened_takes_the_restored_position() {
     }
 }
 
+/// The restored position may be our own write of an earlier cycle, and the page Plato reports for
+/// the book may be unknown.
+#[test]
+fn a_position_of_ours_restored_is_applied_to_a_book_marked_read_unopened() {
+    for page in [Some(0.0), None] {
+        for open in [false, true] {
+            let case = format!("page {page:?}, open {open}");
+            let mut s = client(server_state(1, "unread", 0.0, 2, "other"));
+            let mut server = Server::at(1, "unread", 0.0, 2, "other");
+            read_to(&mut s, LocalStatus::Reading, 0.5);
+            settle(&mut s, &mut server);
+            let backup = server.state.clone();
+            assert_eq!(
+                backup.position_write_id, s.docs["d"].last_write_id,
+                "{case}"
+            );
+
+            let mut server = Server::at(2, "unread", 0.0, 4, "other");
+            exchange(&mut s, &mut server);
+            s.docs.get_mut("d").unwrap().local.position = None;
+            record_local(&mut s, &local(LocalStatus::Finished, page));
+            settle(&mut s, &mut server);
+
+            server.state = backup;
+            let batch = send(&mut s);
+            let open: &[&str] = if open { &["d"] } else { &[] };
+            let mut plan = receive(&mut s, &mut server, &batch, open);
+            if !open.is_empty() {
+                plan = exchange(&mut s, &mut server);
+            }
+            assert_eq!(plan.apply_position, [("d".into(), pos(0.5))], "{case}");
+            settle(&mut s, &mut server);
+            assert_eq!(server.state.status, "read", "{case}");
+            assert_eq!(server.state.position.fraction, 0.5, "{case}");
+        }
+    }
+}
+
 #[test]
 fn a_read_lost_is_sent_again_while_the_file_is_missing() {
     let (mut s, _) = finished(2);

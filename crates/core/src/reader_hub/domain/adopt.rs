@@ -232,7 +232,12 @@ pub fn adopt_applying(
         // The start of a finished document stands for no position, as in `record_local`.
         let unopened = !position_queued
             && d.local.status == LocalStatus::Finished
-            && d.local.position.as_ref().is_some_and(is_start);
+            && d.local.position.as_ref().is_none_or(is_start);
+        if restored_after.is_some() && unopened {
+            // Else the server's position, if it is an old write of ours, passes for the one held
+            // here once the book is closed, and is never applied.
+            d.last_write_id.clear();
+        }
         if let (Some(_), Some(p)) = (restored_after, &mut prev) {
             // Base 0: neither position is known to follow the other, the server keeps the
             // furthest. Between two cycles that says nothing: the later one, ours, wins, unless
