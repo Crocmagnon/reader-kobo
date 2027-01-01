@@ -1180,7 +1180,7 @@ impl Reader {
                                 .expect("there is a search in this branch")
                                 .highlights
                                 .len()
-                                - 1;
+                                .saturating_sub(1);
                             self.go_to_results_page(last_page, hub, rq, context);
                         }
                     }

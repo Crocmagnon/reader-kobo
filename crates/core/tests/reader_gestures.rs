@@ -7,7 +7,7 @@ use plato_core::document::BYTES_PER_PAGE;
 use plato_core::font::Fonts;
 use plato_core::framebuffer::{Pixmap, UpdateMode};
 use plato_core::frontlight::LightLevels;
-use plato_core::geom::{Point, Rectangle};
+use plato_core::geom::{Dir, Point, Rectangle};
 use plato_core::gesture::GestureEvent;
 use plato_core::input::{DeviceEvent, FingerStatus};
 use plato_core::library::Library;
@@ -421,4 +421,23 @@ fn a_note_edited_while_adjusting_a_selection_goes_to_the_chosen_highlight() {
     book.send(Event::Gesture(GestureEvent::Tap(Point::new(1000, 700))));
     book.drain();
     assert_ne!(book.page(), page);
+}
+
+#[test]
+fn an_arrow_to_the_last_results_page_without_any_result_does_nothing() {
+    let mut book = Book::open("arrow-without-results");
+    book.context.load_keyboard_layouts();
+    let page = book.page();
+    book.send(Event::Show(ViewId::SearchBar));
+    book.drain();
+    book.send(Event::Submit(
+        ViewId::ReaderSearchInput,
+        "zzzzqqq".to_string(),
+    ));
+    book.send(Event::Gesture(GestureEvent::Arrow {
+        dir: Dir::East,
+        start: Point::new(100, 500),
+        end: Point::new(900, 500),
+    }));
+    assert_eq!(book.page(), page);
 }
