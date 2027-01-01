@@ -846,7 +846,7 @@ fn next_question(
     }
 }
 
-/// How the question names a position: chapter, page numbered as in "Go to page", and a whole
+/// How the question names a position: chapter, page numbered as in "Aller à la page", and a whole
 /// percentage rounded down (the bottom bar adds a decimal below 1 % and above 99 %).
 pub(crate) fn position_label(
     title: &str,
@@ -1293,7 +1293,7 @@ mod tests {
             position_label("12345678901234567", 0, 360, false),
             "ch. 12345678901234567, page 1 (0 %)"
         );
-        // A synthetic page is a number of bytes, shown like "Go to page"; the percentage is rounded
+        // A synthetic page is a number of bytes, shown like "Aller à la page"; the percentage is rounded
         // down.
         assert_eq!(position_label("", 2867, 4096, true), "page 1.4 (69 %)");
     }

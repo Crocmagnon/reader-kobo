@@ -836,7 +836,7 @@ impl Reader {
                     };
                     match action {
                         FinishedAction::Notify => {
-                            context.notices.push("No next page.".to_string());
+                            context.notices.push("Pas de page suivante.".to_string());
                         }
                         FinishedAction::Close => {
                             self.quit(context);
@@ -849,7 +849,7 @@ impl Reader {
                         self.quit(context);
                         hub.send(Event::Back).ok();
                     } else {
-                        context.notices.push("No previous page.".to_string());
+                        context.notices.push("Pas de page précédente.".to_string());
                     }
                 }
             },
@@ -1442,7 +1442,7 @@ impl Reader {
                         self.toggle_results_bar(true, rq, context);
                     }
                     None => {
-                        context.notices.push("Invalid search query.".to_string());
+                        context.notices.push("Recherche non valide.".to_string());
                     }
                 }
                 true
@@ -1855,7 +1855,7 @@ impl Reader {
                             self.search(text, query, hub, rq, context);
                         }
                         None => {
-                            context.notices.push("Invalid search query.".to_string());
+                            context.notices.push("Recherche non valide.".to_string());
                         }
                     }
                 }

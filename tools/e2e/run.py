@@ -40,13 +40,13 @@ MARK_UNREAD_DY = 385          # "Marquer comme non lu" below a long-pressed row,
 PAGE_CENTER = (632, 840)      # shows the bars
 SYNC_LINE = (632, 1505)       # above the bottom bar
 TOP_TITLE = (400, 52)         # in the top bar: opens the book's menu
-BOOKMARKS_ENTRY = (358, 158)  # "Bookmarks" in that menu
+BOOKMARKS_ENTRY = (358, 158)  # "Marque-pages" in that menu
 BOOKMARK_CORNER = (1220, 40)  # top right: bookmarks the page
-ANNOTATIONS_ENTRY = BOOKMARKS_ENTRY  # "Annotations", above "Bookmarks" once there is a highlight
+ANNOTATIONS_ENTRY = BOOKMARKS_ENTRY  # "Annotations", above "Marque-pages" once there is a highlight
 WORD = (400, 600)             # a word of Keeper's second page
-ANNOTATE_ENTRY = (400, 887)   # "Annotate" in the menu of the word held
-HIGHLIGHT_ENTRY = (725, 887)  # "Highlight" in its submenu
-REMOVE_HIGHLIGHT_ENTRY = (400, 676)  # "Remove Highlight" in the menu of a highlighted word
+ANNOTATE_ENTRY = (400, 887)   # "Annoter" in the menu of the word held
+HIGHLIGHT_ENTRY = (725, 887)  # "Surligner" in its submenu
+REMOVE_HIGHLIGHT_ENTRY = (400, 676)  # "Supprimer le surlignage" in the menu of a highlighted word
 MENU_ICON = (1208, 54)        # in the top bar: opens the main menu
 SYSTEM_ENTRY = (1040, 477)    # "System" in that menu
 SSH_ENTRY = (500, 683)        # in its submenu
@@ -67,7 +67,7 @@ FIRST_HIT = (632, 200)        # in the list of search results
 CLOSE_SEARCH = (1203, 60)     # the cross over the page, after a result was opened
 OUTSIDE_NOTE = (632, 250)
 OUTSIDE_QUESTION = (632, 250)
-DEFINE_ENTRY = (400, 677)     # "Define" in the menu of the word held
+DEFINE_ENTRY = (400, 677)     # "Dictionnaire" in the menu of the word held
 BACK_ARROW = (55, 52)             # top left of the dictionary
 BOTTOM_BANNER_RIGHT = (1200, 1650)  # in the south-east corner
 LEFT_EDGE_UP = (20, 1000, 20, 600)  # raises the frontlight
@@ -447,7 +447,7 @@ def bookmarks_keep_the_book_open():
     shot("book-again")
     assert adopted_rev(KEEPER) == rev, f"adopted revision {rev} → {adopted_rev(KEEPER)} with the book on screen"
     assert last_sync() == synced, f"synced with the book on screen: {last_sync()}"
-    word_menu("removed", REMOVE_HIGHLIGHT_ENTRY)  # it would move "Bookmarks" down in the menu
+    word_menu("removed", REMOVE_HIGHLIGHT_ENTRY)  # it would move "Marque-pages" down in the menu
     close_book()
 
 

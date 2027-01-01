@@ -469,7 +469,7 @@ pub fn annotations_as_html(
 }
 
 pub fn bookmarks_as_html(bookmarks: &BTreeSet<usize>, index: usize, synthetic: bool) -> String {
-    let mut buf = "<html>\n\t<head>\n\t\t<title>Bookmarks</title>\n\t\t\
+    let mut buf = "<html>\n\t<head>\n\t\t<title>Marque-pages</title>\n\t\t\
                    <link rel=\"stylesheet\" type=\"text/css\" href=\"css/bookmarks.css\"/>\n\t\
                    </head>\n\t<body>\n"
         .to_string();

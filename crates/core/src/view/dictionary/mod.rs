@@ -201,13 +201,13 @@ fn query_to_content(request: &Request, fuzzy: bool, wanted: &Weak<()>) -> String
 
     if content.is_empty() {
         if *none_present {
-            content.push_str("<p class=\"info\">No dictionaries present.</p>");
+            content.push_str("<p class=\"info\">Aucun dictionnaire.</p>");
         } else {
             // if non fuzzy lookup fails let's give fuzzy a shot
             if !fuzzy && !query.contains(" ") {
                 content = query_to_content(request, true, wanted);
             } else {
-                content.push_str("<p class=\"info\">No definitions found.</p>");
+                content.push_str("<p class=\"info\">Aucune définition trouvée.</p>");
             }
         }
     }
@@ -239,7 +239,7 @@ impl Dictionary {
                 rect.min.y + small_height - small_thickness
             ],
             Event::Back,
-            "Dictionary".to_string(),
+            "Dictionnaire".to_string(),
             context,
         );
         children.push(Box::new(top_bar) as Box<dyn View>);
@@ -336,7 +336,7 @@ impl Dictionary {
                 rect.max.x,
                 rect.max.y
             ],
-            target.as_deref().unwrap_or("All"),
+            target.as_deref().unwrap_or("Tous"),
             false,
             false,
         );
@@ -392,7 +392,7 @@ impl Dictionary {
                 return;
             }
             let entries = vec![EntryKind::Command(
-                "Reload Dictionaries".to_string(),
+                "Recharger les dictionnaires".to_string(),
                 EntryId::ReloadDictionaries,
             )];
             let title_menu = Menu::new(
@@ -433,7 +433,7 @@ impl Dictionary {
                 return;
             }
             let entries = vec![EntryKind::CheckBox(
-                "Fuzzy".to_string(),
+                "Recherche approchée".to_string(),
                 EntryId::ToggleFuzzy,
                 self.fuzzy,
             )];
@@ -489,7 +489,7 @@ impl Dictionary {
                 entries.push(EntryKind::Separator);
             }
             entries.push(EntryKind::RadioButton(
-                "All".to_string(),
+                "Tous".to_string(),
                 EntryId::SetSearchTarget(None),
                 self.target.is_none(),
             ));
@@ -610,7 +610,7 @@ impl Dictionary {
             }
 
             let mut edit_languages = NamedInput::new(
-                "Languages".to_string(),
+                "Langues".to_string(),
                 ViewId::EditLanguages,
                 ViewId::EditLanguagesInput,
                 16,
@@ -948,7 +948,7 @@ impl View for Dictionary {
             Event::Select(EntryId::SetSearchTarget(ref target)) => {
                 if *target != self.target {
                     self.target = target.clone();
-                    let name = self.target.as_deref().unwrap_or("All");
+                    let name = self.target.as_deref().unwrap_or("Tous");
                     if let Some(bottom_bar) = self.children[6].downcast_mut::<BottomBar>() {
                         bottom_bar.update_name(name, rq);
                     }
@@ -972,7 +972,7 @@ impl View for Dictionary {
                     if !context.dictionaries.contains_key(name) {
                         self.target = None;
                         if let Some(bottom_bar) = self.child_mut(6).downcast_mut::<BottomBar>() {
-                            bottom_bar.update_name("All", rq);
+                            bottom_bar.update_name("Tous", rq);
                         }
                     }
                 }

@@ -508,7 +508,7 @@ impl Reader {
             }
 
             let name_page = NamedInput::new(
-                "Name page".to_string(),
+                "Nommer la page".to_string(),
                 ViewId::NamePage,
                 ViewId::NamePageInput,
                 4,
@@ -544,9 +544,9 @@ impl Reader {
         context: &mut Context,
     ) {
         let (text, input_id) = if id == ViewId::GoToPage {
-            ("Go to page", ViewId::GoToPageInput)
+            ("Aller à la page", ViewId::GoToPageInput)
         } else {
-            ("Go to results page", ViewId::GoToResultsPageInput)
+            ("Aller à la page de résultats", ViewId::GoToResultsPageInput)
         };
 
         if let Some(index) = locate_by_id(self, id) {
@@ -598,7 +598,7 @@ impl Reader {
             let mut entries = Vec::new();
 
             if self.ephemeral {
-                entries.push(EntryKind::Command("Save".to_string(), EntryId::Save));
+                entries.push(EntryKind::Command("Enregistrer".to_string(), EntryId::Save));
             }
 
             if self
@@ -620,7 +620,7 @@ impl Reader {
                 .map_or(false, |r| !r.bookmarks.is_empty())
             {
                 entries.push(EntryKind::Command(
-                    "Bookmarks".to_string(),
+                    "Marque-pages".to_string(),
                     EntryId::Bookmarks,
                 ));
             }
@@ -630,7 +630,7 @@ impl Reader {
             }
 
             entries.push(EntryKind::CheckBox(
-                "Apply Dithering".to_string(),
+                "Tramage".to_string(),
                 EntryId::ToggleDithered,
                 context.fb.dithered(),
             ));
@@ -676,10 +676,13 @@ impl Reader {
                 .as_ref()
                 .map_or(false, |r| r.page_names.contains_key(&self.current_page));
 
-            let mut entries = vec![EntryKind::Command("Name".to_string(), EntryId::SetPageName)];
+            let mut entries = vec![EntryKind::Command(
+                "Nommer".to_string(),
+                EntryId::SetPageName,
+            )];
             if has_name {
                 entries.push(EntryKind::Command(
-                    "Remove Name".to_string(),
+                    "Retirer le nom".to_string(),
                     EntryId::RemovePageName,
                 ));
             }
@@ -696,7 +699,7 @@ impl Reader {
                 .unwrap_or_default();
             if !names.is_empty() {
                 entries.push(EntryKind::Separator);
-                entries.push(EntryKind::SubMenu("Go To".to_string(), names));
+                entries.push(EntryKind::SubMenu("Aller à".to_string(), names));
             }
 
             let page_menu = Menu::new(rect, ViewId::PageMenu, MenuKind::DropDown, entries, context);

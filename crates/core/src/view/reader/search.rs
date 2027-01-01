@@ -82,14 +82,14 @@ impl Reader {
             self.update(None, hub, rq, context);
         } else if let Some(ref s) = self.search {
             let msg = if s.running.load(AtomicOrdering::Relaxed) {
-                "Still searching".to_string()
+                "Recherche en cours…".to_string()
             } else {
                 format!(
-                    "Reached {} results page",
+                    "{} page de résultats",
                     if dir == CycleDir::Next {
-                        "last"
+                        "Dernière"
                     } else {
-                        "first"
+                        "Première"
                     }
                 )
             };
@@ -242,7 +242,7 @@ impl Reader {
                                 let chapter = doc
                                     .chapter(location, &toc)
                                     .map(|(c, _, _)| c.title.clone())
-                                    .unwrap_or_else(|| "Book".into());
+                                    .unwrap_or_else(|| "Livre".into());
                                 let before: String = text[..m.start()]
                                     .chars()
                                     .rev()
@@ -289,7 +289,7 @@ impl Reader {
                                 if results_count >= MAX_SEARCH_RESULTS
                                     && running.load(AtomicOrdering::Relaxed)
                                 {
-                                    hub2.send(Event::Notify(format!("Maximum {MAX_SEARCH_RESULTS} results reached. Search stopped."))).ok();
+                                    hub2.send(Event::Notify(format!("Maximum de {MAX_SEARCH_RESULTS} résultats atteint. Recherche arrêtée."))).ok();
                                     running.store(false, AtomicOrdering::Relaxed);
                                     break;
                                 }
@@ -507,12 +507,12 @@ impl Reader {
 
             let entries = vec![
                 EntryKind::RadioButton(
-                    "Forward".to_string(),
+                    "En avant".to_string(),
                     EntryId::SearchDirection(LinearDir::Forward),
                     self.search_direction == LinearDir::Forward,
                 ),
                 EntryKind::RadioButton(
-                    "Backward".to_string(),
+                    "En arrière".to_string(),
                     EntryId::SearchDirection(LinearDir::Backward),
                     self.search_direction == LinearDir::Backward,
                 ),
