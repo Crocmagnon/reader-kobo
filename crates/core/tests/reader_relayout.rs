@@ -39,13 +39,7 @@ fn enter_a_working_directory_of_its_own() {
         // Kept from one run to the next.
         let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("reader-relayout");
         fs::create_dir_all(&dir).unwrap();
-        for name in [
-            "css",
-            "fonts",
-            "hyphenation-patterns",
-            "icons",
-            "keyboard-layouts",
-        ] {
+        for name in ["css", "fonts", "icons", "keyboard-layouts"] {
             if let Err(error) = symlink(root.join(name), dir.join(name)) {
                 assert_eq!(error.kind(), ErrorKind::AlreadyExists, "{name}");
             }

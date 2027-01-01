@@ -3,12 +3,11 @@ use crate::color::BLACK;
 use crate::font::{Font, FontFamily, RenderPlan};
 use crate::geom::{Edge, Point, Rectangle};
 pub use crate::metadata::TextAlign;
-use kl_hyphenate::{Language, Load, Standard};
+use hypher::Lang;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::LazyLock;
 
 pub const DEFAULT_HYPH_LANG: &str = "en";
@@ -600,150 +599,139 @@ mod tests {
 
     #[test]
     fn test_hyph_lang() {
-        assert_eq!(hyph_lang("zh-latn-pinyin"), Some(Language::Chinese));
-        assert_eq!(hyph_lang("EN"), Some(Language::EnglishUS));
-        assert_eq!(hyph_lang("en-GB"), Some(Language::EnglishGB));
-        assert_eq!(hyph_lang("DE-ZZZ"), Some(Language::German1996));
-        assert_eq!(hyph_lang("de-CH-uuu"), Some(Language::GermanSwiss));
-        assert_eq!(hyph_lang("y"), None);
+        for (tag, lang) in [
+            ("EN", Lang::English),
+            ("en-GB", Lang::English),
+            ("en-US", Lang::English),
+            ("fr-CA", Lang::French),
+            ("DE-ZZZ", Lang::German),
+            ("de-CH-uuu", Lang::German),
+            ("la-x-classic", Lang::Latin),
+            ("sr-Cyrl", Lang::Serbian),
+            ("el-monoton", Lang::Greek),
+        ] {
+            assert_eq!(hyph_lang(tag), Some(lang), "{tag}");
+        }
+        for tag in [
+            "",
+            "y",
+            "fra",
+            "en_US",
+            "ro",
+            "el",
+            "el-polyton",
+            "sr",
+            "no",
+            "zh-latn-pinyin",
+        ] {
+            assert_eq!(hyph_lang(tag), None, "{tag}");
+        }
+    }
+
+    #[test]
+    fn hyphenation_bounds_are_those_of_the_tex_patterns() {
+        for (bounds, tags) in [
+            ((1, 1), "as bn gu hi kn ml mr or pa ta te el-monoton"),
+            ((1, 2), "af ka"),
+            ((1, 3), "sa"),
+            ((2, 2), "be bg ca da de es fi gl hr hu is it kmr la lt"),
+            ((2, 2), "mn-cyrl nb nl pl ru sl sr-cyrl sv tk tr uk"),
+            ((2, 3), "cs en et fr pt sk"),
+        ] {
+            for tag in tags.split(' ') {
+                assert_eq!(hyph_lang(tag).map(hyph_bounds), Some(bounds), "{tag}");
+            }
+        }
     }
 }
 
-pub fn hyph_lang(name: &str) -> Option<Language> {
-    HYPHENATION_LANGUAGES
-        .get(name)
-        .or_else(|| HYPHENATION_LANGUAGES.get(name.to_lowercase().as_str()))
-        .or_else(|| {
-            let name_lc = name.to_lowercase();
-            let mut s = name_lc.as_str();
-            while let Some(index) = s.rfind('-') {
-                s = &s[..index];
-                let opt = HYPHENATION_LANGUAGES.get(s);
-                if opt.is_some() {
-                    return opt;
-                }
-            }
-            None
-        })
-        .cloned()
+/// The hyphenation patterns of a language tag, or of the longest part of it that has some.
+pub fn hyph_lang(name: &str) -> Option<Lang> {
+    let name = name.to_lowercase();
+    let mut tag = name.as_str();
+    loop {
+        if let Some(lang) = tagged_lang(tag) {
+            return Some(lang);
+        }
+        tag = &tag[..tag.rfind('-')?];
+    }
 }
 
-pub static HYPHENATION_LANGUAGES: LazyLock<FxHashMap<&'static str, Language>> =
-    LazyLock::new(|| {
-        [
-            ("af", Language::Afrikaans),
-            ("hy", Language::Armenian),
-            ("as", Language::Assamese),
-            ("eu", Language::Basque),
-            ("be", Language::Belarusian),
-            ("bn", Language::Bengali),
-            ("bg", Language::Bulgarian),
-            ("ca", Language::Catalan),
-            ("zh-latn-pinyin", Language::Chinese),
-            ("cop", Language::Coptic),
-            ("hr", Language::Croatian),
-            ("cs", Language::Czech),
-            ("da", Language::Danish),
-            ("nl", Language::Dutch),
-            ("en-gb", Language::EnglishGB),
-            ("en-us", Language::EnglishUS),
-            ("en", Language::EnglishUS),
-            ("eo", Language::Esperanto),
-            ("et", Language::Estonian),
-            ("mul-ethi", Language::Ethiopic),
-            ("fi", Language::Finnish),
-            ("fr", Language::French),
-            ("fur", Language::Friulan),
-            ("gl", Language::Galician),
-            ("ka", Language::Georgian),
-            ("de", Language::German1996),
-            ("de-1901", Language::German1901),
-            ("de-1996", Language::German1996),
-            ("de-ch-1901", Language::GermanSwiss),
-            ("de-ch", Language::GermanSwiss),
-            ("grc", Language::GreekAncient),
-            ("el-monoton", Language::GreekMono),
-            ("el-polyton", Language::GreekPoly),
-            ("gu", Language::Gujarati),
-            ("hi", Language::Hindi),
-            ("hu", Language::Hungarian),
-            ("is", Language::Icelandic),
-            ("id", Language::Indonesian),
-            ("ia", Language::Interlingua),
-            ("ga", Language::Irish),
-            ("it", Language::Italian),
-            ("kn", Language::Kannada),
-            ("kmr", Language::Kurmanji),
-            ("la", Language::Latin),
-            ("la-x-classic", Language::LatinClassic),
-            ("la-x-liturgic", Language::LatinLiturgical),
-            ("lv", Language::Latvian),
-            ("lt", Language::Lithuanian),
-            ("mk", Language::Macedonian),
-            ("ml", Language::Malayalam),
-            ("mr", Language::Marathi),
-            ("mn-cyrl", Language::Mongolian),
-            ("nb", Language::NorwegianBokmal),
-            ("nn", Language::NorwegianNynorsk),
-            ("oc", Language::Occitan),
-            ("or", Language::Oriya),
-            ("pi", Language::Pali),
-            ("pa", Language::Panjabi),
-            ("pms", Language::Piedmontese),
-            ("pl", Language::Polish),
-            ("pt", Language::Portuguese),
-            ("ro", Language::Romanian),
-            ("rm", Language::Romansh),
-            ("ru", Language::Russian),
-            ("sa", Language::Sanskrit),
-            ("sr-cyrl", Language::SerbianCyrillic),
-            ("sh-cyrl", Language::SerbocroatianCyrillic),
-            ("sh-latn", Language::SerbocroatianLatin),
-            ("cu", Language::SlavonicChurch),
-            ("sk", Language::Slovak),
-            ("sl", Language::Slovenian),
-            ("es", Language::Spanish),
-            ("sv", Language::Swedish),
-            ("ta", Language::Tamil),
-            ("te", Language::Telugu),
-            ("th", Language::Thai),
-            ("tr", Language::Turkish),
-            ("tk", Language::Turkmen),
-            ("uk", Language::Ukrainian),
-            ("hsb", Language::Uppersorbian),
-            ("cy", Language::Welsh),
-        ]
-        .iter()
-        .cloned()
-        .collect()
-    });
+// Not `Lang::from_iso`: it takes neither the script (`sr-cyrl`) nor `kmr`, and takes tags that
+// stay without hyphenation here (`el`, which may be polytonic, `sr`, `mn`, `no`, `sq`, `ku`).
+fn tagged_lang(tag: &str) -> Option<Lang> {
+    Some(match tag {
+        "af" => Lang::Afrikaans,
+        "as" => Lang::Assamese,
+        "be" => Lang::Belarusian,
+        "bg" => Lang::Bulgarian,
+        "bn" => Lang::Bengali,
+        "ca" => Lang::Catalan,
+        "cs" => Lang::Czech,
+        "da" => Lang::Danish,
+        "de" => Lang::German,
+        "el-monoton" => Lang::Greek,
+        "en" => Lang::English,
+        "es" => Lang::Spanish,
+        "et" => Lang::Estonian,
+        "fi" => Lang::Finnish,
+        "fr" => Lang::French,
+        "gl" => Lang::Galician,
+        "gu" => Lang::Gujarati,
+        "hi" => Lang::Hindi,
+        "hr" => Lang::Croatian,
+        "hu" => Lang::Hungarian,
+        "is" => Lang::Icelandic,
+        "it" => Lang::Italian,
+        "ka" => Lang::Georgian,
+        "kmr" => Lang::Kurmanji,
+        "kn" => Lang::Kannada,
+        "la" => Lang::Latin,
+        "lt" => Lang::Lithuanian,
+        "ml" => Lang::Malayalam,
+        "mn-cyrl" => Lang::Mongolian,
+        "mr" => Lang::Marathi,
+        "nb" | "nn" => Lang::Norwegian,
+        "nl" => Lang::Dutch,
+        "or" => Lang::Oriya,
+        "pa" => Lang::Panjabi,
+        "pl" => Lang::Polish,
+        "pt" => Lang::Portuguese,
+        "ru" => Lang::Russian,
+        "sa" => Lang::Sanskrit,
+        "sk" => Lang::Slovak,
+        "sl" => Lang::Slovenian,
+        "sr-cyrl" => Lang::Serbian,
+        "sv" => Lang::Swedish,
+        "ta" => Lang::Tamil,
+        "te" => Lang::Telugu,
+        "tk" => Lang::Turkmen,
+        "tr" => Lang::Turkish,
+        "uk" => Lang::Ukrainian,
+        _ => return None,
+    })
+}
 
-pub static HYPHENATION_PATTERNS: LazyLock<FxHashMap<Language, Standard>> = LazyLock::new(|| {
-    let mut map = FxHashMap::default();
-    for lang in HYPHENATION_LANGUAGES.values() {
-        if map.contains_key(lang) {
-            continue;
-        }
-        let base = Path::new("hyphenation-patterns").join(lang.code());
-        let path = base.with_extension("standard.bincode");
-        if let Ok(mut patterns) = Standard::from_path(*lang, path) {
-            let path = base.with_extension("bounds");
-            if let Ok(pair) = fs::read_to_string(path) {
-                let bounds = pair
-                    .trim_end()
-                    .split(' ')
-                    .filter_map(|s| s.parse().ok())
-                    .collect::<Vec<usize>>();
-                if bounds.len() == 2 {
-                    patterns.minima.0 = bounds[0];
-                    patterns.minima.1 = bounds[1];
-                }
-            }
-            map.insert(*lang, patterns);
-        }
+/// Letters kept before and after a hyphen: those of the TeX patterns, which hypher's own
+/// defaults don't all follow.
+pub fn hyph_bounds(lang: Lang) -> (usize, usize) {
+    match lang {
+        Lang::French | Lang::Czech => (2, 3),
+        Lang::Assamese
+        | Lang::Bengali
+        | Lang::Gujarati
+        | Lang::Hindi
+        | Lang::Kannada
+        | Lang::Malayalam
+        | Lang::Marathi
+        | Lang::Oriya
+        | Lang::Panjabi
+        | Lang::Tamil
+        | Lang::Telugu => (1, 1),
+        Lang::Sanskrit => (1, 3),
+        _ => lang.bounds(),
     }
-    map
-});
+}
 
 pub static EM_SPACE_RATIOS: LazyLock<FxHashMap<char, f32>> = LazyLock::new(|| {
     [

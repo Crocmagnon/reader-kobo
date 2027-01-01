@@ -1,10 +1,8 @@
 //! Foreground layout selections determine recency, never background reads or writes.
 use super::{path_marker, queue_metadata, DiskCache, FileStamp, LayoutKey, WriterJob, DIRTY};
-use bincode::Options;
-use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -13,24 +11,46 @@ const MAX_LAYOUTS: usize = 5;
 const HISTORY: &str = ".recent";
 
 // Store times explicitly because FAT timestamps can tie during rapid changes.
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Default)]
 struct History {
     opened: u64,
     layouts: Vec<(u64, u64)>, // layout id, last selected in microseconds
 }
 
 impl History {
+    // The format earlier versions wrote, which a rollback must still read: little-endian
+    // `u64`s, `opened`, the number of layouts, then each `(id, last)`.
     fn read(dir: &Path) -> Self {
-        File::open(dir.join(HISTORY))
-            .ok()
-            .and_then(|file| {
-                bincode::DefaultOptions::new()
-                    .with_fixint_encoding()
-                    .with_limit(256)
-                    .deserialize_from(file)
-                    .ok()
-            })
-            .unwrap_or_default()
+        let mut bytes = Vec::new();
+        if File::open(dir.join(HISTORY))
+            .and_then(|file| file.take(256).read_to_end(&mut bytes))
+            .is_err()
+        {
+            return Self::default();
+        }
+        let (words, rest) = bytes.as_chunks::<8>();
+        let words: Vec<u64> = words.iter().map(|&word| u64::from_le_bytes(word)).collect();
+        match words.as_slice() {
+            [opened, count, layouts @ ..]
+                if rest.is_empty()
+                    && layouts.len() % 2 == 0
+                    && *count == (layouts.len() / 2) as u64 =>
+            {
+                Self {
+                    opened: *opened,
+                    layouts: layouts.chunks_exact(2).map(|l| (l[0], l[1])).collect(),
+                }
+            }
+            _ => Self::default(),
+        }
+    }
+
+    fn to_bytes(&self) -> Vec<u8> {
+        [self.opened, self.layouts.len() as u64]
+            .into_iter()
+            .chain(self.layouts.iter().flat_map(|&(id, last)| [id, last]))
+            .flat_map(u64::to_le_bytes)
+            .collect()
     }
 
     fn select(&mut self, id: u64, when: u64, opening: bool) {
@@ -83,10 +103,7 @@ impl DiskCache {
         let mut history = History::read(&self.directory);
         history.select(id, when, opening);
         let tmp = self.directory.join(".recent.tmp");
-        fs::write(
-            &tmp,
-            bincode::serialize(&history).map_err(io::Error::other)?,
-        )?;
+        fs::write(&tmp, history.to_bytes())?;
         fs::rename(tmp, self.directory.join(HISTORY))
     }
 }
@@ -95,7 +112,8 @@ fn layout_id(path: &Path) -> Option<u64> {
     let stem = path.file_stem()?.to_str()?;
     let key = match path.extension()?.to_str()? {
         "counts" => stem,
-        "zst" => {
+        // `zst`: written by earlier versions, still to be pruned.
+        "zlib" | "zst" => {
             let (index, key) = stem.split_once('-')?;
             index.parse::<usize>().ok()?;
             key
@@ -225,11 +243,42 @@ mod tests {
     fn layout(book: &DiskCache, id: u64, complete: bool) {
         let dir = &book.directory;
         for index in 0..2 {
-            fs::write(dir.join(format!("{index}-{id:016x}.zst")), [1; 10]).unwrap();
+            fs::write(dir.join(format!("{index}-{id:016x}.zlib")), [1; 10]).unwrap();
         }
         if complete {
             fs::write(dir.join(format!("{id:016x}.counts")), [2; 10]).unwrap();
         }
+    }
+
+    #[test]
+    fn history_keeps_the_format_of_earlier_versions() {
+        let home = std::env::temp_dir().join(format!("plato-history-{}", std::process::id()));
+        fs::create_dir_all(&home).unwrap();
+        // Written by bincode 1.3.
+        #[rustfmt::skip]
+        let old = [
+            0, 64, 30, 24, 36, 10, 6, 0,
+            2, 0, 0, 0, 0, 0, 0, 0,
+            239, 205, 171, 137, 103, 69, 35, 1, 2, 64, 30, 24, 36, 10, 6, 0,
+            42, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0,
+        ];
+        fs::write(home.join(HISTORY), old).unwrap();
+        let history = History::read(&home);
+        assert_eq!(history.opened, 1_700_000_000_000_000);
+        assert_eq!(
+            history.layouts,
+            [(0x0123_4567_89ab_cdef, 1_700_000_000_000_002), (42, 7)]
+        );
+        assert_eq!(history.to_bytes(), old);
+
+        let mut absurd = old;
+        absurd[8..16].fill(0xff);
+        for bytes in [&old[..old.len() - 1], &old[..8], &[], &absurd, &[1; 4096]] {
+            fs::write(home.join(HISTORY), bytes).unwrap();
+            let history = History::read(&home);
+            assert_eq!((history.opened, history.layouts.len()), (0, 0));
+        }
+        fs::remove_dir_all(home).unwrap();
     }
 
     #[test]
@@ -264,15 +313,18 @@ mod tests {
         layout(&disk, 6, false);
         // A delayed write from an obsolete layout must not promote it.
         layout(&disk, 2, true);
+        let earlier_version = disk.directory.join("0-0000000000000002.zst");
+        fs::write(&earlier_version, [1; 10]).unwrap();
         prune(&home.join(".layout-cache"), u64::MAX);
         let history = History::read(&disk.directory);
         assert_eq!(history.opened, 1);
         assert_eq!(history.layouts.len(), 5);
+        assert!(!earlier_version.exists());
         for id in 1..=6 {
             for index in 0..2 {
                 assert_eq!(
                     disk.directory
-                        .join(format!("{index}-{id:016x}.zst"))
+                        .join(format!("{index}-{id:016x}.zlib"))
                         .exists(),
                     id != 2
                 );

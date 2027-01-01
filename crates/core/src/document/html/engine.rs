@@ -1,5 +1,5 @@
 use super::dom::{ElementData, NodeData, NodeRef, TextData, WRAPPER_TAG_NAME};
-use super::layout::{collapse_margins, hyph_lang, DEFAULT_HYPH_LANG, HYPHENATION_PATTERNS};
+use super::layout::{collapse_margins, hyph_bounds, hyph_lang, DEFAULT_HYPH_LANG};
 use super::layout::{BackgroundCommand, FloatElement, FloatMaterial};
 use super::layout::{ChildArtifact, GlueMaterial, LoopContext, PenaltyMaterial, SiblingStyle};
 use super::layout::{Decorations, Decorator};
@@ -33,8 +33,7 @@ use crate::settings::{
 use crate::settings::{HYPHEN_PENALTY, STRETCH_TOLERANCE};
 use crate::unit::{mm_to_px, pt_to_px};
 use anyhow::Error;
-use kl_hyphenate::iter::Segments;
-use kl_hyphenate::{Hyphenator, Language, Standard};
+use hypher::Lang;
 use paragraph_breaker::{standard_fit, total_fit};
 use paragraph_breaker::{Breakpoint, Item as ParagraphItem, INFINITE_PENALTY};
 use percent_encoding::percent_decode_str;
@@ -257,7 +256,7 @@ pub struct Engine {
     // Device DPI.
     pub dpi: u16,
     // Dictionary breaks depend on the word and language, not page geometry.
-    hyphenation_cache: FxHashMap<Language, FxHashMap<String, Vec<usize>>>,
+    hyphenation_cache: FxHashMap<Lang, FxHashMap<String, Vec<usize>>>,
     hyphenation_cache_len: usize,
 }
 
@@ -2823,15 +2822,13 @@ impl Engine {
         let mut glue_drifts = Vec::new();
 
         if bps.is_empty() && style.text_align != TextAlign::Center {
-            if let Some(dictionary) = hyph_lang(
+            if let Some(lang) = hyph_lang(
                 style
                     .language
                     .as_ref()
                     .map_or(DEFAULT_HYPH_LANG, String::as_str),
-            )
-            .and_then(|lang| HYPHENATION_PATTERNS.get(&lang))
-            {
-                items = self.hyphenate_paragraph(style, dictionary, items, &mut hyph_indices);
+            ) {
+                items = self.hyphenate_paragraph(style, lang, items, &mut hyph_indices);
                 bps = total_fit(&items, &line_lengths, self.stretch_tolerance, 0);
             }
         }
@@ -3401,25 +3398,25 @@ impl Engine {
         }
     }
 
-    fn hyphenation_breaks(&mut self, dictionary: &Standard, word: &str) -> Vec<usize> {
+    fn hyphenation_breaks(&mut self, lang: Lang, word: &str) -> Vec<usize> {
         // Very long, unusual words do not consume the bounded cache.
         if word.len() > 64 {
-            return dictionary.hyphenate(word).breaks;
+            return dictionary_breaks(word, lang);
         }
         if let Some(breaks) = self
             .hyphenation_cache
-            .get(&dictionary.language)
+            .get(&lang)
             .and_then(|words| words.get(word))
         {
             return breaks.clone();
         }
-        let breaks = dictionary.hyphenate(word).breaks;
+        let breaks = dictionary_breaks(word, lang);
         if self.hyphenation_cache_len >= HYPHENATION_CACHE_LIMIT {
             self.hyphenation_cache.clear();
             self.hyphenation_cache_len = 0;
         }
         self.hyphenation_cache
-            .entry(dictionary.language)
+            .entry(lang)
             .or_default()
             .insert(word.to_string(), breaks.clone());
         self.hyphenation_cache_len += 1;
@@ -3429,7 +3426,7 @@ impl Engine {
     fn hyphenate_paragraph(
         &mut self,
         style: &StyleData,
-        dictionary: &Standard,
+        lang: Lang,
         items: Vec<ParagraphItem<ParagraphElement>>,
         hyph_indices: &mut Vec<[usize; 2]>,
     ) -> Vec<ParagraphItem<ParagraphElement>> {
@@ -3468,7 +3465,7 @@ impl Engine {
                         let mut index = 0;
                         let chunk = &text[index_before..index_after];
                         let len_before = hyph_items.len();
-                        let breaks = self.hyphenation_breaks(dictionary, chunk);
+                        let breaks = self.hyphenation_breaks(lang, chunk);
 
                         if index_before == 0 && index_after == text.len() && breaks.is_empty() {
                             // The original plan already has exactly the glyphs and spacing
@@ -3480,7 +3477,8 @@ impl Engine {
                             continue 'items;
                         }
 
-                        for segment in Segments::new(chunk, breaks.into_iter()) {
+                        for end in breaks.into_iter().chain([chunk.len()]) {
+                            let segment = &chunk[index..end];
                             let subelem =
                                 self.box_from_chunk(segment, index_before + index, &element);
                             hyph_items.push(subelem);
@@ -3966,6 +3964,21 @@ fn box_commands(
         }
     }
     commands
+}
+
+/// The byte offsets where `word` may be hyphenated.
+fn dictionary_breaks(word: &str, lang: Lang) -> Vec<usize> {
+    let (before, after) = hyph_bounds(lang);
+    let mut end = 0;
+    let mut breaks: Vec<usize> = hypher::hyphenate_bounded(word, lang, before, after)
+        .map(|syllable| {
+            end += syllable.len();
+            end
+        })
+        .collect();
+    // The end of the word.
+    breaks.pop();
+    breaks
 }
 
 #[cfg(test)]
@@ -4985,6 +4998,119 @@ mod tests {
                 .all(|word| word.rect.min.y >= 0 && word.rect.max.y <= 80));
             assert_eq!(words[0].position.y, words[1].position.y);
             assert!(words[0].rect.height() > words[1].rect.height());
+        }
+    }
+}
+
+#[cfg(test)]
+mod hyphenation_tests {
+    use super::*;
+
+    fn hyphenated(tag: &str, words: &str) -> String {
+        let lang = hyph_lang(tag).unwrap();
+        let word = |word: &str| {
+            let mut from = 0;
+            let mut out = String::new();
+            for end in dictionary_breaks(word, lang) {
+                out.push_str(&word[from..end]);
+                out.push('-');
+                from = end;
+            }
+            out + &word[from..]
+        };
+        words.split(' ').map(word).collect::<Vec<_>>().join(" ")
+    }
+
+    // The expected breaks are those kl-hyphenate gave with Plato's patterns.
+    #[test]
+    fn words_break_where_they_did_with_the_pattern_files() {
+        for (tag, expected) in [
+            (
+                "fr",
+                "a à ab ami amie été aimé al-ler arbre abbé ours unir image avion ovale idée",
+            ),
+            (
+                "fr",
+                "école élève élé-phant ex-tra-or-di-naire an-ti-cons-ti-tu-tion-nel-le-ment",
+            ),
+            (
+                "fr",
+                "bon-jour mai-son table tables ville fille fa-mille tra-vailler mon-sieur",
+            ),
+            (
+                "fr",
+                "dé-ve-lop-pe-ment gou-ver-ne-ment désa-gréable su-bor-di-na-tion",
+            ),
+            (
+                "fr",
+                "trans-at-lan-tique mal-heu-reu-se-ment déses-poir in-ac-ces-sible oi-seau",
+            ),
+            (
+                "fr",
+                "crayon voyage mon-tagne agneau bien-tôt après très ainsi rythme tech-nique",
+            ),
+            (
+                "fr",
+                "psy-cho-lo-gie naï-veté am-bi-guë œuvre cœur sœur hô-tel poé-tique lec-ture",
+            ),
+            (
+                "fr",
+                "li-seuse cha-pitre pa-ra-graphe jus-ti-fié apos-trophe Fran-çais PA-RIS",
+            ),
+            (
+                "fr",
+                "Écri-ture ÉLÉ-PHANT parce porte prendre quelque quel-que-fois at-mo-sphère",
+            ),
+            (
+                "fr",
+                "bis-an-nuel sub-sis-ter consti-tu-tion ins-truc-tion obs-cur",
+            ),
+            (
+                "es",
+                "de-sa-rro-llo bi-blio-te-ca ex-tra-or-di-na-rio mon-ta-ña",
+            ),
+            (
+                "it",
+                "at-tra-ver-sa-men-to bi-blio-te-ca straor-di-na-rio mon-ta-gna",
+            ),
+        ] {
+            assert_eq!(hyphenated(tag, &expected.replace('-', "")), expected);
+        }
+    }
+
+    #[test]
+    fn british_english_breaks_like_american_english() {
+        let words = "hyphenation international colour neighbour organisation theatre";
+        assert_eq!(hyphenated("en-GB", words), hyphenated("en-US", words));
+        assert!(hyphenated("en-GB", words).contains('-'));
+    }
+
+    // A book may declare a language its text is not in.
+    #[test]
+    fn any_script_can_be_given_to_any_patterns() {
+        let words = [
+            "extraordinaire",
+            "ÉLÉPHANT",
+            "İstanbul",
+            "Straßenbahnhaltestelle",
+            "διαμερίσματα",
+            "переносимость",
+            "საქართველო",
+            "हिन्दुस्तान",
+            "தமிழ்நாடு",
+            "中文中文中文",
+            &"anticonstitutionnellement".repeat(4),
+        ];
+        let tags = "af as be bg bn ca cs da de el-monoton en es et fi fr gl gu hi hr hu is it ka \
+                    kmr kn la lt ml mn-cyrl mr nb nl or pa pl pt ru sa sk sl sr-cyrl sv ta te tk \
+                    tr uk";
+        for tag in tags.split_whitespace() {
+            let lang = hyph_lang(tag).unwrap();
+            for word in words {
+                for end in dictionary_breaks(word, lang) {
+                    assert!(word.is_char_boundary(end), "{tag} {word} {end}");
+                }
+            }
         }
     }
 }

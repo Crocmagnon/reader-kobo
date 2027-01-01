@@ -4,7 +4,6 @@
 
 [ -d bin ] || ./download.sh 'bin/*'
 [ -d resources ] || ./download.sh 'resources/*'
-[ -d hyphenation-patterns ] || ./download.sh 'hyphenation-patterns/*'
 [ -e target/arm-unknown-linux-gnueabihf/release/plato ] || ./build.sh
 
 mkdir -p dist/libs
@@ -15,7 +14,6 @@ cp libs/libfreetype.so dist/libs/libfreetype.so.6
 cp libs/libharfbuzz.so dist/libs/libharfbuzz.so.0
 
 
-cp -R hyphenation-patterns dist
 cp -R keyboard-layouts dist
 cp -R bin dist
 # The calculator's interpreter and the article fetcher, which Plato's release still ships.
@@ -29,7 +27,6 @@ mkdir dist/fallback-fonts
 cp crates/core/fallback-fonts/COPYING dist/fallback-fonts/
 find dist/css -name '*-user.css' ! -name epub-user.css -delete
 find dist/keyboard-layouts -name '*-user.json' -delete
-find dist/hyphenation-patterns -name '*.bounds' -delete
 find dist/scripts -name 'wifi-*-*.sh' -delete
 cp target/arm-unknown-linux-gnueabihf/release/plato dist/
 if [ -f INVALIDATE_LAYOUT_CACHE ]; then cp INVALIDATE_LAYOUT_CACHE dist/ || exit 1; fi

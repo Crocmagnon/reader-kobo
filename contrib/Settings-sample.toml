@@ -150,7 +150,9 @@ ignore-document-css = false
 dithered-kinds = ["cbz", "jpg", "png", "jpeg"]
 
 [reader.paragraph-breaker]
-# The penalty for hyphenated lines. The maximum value is 10_000.
+# The penalty for hyphenated lines. The maximum value is 10_000: hyphenation is then rare, not gone
+# (text that is not justified, word wider than the line), and in justified text lines don't break
+# after a hyphen already in the text either.
 hyphen-penalty = 50
 # The stretch/shrink tolerance of inter-word spaces.
 stretch-tolerance = 1.26

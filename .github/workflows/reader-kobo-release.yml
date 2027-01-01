@@ -42,7 +42,7 @@ permissions:
   contents: read
 
 env:
-  # Plato's release: prebuilt libs, bin/, resources/ and hyphenation patterns (download.sh).
+  # Plato's release: prebuilt libs, bin/ and resources/ (download.sh).
   PLATO_ZIP_SHA256: d89b828ff02ae2c835e14476be58b5475c612310a101dae00ad367935cece8cb
 
 jobs:
