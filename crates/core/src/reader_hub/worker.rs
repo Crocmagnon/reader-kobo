@@ -4094,7 +4094,9 @@ mod tests {
             p.lib.flush();
 
             let path = p.path();
+            // What the list's gesture does.
             p.lib.set_status(path, SimpleStatus::New);
+            p.lib.flush_reading_states();
             r.send(p.snapshot());
             p.restart();
 

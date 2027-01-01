@@ -815,9 +815,6 @@ impl Library {
                 });
                 if kept {
                     self.modified_reading_states.insert(fp);
-                    // The sync records the unread at once: an old state left on disk by a stop
-                    // would pass for a new gesture.
-                    self.flush_reading_states();
                 } else {
                     self.erase_reading_state(fp).ok();
                     self.modified_reading_states.remove(&fp);
@@ -832,9 +829,6 @@ impl Library {
                     }
                     reader_info.finished = status == SimpleStatus::Finished;
                     self.modified_reading_states.insert(fp);
-                    // At once as well: after a stop, the old status would go to the server as
-                    // a new gesture.
-                    self.flush_reading_states();
                 }
             }
         }
@@ -1540,21 +1534,6 @@ mod tests {
         let info = &lib.db[&Fp::from_str(FP).unwrap()];
         assert_eq!(info.simple_status(), SimpleStatus::Finished);
         assert_eq!(info.reader.as_ref().unwrap().annotations.len(), 1);
-    }
-
-    #[test]
-    fn a_status_is_on_disk_as_soon_as_set() {
-        for status in [SimpleStatus::Reading, SimpleStatus::Finished] {
-            let (home, mut lib) = library("state-status-written", &["a"]);
-            lib.has_db_changed = true;
-            lib.flush();
-
-            lib.set_status("a", status);
-
-            let lib = Library::new(&home).unwrap();
-            let info = &lib.db[&Fp::from_str(FP).unwrap()];
-            assert_eq!(info.simple_status(), status);
-        }
     }
 
     #[test]

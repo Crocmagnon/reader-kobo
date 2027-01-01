@@ -664,6 +664,47 @@ mod tests {
         (home, lib)
     }
 
+    /// A stop must not leave a received status without its position: the old page would go to
+    /// the server as a new reading.
+    #[test]
+    fn a_status_received_is_not_on_disk_before_its_position() {
+        let (home, mut lib) = library("status-with-position");
+        let m = manifest();
+        for (n, d) in m.documents.iter().enumerate() {
+            let mut info = super::info_from_manifest_document(d);
+            copy(&lib, info.file.path.to_str().unwrap(), n as u64);
+            info.reader = Some(ReaderInfo {
+                current_page: 900,
+                finished: true,
+                annotations: vec![Annotation::default()],
+                ..ReaderInfo::default()
+            });
+            lib.add_document(info);
+        }
+        lib.flush();
+        let ids: Vec<String> = m.documents.iter().map(|d| d.id.clone()).collect();
+        let plan = NativePlan {
+            apply_status: vec![
+                (ids[0].clone(), LocalStatus::Reading),
+                // Marked unread with annotations to keep: its state is written, not erased.
+                (ids[1].clone(), LocalStatus::New),
+            ],
+            apply_position: vec![(ids[0].clone(), 100, 1000)],
+            ..NativePlan::default()
+        };
+
+        apply(&mut lib, &plan, &m, None);
+
+        let on_disk = Library::new(&home).unwrap();
+        let first = super::info_from_manifest_document(&m.documents[0])
+            .file
+            .path;
+        let r = entry(&on_disk, first.to_str().unwrap())
+            .and_then(|i| i.reader.clone())
+            .unwrap();
+        assert_eq!((r.finished, r.current_page), (true, 900));
+    }
+
     #[test]
     fn plan_is_applied_to_the_library() {
         let (_home, mut lib) = library("apply");
