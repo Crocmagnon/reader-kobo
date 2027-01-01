@@ -41,7 +41,9 @@ impl PremixedFrontlight {
 impl Frontlight for PremixedFrontlight {
     fn set_intensity(&mut self, intensity: f32) {
         let white = intensity.round() as i16;
-        write!(self.white, "{}", white).unwrap();
+        if let Err(e) = write!(self.white, "{}", white) {
+            eprintln!("Can't set the frontlight intensity: {e:#}.");
+        }
         self.intensity = intensity;
     }
 
@@ -50,7 +52,9 @@ impl Frontlight for PremixedFrontlight {
         if CURRENT_DEVICE.mark() != 8 {
             orange = 10 - orange;
         }
-        write!(self.orange, "{}", orange).unwrap();
+        if let Err(e) = write!(self.orange, "{}", orange) {
+            eprintln!("Can't set the frontlight warmth: {e:#}.");
+        }
         self.warmth = warmth;
     }
 
@@ -59,5 +63,24 @@ impl Frontlight for PremixedFrontlight {
             intensity: self.intensity,
             warmth: self.warmth,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_level_the_system_refuses_is_not_fatal() {
+        // Writing to it fails with ENOSPC.
+        let full = || OpenOptions::new().write(true).open("/dev/full").unwrap();
+        let mut frontlight = PremixedFrontlight {
+            intensity: 0.0,
+            warmth: 0.0,
+            white: full(),
+            orange: full(),
+        };
+        frontlight.set_intensity(50.0);
+        frontlight.set_warmth(50.0);
     }
 }
