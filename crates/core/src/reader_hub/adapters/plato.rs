@@ -242,12 +242,10 @@ pub fn apply(
     }
 
     // The reader would overwrite it on close; the worker plans it again then.
-    let planned = plan
-        .apply_status
-        .iter()
-        .map(|(id, _)| id)
-        .chain(plan.apply_position.iter().map(|(id, ..)| id));
-    let skipped: BTreeSet<&String> = planned.filter(|id| open == Some(id.as_str())).collect();
+    let skipped: BTreeSet<&String> = plan
+        .documents()
+        .filter(|id| open == Some(id.as_str()))
+        .collect();
     for id in &skipped {
         eprintln!("reader-hub: {id}: opened while its reply was on the way, not applied");
     }

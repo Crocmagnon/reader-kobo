@@ -3,7 +3,7 @@
 use super::adapters::epub;
 use super::adapters::firmware::HttpFirmware;
 use super::adapters::package::{self, Dirs};
-use super::adapters::store::{JsonFileStore, STATE_FILE};
+use super::adapters::store::{JsonFileStore, Taken, STATE_FILE};
 use super::adapters::wire::HttpHub;
 use super::domain::adopt::{adopt_applying, answer, candidate, confirm, downloads, hold};
 use super::domain::file_name;
@@ -19,7 +19,7 @@ use crate::document::epub::EpubDocument;
 use crate::document::Document;
 use crate::settings::ReaderHubSettings;
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -87,9 +87,6 @@ pub enum Command {
     /// Plato's current view of the reader-hub documents, `applied` being the number of the last
     /// `NativePlan` it reflects.
     Snapshot { docs: Vec<NativeDoc>, applied: u32 },
-    /// Plato took the `NativePlan` `number`, but for the documents in `skipped`. Sent before
-    /// any `Snapshot` that counts the plan as applied.
-    Applied { number: u32, skipped: Vec<String> },
     /// Save this link to Readeck at the next sync.
     Save(String),
     /// Asked from the menu: a sync, then a check for an update of reader-kobo (`install`: None),
@@ -314,7 +311,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             moved: HashMap::new(),
             rx,
         };
-        w.roll_back_unconfirmed();
+        w.recover_plans();
         w.recall_offer();
         w.run();
     });
@@ -573,6 +570,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 self.answer(proposal, Choice::Go, "on the displayed page, adopted")
             }
             Command::Snapshot { mut docs, applied } => {
+                self.read_taken();
                 docs.retain(|d| {
                     let behind = self
                         .moved
@@ -615,13 +613,6 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 });
                 let docs: Vec<LocalDoc> = docs.iter().map(|d| self.local_doc(d)).collect();
                 record_local(&mut self.state, &docs);
-                self.save();
-            }
-            Command::Applied { number, skipped } => {
-                for id in &skipped {
-                    self.moved.remove(id);
-                }
-                confirm(&mut self.state, number, &skipped);
                 self.save();
             }
             Command::Save(url) => {
@@ -668,19 +659,39 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         self.save();
     }
 
-    /// Plato stopped before saying it took these plans: they are planned again. One it did
-    /// take without having the time to say so only gets resent to reader-hub.
-    fn roll_back_unconfirmed(&mut self) {
-        let ids: Vec<String> = self.state.unconfirmed.keys().cloned().collect();
-        if ids.is_empty() {
+    /// Settles the plans the interface has recorded since. It does so before any `Snapshot`
+    /// that counts a plan as applied.
+    fn read_taken(&mut self) {
+        if self.state.unconfirmed.is_empty() {
             return;
         }
-        eprintln!(
-            "reader-hub: {}: plan not confirmed, rolled back",
-            ids.join(", ")
-        );
-        confirm(&mut self.state, u32::MAX, &ids);
-        self.save();
+        let Some(taken) = Taken::load(&self.dir) else {
+            return;
+        };
+        let pending = self.state.unconfirmed.len();
+        for id in confirm(&mut self.state, taken.plan, &taken.skipped) {
+            self.moved.remove(&id);
+        }
+        if self.state.unconfirmed.len() != pending {
+            self.save();
+        }
+    }
+
+    /// At the start: what the interface did not record before Plato stopped is planned again.
+    /// The record is then dropped, plan numbers starting over.
+    fn recover_plans(&mut self) {
+        self.read_taken();
+        let ids: BTreeSet<String> = self.state.unconfirmed.keys().cloned().collect();
+        if !ids.is_empty() {
+            let list: Vec<&str> = ids.iter().map(String::as_str).collect();
+            eprintln!(
+                "reader-hub: {}: plan not applied, rolled back",
+                list.join(", ")
+            );
+            confirm(&mut self.state, u32::MAX, &ids);
+            self.save();
+        }
+        Taken::forget(&self.dir);
     }
 
     /// Posts first: Wi-Fi is asked for only if the server can't be reached for lack of a network.
@@ -1096,6 +1107,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
 
     /// `None` for lack of a network, nothing finished; otherwise the finished outcome.
     fn post(&mut self, ask: Ask) -> Option<(SyncResult, Option<HubError>)> {
+        // Some syncs come without a `Snapshot`.
+        self.read_taken();
         let held = self
             .state
             .manifest
@@ -1737,7 +1750,18 @@ mod tests {
         timing: Timing,
         hook: impl Fn(&Notice, &Path) + Send + Sync + 'static,
     ) -> Rig {
-        let dir = TempDir::new(name);
+        rig_in(TempDir::new(name), state, hub, firmware, timing, hook)
+    }
+
+    /// `rig_hooked` in the library `dir`, which a restart keeps.
+    fn rig_in(
+        dir: TempDir,
+        state: ClientState,
+        hub: FakeHub,
+        firmware: FakeFirmware,
+        timing: Timing,
+        hook: impl Fn(&Notice, &Path) + Send + Sync + 'static,
+    ) -> Rig {
         let hub = Arc::new(hub);
         let firmware = Arc::new(firmware);
         let store = Arc::new(Mutex::new(state));
@@ -3398,6 +3422,7 @@ mod tests {
         lib: Library,
         manifest: Reply,
         applied: u32,
+        taken: Taken,
         v1: String,
     }
 
@@ -3422,19 +3447,22 @@ mod tests {
                 lib,
                 manifest: known.clone(),
                 applied: 0,
+                taken: Taken::default(),
                 v1,
             };
-            p.apply(&r, &NativePlan::default(), known, false);
+            p.apply(&NativePlan::default(), known, false);
             p.read(&pos(0.1));
             (r, p)
         }
 
-        fn apply(&mut self, r: &Rig, plan: &NativePlan, manifest: Reply, open: bool) {
+        fn apply(&mut self, plan: &NativePlan, manifest: Reply, open: bool) {
             let skipped = plato::apply(&mut self.lib, plan, &manifest, open.then_some("d"));
-            r.send(Command::Applied {
-                number: plan.number,
-                skipped,
-            });
+            self.lib.flush();
+            if !(plan.apply_status.is_empty() && plan.apply_position.is_empty()) {
+                let home = self.lib.home.clone();
+                self.taken
+                    .record(&home, plan.number, plan.documents(), skipped);
+            }
             self.manifest = manifest;
             self.applied = plan.number;
         }
@@ -3488,7 +3516,7 @@ mod tests {
         fn open_before_applying(&mut self, r: &Rig, plan: &NativePlan, manifest: Reply) {
             open_d(r);
             r.send(self.snapshot());
-            self.apply(r, plan, manifest, true);
+            self.apply(plan, manifest, true);
         }
 
         /// A pass answered by `reply`, the library applying it; returns the batch sent.
@@ -3511,7 +3539,7 @@ mod tests {
                     Notice::Status(StatusLine::Unreachable) => panic!("unreachable"),
                     Notice::Proposed(p) => panic!("proposed: {p:?}"),
                     Notice::Applied(plan, manifest) => {
-                        self.apply(r, &plan, manifest, open);
+                        self.apply(&plan, manifest, open);
                         return r.hub.sent.lock().unwrap().last().unwrap().clone();
                     }
                     _ => {}
@@ -3574,15 +3602,194 @@ mod tests {
         let (r, mut p) = Plato::rig("opened-late-stop", FakeHub::default());
         let reply = moved_with(&p, "read");
         p.receive(&r, reply.clone());
-        let (_, state, _, _dir) = r.finish();
 
-        // Restarted on the same state file, the library never given the plan.
-        let again = rig("opened-late-restart", state, WIFI_WAIT, FakeHub::default());
-        fs::copy(ARTICLE, again.dir.join(file_name("d", &p.v1))).unwrap();
-        p.applied = 0;
+        // Restarted, the library never given the plan.
+        let again = restarted(r, &mut p);
         let sent = p.sync(&again, reply, false);
         assert!(sent.updates.is_empty(), "{:?}", sent.updates);
         assert!(p.reader().unwrap().finished);
+    }
+
+    /// The worker of a Plato stopped, then restarted on the same library and state file.
+    fn restarted(r: Rig, p: &mut Plato) -> Rig {
+        let (_, state, _, dir) = r.finish();
+        p.applied = 0;
+        p.taken = Taken::default();
+        rig_in(
+            dir,
+            state,
+            FakeHub::default(),
+            FakeFirmware::default(),
+            Timing::default(),
+            |_, _| {},
+        )
+    }
+
+    #[test]
+    fn a_document_first_received_then_read_after_a_stop_keeps_its_page() {
+        let (r, mut p) = Plato::rig_with("first-then-stop", FakeHub::default(), |s| s.docs.clear());
+        p.set_reader(ReaderInfo::default());
+        p.lib.set_status(p.path(), SimpleStatus::New);
+        let mut reply = listed(&p.v1, 0, "", position_in(&p.v1, 0));
+        reply.documents[0].state.status = "unread".into();
+        let (plan, manifest) = p.receive(&r, reply.clone());
+        // Applied, and Plato stops before the worker reads it.
+        p.apply(&plan, manifest, false);
+
+        let again = restarted(r, &mut p);
+        again.send(p.snapshot());
+        p.read(&pos(0.5));
+        let sent = p.sync(&again, reply, false);
+        assert_eq!(
+            positions(&sent),
+            [Some(position_in(&p.v1, offset_of(&pos(0.5))))]
+        );
+        assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.5)));
+    }
+
+    #[test]
+    fn a_new_cycle_applied_before_a_stop_is_not_answered_with_the_old_page() {
+        let (r, mut p) = Plato::rig("applied-then-stop", FakeHub::default());
+        p.set_reader(ReaderInfo {
+            current_page: offset_of(&pos(0.9)),
+            finished: true,
+            ..ReaderInfo::default()
+        });
+        let mut known = p.manifest.clone();
+        known.documents[0].state.status = "read".into();
+        p.sync(&r, known, false);
+        // Read again elsewhere, up to a position this copy cannot convert.
+        let mut reply = listed(&p.v1, 9, "other", position_in(&p.v1, offset_of(&pos(0.3))));
+        reply.documents[0].state.cycle = 2;
+        reply.documents[0].state.position.format = 2;
+        let (plan, manifest) = p.receive(&r, reply.clone());
+        p.apply(&plan, manifest, false);
+
+        let again = restarted(r, &mut p);
+        let sent = p.sync(&again, reply, false);
+        assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+    }
+
+    /// Whether the plan was applied or skipped, pages turned before the stop don't tell.
+    #[test]
+    fn pages_turned_before_a_stop_are_sent_on_the_base_of_what_the_library_took() {
+        for (open, base) in [(false, 4), (true, 3)] {
+            let (r, mut p) = Plato::rig(&format!("turned-then-stop-{open}"), FakeHub::default());
+            let reply = moved_with(&p, "reading");
+            let (plan, manifest) = p.receive(&r, reply.clone());
+            if open {
+                p.open_before_applying(&r, &plan, manifest);
+            } else {
+                p.apply(&plan, manifest, false);
+            }
+            p.read(&pos(0.8));
+            p.lib.flush();
+
+            let again = restarted(r, &mut p);
+            let sent = p.sync(&again, reply, false);
+            assert_eq!(
+                positions(&sent),
+                [Some(position_in(&p.v1, offset_of(&pos(0.8))))],
+                "open: {open}"
+            );
+            assert_eq!(sent.updates[0].base_rev, base, "open: {open}");
+        }
+    }
+
+    #[test]
+    fn a_new_cycle_applied_before_a_stop_sends_nothing_back() {
+        for (finished, status, at) in [
+            (false, "unread", 0.0),
+            (true, "unread", 0.0),
+            (true, "reading", 0.3),
+            (false, "reading", 0.3),
+            (false, "read", 0.7),
+        ] {
+            let case = format!("finished: {finished}, received: {status}");
+            let (r, mut p) = Plato::rig(
+                &format!("cycle-then-stop-{finished}-{status}"),
+                FakeHub::default(),
+            );
+            p.set_reader(ReaderInfo {
+                current_page: offset_of(&pos(0.9)),
+                finished,
+                ..ReaderInfo::default()
+            });
+            let mut known = p.manifest.clone();
+            if finished {
+                known.documents[0].state.status = "read".into();
+            }
+            p.sync(&r, known, false);
+            let mut reply = listed(&p.v1, 9, "other", position_in(&p.v1, offset_of(&pos(at))));
+            reply.documents[0].state.cycle = 2;
+            reply.documents[0].state.status = status.into();
+            let (plan, manifest) = p.receive(&r, reply.clone());
+            p.apply(&plan, manifest, false);
+
+            let again = restarted(r, &mut p);
+            let sent = p.sync(&again, reply, false);
+            assert!(sent.updates.is_empty(), "{case}: {:?}", sent.updates);
+        }
+    }
+
+    /// Opened after reader-hub's new cycle was adopted, its position one this copy can't hold.
+    #[test]
+    fn an_unappliable_new_cycle_received_as_the_book_opened_is_planned_again() {
+        for finished in [false, true] {
+            let (r, mut p) = Plato::rig(
+                &format!("opened-late-unappliable-{finished}"),
+                FakeHub::default(),
+            );
+            p.set_reader(ReaderInfo {
+                current_page: offset_of(&pos(0.9)),
+                finished,
+                ..ReaderInfo::default()
+            });
+            let mut known = p.manifest.clone();
+            if finished {
+                known.documents[0].state.status = "read".into();
+            }
+            p.sync(&r, known, false);
+            let mut reply = listed(&p.v1, 9, "other", position_in(&p.v1, offset_of(&pos(0.3))));
+            reply.documents[0].state.cycle = 2;
+            reply.documents[0].state.position.format = 2;
+            let (plan, manifest) = p.receive(&r, reply.clone());
+            p.open_before_applying(&r, &plan, manifest);
+
+            for _ in 0..2 {
+                let sent = p.sync(&r, reply.clone(), false);
+                assert!(sent.updates.is_empty(), "{finished}: {:?}", sent.updates);
+                assert!(!p.reader().unwrap().finished, "{finished}");
+            }
+            p.read(&pos(0.6));
+            let sent = p.sync(&r, reply, false);
+            assert_eq!(
+                positions(&sent),
+                [Some(position_in(&p.v1, offset_of(&pos(0.6))))],
+                "{finished}"
+            );
+            assert_eq!(sent.updates[0].cycle, Some(2), "{finished}");
+        }
+    }
+
+    #[test]
+    fn a_sync_without_a_snapshot_plans_again_what_the_open_book_skipped() {
+        let (r, mut p) = Plato::rig("opened-late-no-snapshot", FakeHub::default());
+        let reply = moved_with(&p, "reading");
+        let (plan, manifest) = p.receive(&r, reply.clone());
+        open_d(&r);
+        p.apply(&plan, manifest, true);
+        close(&r);
+
+        r.hub.replies.lock().unwrap().push_back(Ok(reply));
+        r.send(MANUAL);
+        let plan = loop {
+            let n = r.notices.recv_timeout(Duration::from_secs(5));
+            if let Notice::Applied(plan, _) = n.expect("a reply applied") {
+                break plan;
+            }
+        };
+        assert_eq!(plan.apply_position.len(), 1, "{plan:?}");
     }
 
     #[test]
@@ -3644,18 +3851,9 @@ mod tests {
             let mut reply = listed(&p.v1, 9, "other", elsewhere);
             reply.documents[0].state.cycle = 2;
             p.sync(&r, reply.clone(), false);
-            let _dir;
             if restart {
-                let (_, state, _, dir) = r.finish();
-                _dir = dir;
-                r = rig(
-                    &format!("new-cycle-{finished}-after"),
-                    state,
-                    WIFI_WAIT,
-                    FakeHub::default(),
-                );
-                fs::copy(ARTICLE, r.dir.join(file_name("d", &p.v1))).unwrap();
                 p.lib.flush();
+                r = restarted(r, &mut p);
                 p.restart();
             }
             for _ in 0..2 {
@@ -3775,7 +3973,7 @@ mod tests {
                     break (plan, manifest);
                 }
             };
-            p.apply(&r, &plan, manifest, false);
+            p.apply(&plan, manifest, false);
         }
         assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.7)));
         let turned = offset_of(&pos(0.8));
@@ -3808,7 +4006,7 @@ mod tests {
             if let Notice::Applied(plan, manifest) =
                 r.notices.recv_timeout(Duration::from_secs(5)).unwrap()
             {
-                p.apply(&r, &plan, manifest, true);
+                p.apply(&plan, manifest, true);
                 break r.hub.sent.lock().unwrap().last().unwrap().clone();
             }
         };

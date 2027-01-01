@@ -145,7 +145,7 @@ pub struct ClientState {
     pub last_sync: Option<SyncOutcome>,
     #[serde(default)]
     pub update_check: Option<UpdateCheck>,
-    /// The documents of plans the interface has not said it applied, by ID.
+    /// The documents of plans the interface is not known to have applied, by ID.
     #[serde(default)]
     pub unconfirmed: BTreeMap<String, Unconfirmed>,
 }
@@ -238,6 +238,14 @@ pub struct NativePlan {
     pub apply_status: Vec<(String, LocalStatus)>,
     /// (document ID, byte offset, pages count)
     pub apply_position: Vec<(String, usize, usize)>,
+}
+
+impl NativePlan {
+    /// The documents it changes, those with both a status and a position twice.
+    pub fn documents(&self) -> impl Iterator<Item = &String> + Clone {
+        let statuses = self.apply_status.iter().map(|(id, _)| id);
+        statuses.chain(self.apply_position.iter().map(|(id, ..)| id))
+    }
 }
 
 /// A position another device wrote for the open document, waiting for the reader's answer.

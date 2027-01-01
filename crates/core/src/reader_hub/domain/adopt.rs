@@ -321,15 +321,16 @@ pub fn hold<'a>(
     }
 }
 
-/// Plato took the plan `number`, but for the documents in `skipped`: those go back to their
-/// earlier state, so that what was received for them is planned again.
-pub fn confirm(state: &mut ClientState, number: u32, skipped: &[String]) {
+/// Plato took the plans up to `number`, but for the documents in `skipped`: those go back to
+/// their earlier state, so that what was received for them is planned again. Returns them.
+pub fn confirm(state: &mut ClientState, number: u32, skipped: &BTreeSet<String>) -> Vec<String> {
     let done: Vec<String> = state
         .unconfirmed
         .iter()
         .filter(|(_, u)| u.plan <= number)
         .map(|(id, _)| id.clone())
         .collect();
+    let mut back = Vec::new();
     for id in done {
         let Some(u) = state.unconfirmed.remove(&id) else {
             continue;
@@ -338,10 +339,12 @@ pub fn confirm(state: &mut ClientState, number: u32, skipped: &[String]) {
             continue;
         }
         match u.before {
-            Some(d) => state.docs.insert(id, d),
+            Some(d) => state.docs.insert(id.clone(), d),
             None => state.docs.remove(&id),
         };
+        back.push(id);
     }
+    back
 }
 
 fn local_status(status: &str) -> LocalStatus {
@@ -464,16 +467,17 @@ mod tests {
         let current = s.docs.clone();
         hold(&mut s, 2, &current, &planned[1..2]);
 
-        confirm(&mut s, 1, &["e".to_string()]);
+        let e = BTreeSet::from(["e".to_string()]);
+        confirm(&mut s, 1, &e);
         assert_eq!(s.docs["e"], after);
         assert_eq!(s.unconfirmed.keys().collect::<Vec<_>>(), ["e"]);
-        confirm(&mut s, 2, &["e".to_string()]);
+        assert_eq!(confirm(&mut s, 2, &e), ["e"]);
         assert_eq!(s.docs["e"], before["e"]);
         assert_eq!(s.docs["d"], after);
         assert!(s.unconfirmed.is_empty());
 
         hold(&mut s, 3, &before, &planned[2..]);
-        confirm(&mut s, 3, &planned);
+        confirm(&mut s, 3, &planned.iter().cloned().collect());
         assert!(!s.docs.contains_key("new"));
     }
 
