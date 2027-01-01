@@ -2,6 +2,7 @@ use crate::color::Color;
 use crate::color::BLACK;
 use crate::font::{Font, FontFamily, RenderPlan};
 use crate::geom::{Edge, Point, Rectangle};
+use crate::helpers::primary_language;
 pub use crate::metadata::TextAlign;
 use hypher::Lang;
 use rustc_hash::FxHashMap;
@@ -9,8 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 use std::path::PathBuf;
 use std::sync::LazyLock;
-
-pub const DEFAULT_HYPH_LANG: &str = "en";
 
 #[derive(Debug, Clone)]
 pub struct RootData {
@@ -604,6 +603,11 @@ mod tests {
             ("en-GB", Lang::English),
             ("en-US", Lang::English),
             ("fr-CA", Lang::French),
+            ("fra", Lang::French),
+            ("fre-FR", Lang::French),
+            ("French", Lang::French),
+            ("eng", Lang::English),
+            ("en_US", Lang::English),
             ("DE-ZZZ", Lang::German),
             ("de-CH-uuu", Lang::German),
             ("la-x-classic", Lang::Latin),
@@ -615,8 +619,6 @@ mod tests {
         for tag in [
             "",
             "y",
-            "fra",
-            "en_US",
             "ro",
             "el",
             "el-polyton",
@@ -647,7 +649,9 @@ mod tests {
 
 /// The hyphenation patterns of a language tag, or of the longest part of it that has some.
 pub fn hyph_lang(name: &str) -> Option<Lang> {
-    let name = name.to_lowercase();
+    let name = name.to_lowercase().replace('_', "-");
+    let (primary, subtags) = name.split_at(name.find('-').unwrap_or(name.len()));
+    let name = primary_language(primary) + subtags;
     let mut tag = name.as_str();
     loop {
         if let Some(lang) = tagged_lang(tag) {

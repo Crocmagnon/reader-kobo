@@ -1,5 +1,5 @@
 use super::dom::{ElementData, NodeData, NodeRef, TextData, WRAPPER_TAG_NAME};
-use super::layout::{collapse_margins, hyph_bounds, hyph_lang, DEFAULT_HYPH_LANG};
+use super::layout::{collapse_margins, hyph_bounds, hyph_lang};
 use super::layout::{BackgroundCommand, FloatElement, FloatMaterial};
 use super::layout::{ChildArtifact, GlueMaterial, LoopContext, PenaltyMaterial, SiblingStyle};
 use super::layout::{Decorations, Decorator};
@@ -1998,6 +1998,15 @@ impl Engine {
         }
     }
 
+    // The stretch on each side of a centred line.
+    fn centering_stretch(&mut self, style: &StyleData) -> i32 {
+        let font_size = (style.font_size * 64.0) as u32;
+        let font =
+            loaded(&mut self.fonts).get_mut(style.font_kind, style.font_style, style.font_weight);
+        font.set_size(font_size, self.dpi);
+        3 * font.plan(" ", None, None).width
+    }
+
     fn make_paragraph_items(
         &mut self,
         inlines: &[InlineMaterial],
@@ -2007,16 +2016,7 @@ impl Engine {
     ) -> (Vec<ParagraphItem<ParagraphElement>>, Vec<FloatElement>) {
         let mut items = Vec::new();
         let mut floats = Vec::new();
-        let big_stretch = 3 * {
-            let font_size = (parent_style.font_size * 64.0) as u32;
-            let font = loaded(&mut self.fonts).get_mut(
-                parent_style.font_kind,
-                parent_style.font_style,
-                parent_style.font_weight,
-            );
-            font.set_size(font_size, self.dpi);
-            font.plan(" ", None, None).width
-        };
+        let big_stretch = self.centering_stretch(parent_style);
 
         if parent_style.text_align == TextAlign::Center {
             items.push(ParagraphItem::Box {
@@ -2835,12 +2835,7 @@ impl Engine {
         let mut glue_drifts = Vec::new();
 
         if bps.is_empty() && style.text_align != TextAlign::Center {
-            if let Some(lang) = hyph_lang(
-                style
-                    .language
-                    .as_ref()
-                    .map_or(DEFAULT_HYPH_LANG, String::as_str),
-            ) {
+            if let Some(lang) = style.language.as_deref().and_then(hyph_lang) {
                 items = self.hyphenate_paragraph(style, lang, items, &mut hyph_indices);
                 bps = total_fit(&items, &line_lengths, self.stretch_tolerance, 0);
             }
@@ -2877,6 +2872,9 @@ impl Engine {
                 .min()
                 .expect("there is at least one line length");
 
+            items = self.cut_oversized_words(style, items, max_width, &mut hyph_indices);
+
+            // Only images and single glyph clusters can still be too wide.
             for itm in &mut items {
                 if let ParagraphItem::Box { width, data } = itm {
                     if *width > max_width {
@@ -2917,6 +2915,13 @@ impl Engine {
             }
 
             bps = standard_fit(&items, &line_lengths, self.stretch_tolerance);
+
+            // Boxes that fit one by one may not fit together: no line at all would be drawn.
+            if bps.is_empty() {
+                let stretch = self.centred_stretch(style);
+                items = break_touching_boxes(items, stretch, &mut hyph_indices);
+                bps = standard_fit(&items, &line_lengths, self.stretch_tolerance);
+            }
         }
 
         // Remove unselected optional hyphens (prevents broken ligatures).
@@ -3557,6 +3562,77 @@ impl Engine {
         hyph_items
     }
 
+    /// Cuts each word wider than `max_width` into pieces that fit, between two glyph clusters
+    /// and without a hyphen. The ranges of `hyph_indices` follow the items they cover.
+    fn cut_oversized_words(
+        &mut self,
+        style: &StyleData,
+        items: Vec<ParagraphItem<ParagraphElement>>,
+        max_width: i32,
+        hyph_indices: &mut [[usize; 2]],
+    ) -> Vec<ParagraphItem<ParagraphElement>> {
+        let mut cut_items = Vec::with_capacity(items.len());
+        let mut new_indices = Vec::with_capacity(items.len() + 1);
+        let stretch = self.centred_stretch(style);
+
+        for itm in items {
+            new_indices.push(cut_items.len());
+            let element = match itm {
+                ParagraphItem::Box {
+                    width,
+                    data: ParagraphElement::Text(element),
+                } if width > max_width => element,
+                _ => {
+                    cut_items.push(itm);
+                    continue;
+                }
+            };
+            let clusters = element.plan.cluster_widths();
+            let (mut first, mut start) = (0, 0);
+
+            while start < element.text.len() {
+                let mut width = 0;
+                let mut last = first;
+                while last < clusters.len()
+                    && (last == first || width + clusters[last].1 <= max_width)
+                {
+                    width += clusters[last].1;
+                    last += 1;
+                }
+                // A piece shaped on its own may be a little wider than within the word.
+                let (end, piece) = loop {
+                    let end = clusters.get(last).map_or(element.text.len(), |c| c.0);
+                    let piece = self.box_from_chunk(&element.text[start..end], start, &element);
+                    match piece {
+                        ParagraphItem::Box { width, .. }
+                            if width > max_width && last > first + 1 =>
+                        {
+                            last -= 1
+                        }
+                        _ => break (end, piece),
+                    }
+                };
+
+                if start > 0 {
+                    push_break(&mut cut_items, stretch);
+                }
+                cut_items.push(piece);
+                first = last;
+                start = end;
+            }
+        }
+
+        new_indices.push(cut_items.len());
+        move_hyph_indices(hyph_indices, &new_indices);
+
+        cut_items
+    }
+
+    // What `push_break` needs to keep the lines of centred text centred.
+    fn centred_stretch(&mut self, style: &StyleData) -> Option<i32> {
+        (style.text_align == TextAlign::Center).then(|| self.centering_stretch(style))
+    }
+
     fn cleanup_paragraph(
         &mut self,
         items: Vec<ParagraphItem<ParagraphElement>>,
@@ -4025,6 +4101,70 @@ fn dictionary_breaks(word: &str, lang: Lang) -> Vec<usize> {
     breaks
 }
 
+/// A place to break a line where the text has none, without a hyphen. `centred_stretch` is given
+/// for centred text: as around its spaces, each side of the break then stretches.
+fn push_break(items: &mut Vec<ParagraphItem<ParagraphElement>>, centred_stretch: Option<i32>) {
+    let stretch = |stretch| {
+        [
+            ParagraphItem::Penalty {
+                width: 0,
+                penalty: INFINITE_PENALTY,
+                flagged: false,
+            },
+            ParagraphItem::Glue {
+                width: 0,
+                stretch,
+                shrink: 0,
+            },
+        ]
+    };
+    items.extend(centred_stretch.map(stretch).into_iter().flatten());
+    items.push(ParagraphItem::Penalty {
+        width: 0,
+        penalty: 0,
+        flagged: false,
+    });
+    if let Some(width) = centred_stretch {
+        items.push(ParagraphItem::Box {
+            width: 0,
+            data: ParagraphElement::Nothing,
+        });
+        items.extend(stretch(width));
+    }
+}
+
+/// Follows the items covered by the ranges of `hyph_indices`: `new_indices` gives where each
+/// former index, and the former length, now are.
+fn move_hyph_indices(hyph_indices: &mut [[usize; 2]], new_indices: &[usize]) {
+    for index in hyph_indices.iter_mut().flatten() {
+        *index = new_indices[*index];
+    }
+}
+
+fn break_touching_boxes(
+    items: Vec<ParagraphItem<ParagraphElement>>,
+    centred_stretch: Option<i32>,
+    hyph_indices: &mut [[usize; 2]],
+) -> Vec<ParagraphItem<ParagraphElement>> {
+    let mut broken_items = Vec::with_capacity(items.len());
+    let mut new_indices = Vec::with_capacity(items.len() + 1);
+    let mut after_box = false;
+
+    for itm in items {
+        if after_box && itm.is_box() {
+            push_break(&mut broken_items, centred_stretch);
+        }
+        after_box = itm.is_box();
+        new_indices.push(broken_items.len());
+        broken_items.push(itm);
+    }
+
+    new_indices.push(broken_items.len());
+    move_hyph_indices(hyph_indices, &new_indices);
+
+    broken_items
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::css::CssParser;
@@ -4091,6 +4231,102 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    fn lines_of_a_narrow_paragraph(lang: Option<&str>) -> Vec<String> {
+        let css = lang.map_or_else(String::new, |lang| format!("p {{ lang: {lang} }}"));
+        let (_, pages) = layout(
+            "<html><body><p>anticonstitutionnellement extraordinairement \
+             développement gouvernementalement anticonstitutionnellement \
+             extraordinairement développement gouvernementalement</p></body></html>",
+            &css,
+            800,
+            0,
+        );
+        texts(&pages).iter().map(|t| t.text.clone()).collect()
+    }
+
+    #[test]
+    fn a_book_is_hyphenated_however_its_language_is_written() {
+        let french = lines_of_a_narrow_paragraph(Some("fr"));
+        assert!(french.len() > 8, "no word was cut: {french:?}");
+        for tag in ["fra", "fre", "French", "fr_FR", "fra-FR"] {
+            assert_eq!(lines_of_a_narrow_paragraph(Some(tag)), french, "{tag}");
+        }
+    }
+
+    #[test]
+    fn an_unknown_or_missing_language_is_not_hyphenated() {
+        for lang in [None, Some("zz")] {
+            let words = lines_of_a_narrow_paragraph(lang);
+            assert_eq!(words.len(), 8, "{lang:?}: {words:?}");
+        }
+    }
+
+    // The words of a paragraph, laid out 240 pixels wide.
+    fn words_of(paragraph: &str, css: &str) -> Vec<TextCommand> {
+        let markup = format!("<html><body><p>{paragraph}</p></body></html>");
+        let (_, pages) = layout(&markup, css, 800, 0);
+        texts(&pages).into_iter().cloned().collect()
+    }
+
+    #[test]
+    fn a_word_wider_than_the_line_is_cut_instead_of_cropped() {
+        let address = "https://exemple.org/un_chemin_tres_long_sans_aucune_coupure_possible";
+        let decomposed = "e\u{301}".repeat(60);
+        let number = "1234567890".repeat(6);
+        for (word, css) in [
+            (address, ""),
+            (address, "p { lang: zz }"),
+            (decomposed.as_str(), ""),
+            // Hyphenation runs first, and leaves this one whole.
+            (number.as_str(), "p { lang: fr }"),
+        ] {
+            let paragraph = format!("Voir {word} ici");
+            let words = words_of(&paragraph, css);
+            let pieces = &words[1..words.len() - 1];
+            assert!(pieces.len() > 1, "{word}");
+            let mut offset = pieces[0].offset;
+            for piece in pieces {
+                assert!(piece.rect.max.x <= 240, "{word}: {:?}", piece.rect);
+                assert_eq!(piece.offset, offset, "{word}");
+                assert!(!piece.text.starts_with('\u{301}'), "{word}");
+                offset += piece.text.len();
+            }
+            let joined: String = pieces.iter().map(|p| p.text.as_str()).collect();
+            assert_eq!(joined, word);
+        }
+    }
+
+    // Hyphenation leaves such words in boxes that touch, with nowhere to break between them.
+    #[test]
+    fn pieces_too_wide_together_are_broken_apart_instead_of_losing_the_paragraph() {
+        let address = "https://doi.org/10.1000/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8";
+        for word in [&"abc123".repeat(15), &"ab_cd_".repeat(15), address] {
+            for align in ["left", "justify", "center"] {
+                let css = format!("p {{ lang: fr; text-align: {align} }}");
+                let words = words_of(&format!("Voir {word} ici"), &css);
+                let mut offset = None;
+                let mut joined = String::new();
+                for piece in &words {
+                    assert!(piece.rect.max.x <= 240, "{word}: {:?}", piece.rect);
+                    assert!(offset.is_none_or(|end| piece.offset >= end), "{word}");
+                    offset = Some(piece.offset + piece.text.len());
+                    joined.extend(piece.text.chars().filter(|&c| c != '\u{ad}'));
+                }
+                assert_eq!(joined, format!("Voir{word}ici"), "{align}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_pieces_of_a_cut_word_stay_centred() {
+        let words = words_of(&"1234567890".repeat(10), "p { text-align: center }");
+        assert!(words.len() > 1);
+        for word in words {
+            let (left, right) = (word.rect.min.x, 240 - word.rect.max.x);
+            assert!((left - right).abs() <= 1, "{left} {right}: {}", word.text);
+        }
     }
 
     #[test]

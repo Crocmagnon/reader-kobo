@@ -1,4 +1,5 @@
 use super::*;
+use crate::document::html::HtmlDocument;
 use crate::reader_hub::test_support::TempDir;
 use std::io::Write;
 use zip::write::SimpleFileOptions;
@@ -333,4 +334,34 @@ fn damaged_books_are_refused_or_read_without_panicking() {
             std::mem::swap(&mut doc.engine, &mut engine);
         }
     }
+}
+
+// The popup lays the note out alone: its language has to come along, to be hyphenated.
+#[test]
+fn a_note_is_laid_out_in_its_own_language_or_the_books() {
+    let chapter = r##"<html xml:lang="fr"><body><p><a href="#a">1</a></p>
+<aside epub:type="footnote" id="a"><p>Une note.</p></aside>
+<aside epub:type="footnote" id="b" xml:lang="de"><p>Eine Anmerkung.</p></aside>
+<aside epub:type="footnote" id="c" lang="it"><p>Una nota.</p></aside></body></html>"##;
+    let language = |package: &str, id: &str| {
+        let dir = TempDir::new("note-language");
+        let files = [
+            ("META-INF/container.xml", CONTAINER.as_bytes()),
+            ("c.opf", package.as_bytes()),
+            ("a.xhtml", chapter.as_bytes()),
+        ];
+        let mut doc = open(&dir, &epub(&files)).unwrap();
+        let note = doc.note_html(0, &format!("#{id}")).unwrap();
+        HtmlDocument::new_from_memory(&note.html).language()
+    };
+    let english = PACKAGE.replace(
+        "<package>",
+        "<package><metadata><dc:language>en</dc:language></metadata>",
+    );
+    assert_eq!(language(PACKAGE, "a").as_deref(), Some("fr"));
+    assert_eq!(language(&english, "a").as_deref(), Some("en"));
+    assert_eq!(language(&english, "b").as_deref(), Some("de"));
+    assert_eq!(language(&english, "c").as_deref(), Some("it"));
+    let quoted = english.replace(">en<", ">&quot;&gt;&lt;x<");
+    assert_eq!(language(&quoted, "a").as_deref(), Some("&quot;&gt;&lt;x"));
 }

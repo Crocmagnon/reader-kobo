@@ -318,6 +318,22 @@ pub mod datetime_format {
     }
 }
 
+// A book's language comes from its metadata as written by its publisher: `fr-FR`, `en-us`, but
+// also ISO 639-2 codes (`fra`, `eng`) or names (`French`). Dictionaries are tied to languages
+// with IETF tags (`fr`, `en-US`), and so are hyphenation patterns.
+pub fn primary_language(tag: &str) -> String {
+    let primary = tag
+        .split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
+    match primary.as_str() {
+        "fra" | "fre" | "french" | "français" | "francais" => "fr".to_string(),
+        "eng" | "english" | "anglais" => "en".to_string(),
+        _ => primary,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

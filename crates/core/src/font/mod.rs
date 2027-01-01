@@ -12,6 +12,7 @@ use anyhow::{format_err, Error};
 use bitflags::bitflags;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::ffi::{CStr, CString};
 use std::os::unix::ffi::OsStrExt;
@@ -1507,6 +1508,17 @@ pub struct RenderPlan {
     pub width: i32,
     scripts: FxHashMap<usize, HbScript>,
     glyphs: Vec<GlyphPlan>,
+}
+
+impl RenderPlan {
+    /// The byte offset in the shaped text and the width of each glyph cluster, in text order.
+    pub fn cluster_widths(&self) -> Vec<(usize, i32)> {
+        let mut widths = BTreeMap::new();
+        for glyph in &self.glyphs {
+            *widths.entry(glyph.cluster).or_insert(0) += glyph.advance.x;
+        }
+        widths.into_iter().collect()
+    }
 }
 
 impl Default for RenderPlan {
