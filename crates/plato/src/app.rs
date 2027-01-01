@@ -511,7 +511,7 @@ pub fn run(platform: &mut dyn Platform) -> Result<ExitStatus, Error> {
                         }
                         context.online = true;
                         reader_hub::net_up(&context);
-                        if reach == NetUp::Worker || reader_hub::awaits_wake_sync(&context) {
+                        if reach == NetUp::Worker || reader_hub::awaits_untold_sync(&context) {
                             continue;
                         }
                         let essid = platform.essid();

@@ -81,8 +81,8 @@ pub enum Command {
     /// update check), always answered by `Notice::SleepDone(seq)`. `may_ask_wifi` as in `Sync`.
     Sleep { seq: u32, may_ask_wifi: bool },
     /// A book was opened: a light sync for its position, unless one succeeded just before.
-    /// `may_ask_wifi` as in `Sync`.
-    Opened { may_ask_wifi: bool },
+    /// Answered by `Notice::OpenDone(seq)` while the book stays open. `may_ask_wifi` as in `Sync`.
+    Opened { seq: u32, may_ask_wifi: bool },
     /// The time given to the sleep sync ran out, at `at`: ends a Wi-Fi wait, as a failure if
     /// the wait had started by then, without pausing otherwise. A sleep sync still queued won't
     /// wait for Wi-Fi, unless another command asks for a sync after this one. Nothing otherwise.
@@ -171,6 +171,8 @@ pub enum Notice {
     /// The last notice of the sync that answers `Command::Sleep`, with the latest `seq` merged
     /// into it; at once if no sync is started for it. Carries the status the sleep ends on.
     SleepDone(u32, StatusLine),
+    /// How the sync of the opening `seq` ended, if it had one.
+    OpenDone(u32, Option<StatusLine>),
 }
 
 /// About updates of reader-kobo itself.
@@ -519,12 +521,12 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     manual: false,
                     may_ask_wifi,
                     sleep: Some(seq),
-                    opened: false,
+                    opened: None,
                     light: true,
                     expired: false,
                 });
             }
-            Command::Opened { may_ask_wifi } => {
+            Command::Opened { seq, may_ask_wifi } => {
                 self.open.locked().opening = false;
                 let open = self.open()?;
                 if self.synced_recently() {
@@ -532,15 +534,17 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                     if !told {
                         self.propose_known(&open);
                     }
+                    (self.notify)(Notice::OpenDone(seq, None));
                 } else if may_ask_wifi && self.pausing() {
                     eprintln!("reader-hub: sync not started for the book opened: paused");
+                    (self.notify)(Notice::OpenDone(seq, None));
                 } else {
                     self.paused_at = None;
                     return Some(Ask {
                         manual: false,
                         may_ask_wifi,
                         sleep: None,
-                        opened: true,
+                        opened: Some(seq),
                         light: true,
                         expired: false,
                     });
@@ -749,7 +753,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let trigger = |ask: Ask| match ask {
             Ask { manual: true, .. } => "manual",
             Ask { sleep: Some(_), .. } => "sleep",
-            Ask { opened: true, .. } => "open",
+            Ask {
+                opened: Some(_), ..
+            } => "open",
             _ => "auto",
         };
         eprintln!(
@@ -830,6 +836,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             if asked { "asked" } else { "not asked" },
             error.map(|e| format!(", {e:?}")).unwrap_or_default(),
         );
+        if let Some(seq) = ask.opened {
+            (self.notify)(Notice::OpenDone(seq, status.clone()));
+        }
         if let Some(seq) = ask.sleep {
             // Sent whatever happened: the sleep waits for it.
             let status = status.unwrap_or_else(|| StatusLine::Interrupted(self.queued()));
@@ -1104,8 +1113,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 Ok(Command::Expire { at }) if at < start => return WaitEnd::Interrupted,
                 Ok(Command::Expire { .. }) => return WaitEnd::GaveUp,
                 Ok(Command::Sleep { seq, .. }) => ask.sleep = ask.sleep.max(Some(seq)),
-                Ok(Command::Opened { .. }) => {
-                    ask.opened = true;
+                Ok(Command::Opened { seq, .. }) => {
+                    ask.opened = ask.opened.max(Some(seq));
                     self.open.locked().opening = false;
                 }
                 Ok(Command::ModeChanged { may_ask_wifi }) => {
@@ -1206,7 +1215,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         self.replied = Some(clock::now());
         let sent: Vec<String> = batch.updates.into_iter().map(|u| u.id).collect();
         let refused = ack_saves(&mut self.state, &std::mem::take(&mut reply.saves));
-        let ask_open = ask.manual || ask.sleep.is_some() || ask.opened;
+        let ask_open = ask.manual || ask.sleep.is_some() || ask.opened.is_some();
         self.propose(&sent, &reply, ask_open);
         // A failed download is fetched next time; until then its document is not adopted.
         // The files on disk, not the saved manifest: a lost state file must not refetch them.
@@ -1532,8 +1541,9 @@ struct Ask {
     may_ask_wifi: bool,
     /// The latest `Command::Sleep` to answer.
     sleep: Option<u32>,
-    /// A book was opened: its position is asked about even by an automatic pass.
-    opened: bool,
+    /// The latest `Command::Opened` to answer: its position is asked about even by an automatic
+    /// pass.
+    opened: Option<u32>,
     /// Only sleep syncs and book openings asked: no download, no update check.
     light: bool,
     /// The sleep sync's time ran out while it was queued: without network, no Wi-Fi.
@@ -1546,7 +1556,7 @@ impl Ask {
             manual,
             may_ask_wifi,
             sleep: None,
-            opened: false,
+            opened: None,
             light: false,
             expired: false,
         }
@@ -1559,7 +1569,7 @@ fn merge(a: Option<Ask>, b: Option<Ask>) -> Option<Ask> {
             manual: a.manual || b.manual,
             may_ask_wifi: a.may_ask_wifi || b.may_ask_wifi,
             sleep: a.sleep.max(b.sleep),
-            opened: a.opened || b.opened,
+            opened: a.opened.max(b.opened),
             light: a.light && b.light,
             expired: a.expired,
         }),
@@ -4866,7 +4876,10 @@ mod tests {
         assert!(proposed(&notices), "{notices:?}");
     }
 
-    const OPENED: Command = Command::Opened { may_ask_wifi: true };
+    const OPENED: Command = Command::Opened {
+        seq: 1,
+        may_ask_wifi: true,
+    };
 
     /// What the UI does as a reader opens "d": the position the running pass holds for it.
     fn reader_opens_d(r: &Rig) -> Option<Proposal> {
@@ -4889,6 +4902,49 @@ mod tests {
         let download =
             first(|n| matches!(n, Notice::Status(StatusLine::Downloading { .. }))).unwrap();
         proposal.is_some_and(|p| p < download)
+    }
+
+    /// The interface holds the "Wi-Fi connected" message back until then.
+    #[test]
+    fn every_opening_is_answered() {
+        let recent = ClientState {
+            last_sync: Some(SyncOutcome {
+                at: clock::rfc3339(&clock::now()),
+                result: SyncResult::Ok,
+            }),
+            ..reading()
+        };
+        let cases = [
+            ("open-done-ok", reading(), None, Some("synced")),
+            (
+                "open-done-refused",
+                reading(),
+                Some(HubError::Unauthorized),
+                Some("refused"),
+            ),
+            ("open-done-recent", recent, None, None),
+        ];
+        for (name, state, error, expected) in cases {
+            let hub = FakeHub::default();
+            if let Some(e) = error {
+                hub.replies.lock().unwrap().push_back(Err(e));
+            }
+            let r = rig_holding_d(name, state, hub, &[moved_elsewhere(pos(0.5))]);
+            reader_opens_d(&r);
+            let (notices, ..) = r.finish();
+            let told: Vec<_> = notices
+                .iter()
+                .filter_map(|n| match n {
+                    Notice::OpenDone(1, s) => Some(s.as_ref().map(|s| match s {
+                        StatusLine::SyncedAt(..) => "synced",
+                        StatusLine::Unauthorized => "refused",
+                        _ => "other",
+                    })),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(told, [expected], "{name}");
+        }
     }
 
     /// The book is open when the request leaves, its `Opened` still queued behind the sync.
