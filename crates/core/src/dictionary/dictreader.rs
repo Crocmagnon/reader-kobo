@@ -275,7 +275,8 @@ impl<B: Read + Seek> DictReaderDz<B> {
     fn get_chunks_for(&self, start_offset: u64, length: u64) -> Result<Vec<Chunk>, DictError> {
         let mut chunks = Vec::new();
         let start_chunk = start_offset as usize / self.uchunk_length;
-        let end_chunk = (start_offset + length) as usize / self.uchunk_length;
+        // The chunk of the last byte: the one after it may not exist.
+        let end_chunk = (start_offset + length).saturating_sub(1) as usize / self.uchunk_length;
         for id in start_chunk..=end_chunk {
             let Some(&offset) = self.chunk_offsets.get(id) else {
                 return Err(DictError::InvalidFileFormat(
@@ -344,22 +345,13 @@ impl<B: Read + Seek + Send> DictReader for DictReaderDz<B> {
 
         // Cut definition, convert to string.
         let cut_front = start_offset as usize % self.uchunk_length;
-        // Join the chunks to one vector, only keeping the content of the definition.
-        let data = match data.len() {
-            0 => panic!(),
-            1 => data[0][cut_front..cut_front + length as usize].to_vec(),
-            n => {
-                let mut tmp = data[0][cut_front..].to_vec();
-                // First vec has been inserted into tmp, therefore skip first and last chunk, too.
-                for text in data.iter().skip(1).take(n - 2) {
-                    tmp.extend_from_slice(text);
-                }
-                // Add last chunk to tmp, omitting stuff after word definition end.
-                let remaining_bytes = (length as usize + cut_front) % self.uchunk_length;
-                tmp.extend_from_slice(&data[n - 1][..remaining_bytes]);
-                tmp
-            }
-        };
+        let data = data
+            .concat()
+            .get(cut_front..cut_front + length as usize)
+            .ok_or_else(|| {
+                DictError::InvalidFileFormat("Definition beyond the last chunk".into(), None)
+            })?
+            .to_vec();
         Ok(String::from_utf8(data)?)
     }
 }
@@ -373,8 +365,12 @@ mod tests {
 
     // A dictzip file of `TEXT` cut in chunks of four bytes.
     fn dz() -> Vec<u8> {
+        dz_of(TEXT)
+    }
+
+    fn dz_of(text: &str) -> Vec<u8> {
         let mut compressor = flate2::Compress::new(flate2::Compression::default(), false);
-        let chunks: Vec<Vec<u8>> = TEXT
+        let chunks: Vec<Vec<u8>> = text
             .as_bytes()
             .chunks(4)
             .map(|chunk| {
@@ -396,7 +392,7 @@ mod tests {
             file.extend((chunk.len() as u16).to_le_bytes());
         }
         file.extend(chunks.concat());
-        file.extend((TEXT.len() as i32).to_le_bytes());
+        file.extend((text.len() as i32).to_le_bytes());
         file
     }
 
@@ -407,6 +403,15 @@ mod tests {
     #[test]
     fn a_compressed_dictionary_is_read_across_its_chunks() {
         assert_eq!(fetch(dz(), 2, 7).unwrap(), "cdefghi");
+    }
+
+    #[test]
+    fn a_definition_may_end_on_the_last_byte_of_a_full_chunk() {
+        let file = dz_of("abcdefghijkl");
+        assert_eq!(fetch(file.clone(), 8, 4).unwrap(), "ijkl");
+        assert_eq!(fetch(file.clone(), 2, 10).unwrap(), "cdefghijkl");
+        assert_eq!(fetch(file.clone(), 4, 4).unwrap(), "efgh");
+        assert_eq!(fetch(file, 8, 0).unwrap(), "");
     }
 
     #[test]
