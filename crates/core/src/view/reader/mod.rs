@@ -1319,8 +1319,7 @@ impl Reader {
                     })))
                     .ok();
                 }
-                self.selection = None;
-                self.state = State::Idle;
+                self.drop_selection();
                 true
             }
             Event::Update(mode) => {
@@ -1587,7 +1586,7 @@ impl Reader {
             Event::Close(ViewId::SelectionMenu) => {
                 if self.state == State::Idle && self.target_annotation.is_none() {
                     if let Some(rect) = self.selection_rect() {
-                        self.selection = None;
+                        self.drop_selection();
                         rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                     }
                 }
@@ -1596,7 +1595,7 @@ impl Reader {
             Event::Close(ViewId::EditNote) => {
                 self.toggle_edit_note(None, Some(false), hub, rq, context);
                 if let Some(rect) = self.selection_rect() {
-                    self.selection = None;
+                    self.drop_selection();
                     rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                 }
                 self.target_annotation = None;
@@ -1786,7 +1785,7 @@ impl Reader {
                 true
             }
             Event::Select(EntryId::HighlightSelection) => {
-                if let Some(sel) = self.selection.take() {
+                if let Some(sel) = self.drop_selection() {
                     // Empty when a new layout left the words off the page: the mark stays.
                     let text = self.text_excerpt([sel.start, sel.end]).unwrap_or_default();
                     if let Some(r) = self.info.reader.as_mut() {
@@ -1857,7 +1856,7 @@ impl Reader {
                     })))
                     .ok();
                 }
-                self.selection = None;
+                self.drop_selection();
                 true
             }
             Event::Select(EntryId::SearchForSelection) => {
@@ -1875,7 +1874,7 @@ impl Reader {
                 if let Some(rect) = self.selection_rect() {
                     rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                 }
-                self.selection = None;
+                self.drop_selection();
                 true
             }
             Event::Select(EntryId::GoToSelectedPageName) => {
@@ -1894,7 +1893,7 @@ impl Reader {
                 if let Some(rect) = self.selection_rect() {
                     rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                 }
-                self.selection = None;
+                self.drop_selection();
                 true
             }
             Event::Select(EntryId::AdjustSelection) => {
@@ -1906,6 +1905,11 @@ impl Reader {
                     .find_annotation_ref(sel)
                     .map(|annot| annot.note.clone());
                 self.toggle_edit_note(text, Some(true), hub, rq, context);
+                // The note being typed has one target: the highlight, not a selection under way.
+                if let Some(rect) = self.selection_rect() {
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
+                }
+                self.drop_selection();
                 self.target_annotation = Some(sel);
                 true
             }

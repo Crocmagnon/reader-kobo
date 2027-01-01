@@ -13,8 +13,11 @@ use plato_core::input::{DeviceEvent, FingerStatus};
 use plato_core::library::Library;
 use plato_core::metadata::{Annotation, SimpleStatus};
 use plato_core::settings::Settings;
+use plato_core::view::common::locate_by_id;
 use plato_core::view::reader::Reader;
-use plato_core::view::{Bus, EntryId, Event, Hub, RenderQueue, View, ViewId};
+use plato_core::view::{
+    handle_event, Bus, EntryId, Event, Hub, KeyboardEvent, RenderQueue, View, ViewId,
+};
 use plato_core::wifi::{Radio, WifiManager, WifiMode};
 use std::{
     collections::HashSet,
@@ -105,21 +108,57 @@ impl Book {
             events,
         };
         // The page is laid out once the reader reads what it sent itself.
-        while let Ok(event) = book.events.try_recv() {
-            book.send(event);
-        }
+        book.drain();
         book
+    }
+
+    fn drain(&mut self) {
+        while let Ok(event) = self.events.try_recv() {
+            self.send(event);
+        }
+    }
+
+    /// Removes a menu, as the application does once one of its entries is chosen.
+    fn close_menu(&mut self, id: ViewId) {
+        let index = locate_by_id(&self.reader, id).expect("the menu is open");
+        self.reader.children_mut().remove(index);
+    }
+
+    /// Types `note` in the open note input and submits it.
+    fn type_note(&mut self, note: &str) {
+        self.drain();
+        for c in note.chars() {
+            self.send(Event::Keyboard(KeyboardEvent::Append(c)));
+        }
+        self.send(Event::Keyboard(KeyboardEvent::Submit));
+        self.drain();
+    }
+
+    fn annotations(&mut self) -> Vec<Annotation> {
+        self.send(Event::SaveReading);
+        let info = self
+            .context
+            .library
+            .list(&self.dir, None, false)
+            .0
+            .remove(0);
+        info.reader.unwrap().annotations
     }
 
     fn send(&mut self, event: Event) -> RenderQueue {
         let mut rq = RenderQueue::new();
-        self.reader.handle_event(
+        let mut bus = Bus::new();
+        handle_event(
+            &mut self.reader,
             &event,
             &self.hub,
-            &mut Bus::new(),
+            &mut bus,
             &mut rq,
             &mut self.context,
         );
+        for event in bus {
+            self.hub.send(event).unwrap();
+        }
         rq
     }
 
@@ -179,14 +218,7 @@ impl Book {
     /// Highlights the selection and reads it back from what is saved.
     fn highlight(&mut self) -> Annotation {
         self.send(Event::Select(EntryId::HighlightSelection));
-        self.send(Event::SaveReading);
-        let info = self
-            .context
-            .library
-            .list(&self.dir, None, false)
-            .0
-            .remove(0);
-        info.reader.unwrap().annotations.pop().unwrap()
+        self.annotations().pop().unwrap()
     }
 
     fn page(&self) -> usize {
@@ -353,4 +385,40 @@ fn a_typed_page_is_read_in_every_form() {
     check(&mut book, "(", 0);
     check(&mut book, ")", count - 1);
     check(&mut book, "'5", named);
+}
+
+#[test]
+fn a_note_edited_while_adjusting_a_selection_goes_to_the_chosen_highlight() {
+    let mut book = Book::open("note-while-adjusting");
+    book.context.load_keyboard_layouts();
+    let w = book.words();
+    let first = book.page();
+    let point = Point::new(300, 500);
+    book.type_page("5");
+    book.hold(point);
+    let highlight = book.highlight();
+    book.type_page("(");
+    assert_eq!(book.page(), first);
+
+    book.hold(w[5].center());
+    book.send(Event::Select(EntryId::AdjustSelection));
+    book.type_page("5");
+    book.hold(point);
+    book.send(Event::Select(EntryId::EditAnnotationNote(
+        highlight.selection,
+    )));
+    book.close_menu(ViewId::AnnotationMenu);
+    book.type_note("mine");
+
+    let notes: Vec<_> = book
+        .annotations()
+        .into_iter()
+        .map(|a| (a.selection, a.note))
+        .collect();
+    assert_eq!(notes, [(highlight.selection, "mine".to_string())]);
+    // The selection is gone: a tap turns the page again.
+    let page = book.page();
+    book.send(Event::Gesture(GestureEvent::Tap(Point::new(1000, 700))));
+    book.drain();
+    assert_ne!(book.page(), page);
 }

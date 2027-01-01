@@ -1,7 +1,7 @@
 use super::results_bar::ResultsBar;
 use super::search_results::Hit;
 use super::sync_line::SyncLine;
-use super::{Reader, Search, State, MAX_SEARCH_RESULTS};
+use super::{Reader, Search, MAX_SEARCH_RESULTS};
 use crate::color::BLACK;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
@@ -50,8 +50,7 @@ impl Reader {
         if let Some(location) = loc {
             self.current_page = location;
             self.relayout_anchor = None;
-            self.selection = None;
-            self.state = State::Idle;
+            self.drop_selection();
             self.update_results_bar(rq);
             self.update_bottom_bar(rq);
             self.update(None, hub, rq, context);
