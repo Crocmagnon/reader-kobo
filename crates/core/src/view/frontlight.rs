@@ -82,7 +82,7 @@ impl FrontlightWindow {
                 .iter()
                 .map(|t| font.plan(t, None, None).width)
                 .max()
-                .unwrap() as i32
+                .expect("there are two labels") as i32
         };
 
         for (index, slider_id) in [SliderId::LightIntensity, SliderId::LightWarmth]

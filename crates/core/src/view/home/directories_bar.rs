@@ -8,7 +8,7 @@ use crate::geom::{big_half, divide, small_half, CycleDir, Dir, Point, Rectangle}
 use crate::gesture::GestureEvent;
 use crate::unit::scale_by_dpi;
 use crate::view::filler::Filler;
-use crate::view::icon::{Icon, ICONS_PIXMAPS};
+use crate::view::icon::{icon_pixmap, Icon};
 use crate::view::{Align, Bus, Event, Hub, Id, RenderData, RenderQueue, View, ID_FEEDER};
 use crate::view::{SMALL_BAR_HEIGHT, THICKNESS_MEDIUM};
 use std::collections::BTreeSet;
@@ -248,7 +248,7 @@ impl DirectoriesBar {
         let mut page = Page::default();
 
         if start_index > 0 {
-            let pixmap = ICONS_PIXMAPS.get("angle-left-small").unwrap();
+            let pixmap = icon_pixmap("angle-left-small");
             line.width += pixmap.width as i32 + padding;
             line.items.push(Item::Icon {
                 name: "angle-left-small",
@@ -258,7 +258,11 @@ impl DirectoriesBar {
 
         for dir in directories.iter().skip(start_index) {
             let mut dir_width = font
-                .plan(dir.file_name().unwrap().to_string_lossy(), None, None)
+                .plan(
+                    dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy(),
+                    None,
+                    None,
+                )
                 .width;
             let mut max_dir_width = None;
 
@@ -290,7 +294,12 @@ impl DirectoriesBar {
                         }
                     }
                     if line.labels_count == 1 {
-                        let occupied_width = line.width - line.items.last().unwrap().width();
+                        let occupied_width = line.width
+                            - line
+                                .items
+                                .last()
+                                .expect("a line with a label is not empty")
+                                .width();
                         if let Some(&mut Item::Label {
                             ref mut width,
                             ref mut max_width,
@@ -321,7 +330,7 @@ impl DirectoriesBar {
 
         if end_index < directories.len() {
             if let Some(mut line) = page.lines.pop() {
-                let pixmap = ICONS_PIXMAPS.get("angle-right-small").unwrap();
+                let pixmap = icon_pixmap("angle-right-small");
                 line.width += pixmap.width as i32 + padding;
 
                 if line.labels_count > 1 {
@@ -335,7 +344,12 @@ impl DirectoriesBar {
                         }
                     }
                 } else {
-                    let occupied_width = line.width - line.items.last().unwrap().width();
+                    let occupied_width = line.width
+                        - line
+                            .items
+                            .last()
+                            .expect("a line with a label is not empty")
+                            .width();
                     if let Some(&mut Item::Label {
                         ref mut width,
                         ref mut max_width,
@@ -631,6 +645,27 @@ impl View for DirectoriesBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::framebuffer::Pixmap;
+    use crate::reader_hub::test_support::TempDir;
+    use crate::view::intermission::tests::context;
+
+    /// As a list written by hand could have it.
+    #[test]
+    fn a_directory_without_a_name_is_listed_and_drawn() {
+        let library = TempDir::new("directory-without-name");
+        let mut context = context(&library);
+        let path = PathBuf::from("/lib/..");
+        // Too low a bar holds no line at all.
+        let rect = rect![0, 0, 600, 300];
+        let mut bar = DirectoriesBar::new(rect, Path::new("/lib"));
+        bar.update_content(
+            std::slice::from_ref(&path),
+            Path::new("/lib"),
+            &mut context.fonts,
+        );
+        let directory = Directory::new(rect, path, false, Align::Center, None);
+        directory.render(&mut Pixmap::new(600, 300, 1), rect, &mut context.fonts);
+    }
 
     #[test]
     fn display_order_folds_case_and_accents() {

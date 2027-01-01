@@ -344,11 +344,10 @@ impl Library {
             .into_iter()
             .filter_entry(|e| !e.is_hidden())
         {
-            if entry.is_err() {
+            let Ok(entry) = entry.map_err(|e| eprintln!("Can't list: {e:#}.")) else {
                 continue;
-            }
+            };
 
-            let entry = entry.unwrap();
             if entry.file_type().is_dir() {
                 continue;
             }
@@ -384,7 +383,10 @@ impl Library {
                     fp2,
                     fp
                 );
-                let mut info = self.db.swap_remove(&fp2).unwrap();
+                let mut info = self
+                    .db
+                    .swap_remove(&fp2)
+                    .expect("a fingerprint of a listed path is in the database");
                 if settings.sync_metadata && settings.metadata_kinds.contains(&info.file.kind) {
                     extract_metadata_from_document(&self.home, &mut info);
                 }
@@ -432,7 +434,10 @@ impl Library {
                         nfp,
                         fp
                     );
-                    let info = self.db.swap_remove(&nfp).unwrap();
+                    let info = self
+                        .db
+                        .swap_remove(&nfp)
+                        .expect("just found in the database");
                     self.db.insert(fp, info);
                     let rp1 = self.reading_state_path(nfp);
                     let rp2 = self.reading_state_path(fp);

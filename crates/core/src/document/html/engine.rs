@@ -303,7 +303,9 @@ impl Engine {
     #[inline]
     pub fn load_fonts(&mut self) {
         if self.fonts.is_none() {
-            self.fonts = default_fonts(Path::new("fonts")).ok();
+            self.fonts = default_fonts(Path::new("fonts"))
+                .map_err(|e| eprintln!("Can't load the fonts: {e:#}."))
+                .ok();
         }
     }
 
@@ -853,7 +855,8 @@ impl Engine {
                     )
                 })
                 .unwrap_or_else(|| {
-                    parse_length("2px", style.font_size, root_font_size, self.dpi).unwrap()
+                    parse_length("2px", style.font_size, root_font_size, self.dpi)
+                        .expect("a valid length")
                 })
                 .max(0);
             let x = style.start_x
@@ -877,13 +880,16 @@ impl Engine {
             if !props.keys().any(|key| key.starts_with("border-")) && style.background.is_none() {
                 style.background = Some(style.color);
             }
-            display_list.last_mut().unwrap().extend(box_commands(
-                &style,
-                rect,
-                root_data.start_offset + node.offset(),
-                true,
-                true,
-            ));
+            display_list
+                .last_mut()
+                .expect("the display list starts with a page")
+                .extend(box_commands(
+                    &style,
+                    rect,
+                    root_data.start_offset + node.offset(),
+                    true,
+                    true,
+                ));
             draw_state.position.y = rect.max.y;
             return ChildArtifact {
                 cell_style: None,
@@ -900,7 +906,7 @@ impl Engine {
             if node.id().is_some() {
                 display_list
                     .last_mut()
-                    .unwrap()
+                    .expect("the display list starts with a page")
                     .push(DrawCommand::Marker(root_data.start_offset + node.offset()));
             }
             if node.has_children() {
@@ -1225,7 +1231,7 @@ impl Engine {
                 if node.id().is_some() {
                     display_list
                         .last_mut()
-                        .unwrap()
+                        .expect("the display list starts with a page")
                         .push(DrawCommand::Marker(root_data.start_offset + node.offset()));
                 }
             }
@@ -1536,7 +1542,10 @@ impl Engine {
                 // the start of the line; don't decorate the following letter.
                 _ => return,
             };
-            let start = material.text.find(|c: char| !c.is_whitespace()).unwrap();
+            let start = material
+                .text
+                .find(|c: char| !c.is_whitespace())
+                .expect("a text with more than blanks");
             let mut end = start;
             let mut found_letter = false;
             for (offset, ch) in material.text[start..].char_indices() {
@@ -2000,7 +2009,7 @@ impl Engine {
         let mut floats = Vec::new();
         let big_stretch = 3 * {
             let font_size = (parent_style.font_size * 64.0) as u32;
-            let font = self.fonts.as_mut().unwrap().get_mut(
+            let font = loaded(&mut self.fonts).get_mut(
                 parent_style.font_kind,
                 parent_style.font_style,
                 parent_style.font_weight,
@@ -2110,7 +2119,7 @@ impl Engine {
                 }) => {
                     let font_size = (style.font_size * 64.0) as u32;
                     let space_plan = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             style.font_kind,
                             style.font_style,
                             style.font_weight,
@@ -2129,7 +2138,7 @@ impl Engine {
                                     let buf = &text[start_index..start_index + j];
                                     let local_offset = offset + start_index;
                                     let (mut plan, ascender, descender) = {
-                                        let font = self.fonts.as_mut().unwrap().get_mut(
+                                        let font = loaded(&mut self.fonts).get_mut(
                                             style.font_kind,
                                             style.font_style,
                                             style.font_weight,
@@ -2523,7 +2532,9 @@ impl Engine {
         resource_fetcher: &mut dyn ResourceFetcher,
     ) -> FloatElement {
         let mut style = material.style.clone();
-        let side = style.float.unwrap();
+        let side = style
+            .float
+            .expect("only floated content is laid out as a float");
         let margin = style.margin;
         let padding = style.padding;
         let max_width = (line_width - margin.left - margin.right - padding.left - padding.right)
@@ -2681,7 +2692,7 @@ impl Engine {
         let text_indent = style.text_indent;
 
         let (ascender, descender) = {
-            let fonts = self.fonts.as_mut().unwrap();
+            let fonts = loaded(&mut self.fonts);
             let font = fonts.get_mut(style.font_kind, style.font_style, style.font_weight);
             font.set_size((style.font_size * 64.0) as u32, self.dpi);
             (font.ascender(), font.descender())
@@ -2693,8 +2704,10 @@ impl Engine {
 
         position.y += style.margin.top + space_top;
 
-        let mut page = display_list.pop().unwrap();
-        let mut page_rect = rects.pop().unwrap();
+        let mut page = display_list
+            .pop()
+            .expect("the display list starts with a page");
+        let mut page_rect = rects.pop().expect("there is one rectangle per page");
         let float_height = floats
             .iter()
             .map(|element| element.height + element.margin.top + element.margin.bottom)
@@ -2859,7 +2872,10 @@ impl Engine {
         }
 
         if bps.is_empty() {
-            let max_width = *line_lengths.iter().min().unwrap();
+            let max_width = *line_lengths
+                .iter()
+                .min()
+                .expect("there is at least one line length");
 
             for itm in &mut items {
                 if let ParagraphItem::Box { width, data } = itm {
@@ -2873,7 +2889,7 @@ impl Engine {
                                 font_size,
                                 ..
                             }) => {
-                                let font = self.fonts.as_mut().unwrap().get_mut(
+                                let font = loaded(&mut self.fonts).get_mut(
                                     *font_kind,
                                     *font_style,
                                     *font_weight,
@@ -2971,7 +2987,7 @@ impl Engine {
                 if let Some(prefix) = draw_state.prefix.as_ref() {
                     let font_size = (style.font_size * 64.0) as u32;
                     let prefix_plan = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             style.font_kind,
                             style.font_style,
                             style.font_weight,
@@ -3268,7 +3284,7 @@ impl Engine {
             if let ParagraphItem::Penalty { width, .. } = items[index] {
                 if width > 0 {
                     if let Some(DrawCommand::Text(tc)) = page.last_mut() {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             tc.font_kind,
                             tc.font_style,
                             tc.font_weight,
@@ -3330,11 +3346,7 @@ impl Engine {
 
     fn draw_stroke(&mut self, stroke: &Stroke, baseline: i32) -> DrawCommand {
         let by = stroke.by;
-        let font =
-            self.fonts
-                .as_mut()
-                .unwrap()
-                .get_mut(by.font_kind, by.font_style, by.font_weight);
+        let font = loaded(&mut self.fonts).get_mut(by.font_kind, by.font_style, by.font_weight);
         font.set_size(by.font_size, self.dpi);
         let (under, thickness) = font.underline_metrics();
         // Two pixels at 300 DPI, below which the line fades on the screen.
@@ -3363,7 +3375,7 @@ impl Engine {
     ) -> ParagraphItem<ParagraphElement> {
         let offset = element.offset + index;
         let mut plan = {
-            let font = self.fonts.as_mut().unwrap().get_mut(
+            let font = loaded(&mut self.fonts).get_mut(
                 element.font_kind,
                 element.font_style,
                 element.font_weight,
@@ -3440,7 +3452,7 @@ impl Engine {
                 } => {
                     let text = &element.text;
                     let (hyphen_width, stretch) = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
+                        let font = loaded(&mut self.fonts).get_mut(
                             element.font_kind,
                             element.font_style,
                             element.font_weight,
@@ -3578,11 +3590,8 @@ impl Engine {
                 }) = merged_element
                 {
                     *plan = {
-                        let font = self.fonts.as_mut().unwrap().get_mut(
-                            font_kind,
-                            font_style,
-                            font_weight,
-                        );
+                        let font =
+                            loaded(&mut self.fonts).get_mut(font_kind, font_style, font_weight);
                         font.set_size(font_size, self.dpi);
                         font.plan(text, None, font_features.as_ref().map(Vec::as_slice))
                     };
@@ -3660,11 +3669,8 @@ impl Engine {
                     }) = merged_element
                     {
                         *plan = {
-                            let font = self.fonts.as_mut().unwrap().get_mut(
-                                font_kind,
-                                font_style,
-                                font_weight,
-                            );
+                            let font =
+                                loaded(&mut self.fonts).get_mut(font_kind, font_style, font_weight);
                             font.set_size(font_size, self.dpi);
                             font.plan(text, None, font_features.as_ref().map(Vec::as_slice))
                         };
@@ -3725,10 +3731,7 @@ impl Engine {
                     ..
                 }) => {
                     let font =
-                        self.fonts
-                            .as_mut()
-                            .unwrap()
-                            .get_mut(*font_kind, *font_style, *font_weight);
+                        loaded(&mut self.fonts).get_mut(*font_kind, *font_style, *font_weight);
                     let font_size = (scale_factor * *font_size as f32) as u32;
                     let position = Point::from(scale_factor * Vec2::from(*position));
                     let plan = plan.scale(scale_factor);
@@ -3780,6 +3783,12 @@ pub fn image_at(page: &[DrawCommand], point: Point) -> Option<&ImageCommand> {
     })
 }
 
+/// The fonts `load_fonts` read, which layout and rendering need.
+#[track_caller]
+fn loaded(fonts: &mut Option<Fonts>) -> &mut Fonts {
+    fonts.as_mut().expect("the fonts are loaded before layout")
+}
+
 fn format_list_prefix(kind: ListStyleType, index: usize) -> Option<String> {
     match kind {
         ListStyleType::None => None,
@@ -3802,7 +3811,10 @@ fn format_list_prefix(kind: ListStyleType, index: usize) -> Option<String> {
             } else {
                 0x41
             };
-            Some(format!("{}. ", char::try_from(start + i).unwrap()))
+            Some(format!(
+                "{}. ",
+                char::try_from(start + i).expect("a lowercase or uppercase Latin letter")
+            ))
         }
         ListStyleType::LowerGreek | ListStyleType::UpperGreek => {
             let mut i = index as u32 % 24;
@@ -3815,59 +3827,91 @@ fn format_list_prefix(kind: ListStyleType, index: usize) -> Option<String> {
             } else {
                 0x0391
             };
-            Some(format!("{}. ", char::try_from(start + i).unwrap()))
+            Some(format!(
+                "{}. ",
+                char::try_from(start + i).expect("a Greek letter")
+            ))
         }
     }
+}
+
+/// The family of the user's `[regular, italic, bold, bold italic]` files when the first one is
+/// there and all open, else that of the shipped ones.
+fn font_family(
+    opener: &FontOpener,
+    directory: &Path,
+    users: [&str; 4],
+    shipped: [&str; 4],
+) -> Result<FontFamily, Error> {
+    let open = |[regular, italic, bold, bold_italic]: [&str; 4]| -> Result<FontFamily, Error> {
+        Ok(FontFamily {
+            regular: opener.open(directory.join(regular))?,
+            italic: opener.open(directory.join(italic))?,
+            bold: opener.open(directory.join(bold))?,
+            bold_italic: opener.open(directory.join(bold_italic))?,
+        })
+    };
+    if directory.join(users[0]).exists() {
+        match open(users) {
+            Ok(family) => return Ok(family),
+            Err(e) => eprintln!("Can't load the font family of {}: {e:#}.", users[0]),
+        }
+    }
+    open(shipped)
 }
 
 fn default_fonts(directory: &Path) -> Result<Fonts, Error> {
     let opener = FontOpener::new()?;
     let mut fonts = Fonts {
-        serif: if directory.join("book-serif-Regular.ttf").exists() {
-            FontFamily {
-                regular: opener.open(directory.join("book-serif-Regular.ttf"))?,
-                italic: opener.open(directory.join("book-serif-Italic.ttf"))?,
-                bold: opener.open(directory.join("book-serif-Bold.ttf"))?,
-                bold_italic: opener.open(directory.join("book-serif-BoldItalic.ttf"))?,
-            }
-        } else {
-            FontFamily {
-                regular: opener.open(directory.join("LibertinusSerif-Regular.otf"))?,
-                italic: opener.open(directory.join("LibertinusSerif-Italic.otf"))?,
-                bold: opener.open(directory.join("LibertinusSerif-Bold.otf"))?,
-                bold_italic: opener.open(directory.join("LibertinusSerif-BoldItalic.otf"))?,
-            }
-        },
-        sans_serif: if directory.join("book-sans-Regular.ttf").exists() {
-            FontFamily {
-                regular: opener.open(directory.join("book-sans-Regular.ttf"))?,
-                italic: opener.open(directory.join("book-sans-Italic.ttf"))?,
-                bold: opener.open(directory.join("book-sans-Bold.ttf"))?,
-                bold_italic: opener.open(directory.join("book-sans-BoldItalic.ttf"))?,
-            }
-        } else {
-            FontFamily {
-                regular: opener.open(directory.join("NotoSans-Regular.ttf"))?,
-                italic: opener.open(directory.join("NotoSans-Italic.ttf"))?,
-                bold: opener.open(directory.join("NotoSans-Bold.ttf"))?,
-                bold_italic: opener.open(directory.join("NotoSans-BoldItalic.ttf"))?,
-            }
-        },
-        monospace: if directory.join("book-monospace-Regular.ttf").exists() {
-            FontFamily {
-                regular: opener.open(directory.join("book-monospace-Regular.ttf"))?,
-                italic: opener.open(directory.join("book-monospace-Italic.ttf"))?,
-                bold: opener.open(directory.join("book-monospace-Regular.ttf"))?,
-                bold_italic: opener.open(directory.join("book-monospace-Italic.ttf"))?,
-            }
-        } else {
-            FontFamily {
-                regular: opener.open(directory.join("SourceCodeVariable-Roman.otf"))?,
-                italic: opener.open(directory.join("SourceCodeVariable-Italic.otf"))?,
-                bold: opener.open(directory.join("SourceCodeVariable-Roman.otf"))?,
-                bold_italic: opener.open(directory.join("SourceCodeVariable-Italic.otf"))?,
-            }
-        },
+        serif: font_family(
+            &opener,
+            directory,
+            [
+                "book-serif-Regular.ttf",
+                "book-serif-Italic.ttf",
+                "book-serif-Bold.ttf",
+                "book-serif-BoldItalic.ttf",
+            ],
+            [
+                "LibertinusSerif-Regular.otf",
+                "LibertinusSerif-Italic.otf",
+                "LibertinusSerif-Bold.otf",
+                "LibertinusSerif-BoldItalic.otf",
+            ],
+        )?,
+        sans_serif: font_family(
+            &opener,
+            directory,
+            [
+                "book-sans-Regular.ttf",
+                "book-sans-Italic.ttf",
+                "book-sans-Bold.ttf",
+                "book-sans-BoldItalic.ttf",
+            ],
+            [
+                "NotoSans-Regular.ttf",
+                "NotoSans-Italic.ttf",
+                "NotoSans-Bold.ttf",
+                "NotoSans-BoldItalic.ttf",
+            ],
+        )?,
+        // The bold faces of the monospace family are its regular ones.
+        monospace: font_family(
+            &opener,
+            directory,
+            [
+                "book-monospace-Regular.ttf",
+                "book-monospace-Italic.ttf",
+                "book-monospace-Regular.ttf",
+                "book-monospace-Italic.ttf",
+            ],
+            [
+                "SourceCodeVariable-Roman.otf",
+                "SourceCodeVariable-Italic.otf",
+                "SourceCodeVariable-Roman.otf",
+                "SourceCodeVariable-Italic.otf",
+            ],
+        )?,
         cursive: opener.open(directory.join("Parisienne-Regular.ttf"))?,
         fantasy: opener.open(directory.join("Delius-Regular.ttf"))?,
     };
@@ -4047,6 +4091,26 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn an_incomplete_font_family_of_the_user_gives_way_to_the_shipped_one() {
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fonts");
+        for family in ["serif", "sans", "monospace"] {
+            let dir = crate::reader_hub::test_support::TempDir::new("incomplete-font-family");
+            for entry in std::fs::read_dir(&shipped).unwrap() {
+                let entry = entry.unwrap();
+                let to = dir.join(entry.file_name());
+                std::os::unix::fs::symlink(entry.path(), to).unwrap();
+            }
+            // A regular face without its italic and bold ones.
+            std::os::unix::fs::symlink(
+                shipped.join("Delius-Regular.ttf"),
+                dir.join(format!("book-{family}-Regular.ttf")),
+            )
+            .unwrap();
+            default_fonts(&dir).unwrap();
+        }
     }
 
     #[test]

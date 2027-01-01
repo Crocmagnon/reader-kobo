@@ -9,6 +9,7 @@ use crate::font::{font_from_style, Fonts, NORMAL_STYLE};
 use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::CycleDir;
 use crate::geom::Point;
+use crate::helpers::MutexExt;
 use crate::unit::{mm_to_px, scale_by_dpi};
 use crate::view::common::locate;
 use crate::view::intermission::Intermission;
@@ -24,7 +25,7 @@ impl Reader {
             let mut ch = self.chapter.borrow_mut();
             if self.current_page != ch.page {
                 ch.page = self.current_page;
-                let mut doc = self.doc.lock().unwrap();
+                let mut doc = self.doc.locked();
                 let rtoc = self.toc().or_else(|| doc.toc());
                 let chapter = rtoc
                     .as_ref()
@@ -69,10 +70,7 @@ impl Reader {
     pub(super) fn refresh_chapter_label(&mut self, rq: &mut RenderQueue) {
         if let Some(index) = locate::<BottomBar>(self) {
             let (title, remain) = self.chapter_info();
-            let bottom_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<BottomBar>()
-                .unwrap();
+            let bottom_bar = self.children[index].as_mut().expect_mut::<BottomBar>();
             bottom_bar.update_chapter_label(title, remain, rq);
         }
     }
@@ -82,8 +80,7 @@ impl Reader {
             // Resolving the current chapter takes the document lock itself.
             let chapter = self.chapter();
             self.doc
-                .lock()
-                .unwrap()
+                .locked()
                 .cached_page_index(chapter.toc.as_deref().unwrap_or_default())
         };
         if let Some(index) = index {
@@ -118,8 +115,7 @@ impl Reader {
             self.book_turns = pagination::BookTurns::default();
             *self.chapter.borrow_mut() = Chapter::default();
             self.doc
-                .lock()
-                .unwrap()
+                .locked()
                 .record_layout_use(self.chapter_count_layout.is_none());
             self.load_page_index();
             self.chapter_count_layout = Some(layout);
@@ -130,18 +126,14 @@ impl Reader {
                 worker.invalidate();
             }
         }
-        self.book_turns.position = self
-            .doc
-            .lock()
-            .unwrap()
-            .rendered_position(self.current_page);
+        self.book_turns.position = self.doc.locked().rendered_position(self.current_page);
         // Counts available from foreground layouts remain immediate. Zero extra
         // files guarantees this cannot paginate a continuation or boundary file.
         let (turns, pending) = if self.book_turns.chapter_turns().is_some() {
             (None, 0)
         } else {
             let chapter = self.chapter();
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             let turns = chapter
                 .toc
                 .as_ref()
@@ -256,7 +248,7 @@ impl Reader {
         if toc.is_empty() {
             return;
         }
-        let mut doc = self.doc.lock().unwrap();
+        let mut doc = self.doc.locked();
         let adjacent = match dir {
             CycleDir::Next => doc.resolve_location(Location::Next(from)) == Some(to),
             CycleDir::Previous => doc.resolve_location(Location::Previous(from)) == Some(to),

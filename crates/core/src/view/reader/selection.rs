@@ -346,6 +346,12 @@ impl Reader {
         Some(text)
     }
 
+    /// Whatever the finger or the next tap was doing with the selection ends with it.
+    pub(super) fn drop_selection(&mut self) -> Option<Selection> {
+        self.state = State::Idle;
+        self.selection.take()
+    }
+
     pub(super) fn selected_text(&self) -> Option<String> {
         self.selection
             .as_ref()
@@ -418,7 +424,9 @@ impl Reader {
             }
         }
 
-        let selection = self.selection.as_mut().unwrap();
+        let Some(selection) = self.selection.as_mut() else {
+            return true;
+        };
 
         if let Some(word) = nearest_word {
             let old_start = selection.start;
@@ -514,7 +522,9 @@ impl Reader {
             }
         }
 
-        let selection = self.selection.as_mut().unwrap();
+        let Some(selection) = self.selection.as_mut() else {
+            return true;
+        };
 
         if let Some((word, index)) = found {
             let old_start = selection.start;
@@ -707,10 +717,14 @@ impl Reader {
         rq: &mut RenderQueue,
         context: &mut Context,
     ) -> bool {
-        let selection = self.selection.take().map(|sel| [sel.start, sel.end]);
+        let selection = self.drop_selection().map(|sel| [sel.start, sel.end]);
 
         if let Some(sel) = selection {
-            let text = self.text_excerpt(sel).unwrap();
+            // Empty when a new layout left the words off the page: the note stays.
+            let text = self.text_excerpt(sel).unwrap_or_default();
+            if text.is_empty() {
+                eprintln!("Can't get the excerpt of a note: its selection is off the page.");
+            }
             if let Some(r) = self.info.reader.as_mut() {
                 r.annotations.push(Annotation {
                     selection: sel,

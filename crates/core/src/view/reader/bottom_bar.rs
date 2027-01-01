@@ -106,10 +106,7 @@ impl BottomBar {
     pub fn search_mode(mut self, enable: bool) -> Self {
         self.search_mode = enable;
         if enable {
-            self.children[2]
-                .downcast_mut::<PageLabel>()
-                .unwrap()
-                .hide_percent();
+            self.children[2].expect_mut::<PageLabel>().hide_percent();
             for index in [0, 3] {
                 let rect = *self.children[index].rect();
                 self.children[index] = Box::new(Filler::new(rect, WHITE));
@@ -134,8 +131,7 @@ impl BottomBar {
         let rect = *self.children[3].rect();
         self.children[3] = Box::new(Icon::new("search", rect, Event::Show(ViewId::SearchBar)));
         self.children[2]
-            .downcast_mut::<PageLabel>()
-            .unwrap()
+            .expect_mut::<PageLabel>()
             .on_tap(Event::Toggle(ViewId::Scrubber));
         self
     }
@@ -146,7 +142,7 @@ impl BottomBar {
         progress: Option<f32>,
         rq: &mut RenderQueue,
     ) {
-        let chapter_label = self.child_mut(1).downcast_mut::<ChapterLabel>().unwrap();
+        let chapter_label = self.child_mut(1).expect_mut::<ChapterLabel>();
         chapter_label.update(title, progress, rq);
     }
 
@@ -156,7 +152,7 @@ impl BottomBar {
         pages_count: usize,
         rq: &mut RenderQueue,
     ) {
-        let page_label = self.child_mut(2).downcast_mut::<PageLabel>().unwrap();
+        let page_label = self.child_mut(2).expect_mut::<PageLabel>();
         page_label.update(current_page, pages_count, rq);
     }
 

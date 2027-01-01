@@ -4,6 +4,7 @@
 //! what is saved while reading and the frontlight window. The reader behaves as a Libra Colour,
 //! which does not suspend while charging. The device and the working directory are those of the
 //! process: one test at a time in each process.
+#![allow(clippy::unwrap_used)] // `allow-unwrap-in-tests` does not reach the helpers.
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;

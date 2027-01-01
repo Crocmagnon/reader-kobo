@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)] // `allow-unwrap-in-tests` does not reach the helpers.
+
 // Nested so that `cargo test -p plato-core reader_hub::epub` selects these tests.
 mod reader_hub {
     mod epub {

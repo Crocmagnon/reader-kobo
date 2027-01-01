@@ -6,6 +6,11 @@ members = [
   "crates/emulator",
 ]
 
+# Outside tests, an `expect` says why it cannot fail; what can happen is handled. clippy.toml
+# leaves tests their `unwrap`.
+[workspace.lints.clippy]
+unwrap_used = "warn"
+
 # Line numbers in backtraces, without the variables a debugger shows: quicker to link.
 [profile.dev]
 debug = "line-tables-only"

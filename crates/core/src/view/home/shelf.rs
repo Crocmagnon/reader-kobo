@@ -8,6 +8,7 @@ use crate::framebuffer::{Framebuffer, UpdateMode};
 use crate::geom::divide;
 use crate::geom::{CycleDir, Dir, Rectangle};
 use crate::gesture::GestureEvent;
+use crate::helpers::MutexExt;
 use crate::metadata::Info;
 use crate::settings::{FirstColumn, LibraryView};
 use crate::unit::scale_by_dpi;
@@ -98,7 +99,7 @@ impl Shelf {
                 let path = path.clone();
                 thread::spawn(move || {
                     // One cover at a time, to bound what decoding them takes.
-                    let _guard = EXCLUSIVE_ACCESS.lock().unwrap();
+                    let _guard = EXCLUSIVE_ACCESS.locked();
                     open(full_path)
                         .and_then(|mut doc| {
                             doc.preview_pixmap(tw as f32, th as f32, CURRENT_DEVICE.color_samples())

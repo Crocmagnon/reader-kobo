@@ -8,7 +8,8 @@ const DITHER_PITCH: u32 = 128;
 
 // Tileable blue noise matrix.
 pub static DITHER_G16_DRIFTS: LazyLock<Vec<i8>> = LazyLock::new(|| {
-    let pixmap = Pixmap::from_png("resources/blue_noise-128.png").unwrap();
+    let pixmap = Pixmap::from_png("resources/blue_noise-128.png")
+        .expect("resources/blue_noise-128.png ships with the application");
     // The gap between two succesive colors in G16 is 17.
     // Map {0 .. 255} to {-8 .. 8}.
     pixmap

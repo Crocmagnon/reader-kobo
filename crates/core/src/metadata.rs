@@ -293,7 +293,7 @@ impl Info {
         self.file
             .path
             .file_stem()
-            .unwrap()
+            .unwrap_or_default()
             .to_string_lossy()
             .into_owned()
     }
@@ -314,8 +314,8 @@ impl Info {
         }
 
         if !self.subtitle.is_empty() {
-            title = if self.subtitle.chars().next().unwrap().is_alphanumeric()
-                && title.chars().last().unwrap().is_alphanumeric()
+            title = if self.subtitle.starts_with(char::is_alphanumeric)
+                && title.ends_with(char::is_alphanumeric)
             {
                 format!("{}: {}", title, self.subtitle)
             } else {
@@ -775,10 +775,10 @@ pub fn sort_filepath(i1: &Info, i2: &Info) -> Ordering {
 
 pub static TITLE_PREFIXES: LazyLock<FxHashMap<&'static str, Regex>> = LazyLock::new(|| {
     let mut p = FxHashMap::default();
-    p.insert("en", Regex::new(r"^(The|An?)\s").unwrap());
+    p.insert("en", Regex::new(r"^(The|An?)\s").expect("a valid pattern"));
     p.insert(
         "fr",
-        Regex::new(r"^(Les?\s|La\s|L’|Une?\s|Des?\s|Du\s)").unwrap(),
+        Regex::new(r"^(Les?\s|La\s|L’|Une?\s|Des?\s|Du\s)").expect("a valid pattern"),
     );
     p
 });
@@ -860,5 +860,15 @@ mod tests {
             query.added_after,
             Some((false, date("2026-08-02 09:05:07")))
         );
+    }
+
+    /// As a list written by hand could have it.
+    #[test]
+    fn a_book_whose_path_has_no_file_name_has_an_empty_title() {
+        for path in ["", ".."] {
+            let mut info = Info::default();
+            info.file.path = PathBuf::from(path);
+            assert_eq!(info.title(), "");
+        }
     }
 }

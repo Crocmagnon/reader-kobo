@@ -13,6 +13,7 @@
 //! archives them when it passes, so the library is back to the stack's three articles. A failed
 //! test may leave its bookmark in the library: restart the stack (`down.sh`, then `up.sh`) for a
 //! clean one.
+#![allow(clippy::unwrap_used)] // `allow-unwrap-in-tests` does not reach the helpers.
 
 use plato_core::document::epub::EpubDocument;
 use plato_core::reader_hub::adapters::epub::{to_native, to_protocol};

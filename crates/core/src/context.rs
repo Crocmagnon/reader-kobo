@@ -128,10 +128,9 @@ impl Context {
             .into_iter()
             .filter_entry(|e| !e.is_hidden())
         {
-            if entry.is_err() {
+            let Ok(entry) = entry.map_err(|e| eprintln!("Can't list: {e:#}.")) else {
                 continue;
-            }
-            let entry = entry.unwrap();
+            };
             let path = entry.path();
             if path.extension().is_none_or(|e| e != "json") {
                 continue;
@@ -150,10 +149,9 @@ impl Context {
             .into_iter()
             .filter_entry(|e| !e.is_hidden())
         {
-            if entry.is_err() {
+            let Ok(entry) = entry.map_err(|e| eprintln!("Can't list: {e:#}.")) else {
                 continue;
-            }
-            let entry = entry.unwrap();
+            };
             if entry.path().extension().is_none_or(|e| e != "index") {
                 continue;
             }

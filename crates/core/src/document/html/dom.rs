@@ -247,7 +247,11 @@ impl XmlTree {
 
             for s in n.previous_siblings() {
                 if is_block(s) {
-                    first_id = Some(s.next_sibling().unwrap().id);
+                    first_id = Some(
+                        s.next_sibling()
+                            .expect("a previous sibling has a next one")
+                            .id,
+                    );
                     break;
                 } else {
                     known_ids.insert(s.id);
@@ -256,7 +260,11 @@ impl XmlTree {
 
             for s in n.next_siblings() {
                 if is_block(s) {
-                    last_id = Some(s.previous_sibling().unwrap().id);
+                    last_id = Some(
+                        s.previous_sibling()
+                            .expect("a next sibling has a previous one")
+                            .id,
+                    );
                     break;
                 } else {
                     known_ids.insert(s.id);
@@ -264,11 +272,21 @@ impl XmlTree {
             }
 
             if first_id.is_some() || last_id.is_some() {
-                let parent = n.parent().unwrap();
+                let parent = n.parent().expect("a node with siblings has a parent");
                 ids.push([
                     parent.id,
-                    first_id.unwrap_or_else(|| parent.node.first_child.unwrap()),
-                    last_id.unwrap_or_else(|| parent.node.last_child.unwrap()),
+                    first_id.unwrap_or_else(|| {
+                        parent
+                            .node
+                            .first_child
+                            .expect("the parent of a node has a first child")
+                    }),
+                    last_id.unwrap_or_else(|| {
+                        parent
+                            .node
+                            .last_child
+                            .expect("the parent of a node has a last child")
+                    }),
                 ]);
             }
         }

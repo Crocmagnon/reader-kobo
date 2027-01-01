@@ -10,6 +10,7 @@ use super::worker::{self, Command, Notice, Proposal, StatusLine, UpdateNotice};
 use crate::context::Context;
 use crate::document::BYTES_PER_PAGE;
 use crate::framebuffer::UpdateMode;
+use crate::helpers::MutexExt;
 use crate::library::Library;
 use crate::metadata::{Info, SortMethod};
 use crate::notices::Notices;
@@ -168,7 +169,7 @@ pub fn sync(context: &Context, manual: bool) {
 
 /// Whether the reader-hub library is selected and one of its books is open.
 pub fn book_open(context: &Context) -> bool {
-    active(context).is_some_and(|s| s.open.lock().unwrap().book.is_some())
+    active(context).is_some_and(|s| s.open.locked().book.is_some())
 }
 
 /// A manual sync asked from the reader, which tells how it ended.
@@ -252,7 +253,7 @@ pub fn update_selected(context: &Context) {
 
 impl Session {
     fn waking(&mut self, library: &Library, may_ask_wifi: bool) {
-        if self.library_path != library.home || self.open.lock().unwrap().book.is_none() {
+        if self.library_path != library.home || self.open.locked().book.is_none() {
             return;
         }
         let seq = self.light_sync(library, may_ask_wifi);
@@ -380,7 +381,7 @@ pub fn on_app_event(
         Event::Select(EntryId::ReaderHubInstall) => install(context),
         Event::ReaderHub(Notice::Proposed(proposal)) => {
             if let Some(s) = context.reader_hub.as_mut() {
-                if s.open.lock().unwrap().book.as_ref() == Some(&proposal.candidate.id) {
+                if s.open.locked().book.as_ref() == Some(&proposal.candidate.id) {
                     s.pending = Some(proposal.clone());
                 }
             }
@@ -469,7 +470,7 @@ pub fn show_question(view: &mut dyn View, rq: &mut RenderQueue, context: &mut Co
         Some((&proposal.candidate.id, proposal.candidate.position_rev)),
         s.shown.as_ref().map(|p| p.candidate.position_rev),
         s.answered.as_ref().map(|(id, rev)| (id.as_str(), *rev)),
-        s.open.lock().unwrap().book.as_deref(),
+        s.open.locked().book.as_deref(),
         current_page,
         || {
             let start = Instant::now();
@@ -638,10 +639,10 @@ pub fn opened(context: &mut Context, path: &Path) -> Option<String> {
     let id = active(context).and_then(|_| plato::document_id(&context.library, path));
     let may_ask_wifi = context.wifi.may_switch_on(Use::Automatic);
     let s = context.reader_hub.as_mut()?;
-    let before = s.open.lock().unwrap().book.clone();
+    let before = s.open.locked().book.clone();
     // At startup the book is declared twice.
     if let Some(id) = id.clone().filter(|id| before.as_ref() != Some(id)) {
-        let received = s.open.lock().unwrap().open(id);
+        let received = s.open.locked().open(id);
         if received.is_some() {
             s.pending = received;
         }
@@ -656,14 +657,14 @@ pub fn not_opened(context: &mut Context, before: Option<String>) {
     if let Some(s) = context.reader_hub.as_mut() {
         s.pending
             .take_if(|p| before.as_ref() != Some(&p.candidate.id));
-        s.open.lock().unwrap().book = before;
+        s.open.locked().book = before;
     }
 }
 
 /// A reader closed, after saving its reading state to the library.
 pub fn reader_closed(context: &mut Context) {
     if let Some(s) = context.reader_hub.as_mut() {
-        s.open.lock().unwrap().book.take();
+        s.open.locked().book.take();
         s.reader_sync = false;
         s.waking = None;
         s.pending = None;
@@ -778,7 +779,7 @@ pub fn on_notice(context: &mut Context, notice: &Notice) -> bool {
             // Timed to know whether it holds up the reading.
             let applied = || eprintln!("reader-hub: applied in {} ms", start.elapsed().as_millis());
             s.manifest = Some(manifest.clone());
-            let open = s.open.lock().unwrap().book.clone();
+            let open = s.open.locked().book.clone();
             let open = open.as_deref();
             if active {
                 let skipped = plato::apply(&mut context.library, plan, manifest, open);

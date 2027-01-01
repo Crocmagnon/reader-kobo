@@ -69,9 +69,9 @@ pub struct EmulatorPlatform {
 
 impl EmulatorPlatform {
     pub fn new() -> EmulatorPlatform {
-        let sdl = sdl2::init().unwrap();
-        let video = sdl.video().unwrap();
-        let event_pump = sdl.event_pump().unwrap();
+        let sdl = sdl2::init().expect("SDL starts");
+        let video = sdl.video().expect("SDL video starts");
+        let event_pump = sdl.event_pump().expect("SDL gives its event pump");
         EmulatorPlatform {
             video,
             event_pump,
@@ -218,9 +218,13 @@ impl Platform for EmulatorPlatform {
             .window("Plato Emulator", width, height)
             .position_centered()
             .build()
-            .unwrap();
+            .expect("SDL opens a window");
 
-        let mut canvas = window.into_canvas().software().build().unwrap();
+        let mut canvas = window
+            .into_canvas()
+            .software()
+            .build()
+            .expect("SDL gives the window a software canvas");
         canvas.set_blend_mode(BlendMode::BLEND);
         Ok(Box::new(FBCanvas(canvas)))
     }

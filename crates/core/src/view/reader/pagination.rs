@@ -1,6 +1,7 @@
 //! One pass per layout. Navigation updates the priority between files.
 use super::chapter_counter::Layout;
 use crate::document::{epub, Document, TocEntry};
+use crate::helpers::MutexExt;
 use crate::view::{Event, Hub, Id, ID_FEEDER};
 use anyhow::Context;
 use std::io;
@@ -51,7 +52,7 @@ fn retry_limit(error: &anyhow::Error) -> usize {
 
 impl Pass {
     pub fn prioritize(&self, focus: Focus) {
-        *self.focus.lock().unwrap() = focus;
+        *self.focus.locked() = focus;
     }
 
     pub fn start(reader: Id, hub: Hub, layout: Layout, focus: Focus, toc: Vec<TocEntry>) -> Self {
@@ -67,7 +68,7 @@ impl Pass {
                     .with_context(|| format!("cannot open {}", layout.path.display()))?;
                 doc.set_layout_cancel_token(Some(cancel.clone()));
                 let index = doc.paginate_prioritized(&toc, |progress| {
-                    let focus = *current.lock().unwrap();
+                    let focus = *current.locked();
                     let Some(position) = focus.position else {
                         return 0;
                     };

@@ -82,7 +82,7 @@ impl TopBar {
     }
 
     pub fn update_root_icon(&mut self, name: &str, rq: &mut RenderQueue) {
-        let icon = self.child_mut(0).downcast_mut::<Icon>().unwrap();
+        let icon = self.child_mut(0).expect_mut::<Icon>();
         if icon.name != name {
             icon.name = name.to_string();
             rq.add(RenderData::new(icon.id(), *icon.rect(), UpdateMode::Gui));
@@ -90,7 +90,7 @@ impl TopBar {
     }
 
     pub fn update_title_label(&mut self, title: &str, rq: &mut RenderQueue) {
-        let title_label = self.children[1].as_mut().downcast_mut::<Label>().unwrap();
+        let title_label = self.children[1].as_mut().expect_mut::<Label>();
         title_label.update(title, rq);
     }
 
@@ -105,7 +105,7 @@ impl TopBar {
             .iter_mut()
             .filter_map(|c| c.downcast_mut::<Icon>())
             .find(|icon| icon.name.starts_with("frontlight"))
-            .unwrap();
+            .expect("the top bar is built with a frontlight icon");
         icon.name = name.to_string();
         rq.add(RenderData::new(icon.id(), *icon.rect(), UpdateMode::Gui));
     }

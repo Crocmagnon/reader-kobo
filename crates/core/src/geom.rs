@@ -563,7 +563,7 @@ impl Rectangle {
         let dmin = [self.width(), self.height(), rect.width(), rect.height()]
             .into_iter()
             .min()
-            .unwrap() as i32
+            .expect("an array of four is not empty") as i32
             / 3;
 
         // rect is on top of self.

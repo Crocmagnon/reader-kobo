@@ -1,4 +1,4 @@
-use super::icon::ICONS_PIXMAPS;
+use super::icon::icon_pixmap;
 use super::BORDER_RADIUS_LARGE;
 use super::{
     Bus, Event, Hub, Id, KeyboardEvent, RenderData, RenderQueue, TextKind, View, ViewId, ID_FEEDER,
@@ -305,7 +305,7 @@ impl View for Key {
                 font.render(fb, scheme[1], &plan, pt);
             }
             KeyLabel::Icon(name) => {
-                let pixmap = ICONS_PIXMAPS.get(name).unwrap();
+                let pixmap = icon_pixmap(name);
                 let dx = (self.rect.width() as i32 - pixmap.width as i32) / 2;
                 let dy = (self.rect.height() as i32 - pixmap.height as i32) / 2;
                 let pt = self.rect.min + pt!(dx, dy);

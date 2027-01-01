@@ -14,6 +14,7 @@ use crate::framebuffer::UpdateMode;
 use crate::geom::halves;
 use crate::geom::Rectangle;
 use crate::helpers::AsciiExtension;
+use crate::helpers::MutexExt;
 use crate::reader_hub;
 use crate::unit::scale_by_dpi;
 use crate::view::common::{locate, locate_by_id, rlocate};
@@ -39,11 +40,8 @@ impl Reader {
         let current_page = self.current_page;
         if let Some(index) = locate::<BottomBar>(self) {
             let (title, remain) = self.chapter_info();
-            let mut doc = self.doc.lock().unwrap();
-            let bottom_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<BottomBar>()
-                .unwrap();
+            let mut doc = self.doc.locked();
+            let bottom_bar = self.children[index].as_mut().expect_mut::<BottomBar>();
             let neighbors = Neighbors {
                 has_previous_page: doc.has_neighbor(Location::Previous(current_page)),
                 has_next_page: doc.has_neighbor(Location::Next(current_page)),
@@ -57,10 +55,7 @@ impl Reader {
 
     pub(super) fn set_scrubber(&mut self, loc: usize, rq: &mut RenderQueue) {
         if let Some(index) = locate::<Scrubber>(self) {
-            let scrubber = self.children[index]
-                .as_mut()
-                .downcast_mut::<Scrubber>()
-                .unwrap();
+            let scrubber = self.children[index].as_mut().expect_mut::<Scrubber>();
             scrubber.set_value(loc, rq);
         }
     }
@@ -258,7 +253,7 @@ impl Reader {
             let (small_thickness, big_thickness) = halves(thickness);
             let small_height = scale_by_dpi(SMALL_BAR_HEIGHT, dpi) as i32;
 
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             let mut index = 0;
 
             if self.search.is_none() {
@@ -724,12 +719,11 @@ impl Reader {
         let toc = self
             .toc()
             .filter(|toc| !toc.is_empty())
-            .or_else(|| self.doc.lock().unwrap().toc())
+            .or_else(|| self.doc.locked().toc())
             .filter(|toc| !toc.is_empty())?;
         let current_index = self
             .doc
-            .lock()
-            .unwrap()
+            .locked()
             .chapter(self.current_page, &toc)
             .map_or(usize::MAX, |(entry, _, _)| entry.index);
         let numbers = if self.synthetic {
@@ -825,7 +819,7 @@ impl Reader {
         rq: &mut RenderQueue,
         context: &mut Context,
     ) -> bool {
-        let re = Regex::new(r#"^([-+'])?(.+)$"#).unwrap();
+        let re = Regex::new(r#"^([-+'])?(.+)$"#).expect("a valid pattern");
         if let Some(caps) = re.captures(text) {
             let prefix = caps.get(1).map(|m| m.as_str());
             if prefix == Some("'") {

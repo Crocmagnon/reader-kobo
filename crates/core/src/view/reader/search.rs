@@ -1,7 +1,7 @@
 use super::results_bar::ResultsBar;
 use super::search_results::Hit;
 use super::sync_line::SyncLine;
-use super::{Reader, Search, State, MAX_SEARCH_RESULTS};
+use super::{Reader, Search, MAX_SEARCH_RESULTS};
 use crate::color::BLACK;
 use crate::context::Context;
 use crate::device::CURRENT_DEVICE;
@@ -9,6 +9,7 @@ use crate::document::{open, Document, Location, TextLocation};
 use crate::framebuffer::UpdateMode;
 use crate::geom::Rectangle;
 use crate::geom::{halves, CycleDir, LinearDir};
+use crate::helpers::MutexExt;
 use crate::settings::DEFAULT_FONT_FAMILY;
 use crate::unit::scale_by_dpi;
 use crate::view::common::{locate, locate_by_id};
@@ -38,14 +39,18 @@ impl Reader {
         if let Some(ref mut s) = self.search {
             if index < s.highlights.len() {
                 s.current_page = index;
-                loc = Some(*s.highlights.keys().nth(index).unwrap());
+                loc = Some(
+                    *s.highlights
+                        .keys()
+                        .nth(index)
+                        .expect("the index is below the number of pages"),
+                );
             }
         }
         if let Some(location) = loc {
             self.current_page = location;
             self.relayout_anchor = None;
-            self.selection = None;
-            self.state = State::Idle;
+            self.drop_selection();
             self.update_results_bar(rq);
             self.update_bottom_bar(rq);
             self.update(None, hub, rq, context);
@@ -102,7 +107,7 @@ impl Reader {
             return;
         }
         let (count, current_page, pages_count, completed) = {
-            let s = self.search.as_ref().unwrap();
+            let s = self.search.as_ref().expect("the search was checked above");
             (
                 s.results_count,
                 s.current_page,
@@ -111,7 +116,7 @@ impl Reader {
             )
         };
         if let Some(index) = locate::<ResultsBar>(self) {
-            let results_bar = self.child_mut(index).downcast_mut::<ResultsBar>().unwrap();
+            let results_bar = self.child_mut(index).expect_mut::<ResultsBar>();
             results_bar.update_results_label(count, completed, rq);
             results_bar.update_page_label(current_page, pages_count, rq);
             results_bar.update_icons(current_page, pages_count, rq);
@@ -184,7 +189,7 @@ impl Reader {
                 })
             });
             let doc2 = independent.unwrap_or(doc2);
-            let toc = doc2.lock().unwrap().toc().unwrap_or_default();
+            let toc = doc2.locked().toc().unwrap_or_default();
             let mut results_count = 0;
             let mut loc = match search_direction {
                 LinearDir::Forward => Location::Exact(0),
@@ -196,7 +201,7 @@ impl Reader {
                     break;
                 }
 
-                let mut doc = doc2.lock().unwrap();
+                let mut doc = doc2.locked();
                 let mut text = String::new();
                 let mut rects = BTreeMap::new();
 

@@ -141,10 +141,7 @@ impl Scrubber {
     }
 
     pub fn set_target(&mut self, page: f32, rq: &mut RenderQueue) {
-        self.child_mut(2)
-            .downcast_mut::<Slider>()
-            .unwrap()
-            .update(page, rq);
+        self.child_mut(2).expect_mut::<Slider>().update(page, rq);
     }
 
     pub fn update_back_icon(&mut self, enable: bool, rq: &mut RenderQueue) {

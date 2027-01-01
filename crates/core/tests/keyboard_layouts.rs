@@ -1,4 +1,5 @@
 //! The shipped keyboard layouts are well formed and no wider than the English one.
+#![allow(clippy::unwrap_used)] // `allow-unwrap-in-tests` does not reach the helpers.
 
 use plato_core::helpers::load_json;
 use plato_core::view::keyboard::Layout;

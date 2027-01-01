@@ -9,6 +9,7 @@ use crate::font::family_names;
 use crate::framebuffer::UpdateMode;
 use crate::geom::Rectangle;
 use crate::helpers::save_toml;
+use crate::helpers::MutexExt;
 use crate::metadata::TextAlign;
 use crate::settings::DEFAULT_FONT_FAMILY;
 use crate::settings::SETTINGS_PATH;
@@ -150,7 +151,7 @@ impl Reader {
 
         {
             // Waits for a neighbour being prefetched: the tap must not be lost.
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             let settings = &context.settings.reader;
             match setting {
                 LayoutSetting::FontSize(size) => {

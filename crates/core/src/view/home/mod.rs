@@ -252,10 +252,7 @@ impl Home {
         let index = 2;
 
         if context.settings.home.navigation_bar {
-            let nav_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<NavigationBar>()
-                .unwrap();
+            let nav_bar = self.children[index].as_mut().expect_mut::<NavigationBar>();
             nav_bar.set_path(&self.current_directory, &dirs, rq, context);
             self.adjust_shelf_top_edge();
             rq.add(RenderData::new(
@@ -348,8 +345,7 @@ impl Home {
 
         let max_items = self.children[self.shelf_index]
             .as_ref()
-            .downcast_ref::<Shelf>()
-            .unwrap()
+            .expect_ref::<Shelf>()
             .max_items();
         let index_lower = self.current_page * max_items;
         let index_upper = (index_lower + max_items).min(self.visible_books.len());
@@ -393,10 +389,7 @@ impl Home {
         self.visible_books = files;
 
         let max_items = {
-            let shelf = self
-                .child(self.shelf_index)
-                .downcast_ref::<Shelf>()
-                .unwrap();
+            let shelf = self.child(self.shelf_index).expect_ref::<Shelf>();
             shelf.max_items()
         };
 
@@ -418,8 +411,7 @@ impl Home {
         let selected_library = context.settings.selected_library;
         self.children[self.shelf_index]
             .as_mut()
-            .downcast_mut::<Shelf>()
-            .unwrap()
+            .expect_mut::<Shelf>()
             .set_first_column(context.settings.libraries[selected_library].first_column);
         self.update_shelf(false, hub, rq, context);
     }
@@ -428,8 +420,7 @@ impl Home {
         let selected_library = context.settings.selected_library;
         self.children[self.shelf_index]
             .as_mut()
-            .downcast_mut::<Shelf>()
-            .unwrap()
+            .expect_mut::<Shelf>()
             .set_library_view(context.settings.libraries[selected_library].library_view);
         self.update_shelf(true, hub, rq, context);
         self.update_bottom_bar(rq, context);
@@ -444,8 +435,7 @@ impl Home {
     ) {
         let shelf = self.children[self.shelf_index]
             .as_mut()
-            .downcast_mut::<Shelf>()
-            .unwrap();
+            .expect_mut::<Shelf>();
         if was_resized {
             shelf.resize();
         }
@@ -488,10 +478,7 @@ impl Home {
 
     fn update_top_bar(&mut self, search_visible: bool, rq: &mut RenderQueue) {
         if let Some(index) = locate::<TopBar>(self) {
-            let top_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<TopBar>()
-                .unwrap();
+            let top_bar = self.children[index].as_mut().expect_mut::<TopBar>();
             let name = if search_visible { "back" } else { "search" };
             top_bar.update_root_icon(name, rq);
             top_bar.update_title_label(&self.sort_method.title(), rq);
@@ -500,10 +487,7 @@ impl Home {
 
     fn update_bottom_bar(&mut self, rq: &mut RenderQueue, context: &Context) {
         if let Some(index) = rlocate::<BottomBar>(self) {
-            let bottom_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<BottomBar>()
-                .unwrap();
+            let bottom_bar = self.children[index].as_mut().expect_mut::<BottomBar>();
             let filter = self.query.is_some() || self.current_directory != context.library.home;
             let selected_library = context.settings.selected_library;
             let library_settings = &context.settings.libraries[selected_library];
@@ -568,7 +552,8 @@ impl Home {
                 return;
             }
 
-            let index = rlocate::<BottomBar>(self).unwrap() - 1;
+            let index =
+                rlocate::<BottomBar>(self).expect("the home screen always has its bottom bar") - 1;
             let mut kb_rect = rect![
                 self.rect.min.x,
                 self.rect.max.y - (small_height + 3 * big_height) as i32 + big_thickness,
@@ -757,9 +742,7 @@ impl Home {
             self.children[self.shelf_index].rect_mut().max.y += delta_y;
 
             if context.settings.home.navigation_bar {
-                let nav_bar = self.children[self.shelf_index - 2]
-                    .downcast_mut::<NavigationBar>()
-                    .unwrap();
+                let nav_bar = self.children[self.shelf_index - 2].expect_mut::<NavigationBar>();
                 nav_bar.vertical_limit += delta_y;
             }
 
@@ -797,9 +780,7 @@ impl Home {
             if context.settings.home.navigation_bar {
                 let rect = *self.children[self.shelf_index].rect();
                 let y_shift = rect.height() as i32 - (big_height - thickness);
-                let nav_bar = self.children[self.shelf_index - 2]
-                    .downcast_mut::<NavigationBar>()
-                    .unwrap();
+                let nav_bar = self.children[self.shelf_index - 2].expect_mut::<NavigationBar>();
                 nav_bar.vertical_limit -= delta_y;
 
                 // Shrink the nav bar.
@@ -1085,8 +1066,7 @@ impl Home {
     fn book_index(&self, index: usize) -> usize {
         let max_items = self
             .child(self.shelf_index)
-            .downcast_ref::<Shelf>()
-            .unwrap()
+            .expect_ref::<Shelf>()
             .max_items();
         let index_lower = self.current_page * max_items;
         (index_lower + index).min(self.visible_books.len())
@@ -1367,9 +1347,8 @@ impl Home {
             self.child_mut(index)
                 .children_mut()
                 .last_mut()
-                .unwrap()
-                .downcast_mut::<MenuEntry>()
-                .unwrap()
+                .expect("the sort menu has entries")
+                .expect_mut::<MenuEntry>()
                 .update(sort_method.reverse_order(), rq);
         }
 
@@ -1402,14 +1381,11 @@ impl Home {
         }
 
         let library_settings = context.settings.libraries[index].clone();
-        let library = Library::new(&library_settings.path)
-            .map_err(|e| eprintln!("Can't load library: {:#}.", e));
-
-        if library.is_err() {
+        let Ok(library) = Library::new(&library_settings.path)
+            .map_err(|e| eprintln!("Can't load library: {:#}.", e))
+        else {
             return;
-        }
-
-        let library = library.unwrap();
+        };
 
         self.current_directory = PathBuf::new();
 
@@ -1448,10 +1424,7 @@ impl Home {
         }
 
         if let Some(index) = locate::<NavigationBar>(self) {
-            self.children[index]
-                .downcast_mut::<NavigationBar>()
-                .unwrap()
-                .clear();
+            self.children[index].expect_mut::<NavigationBar>().clear();
         }
         let dir = context.library.remembered_dir();
         self.select_directory(&dir, hub, rq, context);
@@ -1483,8 +1456,7 @@ impl Home {
     fn update_frontlight_icon(&mut self, rq: &mut RenderQueue, context: &mut Context) {
         if let Some(index) = locate::<TopBar>(self) {
             self.child_mut(index)
-                .downcast_mut::<TopBar>()
-                .unwrap()
+                .expect_mut::<TopBar>()
                 .update_frontlight_icon(rq, context);
         }
     }
@@ -1692,10 +1664,7 @@ impl View for Home {
                     let dir = context.library.fallback_dir(&shown);
                     let page = if dir == shown { self.current_page } else { 0 };
                     if let Some(index) = locate::<NavigationBar>(self) {
-                        self.children[index]
-                            .downcast_mut::<NavigationBar>()
-                            .unwrap()
-                            .clear();
+                        self.children[index].expect_mut::<NavigationBar>().clear();
                     }
                     context.library.sort(self.sort_method, self.reverse_order);
                     self.select_directory(&dir, hub, rq, context);
@@ -1906,10 +1875,7 @@ impl View for Home {
             } else {
                 1
             };
-            let nav_bar = self.children[index]
-                .as_mut()
-                .downcast_mut::<NavigationBar>()
-                .unwrap();
+            let nav_bar = self.children[index].as_mut().expect_mut::<NavigationBar>();
             let (_, dirs) = context.library.list(&self.current_directory, None, true);
             nav_bar.clear();
             nav_bar.resize(
@@ -1944,7 +1910,8 @@ impl View for Home {
         }
 
         // Bottom bar.
-        let bottom_bar_index = rlocate::<BottomBar>(self).unwrap();
+        let bottom_bar_index =
+            rlocate::<BottomBar>(self).expect("the home screen always has its bottom bar");
         index = bottom_bar_index;
 
         let separator_rect = rect![

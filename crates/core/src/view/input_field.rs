@@ -228,7 +228,7 @@ impl View for InputField {
                 true
             }
             Event::Focus(id_opt) => {
-                let focused = id_opt.is_some() && id_opt.unwrap() == self.view_id;
+                let focused = id_opt == Some(self.view_id);
                 if self.focused != focused {
                     self.focused = focused;
                     rq.add(RenderData::new(self.id, self.rect, UpdateMode::Gui));

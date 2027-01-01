@@ -1,4 +1,4 @@
-use super::icon::ICONS_PIXMAPS;
+use super::icon::icon_pixmap;
 use super::{Bus, Event, Hub, Id, RenderData, RenderQueue, View, ViewId, ID_FEEDER};
 use super::{BORDER_RADIUS_SMALL, THICKNESS_LARGE, THICKNESS_MEDIUM};
 use crate::battery::Status;
@@ -134,7 +134,7 @@ impl View for Battery {
             } else {
                 "check_mark-small"
             };
-            let pixmap = ICONS_PIXMAPS.get(name).unwrap();
+            let pixmap = icon_pixmap(name);
             pt += pt!(
                 (max_fill_width - pixmap.width as i32) / 2,
                 (fill_height - pixmap.height as i32) / 2

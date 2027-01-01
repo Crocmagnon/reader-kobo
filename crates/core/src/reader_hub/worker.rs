@@ -18,6 +18,7 @@ use super::domain::update::{worth_offering, Offer, UpdateError};
 use crate::clock;
 use crate::document::epub::EpubDocument;
 use crate::document::Document;
+use crate::helpers::MutexExt;
 use crate::settings::ReaderHubSettings;
 use jiff::{Timestamp, ZonedDateTime};
 use sha2::{Digest, Sha256};
@@ -403,11 +404,14 @@ impl Ticker {
         let thread = thread::spawn(move || {
             let (lock, wake) = &*shared;
             let mut next = start + show_after;
-            let mut current = lock.lock().unwrap();
+            let mut current = lock.locked();
             while *current != Phase::Done {
                 let left = next.saturating_duration_since(Instant::now());
                 if !left.is_zero() {
-                    current = wake.wait_timeout(current, left).unwrap().0;
+                    current = wake
+                        .wait_timeout(current, left)
+                        .expect("lock poisoned by a panic in another thread")
+                        .0;
                     continue;
                 }
                 if let Some(status) = current.status(Some(start.elapsed().as_secs())) {
@@ -521,10 +525,10 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 });
             }
             Command::Opened { may_ask_wifi } => {
-                self.open.lock().unwrap().opening = false;
+                self.open.locked().opening = false;
                 let open = self.open()?;
                 if self.synced_recently() {
-                    let told = self.open.lock().unwrap().told;
+                    let told = self.open.locked().told;
                     if !told {
                         self.propose_known(&open);
                     }
@@ -757,7 +761,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         // it on close, and the sync that follows settles it. Not reset at the retry after a
         // Wi-Fi wait: a page recorded during the wait is still queued behind it.
         {
-            let mut screen = self.open.lock().unwrap();
+            let mut screen = self.open.locked();
             screen.opened = screen.book.iter().cloned().collect();
         }
         let mut asked = false;
@@ -1030,7 +1034,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     /// elapsed time if it is already shown.
     fn enter(&self, phase: Phase) {
         let Some(t) = &self.ticker else { return };
-        let mut current = t.phase.0.lock().unwrap();
+        let mut current = t.phase.0.locked();
         *current = phase;
         let elapsed = t.start.elapsed();
         let shown = (phase != Phase::Connecting && elapsed >= self.timing.show_after)
@@ -1102,7 +1106,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 Ok(Command::Sleep { seq, .. }) => ask.sleep = ask.sleep.max(Some(seq)),
                 Ok(Command::Opened { .. }) => {
                     ask.opened = true;
-                    self.open.lock().unwrap().opening = false;
+                    self.open.locked().opening = false;
                 }
                 Ok(Command::ModeChanged { may_ask_wifi }) => {
                     ask.may_ask_wifi = may_ask_wifi;
@@ -1215,7 +1219,7 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let manifest = reply.clone();
         // Read last: a document opened during the downloads is still deferred.
         let open = self.opened();
-        self.open.lock().unwrap().received.clear();
+        self.open.locked().received.clear();
         let open: Vec<&str> = open.iter().map(String::as_str).collect();
         let missing = downloads(&manifest, &held, &open).len();
         let mut native = HashMap::new();
@@ -1278,11 +1282,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
         let mut documents: Vec<&str> = reply.documents.iter().map(|d| d.id.as_str()).collect();
         documents.sort_by_key(|&id| first.as_deref() != Some(id));
         for id in documents {
-            let log = asks(&self.open.lock().unwrap(), id);
+            let log = asks(&self.open.locked(), id);
             let Some(p) = self.proposal(sent, reply, &held, id, log) else {
                 continue;
             };
-            let mut screen = self.open.lock().unwrap();
+            let mut screen = self.open.locked();
             if asks(&screen, id) {
                 screen.told = true;
                 drop(screen);
@@ -1450,11 +1454,11 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
     }
 
     fn open(&self) -> Option<String> {
-        self.open.lock().unwrap().book.clone()
+        self.open.locked().book.clone()
     }
 
     fn opened(&self) -> Vec<String> {
-        self.open.lock().unwrap().opened.clone()
+        self.open.locked().opened.clone()
     }
 
     /// Records the outcome (read by tools/e2e) and shows it, the ticker stopped.

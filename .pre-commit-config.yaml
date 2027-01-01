@@ -18,7 +18,7 @@ repos:
         name: mise run lint:rust
         entry: mise run lint:rust
         language: system
-        files: '\.rs$|(^|/)Cargo\.(toml|lock)$|^mise\.toml$'
+        files: '\.rs$|(^|/)Cargo\.(toml|lock)$|^(mise|clippy)\.toml$'
         pass_filenames: false
       - id: test-rust
         name: mise run test:rust

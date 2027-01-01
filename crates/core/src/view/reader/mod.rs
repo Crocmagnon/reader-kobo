@@ -2,6 +2,7 @@ pub mod search_results;
 use self::search_results::{Hit, SearchResults};
 use self::sync_line::SyncLine;
 use crate::clock;
+use crate::helpers::MutexExt;
 mod bottom_bar;
 mod chapter_counter;
 mod chapter_label;
@@ -61,7 +62,7 @@ use crate::view::common::{
 };
 use crate::view::filler::Filler;
 use crate::view::frontlight::FrontlightWindow;
-use crate::view::icon::ICONS_PIXMAPS;
+use crate::view::icon::icon_pixmap;
 use crate::view::image_viewer::ImageViewer;
 use crate::view::light_gesture::{
     adjust_light, band_width, edge_swipe, has_warmth, only_notifications, stroke_ends,
@@ -253,7 +254,7 @@ impl Reader {
     }
 
     pub fn place(&self, offset: usize) -> Place {
-        let mut doc = self.doc.lock().unwrap();
+        let mut doc = self.doc.locked();
         let page = doc
             .resolve_location(Location::Exact(offset))
             .unwrap_or(offset);
@@ -297,7 +298,7 @@ impl Reader {
 
     pub fn update_sync_line(&mut self, rq: &mut RenderQueue, context: &Context) {
         if let Some(index) = locate::<SyncLine>(self) {
-            let line = self.children[index].downcast_mut::<SyncLine>().unwrap();
+            let line = self.children[index].expect_mut::<SyncLine>();
             line.update(sync_line::text(context), rq);
         }
     }
@@ -623,7 +624,7 @@ impl Reader {
             return;
         }
 
-        let mut doc = self.doc.lock().unwrap();
+        let mut doc = self.doc.locked();
         let dims = doc.dims(location).unwrap_or((3.0, 4.0));
         let scale = scaling_factor(&self.rect, dims);
         if let Some((pixmap, _)) = doc.pixmap(
@@ -661,7 +662,7 @@ impl Reader {
             return;
         }
 
-        let mut doc = self.doc.lock().unwrap();
+        let mut doc = self.doc.locked();
         let loc = Location::Exact(location);
         let words = doc.words(loc).map(|(words, _)| words).unwrap_or_default();
         self.text.insert(location, words);
@@ -704,7 +705,7 @@ impl Reader {
         }
         self.show_loading_for(Location::Exact(location), rq, context);
         let loc = {
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             doc.resolve_location(Location::Exact(location))
         };
 
@@ -745,7 +746,7 @@ impl Reader {
         // Resolve the current chapter first on a backward jump. Reuse the
         // selected target for the loading indicator and the actual navigation.
         let (chapter_start, target) = {
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             let toc = self.toc().or_else(|| doc.toc()).unwrap_or_default();
             let start = if dir == CycleDir::Previous && !toc.is_empty() {
                 doc.chapter(current_page, &toc)
@@ -765,7 +766,7 @@ impl Reader {
         let loc = chapter_start.or_else(|| {
             let target = target?;
             self.show_loading_for(target.clone(), rq, context);
-            self.doc.lock().unwrap().resolve_location(target)
+            self.doc.locked().resolve_location(target)
         });
         if let Some(location) = loc {
             self.go_to_page(location, true, hub, rq, context);
@@ -806,7 +807,7 @@ impl Reader {
                 CycleDir::Previous => Location::Previous(current_page),
                 CycleDir::Next => Location::Next(current_page),
             };
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             doc.resolve_location(neighloc)
         };
         match loc {
@@ -902,11 +903,7 @@ impl Reader {
         self.noninverted_regions.clear();
         if inverted {
             for chunk in &self.chunks {
-                if let Some((images, _)) = self
-                    .doc
-                    .lock()
-                    .unwrap()
-                    .images(Location::Exact(chunk.location))
+                if let Some((images, _)) = self.doc.locked().images(Location::Exact(chunk.location))
                 {
                     let large_images: Vec<Boundary> = images
                         .iter()
@@ -984,16 +981,32 @@ impl Reader {
         rq.add(RenderData::new(self.id, self.rect, update_mode));
         hub.send(Event::PersistLayout(self.id, self.prefetch_generation))
             .ok();
-        let first_location = self.chunks.first().map(|c| c.location).unwrap();
-        let last_location = self.chunks.last().map(|c| c.location).unwrap();
+        let first_location = self
+            .chunks
+            .first()
+            .map(|c| c.location)
+            .expect("a chunk was just pushed");
+        let last_location = self
+            .chunks
+            .last()
+            .map(|c| c.location)
+            .expect("a chunk was just pushed");
 
         while self.cache.len() > 3 {
             let left_count = self.cache.range(..first_location).count();
             let right_count = self.cache.range(last_location + 1..).count();
             let extremum = if left_count >= right_count {
-                self.cache.keys().next().cloned().unwrap()
+                self.cache
+                    .keys()
+                    .next()
+                    .cloned()
+                    .expect("the cache holds more than three pages")
             } else {
-                self.cache.keys().next_back().cloned().unwrap()
+                self.cache
+                    .keys()
+                    .next_back()
+                    .cloned()
+                    .expect("the cache holds more than three pages")
             };
             self.cache.remove(&extremum);
         }
@@ -1065,7 +1078,7 @@ impl Reader {
                     != context.settings.reader.progress_bar.book_turns)
                     .then_some(self.progress_bar.book_turns);
             }
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             // The last one saved first: another would move the position back. Then the exact
             // one, for the page read on from and come back to.
             if kept_position(&mut **doc, r.current_page, self.current_page) != r.current_page {
@@ -1161,7 +1174,13 @@ impl Reader {
                         if self.search.is_none() {
                             self.go_to_chapter(CycleDir::Next, hub, rq, context);
                         } else {
-                            let last_page = self.search.as_ref().unwrap().highlights.len() - 1;
+                            let last_page = self
+                                .search
+                                .as_ref()
+                                .expect("there is a search in this branch")
+                                .highlights
+                                .len()
+                                .saturating_sub(1);
                             self.go_to_results_page(last_page, hub, rq, context);
                         }
                     }
@@ -1300,8 +1319,7 @@ impl Reader {
                     })))
                     .ok();
                 }
-                self.selection = None;
-                self.state = State::Idle;
+                self.drop_selection();
                 true
             }
             Event::Update(mode) => {
@@ -1315,7 +1333,7 @@ impl Reader {
                     } else {
                         let doc = self.doc.clone();
                         thread::spawn(move || {
-                            doc.lock().unwrap().flush_layout_cache();
+                            doc.locked().flush_layout_cache();
                         });
                     }
                 }
@@ -1458,7 +1476,7 @@ impl Reader {
             Event::GoToLocation(ref location) => {
                 self.show_loading_for(location.clone(), rq, context);
                 let offset_opt = {
-                    let mut doc = self.doc.lock().unwrap();
+                    let mut doc = self.doc.locked();
                     doc.resolve_location(location.clone())
                 };
                 if let Some(offset) = offset_opt {
@@ -1488,10 +1506,7 @@ impl Reader {
             }
             Event::Slider(SliderId::Scrubber, _page, FingerStatus::Down) => {
                 if let Some(index) = locate::<Scrubber>(self) {
-                    self.children[index]
-                        .downcast_mut::<Scrubber>()
-                        .unwrap()
-                        .activate(rq);
+                    self.children[index].expect_mut::<Scrubber>().activate(rq);
                 }
                 true
             }
@@ -1506,8 +1521,7 @@ impl Reader {
                 // The screen reached may start before the page asked for: keep showing that one.
                 if let Some(index) = locate::<Scrubber>(self) {
                     self.children[index]
-                        .downcast_mut::<Scrubber>()
-                        .unwrap()
+                        .expect_mut::<Scrubber>()
                         .set_target(page, rq);
                 }
                 true
@@ -1572,7 +1586,7 @@ impl Reader {
             Event::Close(ViewId::SelectionMenu) => {
                 if self.state == State::Idle && self.target_annotation.is_none() {
                     if let Some(rect) = self.selection_rect() {
-                        self.selection = None;
+                        self.drop_selection();
                         rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                     }
                 }
@@ -1581,7 +1595,7 @@ impl Reader {
             Event::Close(ViewId::EditNote) => {
                 self.toggle_edit_note(None, Some(false), hub, rq, context);
                 if let Some(rect) = self.selection_rect() {
-                    self.selection = None;
+                    self.drop_selection();
                     rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                 }
                 self.target_annotation = None;
@@ -1592,7 +1606,7 @@ impl Reader {
                 true
             }
             Event::OpenNoteImage(ref path) => {
-                let picture = self.doc.lock().unwrap().picture(path);
+                let picture = self.doc.locked().picture(path);
                 self.close_footnote_popup(rq);
                 if let Some(picture) = picture {
                     self.show_image(path, picture, rq, context);
@@ -1685,7 +1699,7 @@ impl Reader {
                     s.running.store(false, AtomicOrdering::Relaxed);
                 }
                 if let Some(i) = locate::<SearchResults>(self) {
-                    let list = self.children[i].downcast_mut::<SearchResults>().unwrap();
+                    let list = self.children[i].expect_mut::<SearchResults>();
                     list.complete = true;
                     list.refresh(rq);
                 } else {
@@ -1709,10 +1723,7 @@ impl Reader {
             Event::HideSearchResults | Event::OpenSearchHit(_) => {
                 if let Some(i) = locate::<SearchResults>(self) {
                     if let Some(ref mut s) = self.search {
-                        s.list_page = self.children[i]
-                            .downcast_ref::<SearchResults>()
-                            .unwrap()
-                            .page;
+                        s.list_page = self.children[i].expect_ref::<SearchResults>().page;
                     }
                     self.children.remove(i);
                 }
@@ -1748,7 +1759,7 @@ impl Reader {
                     s.results_count += 1;
                 }
                 if let Some(i) = locate::<SearchResults>(self) {
-                    let list = self.children[i].downcast_mut::<SearchResults>().unwrap();
+                    let list = self.children[i].expect_mut::<SearchResults>();
                     list.append(hit.clone(), rq);
                 } else {
                     self.update_results_bar(rq);
@@ -1760,7 +1771,7 @@ impl Reader {
                     return true;
                 }
                 if let Some(i) = locate::<SearchResults>(self) {
-                    let list = self.children[i].downcast_mut::<SearchResults>().unwrap();
+                    let list = self.children[i].expect_mut::<SearchResults>();
                     list.complete = true;
                     list.refresh(rq);
                 } else {
@@ -1774,8 +1785,14 @@ impl Reader {
                 true
             }
             Event::Select(EntryId::HighlightSelection) => {
-                if let Some(sel) = self.selection.take() {
-                    let text = self.text_excerpt([sel.start, sel.end]).unwrap();
+                if let Some(sel) = self.drop_selection() {
+                    // Empty when a new layout left the words off the page: the mark stays.
+                    let text = self.text_excerpt([sel.start, sel.end]).unwrap_or_default();
+                    if text.is_empty() {
+                        eprintln!(
+                            "Can't get the excerpt of a highlight: its selection is off the page."
+                        );
+                    }
                     if let Some(r) = self.info.reader.as_mut() {
                         r.annotations.push(Annotation {
                             selection: [sel.start, sel.end],
@@ -1844,7 +1861,7 @@ impl Reader {
                     })))
                     .ok();
                 }
-                self.selection = None;
+                self.drop_selection();
                 true
             }
             Event::Select(EntryId::SearchForSelection) => {
@@ -1862,7 +1879,7 @@ impl Reader {
                 if let Some(rect) = self.selection_rect() {
                     rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                 }
-                self.selection = None;
+                self.drop_selection();
                 true
             }
             Event::Select(EntryId::GoToSelectedPageName) => {
@@ -1881,7 +1898,7 @@ impl Reader {
                 if let Some(rect) = self.selection_rect() {
                     rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
                 }
-                self.selection = None;
+                self.drop_selection();
                 true
             }
             Event::Select(EntryId::AdjustSelection) => {
@@ -1893,6 +1910,11 @@ impl Reader {
                     .find_annotation_ref(sel)
                     .map(|annot| annot.note.clone());
                 self.toggle_edit_note(text, Some(true), hub, rq, context);
+                // The note being typed has one target: the highlight, not a selection under way.
+                if let Some(rect) = self.selection_rect() {
+                    rq.add(RenderData::new(self.id, rect, UpdateMode::Gui));
+                }
+                self.drop_selection();
                 self.target_annotation = Some(sel);
                 true
             }
@@ -1922,7 +1944,7 @@ impl Reader {
                 true
             }
             Event::Select(EntryId::Save) => {
-                let doc = self.doc.lock().unwrap();
+                let doc = self.doc.locked();
                 let (path, library_index) =
                     get_save_path(&self.info.title, &self.info.file.kind, context);
                 let msg = match doc.save(&path) {
@@ -2015,8 +2037,7 @@ impl Reader {
             Event::ToggleFrontlight => {
                 if let Some(index) = locate::<TopBar>(self) {
                     self.child_mut(index)
-                        .downcast_mut::<TopBar>()
-                        .unwrap()
+                        .expect_mut::<TopBar>()
                         .update_frontlight_icon(rq, context);
                 }
                 true
@@ -2289,7 +2310,7 @@ impl View for Reader {
             } else {
                 "close2"
             };
-            let pixmap = ICONS_PIXMAPS.get(icon).unwrap();
+            let pixmap = icon_pixmap(icon);
             let pw = pixmap.width as i32;
             let background = rect![
                 pt!(self.rect.max.x - 2 * margin - pw, self.rect.min.y),
@@ -2377,7 +2398,7 @@ impl View for Reader {
 
         {
             let font_size = context.settings.reader.font_size;
-            let mut doc = self.doc.lock().unwrap();
+            let mut doc = self.doc.locked();
             doc.layout(rect.width(), rect.height(), font_size, CURRENT_DEVICE.dpi);
             let start = self.current_page;
             let (page, anchor) =
@@ -2480,6 +2501,40 @@ mod tests {
             }
             assert_eq!(locate::<Keyboard>(&reader).is_some(), reopened.is_some());
         }
+    }
+
+    /// A rotation lays the book out anew while the selection menu is open: the words selected
+    /// may no longer be on the page.
+    #[test]
+    fn a_selection_whose_words_are_off_the_page_is_still_annotated() {
+        let library = TempDir::new("selection-off-page");
+        let mut context = context(&library);
+        let (hub, _events) = mpsc::channel();
+        let mut rq = RenderQueue::new();
+        let rect = context.fb.rect();
+        let mut reader = Reader::from_html(rect, "", None, &hub, &mut context);
+        reader.info.reader = Some(Default::default());
+        let select = |reader: &mut Reader| {
+            reader.selection = Some(Selection {
+                start: TextLocation::Dynamic(10),
+                end: TextLocation::Dynamic(20),
+                anchor: TextLocation::Dynamic(10),
+            });
+        };
+        select(&mut reader);
+        crate::view::handle_event(
+            &mut reader,
+            &Event::Select(EntryId::HighlightSelection),
+            &hub,
+            &mut Bus::new(),
+            &mut rq,
+            &mut context,
+        );
+        select(&mut reader);
+        reader.save_note("kept", &hub, &mut rq, &mut context);
+        let annotations = &reader.info.reader.as_ref().unwrap().annotations;
+        let notes: Vec<_> = annotations.iter().map(|a| a.note.as_str()).collect();
+        assert_eq!(notes, ["", "kept"]);
     }
 
     #[test]
