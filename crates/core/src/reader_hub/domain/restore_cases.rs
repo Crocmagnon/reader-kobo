@@ -382,6 +382,51 @@ fn an_unread_refused_twice_over_is_sent_again() {
     assert_eq!(server.state.position.fraction, 0.2);
 }
 
+/// Pages then reach the server, the "read" leaves once, and nothing else follows.
+fn reading_goes_on(s: &mut ClientState, server: &mut Server) {
+    for page in [0.6, 0.7] {
+        read_to(s, LocalStatus::Reading, page);
+        exchange(s, server);
+        assert_eq!(server.state.position.fraction, page);
+    }
+    read_to(s, LocalStatus::Finished, 0.9);
+    let mut left = Vec::new();
+    for _ in 0..20 {
+        let batch = send(s);
+        left.extend(batch.iter().map(|u| u.kind.clone()));
+        receive(s, server, &batch, &[]);
+    }
+    assert_eq!(left, [Kind::MarkRead, Kind::SetPosition]);
+    assert_eq!(server.state.status, "read");
+    assert_eq!(server.state.position.fraction, 0.9);
+}
+
+/// The refusal's reply is lost, and an unread made elsewhere brings the restored server to our
+/// cycle: nothing but the missing token says ours was not taken.
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn an_unread_refused_unnoticed_is_sent_again_once_the_server_reaches_our_cycle() {
+    let (mut s, mut server) = restored(LocalStatus::Finished);
+    mark_unread(&mut s);
+    read_to(&mut s, LocalStatus::Reading, 0.2);
+    let batch = send(&mut s);
+    server.sync(&batch);
+    server.state = server_state(2, "unread", 0.0, 3, "other");
+    settle(&mut s, &mut server);
+    reading_goes_on(&mut s, &mut server);
+}
+
+/// A state saved by a version which dropped a refused unread and kept its token.
+#[test]
+#[ignore = "reproducer, not fixed yet"]
+fn a_token_left_without_its_unread_is_forgotten() {
+    let mut s = client(server_state(1, "reading", 0.5, 2, "other"));
+    let mut server = Server::at(1, "reading", 0.5, 2, "other");
+    s.docs.get_mut("d").unwrap().pending_cycle_token = Some("never taken".into());
+    exchange(&mut s, &mut server);
+    reading_goes_on(&mut s, &mut server);
+}
+
 /// Another device opened a newer cycle: our unread joins it.
 #[test]
 fn an_unread_absorbed_by_a_newer_cycle_is_not_sent_again() {
