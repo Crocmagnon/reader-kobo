@@ -223,6 +223,11 @@ The rules are the server design's ("Reading state and reconciliation"); the clie
 - **Server restored from backup**: if the manifest's `position_rev` is lower than the adopted one,
   the client queues its local position again as a fresh set_position with `base_rev` = the
   manifest's revision. A document never read here has nothing to queue.
+  A document finished here but not there, with no status change queued or sent and a cycle there
+  no later than ours, gets its "read" again. A status change the restored server refused or has
+  not seen, being of a later cycle, moves to its cycle with what cites its token. A token no queued
+  "unread" carries is forgotten, once the document has been adopted. A page sent under it may be
+  missing from the server until the next page turned.
 - **A status "reading" never comes without its position**: when a reply turns a document never
   read here, or read in an earlier cycle, into "reading", the server's position is applied with it,
   even at a revision that is not newer (a restored server). The start, or the earlier cycle's page,

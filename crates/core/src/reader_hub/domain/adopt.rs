@@ -1,6 +1,6 @@
 //! Adopting the server's reconciled reply.
 
-use super::queue::update;
+use super::queue::{new_id, update};
 use super::types::{
     Candidate, Choice, ClientState, DocState, Kind, LocalSnapshot, LocalStatus, Plan, Position,
     Reply, ServerDoc, Unconfirmed,
@@ -111,13 +111,20 @@ pub fn adopt(
 pub fn adopt_applying(
     state: &mut ClientState,
     sent: &[String],
-    reply: Reply,
+    mut reply: Reply,
     held: &BTreeMap<String, String>,
     open: &[&str],
     mut applies: impl FnMut(&str, &Position) -> bool,
 ) -> Plan {
     let mut plan = Plan::default();
-    state.queue.retain(|u| !sent.contains(&u.id));
+    // Documents with a status change queued or in this batch.
+    let marked: BTreeSet<String> = state
+        .queue
+        .iter()
+        .filter(|u| u.kind != Kind::SetPosition)
+        .map(|u| u.document_id.clone())
+        .collect();
+    drop_answered(state, sent, &mut reply);
     state.tokens.extend(reply.tokens.clone());
     for u in &mut state.queue {
         if let Some(&n) = u.cycle_token.as_ref().and_then(|t| state.tokens.get(t)) {
@@ -157,6 +164,13 @@ pub fn adopt_applying(
                 a.cycle = n;
             }
         }
+        // With its unread gone, a token is never answered, and the server refuses what cites it.
+        // Before anything is adopted it stays: without it, a later unread cites cycle 0, which the
+        // server takes for invalid.
+        d.pending_cycle_token.take_if(|t| {
+            let mut queue = state.queue.iter();
+            d.adopted.is_some() && !queue.any(|u| u.new_cycle_token.as_ref() == Some(t))
+        });
         let mut prev = d.adopted.clone();
         let never_read = d.local.status == LocalStatus::New;
         // Turned "reading" by this reply, from unread or from an earlier cycle: no page read
@@ -170,7 +184,8 @@ pub fn adopt_applying(
 
         match &prev {
             Some(p) if status_queued || deferred => {
-                next.cycle = p.cycle;
+                // A restored server's earlier cycle is taken even then: it refuses a later one.
+                next.cycle = p.cycle.min(s.cycle);
                 next.status = p.status.clone();
             }
             _ => {
@@ -288,6 +303,17 @@ pub fn adopt_applying(
         }
         d.adopted = Some(next);
 
+        // "Read" here and not there, as after a restore, even one that moved no revision. A
+        // later cycle there is another reading, which this "read" says nothing of.
+        if d.local.status == LocalStatus::Finished
+            && s.status != "read"
+            && !marked.contains(id)
+            && prev.as_ref().is_some_and(|p| s.cycle <= p.cycle)
+        {
+            eprintln!("reader-hub: {id}: restored server, \"read\" sent again");
+            state.queue.push(update(d, id, Kind::MarkRead, None));
+        }
+
         if let Some(rev) = restored_after {
             eprintln!(
                 "reader-hub: {id}: restored server, revision {} after {rev}{}",
@@ -314,6 +340,52 @@ pub fn adopt_applying(
         .retain(|id, _| listed.contains(id.as_str()) || open.contains(&id.as_str()));
     state.manifest = Some(reply);
     plan
+}
+
+/// Drops the updates of `sent`, which the server took or had no use for, except after a restore
+/// to an earlier cycle: it refused the status changes of a later one, and what cites the token
+/// of an unread so refused. Those stay, under new IDs since it ignores one it has seen, in its
+/// cycle, like the updates queued since. The tokens of those unreads leave `reply`: the server
+/// may have answered one of them with its own cycle.
+fn drop_answered(state: &mut ClientState, sent: &[String], reply: &mut Reply) {
+    let mut renamed = BTreeMap::new();
+    let mut refused = BTreeSet::new();
+    state.queue.retain_mut(|u| {
+        let listed = reply.documents.iter().find(|d| d.id == u.document_id);
+        let ahead = listed
+            .map(|d| d.state.cycle)
+            .filter(|&cycle| u.cycle.is_some_and(|n| n > cycle));
+        u.cycle = ahead.or(u.cycle);
+        if let Some(id) = renamed.get(&u.prev_write_id) {
+            u.prev_write_id = String::clone(id);
+        }
+        if !sent.contains(&u.id) {
+            return true;
+        }
+        // A position of a later cycle is not kept: the one read here goes back by itself.
+        let again = (ahead.is_some() && u.kind != Kind::SetPosition)
+            || u.cycle_token.as_ref().is_some_and(|t| refused.contains(t));
+        if !again {
+            return false;
+        }
+        if let Some(t) = &u.new_cycle_token {
+            reply.tokens.remove(t);
+            refused.insert(t.clone());
+        }
+        let id = new_id();
+        if let Some(d) = state.docs.get_mut(&u.document_id) {
+            if d.last_write_id == u.id {
+                d.last_write_id = id.clone();
+            }
+        }
+        eprintln!(
+            "reader-hub: {}: restored server, {:?} refused, sent again",
+            u.document_id, u.kind,
+        );
+        renamed.insert(std::mem::replace(&mut u.id, id.clone()), id);
+        u.sent = false;
+        true
+    });
 }
 
 /// Remembers what `planned`, the documents of the plan `number`, were `before` it was adopted.
