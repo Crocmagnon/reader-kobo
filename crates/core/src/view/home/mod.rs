@@ -1669,7 +1669,6 @@ impl View for Home {
                 true
             }
             Event::Select(EntryId::SetStatus(ref path, status)) => {
-                reader_hub::setting_status(context, path, status);
                 self.set_status(path, status, hub, rq, context);
                 reader_hub::sync(context, false);
                 true

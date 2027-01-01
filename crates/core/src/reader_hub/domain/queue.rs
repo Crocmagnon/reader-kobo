@@ -57,8 +57,8 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
             // The server records the unread as the position's last write.
             d.last_write_id = u.id.clone();
             d.pending_cycle_token = Some(token);
-            // The unread restarts the position from the start: any position Plato reports (it
-            // rewinds a finished document, `plato::rewind_if_finished`) is sent after it.
+            // The unread restarts the position from the start: any position Plato reports is
+            // sent after it.
             d.local.position = None;
             state.queue.push(u);
         }
@@ -177,7 +177,8 @@ mod tests {
     #[test]
     fn reading_a_finished_document_sends_its_new_cycle_position() {
         let kinds = |s: &ClientState| s.queue.iter().map(|u| u.kind.clone()).collect::<Vec<_>>();
-        // Mark As > Reading: Plato rewound it, the start follows the unread in its cycle.
+        // Marked unread and opened again before the sync read it as new: the start follows the
+        // unread in its cycle.
         let mut s = reading();
         record_local(&mut s, &local(LocalStatus::Finished, None));
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.0)));
@@ -190,7 +191,7 @@ mod tests {
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.0)));
         assert_eq!(s.queue.len(), 3);
 
-        // Marked reading, then read a few pages: that position is sent, not dropped.
+        // A few pages read by then: that position is sent, not dropped.
         let mut s = reading();
         record_local(&mut s, &local(LocalStatus::Finished, None));
         record_local(&mut s, &local(LocalStatus::Reading, Some(0.3)));

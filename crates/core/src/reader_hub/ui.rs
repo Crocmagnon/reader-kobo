@@ -11,7 +11,7 @@ use crate::context::Context;
 use crate::document::BYTES_PER_PAGE;
 use crate::framebuffer::UpdateMode;
 use crate::library::Library;
-use crate::metadata::{Info, SimpleStatus, SortMethod};
+use crate::metadata::{Info, SortMethod};
 use crate::notices::Notices;
 use crate::settings::{LibrarySettings, Settings};
 use crate::view::common::{locate, locate_by_id};
@@ -659,13 +659,6 @@ pub fn reader_closed(context: &mut Context) {
         s.shown = None;
     }
     sync(context, false);
-}
-
-/// Before "Mark As": a reader-hub document leaving Finished restarts from the beginning.
-pub fn setting_status(context: &mut Context, path: &Path, status: SimpleStatus) {
-    if status != SimpleStatus::Finished && is_active(context) {
-        plato::rewind_if_finished(&mut context.library, path);
-    }
 }
 
 /// The device is about to sleep: records the reading states and starts a sleep sync, its number

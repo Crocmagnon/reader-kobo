@@ -431,7 +431,7 @@ impl Reader {
                     .or_else(|| doc.resolve_location(Location::Exact(0)))?;
 
                 finished = r.finished;
-                // At the start, so no position: finished elsewhere or by "Mark As".
+                // At the start, so no position: finished elsewhere, or marked read unopened.
                 if finished && doc.is_start(r.current_page) {
                     let end = Location::Exact(pages_count.saturating_sub(1));
                     if super::loading::likely_slow(doc.pending_layout_bytes(end.clone(), &[], 0)) {

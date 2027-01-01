@@ -3991,7 +3991,7 @@ mod tests {
         }
     }
 
-    /// An unread from another e-reader (« Mark As », an article unarchived, a book reopened
+    /// An unread from another e-reader (« Marquer comme non lu », an article unarchived, a book reopened
     /// and closed at its first page) or made here: the annotations stay, nothing more is sent.
     #[test]
     fn an_unread_keeps_the_annotations_and_sends_nothing_back() {
