@@ -11,10 +11,6 @@ mkdir -p dist/libs
 mkdir dist/dictionaries
 
 cp libs/libz.so dist/libs/libz.so.1
-cp libs/libbz2.so dist/libs/libbz2.so.1.0
-
-cp libs/libpng16.so dist/libs/libpng16.so.16
-
 cp libs/libfreetype.so dist/libs/libfreetype.so.6
 cp libs/libharfbuzz.so dist/libs/libharfbuzz.so.0
 
@@ -42,6 +38,17 @@ cp contrib/Settings-sample.toml dist
 cp LICENSE-AGPLv3 dist
 
 patchelf --remove-rpath dist/libs/*
+
+# The FreeType of Plato's release declares zlib, bzip2 and libpng but calls none of them: drop
+# the three, so that bzip2 and libpng need not be shipped. One that does call them (another
+# release) could not load without them: stop there.
+freetype=dist/libs/libfreetype.so.6
+undefined=$(arm-linux-gnueabihf-nm -D --undefined-only "$freetype") || exit 1
+if printf '%s\n' "$undefined" | grep -E ' (inflate|BZ2_|png_)' >&2; then
+	printf '%s calls zlib, bzip2 or libpng: they cannot be removed from it\n' "$freetype" >&2
+	exit 1
+fi
+patchelf --remove-needed libz.so.1 --remove-needed libbz2.so.1.0 --remove-needed libpng16.so.16 "$freetype"
 
 arm-linux-gnueabihf-strip dist/plato dist/libs/*
 

@@ -75,6 +75,8 @@ It runs `./build.sh` then `./dist.sh` (`tools/kobo-build.sh`) and produces `dist
 
 The koxtoolchain `kobov4` (`arm-linux-gnueabihf-*`) and `patchelf` are tools of the `build` task in `mise.toml`, pinned by SHA-256. mise downloads them (about 100 MB) at the first `mise run build`, one copy for all worktrees; `mise install`, the tests and the hooks do not. To move one, change its version, URL and checksum there: Renovate does not.
 
+`dist/libs` holds three C libraries, FreeType, HarfBuzz and zlib, taken from Plato's release. `dist.sh` removes from FreeType the dependencies on zlib, bzip2 and libpng, which it declares and never calls; zlib is still shipped for `bin/utils/dictzip` and `dictfmt`, which convert the dictionaries on the e-reader.
+
 `READER_KOBO_VERSION=AAAA.M.N` sets the version shown in « À propos » and sent to reader-hub; without it the build is `dev`. `dist.sh` writes `dist/MANIFEST` (`sha256sum` format, every shipped file): the over-the-air update checks the files against it and keeps, as the user's, any file it does not list.
 
 ## Releases (reader-kobo)
