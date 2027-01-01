@@ -99,9 +99,12 @@ pub fn record_local(state: &mut ClientState, docs: &[LocalDoc]) {
             d.last_write_id = u.id;
         }
         // A document marked New has no reading position, whatever offset Plato reports.
+        // A page that can't be converted, its file being damaged, leaves the last one known: it
+        // is not sent again as a page turned to once the file reads.
+        let position = l.position.clone().or_else(|| d.local.position.take());
         d.local = LocalSnapshot {
             status: l.status,
-            position: l.position.clone().filter(|_| l.status != LocalStatus::New),
+            position: position.filter(|_| l.status != LocalStatus::New),
         };
     }
 }
