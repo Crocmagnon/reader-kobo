@@ -5,7 +5,7 @@ use crate::library::{Library, VirtualDirs};
 use crate::metadata::{Info, ReaderInfo, SimpleStatus};
 use crate::reader_hub::domain::file_name;
 use crate::reader_hub::domain::types::{LocalStatus, NativeDoc, NativePlan, Reply, ServerDoc};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -119,12 +119,14 @@ pub fn document_id(lib: &Library, path: &Path) -> Option<String> {
 /// removes unlisted documents and superseded versions, applies the plan's statuses and
 /// positions, shows the manifest's libraries. `open` is left as it is: the reader would
 /// overwrite its state on close, and the sync on close brings it in line.
-// ponytail: a document opened after the worker's last read of `open` (just before adopting)
-// and before the UI handles `Applied` (tens to hundreds of ms on a Kobo) has its plan adopted
-// but not applied. At close, record_local then reads Plato's pre-plan state as a gesture: a
-// mark_unread if the server had gone to read, or a set_position overwriting a foreign
-// position. Carry the open document's plan over to its close if that bites.
-pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Option<&str>) {
+/// Returns the documents whose part of the plan was left out for being `open`: they opened
+/// after the worker's last read of it, just before adopting.
+pub fn apply(
+    lib: &mut Library,
+    plan: &NativePlan,
+    manifest: &Reply,
+    open: Option<&str>,
+) -> Vec<String> {
     claim_old_versions(lib, manifest);
     let ours: Vec<(String, PathBuf, Option<ReaderInfo>)> = lib
         .db
@@ -239,18 +241,25 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
         }
     }
 
+    // The reader would overwrite it on close; the worker plans it again then.
+    let planned = plan
+        .apply_status
+        .iter()
+        .map(|(id, _)| id)
+        .chain(plan.apply_position.iter().map(|(id, ..)| id));
+    let skipped: BTreeSet<&String> = planned.filter(|id| open == Some(id.as_str())).collect();
+    for id in &skipped {
+        eprintln!("reader-hub: {id}: opened while its reply was on the way, not applied");
+    }
+
     for (id, status) in &plan.apply_status {
-        // The reader would overwrite it on close; the domain plans it again then.
-        if open == Some(id.as_str()) {
-            log_not_applied(id);
-        } else {
+        if !skipped.contains(id) {
             set_status(lib, manifest, id, *status);
         }
     }
 
     for (id, offset, pages_count) in &plan.apply_position {
-        if open == Some(id.as_str()) {
-            log_not_applied(id);
+        if skipped.contains(id) {
             continue;
         }
         let Some(path) = current.get(id.as_str()) else {
@@ -266,12 +275,7 @@ pub fn apply(lib: &mut Library, plan: &NativePlan, manifest: &Reply, open: Optio
     }
 
     lib.set_virtual_dirs(Some(virtual_dirs(manifest)));
-}
-
-/// The worker leaves the open document out of its plans: it opened after the plan was made, and
-/// what it was to take is adopted without being applied.
-fn log_not_applied(id: &str) {
-    eprintln!("reader-hub: {id}: opened while its reply was on the way, not applied");
+    skipped.into_iter().cloned().collect()
 }
 
 /// Makes ours the files of older versions that a rebuilt list lost, or holds under the EPUB's
@@ -640,7 +644,8 @@ mod tests {
         apply(&mut lib, &NativePlan::default(), &m, Some("d2"));
         assert!(entry(&lib, "d2-v2.epub").is_none());
         assert!(entry(&lib, "d2-old.epub").is_some());
-        apply(&mut lib, &plan, &m, Some("d1"));
+        // "d1" is in the plan twice over, and reported once.
+        assert_eq!(apply(&mut lib, &plan, &m, Some("d1")), ["d1"]);
         let d1 = entry(&lib, "d1-v1.epub").unwrap().reader.clone().unwrap();
         assert_eq!((d1.finished, d1.current_page), (false, 0));
         assert!(entry(&lib, "d2-v2.epub").is_some());

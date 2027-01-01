@@ -5,7 +5,7 @@ use super::adapters::firmware::HttpFirmware;
 use super::adapters::package::{self, Dirs};
 use super::adapters::store::{JsonFileStore, STATE_FILE};
 use super::adapters::wire::HttpHub;
-use super::domain::adopt::{adopt_applying, answer, candidate, downloads};
+use super::domain::adopt::{adopt_applying, answer, candidate, confirm, downloads, hold};
 use super::domain::file_name;
 use super::domain::ports::{Firmware, Hub, HubError, StateStore};
 use super::domain::queue::{ack_saves, mark_sent, record_local, record_save, unmark_sent};
@@ -87,6 +87,9 @@ pub enum Command {
     /// Plato's current view of the reader-hub documents, `applied` being the number of the last
     /// `NativePlan` it reflects.
     Snapshot { docs: Vec<NativeDoc>, applied: u32 },
+    /// Plato took the `NativePlan` `number`, but for the documents in `skipped`. Sent before
+    /// any `Snapshot` that counts the plan as applied.
+    Applied { number: u32, skipped: Vec<String> },
     /// Save this link to Readeck at the next sync.
     Save(String),
     /// Asked from the menu: a sync, then a check for an update of reader-kobo (`install`: None),
@@ -311,6 +314,7 @@ pub(crate) fn spawn_with<H: Hub, U: Firmware>(
             moved: HashMap::new(),
             rx,
         };
+        w.roll_back_unconfirmed();
         w.recall_offer();
         w.run();
     });
@@ -613,6 +617,13 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 record_local(&mut self.state, &docs);
                 self.save();
             }
+            Command::Applied { number, skipped } => {
+                for id in &skipped {
+                    self.moved.remove(id);
+                }
+                confirm(&mut self.state, number, &skipped);
+                self.save();
+            }
             Command::Save(url) => {
                 record_save(&mut self.state, &url);
                 self.save();
@@ -654,6 +665,21 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
                 .memo
                 .insert((c.id, c.position.file.clone()), (offset, c.position));
         }
+        self.save();
+    }
+
+    /// Plato stopped before saying it took these plans: they are planned again. One it did
+    /// take without having the time to say so only gets resent to reader-hub.
+    fn roll_back_unconfirmed(&mut self) {
+        let ids: Vec<String> = self.state.unconfirmed.keys().cloned().collect();
+        if ids.is_empty() {
+            return;
+        }
+        eprintln!(
+            "reader-hub: {}: plan not confirmed, rolled back",
+            ids.join(", ")
+        );
+        confirm(&mut self.state, u32::MAX, &ids);
         self.save();
     }
 
@@ -1147,8 +1173,8 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             }
             offset.is_some()
         };
+        let before = self.state.docs.clone();
         let plan = adopt_applying(&mut self.state, &sent, reply, &held, &open, applies);
-        self.save();
         self.adopted += 1;
         let moved = plan
             .apply_status
@@ -1156,7 +1182,9 @@ impl<H: Hub, U: Firmware, S: StateStore, F: Fn(Notice) + Send + Sync + 'static> 
             .map(|(id, _)| id)
             .chain(plan.apply_position.iter().map(|(id, _)| id));
         self.moved
-            .extend(moved.map(|id| (id.clone(), self.adopted)));
+            .extend(moved.clone().map(|id| (id.clone(), self.adopted)));
+        hold(&mut self.state, self.adopted, &before, moved);
+        self.save();
         let plan = NativePlan {
             number: self.adopted,
             apply_status: plan.apply_status,
@@ -3396,13 +3424,17 @@ mod tests {
                 applied: 0,
                 v1,
             };
-            p.apply(&NativePlan::default(), known, false);
+            p.apply(&r, &NativePlan::default(), known, false);
             p.read(&pos(0.1));
             (r, p)
         }
 
-        fn apply(&mut self, plan: &NativePlan, manifest: Reply, open: bool) {
-            plato::apply(&mut self.lib, plan, &manifest, open.then_some("d"));
+        fn apply(&mut self, r: &Rig, plan: &NativePlan, manifest: Reply, open: bool) {
+            let skipped = plato::apply(&mut self.lib, plan, &manifest, open.then_some("d"));
+            r.send(Command::Applied {
+                number: plan.number,
+                skipped,
+            });
             self.manifest = manifest;
             self.applied = plan.number;
         }
@@ -3437,6 +3469,28 @@ mod tests {
             }
         }
 
+        /// A pass with the book closed, up to the reply: the plan is not applied yet.
+        fn receive(&mut self, r: &Rig, reply: Reply) -> (NativePlan, Reply) {
+            close(r);
+            r.hub.replies.lock().unwrap().push_back(Ok(reply));
+            r.send(self.snapshot());
+            r.send(MANUAL);
+            loop {
+                let n = r.notices.recv_timeout(Duration::from_secs(5));
+                if let Notice::Applied(plan, manifest) = n.expect("a reply applied") {
+                    return (plan, manifest);
+                }
+            }
+        }
+
+        /// The book opened while the reply is on the way: the interface reads the library, then
+        /// gets the plan with the book open.
+        fn open_before_applying(&mut self, r: &Rig, plan: &NativePlan, manifest: Reply) {
+            open_d(r);
+            r.send(self.snapshot());
+            self.apply(r, plan, manifest, true);
+        }
+
         /// A pass answered by `reply`, the library applying it; returns the batch sent.
         fn sync(&mut self, r: &Rig, reply: Reply, open: bool) -> Batch {
             if open {
@@ -3457,7 +3511,7 @@ mod tests {
                     Notice::Status(StatusLine::Unreachable) => panic!("unreachable"),
                     Notice::Proposed(p) => panic!("proposed: {p:?}"),
                     Notice::Applied(plan, manifest) => {
-                        self.apply(&plan, manifest, open);
+                        self.apply(r, &plan, manifest, open);
                         return r.hub.sent.lock().unwrap().last().unwrap().clone();
                     }
                     _ => {}
@@ -3468,6 +3522,67 @@ mod tests {
 
     fn positions(batch: &Batch) -> Vec<Option<Position>> {
         batch.updates.iter().map(|u| u.position.clone()).collect()
+    }
+
+    /// `p`'s manifest, "d" moved to 70 % by another device with `status`.
+    fn moved_with(p: &Plato, status: &str) -> Reply {
+        let mut reply = listed(&p.v1, 4, "other", position_in(&p.v1, offset_of(&pos(0.7))));
+        reply.documents[0].state.status = status.into();
+        reply
+    }
+
+    #[test]
+    fn a_position_received_while_its_book_opened_is_applied_by_the_next_sync() {
+        for (status, finished) in [("reading", false), ("read", true)] {
+            let (r, mut p) = Plato::rig(&format!("opened-late-{status}"), FakeHub::default());
+            let reply = moved_with(&p, status);
+            let (plan, manifest) = p.receive(&r, reply.clone());
+            p.open_before_applying(&r, &plan, manifest);
+
+            let sent = p.sync(&r, reply, false);
+            assert!(sent.updates.is_empty(), "{status}: {:?}", sent.updates);
+            let reader = p.reader().unwrap();
+            assert_eq!(reader.current_page, offset_of(&pos(0.7)), "{status}");
+            assert_eq!(reader.finished, finished, "{status}");
+        }
+    }
+
+    #[test]
+    fn a_page_turned_before_the_received_position_was_applied_is_sent_on_the_old_base() {
+        for status in ["reading", "read"] {
+            let (r, mut p) =
+                Plato::rig(&format!("opened-late-turned-{status}"), FakeHub::default());
+            let reply = moved_with(&p, status);
+            let (plan, manifest) = p.receive(&r, reply.clone());
+            p.open_before_applying(&r, &plan, manifest);
+            p.read(&pos(0.2));
+
+            let sent = p.sync(&r, reply, false);
+            // The server, not this page, decides which position stays.
+            assert_eq!(
+                positions(&sent),
+                [Some(position_in(&p.v1, offset_of(&pos(0.2))))],
+                "{status}"
+            );
+            assert_eq!(sent.updates[0].kind, Kind::SetPosition, "{status}");
+            assert_eq!(sent.updates[0].base_rev, 3, "{status}");
+        }
+    }
+
+    #[test]
+    fn plato_stopping_before_its_book_took_the_plan_does_not_lose_the_received_position() {
+        let (r, mut p) = Plato::rig("opened-late-stop", FakeHub::default());
+        let reply = moved_with(&p, "read");
+        p.receive(&r, reply.clone());
+        let (_, state, _, _dir) = r.finish();
+
+        // Restarted on the same state file, the library never given the plan.
+        let again = rig("opened-late-restart", state, WIFI_WAIT, FakeHub::default());
+        fs::copy(ARTICLE, again.dir.join(file_name("d", &p.v1))).unwrap();
+        p.applied = 0;
+        let sent = p.sync(&again, reply, false);
+        assert!(sent.updates.is_empty(), "{:?}", sent.updates);
+        assert!(p.reader().unwrap().finished);
     }
 
     #[test]
@@ -3660,7 +3775,7 @@ mod tests {
                     break (plan, manifest);
                 }
             };
-            p.apply(&plan, manifest, false);
+            p.apply(&r, &plan, manifest, false);
         }
         assert_eq!(p.reader().unwrap().current_page, offset_of(&pos(0.7)));
         let turned = offset_of(&pos(0.8));
@@ -3693,7 +3808,7 @@ mod tests {
             if let Notice::Applied(plan, manifest) =
                 r.notices.recv_timeout(Duration::from_secs(5)).unwrap()
             {
-                p.apply(&plan, manifest, true);
+                p.apply(&r, &plan, manifest, true);
                 break r.hub.sent.lock().unwrap().last().unwrap().clone();
             }
         };
