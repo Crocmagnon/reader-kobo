@@ -97,7 +97,10 @@ Le défilement continu au pixel a été écarté d'emblée (e-ink).
 ## Plus tard
 
 - Liens actifs dans la fenêtre (note qui renvoie à une autre note).
-- Livres sans balisage sémantique : fait pour un appel numéroté ou en astérisque dont la cible commence par un lien de retour vers lui (#361, *Le Huitième Sortilège*). Ces notes restent affichées dans le flux. Restent les notes sans lien de retour, et celles en plusieurs paragraphes dont seul le premier porte l'identifiant (la fenêtre ne montre que lui).
+- Livres sans balisage sémantique : fait pour un appel numéroté ou en astérisque dont la cible commence par un lien de retour vers lui (#361, *Le Huitième Sortilège*). Ces notes restent affichées dans le flux. Restent les notes sans lien de retour, et celles en plusieurs paragraphes dont seul le premier porte l'identifiant (la fenêtre ne montre que lui). Autres cas vus à la relecture, sans livre connu qui les montre :
+  - le lien saute encore : ancre de retour vide à côté de l'appel (`<a id="r1"></a><a href="…">1</a>`), crochet hors du lien de retour (`[<a href="…">1</a>]`), appel en exposant Unicode (`¹`), numéro et texte dans deux blocs (`dt` et `dd`, cellules d'un tableau) ;
+  - la fenêtre en montre trop : cible posée entre les blocs, dans un conteneur de plusieurs notes ;
+  - la fenêtre s'ouvre à tort : lien de retour vers un conteneur de l'appel (index numéroté), ou paragraphe du texte qui commence par son appel, quand on touche le lien de retour de sa note.
 - Plusieurs images dans une note : seule la première est proposée (« Voir les images (n) » si un livre le demande).
 - Image en petit dans la fenêtre (demande de donner à `HtmlDocument` un accès à l'archive et de borner la taille de la vignette).
 - `<svg>` en ligne dans une note : pas de lien.

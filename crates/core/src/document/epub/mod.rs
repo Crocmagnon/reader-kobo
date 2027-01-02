@@ -509,8 +509,8 @@ impl EpubDocument {
     }
 
     /// The note around `target`, and its link back to the call, in a book that tags neither: a
-    /// block, not a heading, that begins with a link back to a numbered call of `target` in `caller`
-    /// and has a text of its own.
+    /// block, not a heading, that begins with a link back, without letters, to a numbered call of
+    /// `target` in `caller` and has a text of its own.
     fn untagged_note<'a>(
         &mut self,
         target: NodeRef<'a>,
@@ -538,7 +538,8 @@ impl EpubDocument {
                     && !n.ancestors().any(|a| a.id == backlink.id)
             })
             .any(|n| decode_entities(&n.text()).contains(char::is_alphanumeric));
-        if path != caller || !has_text {
+        let is_mark = !decode_entities(&backlink.text()).contains(char::is_alphabetic);
+        if path != caller || !is_mark || !has_text {
             return None;
         }
         let text = self.chapter_text(caller)?;
@@ -2809,6 +2810,14 @@ mod chapter_turn_tests {
             (
                 call,
                 r#"<dl><dt id="n1"><a href="a.html#r1">1</a>.&nbsp;</dt><dd>Texte.</dd></dl>"#,
+            ),
+            (
+                call,
+                r#"<div id="n1"><p><a href="a.html#r1">Chapitre 1</a></p><p>Texte.</p></div>"#,
+            ),
+            (
+                call,
+                r#"<p id="n1"><a href="a.html#r1">1. Dupont, Histoire</a>, p. 12.</p>"#,
             ),
             (
                 call,
