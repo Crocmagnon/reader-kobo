@@ -501,33 +501,81 @@ impl EpubDocument {
         })
     }
 
+    fn chapter_text(&mut self, path: &str) -> Option<String> {
+        let mut text = String::new();
+        let mut file = self.archive.by_name(path).ok()?;
+        file.read_to_string(&mut text).ok()?;
+        Some(text)
+    }
+
+    /// The note around `target`, and its link back to the call, in a book that tags neither: a
+    /// block, not a heading, that begins with a link back to a numbered call of `target` in `caller`.
+    fn untagged_note<'a>(
+        &mut self,
+        target: NodeRef<'a>,
+        caller: &str,
+        location: &(String, String),
+    ) -> Option<(NodeRef<'a>, NodeRef<'a>)> {
+        let note = std::iter::once(target)
+            .chain(target.ancestors())
+            .find(|n| n.is_block())?;
+        if matches!(note.tag_name(), None | Some("body" | "html"))
+            || std::iter::once(note)
+                .chain(note.descendants())
+                .any(is_heading)
+        {
+            return None;
+        }
+        let backlink = note
+            .descendants()
+            .find(|n| n.attribute("href").is_some() || matches!(n.data(), NodeData::Text(..)))?;
+        let (path, fragment) = link_target(&location.0, backlink.attribute("href")?)?;
+        if path != caller {
+            return None;
+        }
+        let text = self.chapter_text(caller)?;
+        let tree = XmlParser::new(&text).parse();
+        let anchor = tree.root().find_by_id(&fragment)?;
+        std::iter::once(anchor)
+            .chain(anchor.descendants())
+            .chain(anchor.ancestors())
+            .filter(|n| {
+                n.attribute("href")
+                    .and_then(|href| link_target(caller, href))
+                    .is_some_and(|target| target == *location)
+            })
+            .any(is_numbered_call)
+            .then_some((note, backlink))
+    }
+
     fn note_target(&mut self, offset: usize, uri: &str) -> Result<FootnoteContent, &'static str> {
         let (index, _) = self
             .vertebra_coordinates(offset)
             .ok_or("offset hors du livre")?;
-        let (name, fragment) = uri.split_once('#').ok_or("pas de fragment")?;
-        let decode = |s: &str| percent_decode_str(s).decode_utf8_lossy().into_owned();
-        let path = if name.is_empty() {
-            self.spine[index].path.clone()
-        } else {
-            let dir = Path::new(&self.spine[index].path)
-                .parent()
-                .unwrap_or_else(|| Path::new(""));
-            decode(&dir.join(name).normalize().to_string_lossy())
-        };
-        let mut text = String::new();
-        self.archive
-            .by_name(&path)
-            .ok()
-            .and_then(|mut file| file.read_to_string(&mut text).ok())
-            .ok_or("fichier introuvable")?;
+        let caller = self.spine[index].path.clone();
+        let (path, fragment) = link_target(&caller, uri).ok_or("pas de fragment")?;
+        let text = self.chapter_text(&path).ok_or("fichier introuvable")?;
         let tree = XmlParser::new(&text).parse();
         let target = tree
             .root()
-            .find_by_id(&decode(fragment))
+            .find_by_id(&fragment)
             .ok_or("identifiant introuvable")?;
-        let note = note_element(target).ok_or("la cible n'est pas une note")?;
-        let html = note.to_xml(&is_backlink, &strip_backlink_separator);
+        let (note, untagged_backlink) = match note_element(target) {
+            Some(note) => (note, None),
+            None => {
+                let (note, backlink) = self
+                    .untagged_note(target, &caller, &(path.clone(), fragment))
+                    .ok_or("la cible n'est pas une note")?;
+                (note, Some(backlink.offset()))
+            }
+        };
+        let is_backlink = |n: NodeRef| {
+            is_backlink(n)
+                || (n.attribute("href").is_some() && Some(n.offset()) == untagged_backlink)
+        };
+        let html = note.to_xml(&is_backlink, &|n, text| {
+            strip_backlink_separator(n, text, &is_backlink)
+        });
         let image = note
             .descendants()
             .find(|n| matches!(n.tag_name(), Some("img" | "image")))
@@ -545,7 +593,7 @@ impl EpubDocument {
                     return None;
                 }
                 let dir = Path::new(&path).parent().unwrap_or_else(|| Path::new(""));
-                let image = decode(&dir.join(src.as_ref()).normalize().to_string_lossy());
+                let image = percent_decode(&dir.join(src.as_ref()).normalize().to_string_lossy());
                 if self.archive.by_name(&image).is_ok() {
                     Some(image)
                 } else {
@@ -1265,15 +1313,61 @@ fn note_element(node: NodeRef) -> Option<NodeRef> {
     })
 }
 
+/// The archive path and the fragment `uri` leads to, from the file `from`.
+fn link_target(from: &str, uri: &str) -> Option<(String, String)> {
+    let uri = decode_entities(uri);
+    if has_scheme(&uri) {
+        return None;
+    }
+    let (name, fragment) = uri.split_once('#')?;
+    let path = if name.is_empty() {
+        from.to_string()
+    } else {
+        let dir = Path::new(from).parent().unwrap_or_else(|| Path::new(""));
+        percent_decode(&dir.join(name).normalize().to_string_lossy())
+    };
+    Some((path, percent_decode(fragment)))
+}
+
+fn percent_decode(s: &str) -> String {
+    percent_decode_str(s).decode_utf8_lossy().into_owned()
+}
+
+fn is_heading(node: NodeRef) -> bool {
+    matches!(
+        node.tag_name(),
+        Some("h1" | "h2" | "h3" | "h4" | "h5" | "h6")
+    )
+}
+
+/// Whether a link is a number or asterisks within a text. A number alone in its block is rather an
+/// entry of a table of contents.
+fn is_numbered_call(link: NodeRef) -> bool {
+    let text = link.text();
+    let text = decode_entities(&text);
+    let mark = text.trim_matches(|c: char| c.is_whitespace() || "()[]".contains(c));
+    let numbered = !mark.is_empty()
+        && (mark.chars().all(|c| c.is_ascii_digit()) || mark.chars().all(|c| c == '*'));
+    numbered
+        && link
+            .ancestors()
+            .find(|n| n.is_block())
+            .is_some_and(|block| decode_entities(&block.text()).contains(char::is_alphabetic))
+}
+
 fn is_backlink(node: NodeRef) -> bool {
     node.attribute("role") == Some("doc-backlink") || has_word(node, "epub:type", &["referrer"])
 }
 
-fn strip_backlink_separator(node: NodeRef, text: &str) -> String {
+fn strip_backlink_separator(
+    node: NodeRef,
+    text: &str,
+    is_backlink: &dyn Fn(NodeRef) -> bool,
+) -> String {
     let follows_backlink = node
         .previous_siblings()
         .find(|n| !matches!(n.data(), NodeData::Whitespace(..)))
-        .is_some_and(is_backlink);
+        .is_some_and(|n| is_backlink(n));
     if follows_backlink {
         text.trim_start_matches(|c: char| c.is_whitespace() || ".):]–—-".contains(c))
             .to_string()
@@ -2643,6 +2737,93 @@ mod chapter_turn_tests {
         )];
         assert_eq!(note_html_of(&files, "#c2"), None);
         assert_eq!(note_html_of(&files, "#d"), None);
+    }
+
+    fn untagged(call: &str, note: &str) -> Option<String> {
+        let files = [
+            (
+                "t/a.html",
+                &*format!("<html><body><p>Des hommes{call}.</p></body></html>"),
+            ),
+            (
+                "t/b.html",
+                &*format!("<html><body><p>Fin.</p>{note}</body></html>"),
+            ),
+        ];
+        note_html_of(&files, "../t/b.html#n1")
+    }
+
+    #[test]
+    fn untagged_note_that_links_back_to_its_numbered_call_is_a_note() {
+        let notes = [
+            r#"<div id="n1"><p><a href="../t/a.html#r1">1</a>- Texte <i>dit</i>.</p></div>"#,
+            r#"<p><a id="n1" href="a.html#r1">1</a>. Texte <i>dit</i>.</p>"#,
+        ];
+        let calls = [
+            r#"<a href="../t/b.html#n1" id="r1">1</a>"#,
+            r#"<sup id="r1"><a href="b.html#n1">[12]</a></sup>"#,
+            r#"<a href="b.html#n1"><sup id="r1">*</sup></a>"#,
+        ];
+        for note in notes {
+            for call in calls {
+                let html = untagged(call, note).unwrap_or_else(|| panic!("{call} {note}"));
+                assert!(html.contains(">Texte <i>dit</i>.</p>"), "{html}");
+                assert!(!html.contains("href") && !html.contains("Fin."), "{html}");
+            }
+        }
+    }
+
+    #[test]
+    fn untagged_note_in_the_file_of_its_call_is_a_note() {
+        let html = note_html_of(
+            &[(
+                "a.html",
+                r##"<html><body><p>Mot<a href="#n1" id="r1">1</a>.</p><p id="n1"><a href="#r1">1</a> Ici.</p></body></html>"##,
+            )],
+            "#n1",
+        );
+        assert!(html.unwrap().contains(">Ici.</p>"));
+    }
+
+    #[test]
+    fn untagged_target_without_the_shape_of_a_note_is_not_a_note() {
+        let call = r#"<a href="b.html#n1" id="r1">1</a>"#;
+        let note = r#"<p id="n1"><a href="a.html#r1">1</a> Texte.</p>"#;
+        assert!(untagged(call, note).is_some());
+        for (call, note) in [
+            (r#"<a href="b.html#n1" id="r1">Chapitre 1</a>"#, note),
+            (r#"<a href="b.html#n1" id="r1"></a>"#, note),
+            (r#"<a href="b.html#n2" id="r1">1</a>"#, note),
+            (call, r#"<p id="n1">Texte.</p>"#),
+            (call, r#"<p id="n1">Texte <a href="a.html#r1">1</a>.</p>"#),
+            (call, r#"<p id="n1"><a href="a.html#r2">1</a> Texte.</p>"#),
+            (call, r#"<p id="n1"><a href="b.html#r1">1</a> Texte.</p>"#),
+            (
+                call,
+                r#"<h2 id="n1"><a href="a.html#r1">1</a> Chapitre</h2>"#,
+            ),
+            (
+                call,
+                r#"<div id="n1"><h2><a href="a.html#r1">1</a></h2><p>Texte.</p></div>"#,
+            ),
+        ] {
+            assert_eq!(untagged(call, note), None, "{call} {note}");
+        }
+    }
+
+    #[test]
+    fn a_numbered_contents_entry_linked_back_from_its_chapter_is_not_a_note() {
+        let files = [
+            (
+                "a.html",
+                r#"<html><body><p><a href="b.html#n1" id="r1">1</a>.</p></body></html>"#,
+            ),
+            (
+                "b.html",
+                r#"<html><body><div id="n1"><p><a href="a.html#r1">1</a></p><p>Texte.</p></div></body></html>"#,
+            ),
+        ];
+        assert_eq!(note_html_of(&files, "b.html#n1"), None);
     }
 
     #[test]

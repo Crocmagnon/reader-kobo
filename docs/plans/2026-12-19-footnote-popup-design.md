@@ -97,7 +97,7 @@ Le défilement continu au pixel a été écarté d'emblée (e-ink).
 ## Plus tard
 
 - Liens actifs dans la fenêtre (note qui renvoie à une autre note).
-- Livres sans balisage sémantique (appel en `<sup>` vers un paragraphe ordinaire).
+- Livres sans balisage sémantique : fait pour un appel numéroté ou en astérisque dont la cible commence par un lien de retour vers lui (#361, *Le Huitième Sortilège*). Ces notes restent affichées dans le flux. Restent les notes sans lien de retour, et celles en plusieurs paragraphes dont seul le premier porte l'identifiant (la fenêtre ne montre que lui).
 - Plusieurs images dans une note : seule la première est proposée (« Voir les images (n) » si un livre le demande).
 - Image en petit dans la fenêtre (demande de donner à `HtmlDocument` un accès à l'archive et de borner la taille de la vignette).
 - `<svg>` en ligne dans une note : pas de lien.
