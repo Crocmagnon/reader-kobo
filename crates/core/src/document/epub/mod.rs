@@ -509,7 +509,8 @@ impl EpubDocument {
     }
 
     /// The note around `target`, and its link back to the call, in a book that tags neither: a
-    /// block, not a heading, that begins with a link back to a numbered call of `target` in `caller`.
+    /// block, not a heading, that begins with a link back to a numbered call of `target` in `caller`
+    /// and has a text of its own.
     fn untagged_note<'a>(
         &mut self,
         target: NodeRef<'a>,
@@ -530,7 +531,14 @@ impl EpubDocument {
             .descendants()
             .find(|n| n.attribute("href").is_some() || matches!(n.data(), NodeData::Text(..)))?;
         let (path, fragment) = link_target(&location.0, backlink.attribute("href")?)?;
-        if path != caller {
+        let has_text = note
+            .descendants()
+            .filter(|n| {
+                matches!(n.data(), NodeData::Text(..))
+                    && !n.ancestors().any(|a| a.id == backlink.id)
+            })
+            .any(|n| decode_entities(&n.text()).contains(char::is_alphanumeric));
+        if path != caller || !has_text {
             return None;
         }
         let text = self.chapter_text(caller)?;
@@ -2798,6 +2806,10 @@ mod chapter_turn_tests {
             (call, r#"<p id="n1">Texte <a href="a.html#r1">1</a>.</p>"#),
             (call, r#"<p id="n1"><a href="a.html#r2">1</a> Texte.</p>"#),
             (call, r#"<p id="n1"><a href="b.html#r1">1</a> Texte.</p>"#),
+            (
+                call,
+                r#"<dl><dt id="n1"><a href="a.html#r1">1</a>.&nbsp;</dt><dd>Texte.</dd></dl>"#,
+            ),
             (
                 call,
                 r#"<h2 id="n1"><a href="a.html#r1">1</a> Chapitre</h2>"#,
